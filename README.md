@@ -5,8 +5,9 @@ A sidebar-first desktop browser: vertical tabs, spaces with their own colour the
 ![Arcla](docs/screenshot.png)
 
 > **Experiment in progress:** [`firefox/`](firefox/README.md) rebuilds Arcla as a real browser on Firefox's engine
-> (Google sign-in and extensions work there; they cannot in Electron). It is not installable yet: see
-> [`docs/firefox-status.md`](docs/firefox-status.md). Everything below describes the Electron prototype.
+> (Google sign-in and extensions work there; they cannot in Electron). It builds and runs on Linux; there is no
+> download to install yet, only a build from source. See [`docs/firefox-status.md`](docs/firefox-status.md).
+> Everything below describes the Electron prototype.
 
 ## Run
 
