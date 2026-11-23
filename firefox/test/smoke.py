@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""End-to-end check of the Arcla interface in a real browser window.
+
+  smoke.py BINARY [--inject] [--out DIR]
+
+Needs a display (run under `xvfb-run -a -s "-screen 0 1440x900x24"` on headless Linux).
+--inject loads the interface files into a stock Firefox of the pinned version instead of
+testing a built Arcla; see dev.py.
+Screenshots of each stage are written to DIR (default: test/out).
+"""
+import argparse
+import http.server
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from marionette import launch, close  # noqa: E402
+from dev import ARCLA_PREFS, inject  # noqa: E402
+
+
+class Pages(http.server.BaseHTTPRequestHandler):
+    """/Some%20Title -> a page with that title."""
+
+    def do_GET(self):
+        title = urllib.parse.unquote(self.path.strip("/")) or "Home"
+        if title == "favicon.ico":
+            self.send_response(404)
+            self.end_headers()
+            return
+        body = (
+            f"<!doctype html><meta charset=utf-8><title>{title}</title>"
+            f"<body style='font:16px system-ui;margin:60px'><h1>{title}</h1>"
+            f"<p>Sample page for the {title} tab.</p>"
+        ).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+OPEN = """
+  const [url] = arguments;
+  const tab = gBrowser.addTrustedTab(url);
+  gBrowser.selectedTab = tab;
+"""
+LOADED = "return gBrowser.tabs.every(t => t.hidden || !t.hasAttribute('busy'))"
+# What the sidebar shows, as plain data.
+SIDEBAR = """
+  const label = t => t.label;
+  const shown = gBrowser.tabs.filter(t => !t.hidden && !t.closing);
+  return {
+    favorites: shown.filter(t => t.pinned).map(label),
+    pinned: shown.filter(t => !t.pinned && t.hasAttribute("arcla-pinned")).map(label),
+    tabs: shown.filter(t => !t.pinned && !t.hasAttribute("arcla-pinned") && !t.hasAttribute("arcla-placeholder")).map(label),
+    hidden: gBrowser.tabs.filter(t => t.hidden).map(label),
+    selected: gBrowser.selectedTab.label,
+    space: Arcla.activeSpace.name,
+    spaces: Arcla.spaces.map(s => s.name),
+    mode: document.documentElement.getAttribute("arcla-mode"),
+    theme: document.documentElement.getAttribute("arcla-theme"),
+  };
+"""
+RECT = """
+  const r = document.querySelector(arguments[0]).getBoundingClientRect();
+  return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom };
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("binary")
+    ap.add_argument("--inject", action="store_true")
+    ap.add_argument("--out", default=os.path.join(HERE, "out"))
+    args = ap.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://localhost:{server.server_port}"
+    profile = tempfile.mkdtemp(prefix="arcla-smoke-")
+    prefs = dict(ARCLA_PREFS) if args.inject else {}
+    state = {"n": 0}
+
+    def start():
+        proc, m, _ = launch(args.binary, prefs=prefs, profile=profile)
+        m.chrome()
+        m.wait("return window.gBrowserInit?.delayedStartupFinished", what="startup")
+        if args.inject:
+            inject(m)
+        m.wait("return window.Arcla?._ready", what="Arcla interface")
+        return proc, m
+
+    def step(name):
+        print(f"step {name}", flush=True)
+
+    def shot(m, name):
+        state["n"] += 1
+        time.sleep(0.6)
+        m.js("document.documentElement.removeAttribute('remotecontrol')")
+        m.screenshot(os.path.join(args.out, f"{state['n']:02d}-{name}.png"))
+
+    def open_page(m, title):
+        m.js(OPEN, f"{base}/{urllib.parse.quote(title)}")
+        m.wait("return gBrowser.selectedTab.label == arguments[0]", title, what=f"page {title}")
+
+    proc, m = start()
+    try:
+        step("1. Sidebar-first window: toolbar strip sits over the sidebar, page is inset and rounded")
+        win = m.js("return { w: window.innerWidth, h: window.innerHeight }")
+        sidebar = m.js(RECT, "#sidebar-container")
+        toolbox = m.js(RECT, "#navigator-toolbox")
+        page = m.js(RECT, "#tabbrowser-tabbox")
+        assert sidebar["x"] == 0 and 180 < sidebar["w"] < 400, sidebar
+        assert abs(sidebar["h"] - win["h"]) < 1, (sidebar, win)
+        assert abs(toolbox["w"] - sidebar["w"]) < 2 and toolbox["y"] == 0, (toolbox, sidebar)
+        assert abs(page["y"] - 8) < 1 and abs(win["h"] - page["bottom"] - 8) < 1, page
+        assert abs(win["w"] - page["right"] - 8) < 1 and page["x"] >= sidebar["right"] - 1, page
+        assert m.js("return getComputedStyle(document.getElementById('tabbrowser-tabbox')).borderTopLeftRadius") == "10px"
+        assert "gradient" in m.js("return getComputedStyle(document.body).backgroundImage")
+        assert m.js("return gBrowser.tabContainer.verticalMode"), "vertical tabs are off"
+        urlbar = m.js(RECT, "#urlbar")
+        assert urlbar["right"] <= sidebar["right"] and urlbar["y"] > 20, urlbar
+
+        step("2. Tabs, favorites and pinned rows")
+        for title in ["Mail", "Calendar", "Notes", "Music", "Design System", "Roadmap", "Pull Requests",
+                      "Release Notes", "Weather", "Reading List"]:
+            open_page(m, title)
+        # The blank tab the window started with.
+        m.js("gBrowser.removeTab(gBrowser.tabs[0], { animate: false })")
+        m.js("for (const t of gBrowser.tabs.slice(0, 4)) gBrowser.pinTab(t)")
+        m.js("for (const t of gBrowser.tabs.slice(4, 7)) Arcla.setPinned(t, true)")
+        m.wait(LOADED, what="pages loaded")
+        s = m.js(SIDEBAR)
+        assert s["favorites"] == ["Mail", "Calendar", "Notes", "Music"], s
+        assert s["pinned"] == ["Design System", "Roadmap", "Pull Requests"], s
+        assert s["tabs"] == ["Release Notes", "Weather", "Reading List"], s
+        # Drawn order: favorites grid, space header, pinned rows, divider + New Tab, tabs.
+        tops = m.js("""
+          const y = sel => document.querySelector(sel).getBoundingClientRect().y;
+          const tab = label => gBrowser.tabs.find(t => t.label == label).getBoundingClientRect();
+          return { fav: tab("Mail").y, fav2: tab("Calendar").y, favx: tab("Mail").x, fav2x: tab("Calendar").x,
+                   head: y("#arcla-space-head"), pin: tab("Pull Requests").y, divider: y("#arcla-divider"),
+                   newtab: y("#tabs-newtab-button"), tab: tab("Release Notes").y, dots: y("#arcla-space-dots") };
+        """)
+        assert tops["fav"] == tops["fav2"] and tops["fav2x"] > tops["favx"], tops  # a grid, not a list
+        assert tops["fav"] < tops["head"] < tops["pin"] < tops["divider"] < tops["newtab"] < tops["tab"] < tops["dots"], tops
+        shot(m, "main")
+
+        step("3. Pin and unpin a row")
+        m.js("gBrowser.selectedTab = gBrowser.tabs.find(t => t.label == 'Weather'); Arcla.togglePinned()")
+        s = m.js(SIDEBAR)
+        assert s["pinned"] == ["Design System", "Roadmap", "Pull Requests", "Weather"], s
+        m.js("Arcla.togglePinned()")
+        s = m.js(SIDEBAR)
+        assert s["pinned"] == ["Design System", "Roadmap", "Pull Requests"] and s["tabs"][0] == "Weather", s
+
+        step("4. Command bar: new tab opens it centred; a URL loads in that tab")
+        before = m.js("return gBrowser.tabs.length")
+        m.js("document.getElementById('cmd_newNavigatorTab').doCommand()")
+        m.wait("return gURLBar.focused && document.documentElement.getAttribute('arcla-cmd') == 'center'", what="command bar")
+        bar = m.js(RECT, "#urlbar")
+        assert abs((bar["x"] + bar["w"] / 2) - win["w"] / 2) < 2, bar
+        assert bar["w"] >= 600 and bar["y"] > 100, bar
+        m.js("gURLBar.value = arguments[0]; gURLBar.startQuery({ allowAutofill: false })", f"{base}/Fresh")
+        m.wait("return gURLBar.view.isOpen", what="results")
+        shot(m, "command-bar")
+        m.js("gURLBar.handleCommand()")
+        m.wait("return gBrowser.selectedTab.label == 'Fresh'", what="Fresh loaded")
+        assert m.js("return gBrowser.tabs.length") == before + 1
+        assert not m.js("return gURLBar.focused")
+        pill = m.js(RECT, "#urlbar")
+        assert pill["right"] <= sidebar["right"] + 1, pill  # back in the sidebar as the URL pill
+
+        step("5. Editing the address of a page opens the bar next to the pill")
+        m.js("document.getElementById('Browser:OpenLocation').doCommand()")
+        m.wait("return gURLBar.focused && document.documentElement.getAttribute('arcla-cmd') == 'anchored'", what="anchored bar")
+        bar = m.js(RECT, "#urlbar")
+        assert bar["x"] < 20 and bar["w"] > sidebar["w"], bar
+        assert m.js("return gURLBar.value").endswith("/Fresh")
+        shot(m, "edit-url")
+        m.js("gURLBar.handleRevert(); gBrowser.selectedBrowser.focus()")
+
+        step("6. Spaces: a new space has its own tabs and theme; favorites stay")
+        m.js("Arcla.addSpace()")
+        m.wait("return Arcla.spaces.length == 2 && document.getElementById('arcla-editor').matches(':popover-open')", what="space editor")
+        s = m.js(SIDEBAR)
+        assert s["space"] == "Space 2" and s["theme"] == "rose", s
+        assert s["favorites"] == ["Mail", "Calendar", "Notes", "Music"], s
+        assert s["pinned"] == [] and s["tabs"] == [], s  # empty: the blank tab behind it is not listed
+        assert "Roadmap" in s["hidden"] and "Fresh" in s["hidden"], s
+        shot(m, "space-editor")
+        m.js("""
+          const set = (id, v) => { const i = document.getElementById(id); i.value = v; i.dispatchEvent(new Event("input")); };
+          set("arcla-sp-name", "Work"); set("arcla-sp-icon", "\U0001F4BC");
+          document.querySelector('#arcla-editor [data-color="sky"]').click();
+          document.querySelector('#arcla-editor [data-mode="dark"]').click();
+          document.getElementById("arcla-editor").hidePopover();
+        """)
+        open_page(m, "Tickets")
+        s = m.js(SIDEBAR)
+        assert s["space"] == "Work" and s["theme"] == "sky" and s["mode"] == "dark", s
+        assert s["tabs"] == ["Tickets"], s  # the blank tab went away
+        assert m.js("return getComputedStyle(gBrowser.selectedTab).color != getComputedStyle(document.body).backgroundColor")
+        shot(m, "work-space")
+
+        step("7. Switching back restores the first space's tabs and theme")
+        m.js("Arcla.stepSpace(-1)")
+        s = m.js(SIDEBAR)
+        assert s["space"] == "Personal" and s["theme"] == "lavender" and s["mode"] == "light", s
+        assert s["pinned"] == ["Design System", "Roadmap", "Pull Requests"], s
+        assert "Tickets" in s["hidden"] and "Tickets" not in s["tabs"], s
+        assert s["selected"] == "Fresh", s
+
+        step("8. Clear closes the unpinned tabs of this space only")
+        m.js("Arcla.clearTabs()")
+        s = m.js(SIDEBAR)
+        assert s["tabs"] == [] and s["pinned"] == ["Design System", "Roadmap", "Pull Requests"], s
+        assert "Tickets" in s["hidden"], s
+        open_page(m, "Reading List")
+    finally:
+        close(proc, m)
+
+    step("9. Restart: spaces, favorites and pinned rows come back")
+    proc, m = start()
+    try:
+        m.wait("return gBrowser.tabs.length >= 9 && Arcla.spaces.length == 2", what="session restore")
+        time.sleep(1.5)
+        s = m.js(SIDEBAR)
+        assert s["spaces"] == ["Personal", "Work"] and s["space"] == "Personal", s
+        assert s["favorites"] == ["Mail", "Calendar", "Notes", "Music"], s
+        assert s["pinned"] == ["Design System", "Roadmap", "Pull Requests"], s
+        assert s["tabs"] == ["Reading List"], s
+        assert "Tickets" in s["hidden"], s
+        m.js("Arcla.stepSpace(1)")
+        s = m.js(SIDEBAR)
+        assert s["space"] == "Work" and s["mode"] == "dark" and "Tickets" in s["tabs"], s
+        shot(m, "after-restart")
+    finally:
+        close(proc, m)
+        shutil.rmtree(profile, ignore_errors=True)
+        server.shutdown()
+
+    print(f"smoke test passed; screenshots in {args.out}")
+
+
+if __name__ == "__main__":
+    main()

@@ -20,3 +20,13 @@ pref("browser.toolbars.bookmarks.visibility", "never");
 pref("browser.newtabpage.enabled", false);
 pref("browser.startup.homepage", "about:blank");
 pref("browser.aboutwelcome.enabled", false);
+
+// Closing the last tab of a space leaves the window open.
+pref("browser.tabs.closeWindowWithLastTab", false);
+
+// Open with the tabs from last time.
+pref("browser.startup.page", 3);
+
+// The command bar lists what you type for, not a default set of sites.
+pref("browser.urlbar.suggest.topsites", false);
+pref("browser.urlbar.trimHttps", true);

@@ -1,15 +1,97 @@
-/* Arcla's window behaviour on top of Firefox's browser window. Loaded by browser.xhtml. */
+/* Arcla's window behaviour on top of Firefox's browser window. Loaded by browser.xhtml.
+ *
+ * Firefox supplies the tabs, the address bar and the sidebar. This file adds:
+ *   - spaces: each tab belongs to one space; only the active space's tabs are shown,
+ *     using Firefox's own hidden-tab support. Each space has a colour theme.
+ *   - pinned tabs: rows kept above the divider. (Firefox's own "pinned" tabs are
+ *     the favorites grid, shared by all spaces.)
+ *   - the pieces of the sidebar Firefox does not have: space header, divider with
+ *     Clear, space switcher.
+ */
 "use strict";
 
 var Arcla = {
+  THEMES: [
+    { id: "lavender", h: 258, s: 72 },
+    { id: "rose", h: 336, s: 78 },
+    { id: "peach", h: 16, s: 88 },
+    { id: "sand", h: 42, s: 72 },
+    { id: "mint", h: 152, s: 46 },
+    { id: "sky", h: 204, s: 78 },
+    { id: "ocean", h: 228, s: 74 },
+    { id: "graphite", h: 230, s: 7 },
+  ],
+  PREF_SPACES: "arcla.spaces",
+  PREF_ACTIVE: "arcla.activeSpace",
+  TAB_SPACE: "arcla-space",
+  TAB_PINNED: "arcla-pinned",
+  TAB_PLACEHOLDER: "arcla-placeholder",
+
+  spaces: [],
+  activeId: null,
+  lastTab: new Map(), // space id -> the tab last selected there
+
   init() {
     if (this._ready) {
       return;
     }
     this._ready = true;
     document.documentElement.setAttribute("arcla", "true");
+
+    this.loadState();
     this.trackLayout();
+    this.setUpToolbar();
+    this.buildSidebar();
+    this.setUpTabs();
+    this.setUpCommandBar();
+    this.setUpKeys();
+
+    this.darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    this.darkQuery.addEventListener("change", () => this.applyTheme());
+
+    this.render();
+    this.applySpace();
   },
+
+  /* ---------- State ---------- */
+
+  loadState() {
+    let saved = [];
+    try {
+      saved = JSON.parse(Services.prefs.getStringPref(this.PREF_SPACES, "[]"));
+    } catch (e) {
+      console.error("Arcla: saved spaces were unreadable, starting fresh", e);
+    }
+    this.spaces = (Array.isArray(saved) ? saved : [])
+      .filter(s => s && typeof s.id == "string" && s.id)
+      .map(s => ({
+        id: s.id,
+        name: typeof s.name == "string" && s.name ? s.name.slice(0, 40) : "Space",
+        icon: typeof s.icon == "string" ? s.icon.slice(0, 8) : "",
+        color: this.THEMES.some(t => t.id == s.color) ? s.color : "lavender",
+        mode: ["auto", "light", "dark"].includes(s.mode) ? s.mode : "auto",
+      }));
+    if (!this.spaces.length) {
+      this.spaces = [this.newSpace("Personal", "lavender")];
+    }
+    const active = Services.prefs.getStringPref(this.PREF_ACTIVE, "");
+    this.activeId = this.spaces.some(s => s.id == active) ? active : this.spaces[0].id;
+  },
+
+  saveState() {
+    Services.prefs.setStringPref(this.PREF_SPACES, JSON.stringify(this.spaces));
+    Services.prefs.setStringPref(this.PREF_ACTIVE, this.activeId);
+  },
+
+  newSpace(name, color) {
+    return { id: "s" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), name, icon: "", color, mode: "auto" };
+  },
+
+  get activeSpace() {
+    return this.spaces.find(s => s.id == this.activeId) || this.spaces[0];
+  },
+
+  /* ---------- Layout ---------- */
 
   /* The toolbar strip is positioned over the sidebar; keep the two sizes in CSS variables. */
   trackLayout() {
@@ -30,6 +112,527 @@ var Arcla = {
     this._layoutObserver.observe(sidebar);
     this._layoutObserver.observe(toolbox);
     update();
+  },
+
+  setUpToolbar() {
+    // Reload sits next to back and forward.
+    try {
+      if (CustomizableUI.getPlacementOfWidget("stop-reload-button")?.area != CustomizableUI.AREA_NAVBAR) {
+        CustomizableUI.addWidgetToArea("stop-reload-button", CustomizableUI.AREA_NAVBAR, 2);
+      }
+    } catch (e) {
+      console.error("Arcla: could not place the reload button", e);
+    }
+  },
+
+  el(tag, props = {}, ...children) {
+    const node = document.createElementNS("http://www.w3.org/1999/xhtml", tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k == "class") {
+        node.className = v;
+      } else if (k == "text") {
+        node.textContent = v;
+      } else if (k.startsWith("on")) {
+        node.addEventListener(k.slice(2), v);
+      } else {
+        node.setAttribute(k, v);
+      }
+    }
+    node.append(...children);
+    return node;
+  },
+
+  buildSidebar() {
+    const el = this.el.bind(this);
+    const tabs = document.getElementById("tabbrowser-tabs");
+    const list = document.getElementById("tabbrowser-arrowscrollbox");
+
+    // Space header, between the favorites grid and the tab list.
+    this.spaceIcon = el("span", { id: "arcla-space-icon" });
+    this.spaceName = el("span", { id: "arcla-space-name" });
+    this.spaceHead = el(
+      "div",
+      { id: "arcla-space-head" },
+      this.spaceIcon,
+      this.spaceName,
+      el("button", {
+        id: "arcla-space-more",
+        class: "arcla-icon-btn small",
+        title: "Space options",
+        onclick: e => this.openEditor(e.currentTarget),
+      })
+    );
+    tabs.insertBefore(this.spaceHead, list);
+
+    // Divider with Clear, drawn above Firefox's New Tab row.
+    const periphery = document.getElementById("tabbrowser-arrowscrollbox-periphery");
+    this.divider = el(
+      "div",
+      { id: "arcla-divider" },
+      el("span", { class: "line" }),
+      el("button", { id: "arcla-clear", title: "Close all unpinned tabs", text: "Clear", onclick: () => this.clearTabs() })
+    );
+    periphery.prepend(this.divider);
+
+    // Space switcher at the bottom.
+    this.dots = el("div", { id: "arcla-space-dots" });
+    this.bottom = el(
+      "div",
+      { id: "arcla-bottom" },
+      el("span", { class: "grow" }),
+      this.dots,
+      el("span", { class: "grow" }),
+      el("button", { id: "arcla-add-space", class: "arcla-icon-btn", title: "New Space", onclick: () => this.addSpace() })
+    );
+    document.getElementById("sidebar-container").append(this.bottom);
+
+    this.editor = el("div", { id: "arcla-editor", popover: "auto" });
+    document.body.append(this.editor);
+
+    // Firefox's own launcher buttons at the bottom of the sidebar live in a shadow tree.
+    const main = document.querySelector("sidebar-main");
+    customElements.whenDefined("sidebar-main").then(() => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(".buttons-wrapper, #sidebar-tools-and-extensions-splitter { display: none !important; }");
+      main.shadowRoot.adoptedStyleSheets = [...main.shadowRoot.adoptedStyleSheets, sheet];
+    });
+  },
+
+  render() {
+    const el = this.el.bind(this);
+    const sp = this.activeSpace;
+    this.spaceIcon.replaceChildren(sp.icon ? document.createTextNode(sp.icon) : el("span", { class: "dot" }));
+    this.spaceName.textContent = sp.name;
+    this.dots.replaceChildren(
+      ...this.spaces.map(s =>
+        el(
+          "button",
+          {
+            class: "arcla-space-dot" + (s.id == sp.id ? " active" : ""),
+            title: s.name,
+            "data-space": s.id,
+            onclick: () => this.switchSpace(s.id),
+          },
+          s.icon ? document.createTextNode(s.icon) : el("span", { class: "dot" })
+        )
+      )
+    );
+    this.applyTheme();
+  },
+
+  applyTheme() {
+    const sp = this.activeSpace;
+    const t = this.THEMES.find(x => x.id == sp.color) || this.THEMES[0];
+    const dark = sp.mode == "dark" || (sp.mode != "light" && this.darkQuery.matches);
+    const root = document.documentElement;
+    const set = (k, v) => root.style.setProperty(k, v);
+    root.setAttribute("arcla-mode", dark ? "dark" : "light");
+    root.setAttribute("arcla-theme", t.id);
+    if (dark) {
+      set("--arcla-bg1", `hsl(${t.h} ${t.s * 0.42}% 19%)`);
+      set("--arcla-bg2", `hsl(${t.h + 26} ${t.s * 0.46}% 13%)`);
+      set("--arcla-fg", `hsl(${t.h} 35% 96%)`);
+      set("--arcla-active-bg", `hsl(${t.h} 30% 96% / 0.2)`);
+      set("--arcla-accent", `hsl(${t.h} ${Math.max(t.s * 0.8, 8)}% 56%)`);
+    } else {
+      set("--arcla-bg1", `hsl(${t.h} ${t.s}% 90%)`);
+      set("--arcla-bg2", `hsl(${t.h + 26} ${t.s}% 86%)`);
+      set("--arcla-fg", `hsl(${t.h} 32% 15%)`);
+      set("--arcla-active-bg", "#fff");
+      set("--arcla-accent", `hsl(${t.h} ${Math.max(t.s * 0.8, 8)}% 52%)`);
+    }
+  },
+
+  swatchColor(t) {
+    return `linear-gradient(140deg, hsl(${t.h} ${t.s}% 80%), hsl(${t.h + 26} ${t.s}% 70%))`;
+  },
+
+  /* ---------- Tabs: spaces and pinned rows ---------- */
+
+  setUpTabs() {
+    const container = gBrowser.tabContainer;
+    for (const tab of gBrowser.tabs) {
+      this.adoptTab(tab, true);
+    }
+    container.addEventListener("TabOpen", e => {
+      this.adoptTab(e.target, false);
+      // Wait a turn: the tab that fills an empty space is marked just after it opens.
+      Promise.resolve().then(() => {
+        if (!e.target.hasAttribute(this.TAB_PLACEHOLDER) && !e.target.closing) {
+          this.dropPlaceholders(this.spaceOf(e.target), e.target);
+        }
+      });
+    });
+    gBrowser.addTabsProgressListener({
+      onLocationChange: (browser, webProgress, request, uri) => {
+        const tab = gBrowser.getTabForBrowser(browser);
+        if (webProgress.isTopLevel && tab?.hasAttribute(this.TAB_PLACEHOLDER) && !isBlankPageURL(uri.spec)) {
+          tab.removeAttribute(this.TAB_PLACEHOLDER);
+          this.updateDivider();
+        }
+      },
+    });
+    container.addEventListener("SSTabRestoring", e => {
+      this.adoptTab(e.target, true);
+      this.scheduleApply();
+    });
+    container.addEventListener("TabSelect", e => this.onTabSelect(e.target));
+    container.addEventListener("TabMove", e => this.onTabMove(e.target));
+    container.addEventListener("TabPinned", () => this.scheduleApply());
+    container.addEventListener("TabUnpinned", e => {
+      // A favorite dropped back into the list joins the space on screen.
+      this.setSpace(e.target, this.activeId);
+      this.scheduleApply();
+    });
+    container.addEventListener("TabClose", () => this.scheduleApply());
+  },
+
+  /* Give a tab its space and pinned state, from the saved session when it has one. */
+  adoptTab(tab, fromSession) {
+    let space = "";
+    let pinned = "";
+    try {
+      space = SessionStore.getCustomTabValue(tab, this.TAB_SPACE);
+      pinned = SessionStore.getCustomTabValue(tab, this.TAB_PINNED);
+    } catch (e) {
+      // The tab is not known to the session store yet.
+    }
+    if (space && this.spaces.some(s => s.id == space)) {
+      tab.setAttribute(this.TAB_SPACE, space);
+    } else if (!tab.hasAttribute(this.TAB_SPACE) || !fromSession) {
+      this.setSpace(tab, this.activeId);
+    }
+    tab.toggleAttribute(this.TAB_PINNED, pinned == "1");
+  },
+
+  spaceOf(tab) {
+    return tab.getAttribute(this.TAB_SPACE);
+  },
+
+  setSpace(tab, id) {
+    tab.setAttribute(this.TAB_SPACE, id);
+    SessionStore.setCustomTabValue(tab, this.TAB_SPACE, id);
+  },
+
+  isRowPinned(tab) {
+    return tab.hasAttribute(this.TAB_PINNED) && !tab.pinned;
+  },
+
+  /* Tabs of a space, in order, leaving out favorites (which belong to every space). */
+  tabsIn(id) {
+    return gBrowser.tabs.filter(t => !t.pinned && !t.closing && this.spaceOf(t) == id);
+  },
+
+  scheduleApply() {
+    if (this._applyQueued) {
+      return;
+    }
+    this._applyQueued = true;
+    Promise.resolve().then(() => {
+      this._applyQueued = false;
+      this.applySpace();
+    });
+  },
+
+  /* Show the active space's tabs and hide everyone else's. */
+  applySpace() {
+    const id = this.activeId;
+    const selected = gBrowser.selectedTab;
+    if (!selected.pinned && this.spaceOf(selected) != id) {
+      const mine = this.tabsIn(id);
+      const last = this.lastTab.get(id);
+      const target = mine.includes(last) ? last : mine[0];
+      this._switching = true;
+      try {
+        gBrowser.selectedTab = target || this.openBlankTab(id);
+      } finally {
+        this._switching = false;
+      }
+    }
+    for (const tab of gBrowser.tabs) {
+      if (tab.pinned || tab.closing) {
+        continue;
+      }
+      if (this.spaceOf(tab) == id) {
+        gBrowser.showTab(tab);
+      } else {
+        gBrowser.hideTab(tab);
+      }
+    }
+    this.orderPinned();
+    this.updateDivider();
+  },
+
+  /* Firefox always needs one tab on screen. An empty space gets a blank one that is not
+   * listed in the sidebar; it becomes an ordinary tab once it loads a page, and goes away
+   * when another tab is opened in the space. */
+  openBlankTab(spaceId) {
+    const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true });
+    this.setSpace(tab, spaceId);
+    tab.setAttribute(this.TAB_PLACEHOLDER, "true");
+    return tab;
+  },
+
+  dropPlaceholders(spaceId, except) {
+    for (const tab of this.tabsIn(spaceId)) {
+      if (tab != except && tab.hasAttribute(this.TAB_PLACEHOLDER)) {
+        gBrowser.removeTab(tab, { animate: false });
+      }
+    }
+  },
+
+  /* Pinned rows stay ahead of the other rows of their space, so tab order matches what is drawn. */
+  orderPinned() {
+    const mine = this.tabsIn(this.activeId);
+    const sorted = [...mine.filter(t => this.isRowPinned(t)), ...mine.filter(t => !this.isRowPinned(t))];
+    this._ordering = true;
+    try {
+      sorted.forEach((tab, i) => {
+        const current = this.tabsIn(this.activeId);
+        if (current[i] != tab) {
+          gBrowser.moveTabBefore(tab, current[i]);
+        }
+      });
+    } finally {
+      this._ordering = false;
+    }
+  },
+
+  updateDivider() {
+    const mine = this.tabsIn(this.activeId);
+    const loose = mine.filter(t => !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER));
+    document.getElementById("sidebar-container").toggleAttribute("arcla-has-tabs", !!loose.length);
+  },
+
+  onTabSelect(tab) {
+    if (tab.pinned) {
+      return;
+    }
+    const space = this.spaceOf(tab);
+    this.lastTab.set(space, tab);
+    // Something outside the sidebar brought up a tab from another space: follow it.
+    if (!this._switching && space != this.activeId && this.spaces.some(s => s.id == space)) {
+      this.switchSpace(space);
+    }
+  },
+
+  /* Dragging a row across the divider pins or unpins it. */
+  onTabMove(tab) {
+    if (this._ordering || tab.pinned || this.spaceOf(tab) != this.activeId) {
+      return;
+    }
+    const mine = this.tabsIn(this.activeId);
+    const i = mine.indexOf(tab);
+    const before = mine[i - 1];
+    const after = mine[i + 1];
+    if (after && this.isRowPinned(after) && !this.isRowPinned(tab)) {
+      this.setPinned(tab, true);
+    } else if (before && !this.isRowPinned(before) && this.isRowPinned(tab)) {
+      this.setPinned(tab, false);
+    }
+  },
+
+  setPinned(tab, on) {
+    if (tab.pinned) {
+      return;
+    }
+    tab.toggleAttribute(this.TAB_PINNED, on);
+    SessionStore.setCustomTabValue(tab, this.TAB_PINNED, on ? "1" : "");
+    this.orderPinned();
+    this.updateDivider();
+  },
+
+  togglePinned(tab = gBrowser.selectedTab) {
+    this.setPinned(tab, !this.isRowPinned(tab));
+  },
+
+  clearTabs() {
+    const loose = this.tabsIn(this.activeId).filter(t => !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER));
+    if (!loose.length) {
+      return;
+    }
+    // Keep something on screen: a pinned row if there is one, otherwise a fresh blank tab.
+    if (loose.includes(gBrowser.selectedTab)) {
+      const keep = this.tabsIn(this.activeId).find(t => this.isRowPinned(t));
+      gBrowser.selectedTab = keep || this.openBlankTab(this.activeId);
+    }
+    gBrowser.removeTabs(loose, { animate: false });
+  },
+
+  /* ---------- Spaces ---------- */
+
+  switchSpace(id) {
+    if (!this.spaces.some(s => s.id == id) || id == this.activeId) {
+      return;
+    }
+    const from = this.spaces.findIndex(s => s.id == this.activeId);
+    const to = this.spaces.findIndex(s => s.id == id);
+    this.activeId = id;
+    this.saveState();
+    this.render();
+    this.applySpace();
+    const list = document.getElementById("tabbrowser-tabs");
+    list.removeAttribute("arcla-slide");
+    void list.offsetWidth;
+    list.setAttribute("arcla-slide", to > from ? "next" : "prev");
+  },
+
+  stepSpace(delta) {
+    const i = this.spaces.findIndex(s => s.id == this.activeId);
+    const next = this.spaces[(i + delta + this.spaces.length) % this.spaces.length];
+    this.switchSpace(next.id);
+  },
+
+  addSpace() {
+    const used = new Set(this.spaces.map(s => s.color));
+    const color = (this.THEMES.find(t => !used.has(t.id)) || this.THEMES[this.spaces.length % this.THEMES.length]).id;
+    const sp = this.newSpace("Space " + (this.spaces.length + 1), color);
+    this.spaces.push(sp);
+    this.switchSpace(sp.id);
+    this.openEditor(document.getElementById("arcla-space-more"));
+  },
+
+  deleteSpace(id) {
+    if (this.spaces.length < 2) {
+      return;
+    }
+    const i = this.spaces.findIndex(s => s.id == id);
+    const heir = this.spaces[i == 0 ? 1 : i - 1];
+    // Its tabs are kept: they move to the neighbouring space.
+    for (const tab of this.tabsIn(id)) {
+      this.setSpace(tab, heir.id);
+    }
+    this.spaces.splice(i, 1);
+    this.lastTab.delete(id);
+    this.activeId = heir.id;
+    this.saveState();
+    this.render();
+    this.applySpace();
+  },
+
+  openEditor(anchor) {
+    const el = this.el.bind(this);
+    const sp = this.activeSpace;
+    const update = () => {
+      this.saveState();
+      this.render();
+      for (const b of this.editor.querySelectorAll("[data-color]")) {
+        b.classList.toggle("sel", b.dataset.color == sp.color);
+      }
+      for (const b of this.editor.querySelectorAll("[data-mode]")) {
+        b.classList.toggle("sel", b.dataset.mode == sp.mode);
+      }
+    };
+    const icon = el("input", { id: "arcla-sp-icon", type: "text", maxlength: "8", placeholder: "●", value: sp.icon });
+    const name = el("input", { id: "arcla-sp-name", type: "text", maxlength: "40", value: sp.name });
+    icon.addEventListener("input", () => {
+      sp.icon = icon.value.trim();
+      update();
+    });
+    name.addEventListener("input", () => {
+      sp.name = name.value.trim() || "Space";
+      update();
+    });
+    name.addEventListener("keydown", e => {
+      if (e.key == "Enter") {
+        this.editor.hidePopover();
+      }
+    });
+    const swatches = this.THEMES.map(t =>
+      el("button", {
+        class: "swatch",
+        "data-color": t.id,
+        title: t.id,
+        style: `background:${this.swatchColor(t)}`,
+        onclick: () => {
+          sp.color = t.id;
+          update();
+        },
+      })
+    );
+    const modes = [
+      ["auto", "Auto"],
+      ["light", "Light"],
+      ["dark", "Dark"],
+    ].map(([m, label]) =>
+      el("button", {
+        "data-mode": m,
+        text: label,
+        onclick: () => {
+          sp.mode = m;
+          update();
+        },
+      })
+    );
+    this.editor.replaceChildren(
+      el("label", { text: "Space" }),
+      el("div", { class: "pop-row" }, icon, name),
+      el("label", { text: "Theme" }),
+      el("div", { class: "swatches" }, ...swatches),
+      el("label", { text: "Appearance" }),
+      el("div", { class: "seg" }, ...modes)
+    );
+    if (this.spaces.length > 1) {
+      this.editor.append(
+        el("button", {
+          class: "pop-danger",
+          text: "Delete Space",
+          onclick: () => {
+            this.editor.hidePopover();
+            this.deleteSpace(sp.id);
+          },
+        })
+      );
+    }
+    update();
+    const r = anchor.getBoundingClientRect();
+    this.editor.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 268)) + "px";
+    this.editor.style.top = r.bottom + 6 + "px";
+    this.editor.showPopover();
+    name.select();
+  },
+
+  /* ---------- Command bar ---------- */
+
+  /* Firefox's address bar is the command bar. It opens in the middle of the window for a
+   * new tab and next to the URL pill when editing the address of a page. */
+  setUpCommandBar() {
+    const root = document.documentElement;
+    const place = () => {
+      const blank = isBlankPageURL(gBrowser.selectedBrowser.currentURI.spec);
+      root.setAttribute("arcla-cmd", blank ? "center" : "anchored");
+    };
+    gURLBar.inputField.addEventListener("focus", place, true);
+    place();
+  },
+
+  /* ---------- Keys ---------- */
+
+  setUpKeys() {
+    window.addEventListener(
+      "keydown",
+      e => {
+        const accel = AppConstants.platform == "macosx" ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+        if (!accel || e.shiftKey) {
+          return;
+        }
+        let handled = true;
+        if (e.altKey && e.key == "ArrowRight") {
+          this.stepSpace(1);
+        } else if (e.altKey && e.key == "ArrowLeft") {
+          this.stepSpace(-1);
+        } else if (!e.altKey && e.key.toLowerCase() == "d") {
+          this.togglePinned();
+        } else {
+          handled = false;
+        }
+        if (handled) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      },
+      true
+    );
   },
 };
 
