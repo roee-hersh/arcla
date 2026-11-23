@@ -42,7 +42,7 @@ npm start
 - `src/main/main.js` – window, app menu (owns all shortcuts), permissions, downloads, persistence.
 - `src/main/preload.js` – the small API the UI is allowed to call.
 - `src/renderer/` – the whole browser UI; each tab is a sandboxed `<webview>`.
-- `test/smoke.js` – end-to-end test (`npm test`, or `xvfb-run -a npm test` on headless Linux).
+- `test/smoke.js` – end-to-end test (`npm test`, or `npm run test:headless` on headless Linux). CI runs it on every pull request.
 
 State lives in `state.json` in the app's user-data directory.
 

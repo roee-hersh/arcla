@@ -48,21 +48,35 @@ async function main() {
   const app = await electron.launch({
     executablePath: require('electron'),
     args: [root, '--no-sandbox'],
-    env: { ...process.env, ARCLA_USER_DATA: userData },
+    env: { ...process.env, ARCLA_USER_DATA: userData, ARCLA_NO_SUGGEST: '1' },
   });
   const errors = [];
+  // CI must never hang: say where the run is, and give up loudly if it stalls.
+  let current = 'launch';
+  const step = (name) => { current = name; console.log(`step ${name}`); };
+  const watchdog = setTimeout(() => {
+    console.error(`smoke test stalled for 2 minutes during: ${current}`);
+    try { app.process().kill('SIGKILL'); } catch { /* already gone */ }
+    process.exit(1);
+  }, 120000);
   try {
     const win = await app.firstWindow();
     win.on('pageerror', (e) => errors.push(String(e)));
     win.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await win.waitForSelector('#tabs .row');
     const shot = (name) => win.screenshot({ path: path.join(out, `${name}.png`) });
-    const menu = (name, arg) => app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0].webContents.send('cmd', p), { name, arg });
+    // Neither of these Playwright calls has a timeout of its own; give them one so a stuck
+    // main process or renderer fails the step instead of hanging the run.
+    const within = (label, promise) => Promise.race([promise, sleep(20000).then(() => { throw new Error(`${label} did not return within 20s`); })]);
+    const menu = (name, arg) => within(`menu command ${name} (main process)`,
+      app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0].webContents.send('cmd', p), { name, arg }));
+    const press = (key) => within(`key press ${key} (renderer)`, win.keyboard.press(key));
     const count = (sel) => win.locator(sel).count();
     const urlText = () => win.locator('#url-text').textContent();
     const waitTitle = (t) => win.waitForFunction((x) => document.querySelector('#tabs .row.active .title, #pinned .row.active .title')?.textContent === x, t);
 
     // 1. Restores the saved session and loads only the active tab.
+    step('1. Restores the saved session and loads only the active tab');
     await waitTitle('Reading List');
     assert.equal(await count('#favorites .tile'), 4);
     assert.equal(await count('#pinned .row'), 3);
@@ -74,41 +88,46 @@ async function main() {
     await shot('01-main');
 
     // 2. Clicking a pinned tab loads it lazily.
+    step('2. Clicking a pinned tab loads it lazily');
     await win.click('#pinned .row:nth-child(2)');
     await waitTitle('Roadmap');
     assert.equal(await count('webview'), 2);
 
     // 3. Command bar: new tab by URL.
+    step('3. Command bar: new tab by URL');
     await menu('new-tab');
     await win.waitForSelector('#cmd-backdrop:not([hidden])');
     await win.fill('#cmd-input', `${base}/Fresh`);
     await sleep(100);
     await shot('02-command-bar');
-    await win.keyboard.press('Enter');
+    await press('Enter');
     await waitTitle('Fresh');
     assert.equal(await count('#tabs .row'), 4);
     assert.equal(await win.locator('#tabs .row').first().locator('.title').textContent(), 'Fresh');
 
     // 4. Command bar: search text resolves to a search URL; typed title finds an open tab.
+    step('4. Command bar: search text resolves to a search URL; typed title finds an open tab');
     await menu('new-tab');
     await win.fill('#cmd-input', 'weath');
     await win.waitForSelector('.cmd-item:has-text("Switch to Tab")');
     assert.match(await win.locator('.cmd-item').first().textContent(), /Search Google/);
-    await win.keyboard.press('ArrowDown');
-    await win.keyboard.press('Enter');
+    await press('ArrowDown');
+    await press('Enter');
     await waitTitle('Weather');
     await win.waitForSelector('#tabs .row.active .fav img'); // page actually loaded
 
     // 5. Edit-URL mode navigates the current tab in place.
+    step('5. Edit-URL mode navigates the current tab in place');
     await menu('open-location');
     assert.equal(await win.inputValue('#cmd-input'), `${base}/Weather`);
     await win.fill('#cmd-input', `${base}/Forecast`);
-    await win.keyboard.press('Enter');
+    await press('Enter');
     await waitTitle('Forecast');
     assert.equal(await count('#tabs .row'), 4);
     await win.waitForFunction(() => !document.querySelector('#btn-back').disabled);
 
     // 6. Pin / unpin, close, reopen.
+    step('6. Pin / unpin, close, reopen');
     await menu('toggle-pin');
     await win.waitForFunction(() => document.querySelectorAll('#pinned .row').length === 4);
     await menu('toggle-pin');
@@ -120,11 +139,35 @@ async function main() {
 
     // 7. (Keyboard accelerators live in the native app menu; Playwright's synthetic keys bypass it.)
 
-    // 8. Drag a tab into the pinned section.
-    await win.locator('#tabs .row:has-text("Release Notes")').dragTo(win.locator('#pinned .row').first());
+    // 8. Drag a tab into the pinned section, with a sidebar redraw landing mid-press
+    step('8. Drag a tab into the pinned section, with a sidebar redraw landing mid-press');
+    //    (as when a page finishes loading); the redraw must not cancel the drag.
+    const center = (sel, text) => win.evaluate(([q, t]) => {
+      const el = [...document.querySelectorAll(q)].find((e) => !t || e.textContent.includes(t));
+      const b = el.getBoundingClientRect();
+      return [b.x + b.width / 2, b.y + b.height / 2];
+    }, [sel, text]);
+    const [sx, sy] = await center('#tabs .row', 'Release Notes');
+    const [px, py] = await center('#pinned .row');
+    await win.mouse.move(sx, sy);
+    await win.mouse.down();
+    await win.evaluate(() => { render(); return new Promise((r) => setTimeout(r, 50)); });
+    await win.mouse.move(px, py - 6, { steps: 6 });
+    await win.mouse.up();
     await win.waitForFunction(() => document.querySelectorAll('#pinned .row').length === 4);
 
+    //    The same for a plain click.
+    const [cx, cy] = await center('#tabs .row', 'Reading List');
+    await win.mouse.move(cx, cy);
+    await win.mouse.down();
+    await win.evaluate(() => { render(); return new Promise((r) => setTimeout(r, 50)); });
+    await win.mouse.up();
+    await waitTitle('Reading List');
+    await win.click('#tabs .row:has-text("Forecast")');
+    await waitTitle('Forecast');
+
     // 9. Spaces: switch, theme changes, per-space tabs.
+    step('9. Spaces: switch, theme changes, per-space tabs');
     await win.click('.space-dot:nth-child(2)');
     await waitTitle('Work Docs');
     assert.equal(await win.evaluate(() => document.documentElement.dataset.mode), 'dark');
@@ -135,12 +178,13 @@ async function main() {
     await win.waitForFunction(() => document.querySelector('#space-name').textContent === 'Personal');
 
     // 10. Space editor + collapsed sidebar.
+    step('10. Space editor + collapsed sidebar');
     await win.click('#space-head', { button: 'left', clickCount: 2 });
     await win.waitForSelector('#popover:not([hidden])');
     await win.click('[data-color="peach"]');
     await sleep(300);
     await shot('04-space-editor');
-    await win.keyboard.press('Escape');
+    await press('Escape');
     await menu('toggle-sidebar');
     await sleep(400);
     await shot('05-sidebar-hidden');
@@ -151,18 +195,21 @@ async function main() {
     await menu('toggle-sidebar');
 
     // 11. Failed loads show the error page.
+    step('11. Failed loads show the error page');
     await menu('open-location');
     await win.fill('#cmd-input', 'http://localhost:1/');
-    await win.keyboard.press('Enter');
+    await press('Enter');
     await win.waitForSelector('#error:not([hidden])');
     await shot('07-error');
 
     // 12. Retry targets the page that failed, and the pill names it.
+    step('12. Retry targets the page that failed, and the pill names it');
     assert.equal(await urlText(), 'localhost:1');
     assert.equal(await win.evaluate(() => rt[activeTab().id].error.url), 'http://localhost:1/');
     assert.match(await win.evaluate(() => activeTab().url), /\/Forecast$/); // still the committed page
 
     // 13. Web content can't open local files or OS handlers, read ungranted permissions,
+    step('13. Web content can\'t open local files or OS handlers, read ungranted permissions,');
     //     or make the browser UI fetch a file: favicon.
     await win.click('#tabs .row:has-text("Reading List")');
     await waitTitle('Reading List');
@@ -181,18 +228,21 @@ async function main() {
     assert.equal(await win.evaluate(() => activeTab().favicon), null);
 
     // 14. Popups from a hidden tab open in the background.
+    step('14. Popups from a hidden tab open in the background');
     await win.evaluate(() => views.get(activeSpace().tabs.find((id) => state.tabs[id].title === 'Reading List')).executeJavaScript("window.open('/Sneaky')", true));
     await win.waitForSelector('#tabs .row:has-text("Sneaky")');
     assert.equal(await win.locator('#tabs .row.active .title').textContent(), 'BadIcon');
 
     // 15. A new tab to a dead host shows the error instead of vanishing.
+    step('15. A new tab to a dead host shows the error instead of vanishing');
     await menu('new-tab');
     await win.fill('#cmd-input', 'http://localhost:1/dead');
-    await win.keyboard.press('Enter');
+    await press('Enter');
     await win.waitForSelector('#error:not([hidden])');
     assert.equal(await count('#tabs .row'), before + 3);
 
     // 16. State is persisted.
+    step('16. State is persisted');
     await sleep(700);
     const saved = JSON.parse(fs.readFileSync(path.join(userData, 'state.json'), 'utf8'));
     assert.equal(saved.spaces[0].theme.color, 'peach');
@@ -201,8 +251,28 @@ async function main() {
 
     assert.deepEqual(errors, []);
     console.log('smoke test passed; screenshots in test/out');
+  } catch (err) {
+    // Say what the app looked like when it went wrong.
+    const probe = (label, p) => Promise.race([p, sleep(5000).then(() => 'no answer in 5s')]).then((v) => console.error(`${label}:`, v), (e) => console.error(`${label}: ${e.message}`));
+    const win = app.windows()[0];
+    await probe('main process', app.evaluate(({ BrowserWindow, webContents }) => ({
+      windows: BrowserWindow.getAllWindows().length,
+      contents: webContents.getAllWebContents().map((w) => `${w.getType()} ${w.getURL().slice(0, 60)}`),
+    })));
+    if (win) {
+      await probe('renderer', win.evaluate(() => ({
+        active: activeTab() && { url: activeTab().url, title: activeTab().title, rt: rt[activeTab().id] },
+        commandBar: !document.querySelector('#cmd-backdrop').hidden,
+        input: document.querySelector('#cmd-input').value,
+        tabs: [...document.querySelectorAll('#tabs .row .title')].map((e) => e.textContent),
+      })).then(JSON.stringify));
+      await probe('screenshot', win.screenshot({ path: path.join(out, 'failure.png'), timeout: 5000 }).then(() => 'saved test/out/failure.png'));
+    }
+    throw err;
   } finally {
-    await app.close().catch(() => {});
+    step('shutdown');
+    await Promise.race([app.close().catch(() => {}), sleep(10000).then(() => { try { app.process().kill('SIGKILL'); } catch { /* already gone */ } })]);
+    clearTimeout(watchdog);
     server.close();
     fs.rmSync(userData, { recursive: true, force: true });
   }

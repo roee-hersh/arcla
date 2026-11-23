@@ -308,6 +308,7 @@ ipcMain.handle('menu:popup', (_e, template) => new Promise((resolve) => {
 
 // Search suggestions are fetched here so the UI needs no network access of its own.
 ipcMain.handle('suggest', async (_e, query) => {
+  if (process.env.ARCLA_NO_SUGGEST) return []; // tests must not depend on the network
   try {
     const res = await net.fetch(
       `https://suggestqueries.google.com/complete/search?client=firefox&q=${encodeURIComponent(query)}`,
