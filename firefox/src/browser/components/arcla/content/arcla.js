@@ -291,6 +291,14 @@ var Arcla = {
       this.adoptTab(e.target, true);
       this.scheduleApply();
     });
+    // The saved session is applied after the window opens; pick up each tab's saved space
+    // and pinned state once it is in place.
+    window.addEventListener("SSWindowRestored", () => {
+      for (const tab of gBrowser.tabs) {
+        this.adoptTab(tab, true);
+      }
+      this.applySpace();
+    });
     container.addEventListener("TabSelect", e => this.onTabSelect(e.target));
     container.addEventListener("TabMove", e => this.onTabMove(e.target));
     container.addEventListener("TabPinned", () => this.scheduleApply());
