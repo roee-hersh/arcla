@@ -51,6 +51,14 @@ async function main() {
     env: { ...process.env, ARCLA_USER_DATA: userData },
   });
   const errors = [];
+  // CI must never hang: say where the run is, and give up loudly if it stalls.
+  let current = 'launch';
+  const step = (name) => { current = name; console.log(`step ${name}`); };
+  const watchdog = setTimeout(() => {
+    console.error(`smoke test stalled for 4 minutes during: ${current}`);
+    try { app.process().kill('SIGKILL'); } catch { /* already gone */ }
+    process.exit(1);
+  }, 240000);
   try {
     const win = await app.firstWindow();
     win.on('pageerror', (e) => errors.push(String(e)));
@@ -63,6 +71,7 @@ async function main() {
     const waitTitle = (t) => win.waitForFunction((x) => document.querySelector('#tabs .row.active .title, #pinned .row.active .title')?.textContent === x, t);
 
     // 1. Restores the saved session and loads only the active tab.
+    step('1. Restores the saved session and loads only the active tab');
     await waitTitle('Reading List');
     assert.equal(await count('#favorites .tile'), 4);
     assert.equal(await count('#pinned .row'), 3);
@@ -74,11 +83,13 @@ async function main() {
     await shot('01-main');
 
     // 2. Clicking a pinned tab loads it lazily.
+    step('2. Clicking a pinned tab loads it lazily');
     await win.click('#pinned .row:nth-child(2)');
     await waitTitle('Roadmap');
     assert.equal(await count('webview'), 2);
 
     // 3. Command bar: new tab by URL.
+    step('3. Command bar: new tab by URL');
     await menu('new-tab');
     await win.waitForSelector('#cmd-backdrop:not([hidden])');
     await win.fill('#cmd-input', `${base}/Fresh`);
@@ -90,6 +101,7 @@ async function main() {
     assert.equal(await win.locator('#tabs .row').first().locator('.title').textContent(), 'Fresh');
 
     // 4. Command bar: search text resolves to a search URL; typed title finds an open tab.
+    step('4. Command bar: search text resolves to a search URL; typed title finds an open tab');
     await menu('new-tab');
     await win.fill('#cmd-input', 'weath');
     await win.waitForSelector('.cmd-item:has-text("Switch to Tab")');
@@ -100,6 +112,7 @@ async function main() {
     await win.waitForSelector('#tabs .row.active .fav img'); // page actually loaded
 
     // 5. Edit-URL mode navigates the current tab in place.
+    step('5. Edit-URL mode navigates the current tab in place');
     await menu('open-location');
     assert.equal(await win.inputValue('#cmd-input'), `${base}/Weather`);
     await win.fill('#cmd-input', `${base}/Forecast`);
@@ -109,6 +122,7 @@ async function main() {
     await win.waitForFunction(() => !document.querySelector('#btn-back').disabled);
 
     // 6. Pin / unpin, close, reopen.
+    step('6. Pin / unpin, close, reopen');
     await menu('toggle-pin');
     await win.waitForFunction(() => document.querySelectorAll('#pinned .row').length === 4);
     await menu('toggle-pin');
@@ -121,6 +135,7 @@ async function main() {
     // 7. (Keyboard accelerators live in the native app menu; Playwright's synthetic keys bypass it.)
 
     // 8. Drag a tab into the pinned section, with a sidebar redraw landing mid-press
+    step('8. Drag a tab into the pinned section, with a sidebar redraw landing mid-press');
     //    (as when a page finishes loading); the redraw must not cancel the drag.
     const center = (sel, text) => win.evaluate(([q, t]) => {
       const el = [...document.querySelectorAll(q)].find((e) => !t || e.textContent.includes(t));
@@ -147,6 +162,7 @@ async function main() {
     await waitTitle('Forecast');
 
     // 9. Spaces: switch, theme changes, per-space tabs.
+    step('9. Spaces: switch, theme changes, per-space tabs');
     await win.click('.space-dot:nth-child(2)');
     await waitTitle('Work Docs');
     assert.equal(await win.evaluate(() => document.documentElement.dataset.mode), 'dark');
@@ -157,6 +173,7 @@ async function main() {
     await win.waitForFunction(() => document.querySelector('#space-name').textContent === 'Personal');
 
     // 10. Space editor + collapsed sidebar.
+    step('10. Space editor + collapsed sidebar');
     await win.click('#space-head', { button: 'left', clickCount: 2 });
     await win.waitForSelector('#popover:not([hidden])');
     await win.click('[data-color="peach"]');
@@ -173,6 +190,7 @@ async function main() {
     await menu('toggle-sidebar');
 
     // 11. Failed loads show the error page.
+    step('11. Failed loads show the error page');
     await menu('open-location');
     await win.fill('#cmd-input', 'http://localhost:1/');
     await win.keyboard.press('Enter');
@@ -180,11 +198,13 @@ async function main() {
     await shot('07-error');
 
     // 12. Retry targets the page that failed, and the pill names it.
+    step('12. Retry targets the page that failed, and the pill names it');
     assert.equal(await urlText(), 'localhost:1');
     assert.equal(await win.evaluate(() => rt[activeTab().id].error.url), 'http://localhost:1/');
     assert.match(await win.evaluate(() => activeTab().url), /\/Forecast$/); // still the committed page
 
     // 13. Web content can't open local files or OS handlers, read ungranted permissions,
+    step('13. Web content can\'t open local files or OS handlers, read ungranted permissions,');
     //     or make the browser UI fetch a file: favicon.
     await win.click('#tabs .row:has-text("Reading List")');
     await waitTitle('Reading List');
@@ -203,11 +223,13 @@ async function main() {
     assert.equal(await win.evaluate(() => activeTab().favicon), null);
 
     // 14. Popups from a hidden tab open in the background.
+    step('14. Popups from a hidden tab open in the background');
     await win.evaluate(() => views.get(activeSpace().tabs.find((id) => state.tabs[id].title === 'Reading List')).executeJavaScript("window.open('/Sneaky')", true));
     await win.waitForSelector('#tabs .row:has-text("Sneaky")');
     assert.equal(await win.locator('#tabs .row.active .title').textContent(), 'BadIcon');
 
     // 15. A new tab to a dead host shows the error instead of vanishing.
+    step('15. A new tab to a dead host shows the error instead of vanishing');
     await menu('new-tab');
     await win.fill('#cmd-input', 'http://localhost:1/dead');
     await win.keyboard.press('Enter');
@@ -215,6 +237,7 @@ async function main() {
     assert.equal(await count('#tabs .row'), before + 3);
 
     // 16. State is persisted.
+    step('16. State is persisted');
     await sleep(700);
     const saved = JSON.parse(fs.readFileSync(path.join(userData, 'state.json'), 'utf8'));
     assert.equal(saved.spaces[0].theme.color, 'peach');
@@ -224,7 +247,9 @@ async function main() {
     assert.deepEqual(errors, []);
     console.log('smoke test passed; screenshots in test/out');
   } finally {
-    await app.close().catch(() => {});
+    step('shutdown');
+    await Promise.race([app.close().catch(() => {}), sleep(10000).then(() => { try { app.process().kill('SIGKILL'); } catch { /* already gone */ } })]);
+    clearTimeout(watchdog);
     server.close();
     fs.rmSync(userData, { recursive: true, force: true });
   }
