@@ -48,24 +48,29 @@ async function main() {
   const app = await electron.launch({
     executablePath: require('electron'),
     args: [root, '--no-sandbox'],
-    env: { ...process.env, ARCLA_USER_DATA: userData },
+    env: { ...process.env, ARCLA_USER_DATA: userData, ARCLA_NO_SUGGEST: '1' },
   });
   const errors = [];
   // CI must never hang: say where the run is, and give up loudly if it stalls.
   let current = 'launch';
   const step = (name) => { current = name; console.log(`step ${name}`); };
   const watchdog = setTimeout(() => {
-    console.error(`smoke test stalled for 4 minutes during: ${current}`);
+    console.error(`smoke test stalled for 2 minutes during: ${current}`);
     try { app.process().kill('SIGKILL'); } catch { /* already gone */ }
     process.exit(1);
-  }, 240000);
+  }, 120000);
   try {
     const win = await app.firstWindow();
     win.on('pageerror', (e) => errors.push(String(e)));
     win.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await win.waitForSelector('#tabs .row');
     const shot = (name) => win.screenshot({ path: path.join(out, `${name}.png`) });
-    const menu = (name, arg) => app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0].webContents.send('cmd', p), { name, arg });
+    // Neither of these Playwright calls has a timeout of its own; give them one so a stuck
+    // main process or renderer fails the step instead of hanging the run.
+    const within = (label, promise) => Promise.race([promise, sleep(20000).then(() => { throw new Error(`${label} did not return within 20s`); })]);
+    const menu = (name, arg) => within(`menu command ${name} (main process)`,
+      app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0].webContents.send('cmd', p), { name, arg }));
+    const press = (key) => within(`key press ${key} (renderer)`, win.keyboard.press(key));
     const count = (sel) => win.locator(sel).count();
     const urlText = () => win.locator('#url-text').textContent();
     const waitTitle = (t) => win.waitForFunction((x) => document.querySelector('#tabs .row.active .title, #pinned .row.active .title')?.textContent === x, t);
@@ -95,7 +100,7 @@ async function main() {
     await win.fill('#cmd-input', `${base}/Fresh`);
     await sleep(100);
     await shot('02-command-bar');
-    await win.keyboard.press('Enter');
+    await press('Enter');
     await waitTitle('Fresh');
     assert.equal(await count('#tabs .row'), 4);
     assert.equal(await win.locator('#tabs .row').first().locator('.title').textContent(), 'Fresh');
@@ -106,8 +111,8 @@ async function main() {
     await win.fill('#cmd-input', 'weath');
     await win.waitForSelector('.cmd-item:has-text("Switch to Tab")');
     assert.match(await win.locator('.cmd-item').first().textContent(), /Search Google/);
-    await win.keyboard.press('ArrowDown');
-    await win.keyboard.press('Enter');
+    await press('ArrowDown');
+    await press('Enter');
     await waitTitle('Weather');
     await win.waitForSelector('#tabs .row.active .fav img'); // page actually loaded
 
@@ -116,7 +121,7 @@ async function main() {
     await menu('open-location');
     assert.equal(await win.inputValue('#cmd-input'), `${base}/Weather`);
     await win.fill('#cmd-input', `${base}/Forecast`);
-    await win.keyboard.press('Enter');
+    await press('Enter');
     await waitTitle('Forecast');
     assert.equal(await count('#tabs .row'), 4);
     await win.waitForFunction(() => !document.querySelector('#btn-back').disabled);
@@ -179,7 +184,7 @@ async function main() {
     await win.click('[data-color="peach"]');
     await sleep(300);
     await shot('04-space-editor');
-    await win.keyboard.press('Escape');
+    await press('Escape');
     await menu('toggle-sidebar');
     await sleep(400);
     await shot('05-sidebar-hidden');
@@ -193,7 +198,7 @@ async function main() {
     step('11. Failed loads show the error page');
     await menu('open-location');
     await win.fill('#cmd-input', 'http://localhost:1/');
-    await win.keyboard.press('Enter');
+    await press('Enter');
     await win.waitForSelector('#error:not([hidden])');
     await shot('07-error');
 
@@ -232,7 +237,7 @@ async function main() {
     step('15. A new tab to a dead host shows the error instead of vanishing');
     await menu('new-tab');
     await win.fill('#cmd-input', 'http://localhost:1/dead');
-    await win.keyboard.press('Enter');
+    await press('Enter');
     await win.waitForSelector('#error:not([hidden])');
     assert.equal(await count('#tabs .row'), before + 3);
 
@@ -246,6 +251,24 @@ async function main() {
 
     assert.deepEqual(errors, []);
     console.log('smoke test passed; screenshots in test/out');
+  } catch (err) {
+    // Say what the app looked like when it went wrong.
+    const probe = (label, p) => Promise.race([p, sleep(5000).then(() => 'no answer in 5s')]).then((v) => console.error(`${label}:`, v), (e) => console.error(`${label}: ${e.message}`));
+    const win = app.windows()[0];
+    await probe('main process', app.evaluate(({ BrowserWindow, webContents }) => ({
+      windows: BrowserWindow.getAllWindows().length,
+      contents: webContents.getAllWebContents().map((w) => `${w.getType()} ${w.getURL().slice(0, 60)}`),
+    })));
+    if (win) {
+      await probe('renderer', win.evaluate(() => ({
+        active: activeTab() && { url: activeTab().url, title: activeTab().title, rt: rt[activeTab().id] },
+        commandBar: !document.querySelector('#cmd-backdrop').hidden,
+        input: document.querySelector('#cmd-input').value,
+        tabs: [...document.querySelectorAll('#tabs .row .title')].map((e) => e.textContent),
+      })).then(JSON.stringify));
+      await probe('screenshot', win.screenshot({ path: path.join(out, 'failure.png'), timeout: 5000 }).then(() => 'saved test/out/failure.png'));
+    }
+    throw err;
   } finally {
     step('shutdown');
     await Promise.race([app.close().catch(() => {}), sleep(10000).then(() => { try { app.process().kill('SIGKILL'); } catch { /* already gone */ } })]);
