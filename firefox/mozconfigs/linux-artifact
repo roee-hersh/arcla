@@ -1,0 +1,6 @@
+# Artifact mode: download Mozilla's prebuilt engine and build only the interface layer.
+# Needs a source checkout whose revision Mozilla's CI has built; a release source tarball
+# has no revision information, so this does not work from the pinned tarball as is.
+. "$(dirname "$MOZCONFIG")/common"
+ac_add_options --enable-artifact-builds
+mk_add_options MOZ_OBJDIR="${ARCLA_WORK}/obj-linux-artifact"

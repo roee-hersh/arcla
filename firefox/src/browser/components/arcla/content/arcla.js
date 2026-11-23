@@ -32,7 +32,8 @@ var Arcla = {
   lastTab: new Map(), // space id -> the tab last selected there
 
   init() {
-    if (this._ready) {
+    // Popups opened by pages have no sidebar; they keep Firefox's own layout.
+    if (this._ready || !window.toolbar.visible) {
       return;
     }
     this._ready = true;
@@ -112,6 +113,20 @@ var Arcla = {
     this._layoutObserver.observe(sidebar);
     this._layoutObserver.observe(toolbox);
     update();
+
+    // Firefox's sidebar button collapses the sidebar to a strip of icons; Arcla hides it.
+    const main = document.querySelector("sidebar-main");
+    const track = () => {
+      const hidden = sidebar.hidden || !main.hasAttribute("expanded");
+      root.setAttribute("arcla-sidebar", hidden ? "hidden" : "shown");
+    };
+    new MutationObserver(track).observe(sidebar, { attributes: true, attributeFilter: ["hidden"] });
+    new MutationObserver(track).observe(main, { attributes: true, attributeFilter: ["expanded"] });
+    customElements.whenDefined("sidebar-main").then(() => main.updateComplete).then(track);
+  },
+
+  toggleSidebar() {
+    SidebarController.handleToolbarButtonClick();
   },
 
   setUpToolbar() {
@@ -623,6 +638,8 @@ var Arcla = {
           this.stepSpace(-1);
         } else if (!e.altKey && e.key.toLowerCase() == "d") {
           this.togglePinned();
+        } else if (!e.altKey && e.key.toLowerCase() == "s") {
+          this.toggleSidebar();
         } else {
           handled = false;
         }

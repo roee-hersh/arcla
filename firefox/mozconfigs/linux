@@ -1,5 +1,5 @@
 # Full compile for Linux x86_64.
-. "$(dirname "$(readlink -f "${BASH_SOURCE[0]:-$MOZCONFIG}")")/common"
+. "$(dirname "$MOZCONFIG")/common"
 ac_add_options --enable-optimize
 ac_add_options --with-ccache=sccache
 mk_add_options MOZ_OBJDIR="${ARCLA_WORK}/obj-linux"

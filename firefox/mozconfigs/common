@@ -1,4 +1,5 @@
 # Shared by every Arcla build. Included from the per-platform files.
+# Use through scripts/build.sh, which sets MOZCONFIG and ARCLA_WORK.
 ac_add_options --enable-application=browser
 ac_add_options --with-branding=browser/branding/arcla
 ac_add_options --with-app-name=arcla

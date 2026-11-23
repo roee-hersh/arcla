@@ -25,7 +25,7 @@ from dev import ARCLA_PREFS, inject  # noqa: E402
 
 
 class Pages(http.server.BaseHTTPRequestHandler):
-    """/Some%20Title -> a page with that title."""
+    """/Some%20Title -> a page with that title. /Opener also opens /Popup in a popup window."""
 
     def do_GET(self):
         title = urllib.parse.unquote(self.path.strip("/")) or "Home"
@@ -37,7 +37,10 @@ class Pages(http.server.BaseHTTPRequestHandler):
             f"<!doctype html><meta charset=utf-8><title>{title}</title>"
             f"<body style='font:16px system-ui;margin:60px'><h1>{title}</h1>"
             f"<p>Sample page for the {title} tab.</p>"
-        ).encode()
+        )
+        if title == "Opener":
+            body += "<script>window.open('/Popup', '', 'popup,width=480,height=360')</script>"
+        body = body.encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body)))
@@ -89,6 +92,7 @@ def main():
     base = f"http://localhost:{server.server_port}"
     profile = tempfile.mkdtemp(prefix="arcla-smoke-")
     prefs = dict(ARCLA_PREFS) if args.inject else {}
+    prefs["dom.disable_open_during_load"] = False  # step 10 opens a popup without a click
     state = {"n": 0}
 
     def start():
@@ -227,10 +231,52 @@ def main():
         assert s["tabs"] == [] and s["pinned"] == ["Design System", "Roadmap", "Pull Requests"], s
         assert "Tickets" in s["hidden"], s
         open_page(m, "Reading List")
+
+        step("9. Hiding the sidebar gives the page the window; the command bar still opens")
+        m.js("Arcla.toggleSidebar()")
+        m.wait("return document.documentElement.getAttribute('arcla-sidebar') == 'hidden'", what="sidebar hidden")
+        page = m.js(RECT, "#tabbrowser-tabbox")
+        assert abs(page["x"] - 8) < 1 and abs(win["w"] - page["right"] - 8) < 1, page
+        assert m.js(RECT, "#sidebar-container")["w"] == 0
+        m.js("document.getElementById('Browser:OpenLocation').doCommand()")
+        m.wait("return gURLBar.focused", what="command bar with the sidebar hidden")
+        bar = m.js(RECT, "#urlbar")
+        assert bar["w"] > 300 and bar["x"] >= 0, bar
+        shot(m, "sidebar-hidden")
+        m.js("gURLBar.handleRevert(); gBrowser.selectedBrowser.focus(); Arcla.toggleSidebar()")
+        m.wait("return document.documentElement.getAttribute('arcla-sidebar') == 'shown'", what="sidebar shown")
+        assert m.js(RECT, "#sidebar-container")["w"] > 180
+
+        step("10. A popup window opened by a page keeps Firefox's plain layout")
+        open_page(m, "Opener")
+        m.wait("return [...Services.wm.getEnumerator('navigator:browser')].length == 2", what="popup window")
+        popup = m.js_async("""
+          const done = arguments[arguments.length - 1];
+          const w = [...Services.wm.getEnumerator('navigator:browser')].find(x => x != window);
+          const check = () => {
+            if (!w.gBrowserInit?.delayedStartupFinished) { return setTimeout(check, 100); }
+            const d = w.document;
+            const box = d.getElementById("navigator-toolbox");
+            done({
+              popup: d.documentElement.hasAttribute("popup-window"),
+              arcla: !!w.Arcla?._ready,
+              toolboxPosition: w.getComputedStyle(box).position,
+              toolboxWidth: box.getBoundingClientRect().width,
+              windowWidth: w.innerWidth,
+              bodyBackground: w.getComputedStyle(d.body).backgroundImage,
+            });
+            w.close();
+          };
+          check();
+        """)
+        assert popup["popup"] and not popup["arcla"], popup
+        assert popup["toolboxPosition"] != "absolute" and abs(popup["toolboxWidth"] - popup["windowWidth"]) < 2, popup
+        assert "gradient" not in popup["bodyBackground"], popup
+        m.wait("return [...Services.wm.getEnumerator('navigator:browser')].length == 1", what="popup closed")
     finally:
         close(proc, m)
 
-    step("9. Restart: spaces, favorites and pinned rows come back")
+    step("11. Restart: spaces, favorites and pinned rows come back")
     proc, m = start()
     try:
         m.wait("return gBrowser.tabs.length >= 9 && Arcla.spaces.length == 2", what="session restore")
