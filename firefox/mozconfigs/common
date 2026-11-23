@@ -10,7 +10,3 @@ ac_add_options --disable-tests
 ac_add_options --disable-crashreporter
 ac_add_options --disable-updater
 ac_add_options --disable-default-browser-agent
-
-# Web sites decide what to serve from the "Firefox/NNN" token in the user agent; without
-# this the rebrand would send "Arcla/NNN" and addons.mozilla.org refuses to install.
-ac_add_options MOZ_APP_UA_NAME=Firefox
