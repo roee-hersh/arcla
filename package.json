@@ -9,6 +9,7 @@
     "start": "electron .",
     "dev": "electron . --dev",
     "test": "node test/smoke.js",
+    "test:headless": "xvfb-run -a -s \"-screen 0 1440x900x24\" npm test",
     "dist": "electron-builder"
   },
   "build": {

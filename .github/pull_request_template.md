@@ -8,5 +8,5 @@
 
 ## Testing
 
-- [ ] `npm test` passes (`xvfb-run -a npm test` on headless Linux)
+- [ ] `npm test` passes (`npm run test:headless` on headless Linux)
 - [ ] `test/smoke.js` covers the behaviour this changes
