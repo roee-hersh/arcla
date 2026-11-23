@@ -5,8 +5,11 @@
 [ -d "$SRC" ] || { echo "No source at $SRC; run fetch.sh first" >&2; exit 1; }
 
 cp -a "$LAYER/src/." "$SRC/"
+# Branding: start from Firefox's trademark-free "unofficial" set (installer bitmaps and
+# other images Arcla does not draw yet), then put Arcla's names, icons and prefs on top.
 rm -rf "$SRC/browser/branding/arcla"
-cp -a "$LAYER/branding/arcla" "$SRC/browser/branding/arcla"
+cp -a "$SRC/browser/branding/unofficial" "$SRC/browser/branding/arcla"
+cp -a "$LAYER/branding/arcla/." "$SRC/browser/branding/arcla/"
 
 shopt -s nullglob
 for p in "$LAYER"/patches/*.patch; do

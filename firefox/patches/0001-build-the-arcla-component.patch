@@ -1,0 +1,10 @@
+--- a/browser/components/moz.build
++++ b/browser/components/moz.build
+@@ -26,6 +26,7 @@
+     "aboutlogins",
+     "aboutwelcome",
+     "aiwindow",
++    "arcla",
+     "asrouter",
+     "attribution",
+     "backup",

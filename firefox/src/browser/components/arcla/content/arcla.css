@@ -221,8 +221,17 @@
     font-size: 18px;
   }
 }
-#urlbar[focused] > .urlbar-background {
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 24px 70px rgba(0, 0, 0, 0.35) !important;
+/* Firefox paints the open bar's surface in two halves (input and results) and clips each
+ * shadow at a margin; widen the margin to fit a larger shadow. */
+:root {
+  --urlbar-joint-background-shadow-margin: 110px;
+  --urlbar-joint-background-overlap: 80px;
+}
+#urlbar[focused] {
+  --urlbar-background-box-shadow-open: 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 20px 60px rgba(0, 0, 0, 0.32);
+}
+#urlbar[focused]:not([popover-open]) > .urlbar-background {
+  box-shadow: var(--urlbar-background-box-shadow-open) !important;
 }
 .urlbarView-row[selected] > .urlbarView-row-inner,
 .urlbarView-row > .urlbarView-row-inner[selected] {
@@ -256,6 +265,9 @@
 
 .tabbrowser-tab {
   font-size: 13px;
+  color: var(--arcla-fg) !important;
+}
+.tabbrowser-tab .tab-content {
   color: var(--arcla-fg) !important;
 }
 /* The blank tab that keeps an empty space open is not listed. */
@@ -606,4 +618,7 @@
   :root[customtitlebar]:not([inFullscreen]) #nav-bar {
     padding-inline-start: 70px !important;
   }
+}
+#sidebar-button {
+  order: 0;
 }
