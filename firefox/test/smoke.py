@@ -273,6 +273,8 @@ def main():
         assert popup["toolboxPosition"] != "absolute" and abs(popup["toolboxWidth"] - popup["windowWidth"]) < 2, popup
         assert "gradient" not in popup["bodyBackground"], popup
         m.wait("return [...Services.wm.getEnumerator('navigator:browser')].length == 1", what="popup closed")
+        # Or the restored session would open the popup again.
+        m.js("gBrowser.removeTab(gBrowser.tabs.find(t => t.label == 'Opener'), { animate: false })")
     finally:
         close(proc, m)
 
