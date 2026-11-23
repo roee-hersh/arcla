@@ -12,7 +12,7 @@ Status, measurements and what is not done: [`docs/firefox-status.md`](../docs/fi
 | `upstream.conf` | The Firefox release Arcla is built on (version, checksum, URL). |
 | `mozconfigs/` | Build configurations: `linux`, `windows-cross`, `macos-cross`, `linux-artifact`, plus `vanilla` (unmodified Firefox) and `common` (shared options). |
 | `branding/arcla/` | Arcla's names, icons and default preferences. `branding/make-icons.py` draws the icons. |
-| `patches/` | Changes to Firefox's own files. Three, ten lines in total: register the component, load it in the browser window, set the vendor name and keep `Firefox/NNN` in the user agent. |
+| `patches/` | Changes to Firefox's own files. Three, twelve lines in total: register the component, load it in the browser window, set the vendor name and keep `Firefox/NNN` in the user agent. |
 | `src/` | New files, copied over the Firefox tree as is. The interface is `src/browser/components/arcla/content/arcla.css` and `arcla.js`. |
 | `scripts/` | `fetch.sh`, `apply.sh`, `build.sh`, `package.sh`, `run.sh`. |
 | `test/` | `smoke.py` (interface), `web.py` (Google sign-in page, add-on install), `dev.py` (screenshot helper), `marionette.py` (driver). |
@@ -40,9 +40,9 @@ firefox/scripts/package.sh linux         # arcla-<version>.tar.xz in obj-linux/d
 
 After changing only the interface files: `apply.sh`, then `build.sh linux faster` (measured: 4.7 s).
 
-Other targets, from Linux: `build.sh windows-cross`, `build.sh macos-cross`. Only their configure step is
-proven so far; see the status file. Each needs its Rust target
-(`rustup target add x86_64-pc-windows-msvc` / `aarch64-apple-darwin`) and, for Windows, `msitools`.
+Other targets, from Linux: `build.sh windows-cross` (compiles and packages a zip and an installer; not yet run on
+Windows) and `build.sh macos-cross` (see the status file). Each needs its Rust target
+(`rustup target add x86_64-pc-windows-msvc` / `aarch64-apple-darwin`) and, for Windows, `msitools` and `libc6:i386`.
 
 ## Test
 

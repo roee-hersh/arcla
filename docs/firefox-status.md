@@ -9,8 +9,8 @@ Electron prototype in `src/` is untouched. How the layer is organised and how to
 | | Evidence |
 |---|---|
 | Unmodified Firefox 160.0.1 compiles from source and runs | `docs/firefox/01-unmodified-firefox.png` |
-| Arcla builds as a layer: 3 patches (10 lines), branding, one component, no Firefox source in the repo | `firefox/scripts/apply.sh` + `build.sh linux` |
-| Sidebar-first window, URL pill, command bar, favorites, pinned rows, spaces with themes, restart persistence | `firefox/test/smoke.py`: 11 stages pass; `02`–`05` screenshots |
+| Arcla builds as a layer: 3 patches (12 lines), branding, one component, no Firefox source in the repo | `firefox/scripts/apply.sh` + `build.sh linux` |
+| Sidebar-first window, URL pill, command bar, favorites, pinned rows, spaces with themes, two windows sharing spaces, restart persistence | `firefox/test/smoke.py`: all 14 stages pass; `02`–`05` screenshots |
 | Rebrand: app name, vendor, window title, icon, binary `arcla`, package name | `07-arcla-about-support.png` |
 | Google sign-in page shows the normal form | `firefox/test/web.py`; `06-arcla-google-sign-in.png` |
 | uBlock Origin installs from addons.mozilla.org through the site's own button and Firefox's prompt | `firefox/test/web.py`; `08`, `09` screenshots |
@@ -28,9 +28,16 @@ Electron prototype in `src/` is untouched. How the layer is organised and how to
 | Rebuild after changing only interface files (`build.sh linux faster`) | 4.7 s |
 | Package | 3 min 23 s |
 | Configure a Windows cross-build from Linux (fetches a 2 GB Windows SDK from Microsoft) | 3 min 44 s |
+| Full compile, Arcla for Windows x86_64, cross-compiled from Linux | 77 min 51 s |
+| Package for Windows (zip + installer) | 2 min 57 s |
 | Configure a macOS cross-build from Linux (fetches the macOS SDK) | 39 s |
 
 Artifact mode was not tried: the full compile works on this machine.
+
+## Reviews
+
+- Code review (`/code-review high main`): ten findings, all fixed, each behaviour change covered by a smoke-test stage.
+- Security review (`/security-review`): no vulnerabilities reported.
 
 ## Found along the way
 
@@ -45,7 +52,6 @@ Artifact mode was not tried: the full compile works on this machine.
 - **Window controls** (close / minimise / maximise). The test display has no window manager, so Firefox
   draws none there. A rule places them at the start of the toolbar strip; it has never been seen working.
 - **macOS and Windows, on real machines.** Nothing has been run there. The macOS traffic-light spacing is a guess.
-- **Windows and macOS cross-compiles**: see below.
 - **Drag and drop** between favorites / pinned / tabs is Firefox's own plus a rule that pins a row dragged above
   the divider; only the keyboard path (`Ctrl+D`) is tested.
 - **Remaining Firefox wording and images.** The brand strings are Arcla, but some of Firefox's interface text
@@ -53,9 +59,14 @@ Artifact mode was not tried: the full compile works on this machine.
   Store tiles and macOS disk-image background still come from Firefox's trademark-free "unofficial" set
   (a globe, not the Firefox logo).
 - **Google API keys.** Like any unofficial Firefox build, Arcla has no keys for Google Safe Browsing or Google
-  location; about:support lists them as missing. Whether DRM video (Widevine) plays was not checked.
-- **Updates.** The updater is disabled in the build; there is no update server.
+  location; about:support lists them as missing. Without the Safe Browsing key, phishing and malware list updates
+  do not work. Whether DRM video (Widevine) plays was not checked.
+- **Updates.** The updater is disabled in the build; there is no update server. A distributed build would stay on
+  160.0.1, without security fixes, until that exists.
 - **Signing.** Nothing is code-signed or notarised.
+- **Address-bar identity cues.** The unfocused URL pill hides the "Not Secure" text label (the icon and address stay),
+  and with the sidebar hidden no address is visible at all. A design decision to make, not yet made.
+- **Tab groups** are switched off: a group is not tied to a space yet.
 - Customize-toolbar mode, private windows, fullscreen and right-to-left layouts were not looked at.
 - Differences from the prototype: `Ctrl+T` opens a blank tab under the command bar (the prototype opens no tab
   until you pick something); the pill shows the address, not only the host; pinned rows close like normal tabs;
@@ -63,13 +74,27 @@ Artifact mode was not tried: the full compile works on this machine.
 
 ## Windows and macOS from Linux
 
-Both configure from this Linux machine with Firefox's own bootstrap fetching the SDKs
-(`firefox/mozconfigs/windows-cross`, `macos-cross`).
+Both use Firefox's own cross-compile path (clang, with the SDKs fetched by the build's bootstrap):
+`firefox/mozconfigs/windows-cross` and `macos-cross`.
 
-- Windows compile: in progress at the time of writing.
-- macOS compile: not started.
-- Even when they compile, the results are unsigned. Windows will warn (SmartScreen); macOS will refuse to open an
-  unsigned, un-notarised app without the user overriding it. Signing needs certificates this machine does not have.
+**Windows x86_64: compiles and packages.**
+
+- `build.sh windows-cross` finished in 77 min 51 s and `package.sh windows-cross` produced
+  `arcla-160.0.1.en-US.win64.zip` (130 MB) and `arcla-160.0.1.en-US.win64.installer.exe` (86 MB).
+- Two things had to be installed on the Linux machine first: `msitools` (to unpack the Windows SDK) and the
+  32-bit C library (`libc6:i386`; Mozilla's bundled Wine, used to run Microsoft's `midl.exe`, needs it).
+- **It has not been run on Windows.** Under the bundled Wine, `arcla.exe --version` prints `Arcla Arcla 160.0.1`,
+  so the binary loads; its window did not open there (that Wine build is for build tools), so there is no
+  screenshot and the interface is unverified on Windows.
+- The installer still shows the generic globe artwork from Firefox's unofficial branding, and nothing is signed:
+  Windows SmartScreen will warn on download and on first run.
+
+**macOS (Apple Silicon): configure passes; compile in progress at the time of writing.**
+
+- Even when it compiles, the app will be unsigned and un-notarised. macOS refuses to open such an app unless the
+  user overrides it, and on Apple Silicon unsigned code does not run at all, so at least an ad-hoc signature is
+  needed. Proper distribution needs an Apple Developer ID certificate and notarisation, which this machine does
+  not have. It cannot be run or tested from Linux.
 
 ## Rebuild
 
