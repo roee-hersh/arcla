@@ -57,6 +57,17 @@ var Arcla = {
   /* ---------- State ---------- */
 
   loadState() {
+    this.loadSpaces();
+    const active = Services.prefs.getStringPref(this.PREF_ACTIVE, "");
+    this.activeId = this.spaces.some(s => s.id == active) ? active : this.spaces[0].id;
+
+    // Every window shares the list of spaces; each keeps its own active space.
+    const observer = () => this.onSpacesChanged();
+    Services.prefs.addObserver(this.PREF_SPACES, observer);
+    window.addEventListener("unload", () => Services.prefs.removeObserver(this.PREF_SPACES, observer), { once: true });
+  },
+
+  loadSpaces() {
     let saved = [];
     try {
       saved = JSON.parse(Services.prefs.getStringPref(this.PREF_SPACES, "[]"));
@@ -75,13 +86,32 @@ var Arcla = {
     if (!this.spaces.length) {
       this.spaces = [this.newSpace("Personal", "lavender")];
     }
-    const active = Services.prefs.getStringPref(this.PREF_ACTIVE, "");
-    this.activeId = this.spaces.some(s => s.id == active) ? active : this.spaces[0].id;
   },
 
   saveState() {
-    Services.prefs.setStringPref(this.PREF_SPACES, JSON.stringify(this.spaces));
+    this._saved = JSON.stringify(this.spaces);
+    Services.prefs.setStringPref(this.PREF_SPACES, this._saved);
     Services.prefs.setStringPref(this.PREF_ACTIVE, this.activeId);
+  },
+
+  /* Another window added, edited or deleted a space. */
+  onSpacesChanged() {
+    if (Services.prefs.getStringPref(this.PREF_SPACES, "[]") == this._saved) {
+      return; // our own write
+    }
+    this.loadSpaces();
+    this._saved = JSON.stringify(this.spaces);
+    if (!this.spaces.some(s => s.id == this.activeId)) {
+      this.activeId = this.spaces[0].id;
+    }
+    // Tabs of a space deleted elsewhere join the space on screen.
+    for (const tab of gBrowser.tabs) {
+      if (!this.spaces.some(s => s.id == this.spaceOf(tab))) {
+        this.setSpace(tab, this.activeId);
+      }
+    }
+    this.render();
+    this.applySpace();
   },
 
   newSpace(name, color) {
@@ -282,7 +312,7 @@ var Arcla = {
       onLocationChange: (browser, webProgress, request, uri) => {
         const tab = gBrowser.getTabForBrowser(browser);
         if (webProgress.isTopLevel && tab?.hasAttribute(this.TAB_PLACEHOLDER) && !isBlankPageURL(uri.spec)) {
-          tab.removeAttribute(this.TAB_PLACEHOLDER);
+          this.setPlaceholder(tab, false);
           this.updateDivider();
         }
       },
@@ -326,6 +356,15 @@ var Arcla = {
       this.setSpace(tab, this.activeId);
     }
     tab.toggleAttribute(this.TAB_PINNED, pinned == "1");
+    if (fromSession) {
+      let placeholder = "";
+      try {
+        placeholder = SessionStore.getCustomTabValue(tab, this.TAB_PLACEHOLDER);
+      } catch (e) {}
+      if (placeholder == "1") {
+        tab.setAttribute(this.TAB_PLACEHOLDER, "true");
+      }
+    }
   },
 
   spaceOf(tab) {
@@ -382,6 +421,10 @@ var Arcla = {
         gBrowser.hideTab(tab);
       }
     }
+    // A space with a real tab does not need its blank stand-in any more.
+    if (this.tabsIn(id).some(t => !t.hasAttribute(this.TAB_PLACEHOLDER))) {
+      this.dropPlaceholders(id, gBrowser.selectedTab);
+    }
     this.orderPinned();
     this.updateDivider();
   },
@@ -392,8 +435,13 @@ var Arcla = {
   openBlankTab(spaceId) {
     const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true });
     this.setSpace(tab, spaceId);
-    tab.setAttribute(this.TAB_PLACEHOLDER, "true");
+    this.setPlaceholder(tab, true);
     return tab;
+  },
+
+  setPlaceholder(tab, on) {
+    tab.toggleAttribute(this.TAB_PLACEHOLDER, on);
+    SessionStore.setCustomTabValue(tab, this.TAB_PLACEHOLDER, on ? "1" : "");
   },
 
   dropPlaceholders(spaceId, except) {
@@ -521,9 +569,15 @@ var Arcla = {
     }
     const i = this.spaces.findIndex(s => s.id == id);
     const heir = this.spaces[i == 0 ? 1 : i - 1];
-    // Its tabs are kept: they move to the neighbouring space.
+    // Its tabs are kept: they move to the neighbouring space. The blank stand-in of an
+    // empty space is not a tab anyone opened; it is closed once the heir is on screen.
+    const blanks = [];
     for (const tab of this.tabsIn(id)) {
-      this.setSpace(tab, heir.id);
+      if (tab.hasAttribute(this.TAB_PLACEHOLDER)) {
+        blanks.push(tab);
+      } else {
+        this.setSpace(tab, heir.id);
+      }
     }
     this.spaces.splice(i, 1);
     this.lastTab.delete(id);
@@ -531,6 +585,11 @@ var Arcla = {
     this.saveState();
     this.render();
     this.applySpace();
+    for (const tab of blanks) {
+      if (!tab.selected && !tab.closing) {
+        gBrowser.removeTab(tab, { animate: false });
+      }
+    }
   },
 
   openEditor(anchor) {
@@ -626,6 +685,16 @@ var Arcla = {
       root.setAttribute("arcla-cmd", blank ? "center" : "anchored");
     };
     gURLBar.inputField.addEventListener("focus", place, true);
+    // Firefox keeps the bar focused across a tab switch, so focus alone is not enough.
+    gBrowser.tabContainer.addEventListener("TabSelect", place);
+    gBrowser.addProgressListener({
+      onLocationChange: webProgress => {
+        if (webProgress.isTopLevel) {
+          place();
+        }
+      },
+      QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
+    });
     place();
   },
 

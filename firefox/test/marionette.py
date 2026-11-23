@@ -99,8 +99,12 @@ class Marionette:
 def launch(binary, prefs=None, profile=None, args=(), width=1440, height=900):
     """Start the browser with a throwaway profile and return (process, Marionette, profile dir)."""
     profile = profile or tempfile.mkdtemp(prefix="arcla-profile-")
+    # A port of our own, so a browser left over from another run can never be driven by mistake.
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
     lines = {
-        "marionette.port": 2828,
+        "marionette.port": port,
         "browser.shell.checkDefaultBrowser": False,
         "browser.aboutwelcome.enabled": False,
         "datareporting.policy.dataSubmissionEnabled": False,
@@ -120,7 +124,11 @@ def launch(binary, prefs=None, profile=None, args=(), width=1440, height=900):
     # Driving the browser's own window (not just pages) needs this opt-in.
     env = dict(os.environ, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1")
     proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return proc, Marionette(), profile
+    try:
+        return proc, Marionette(port), profile
+    except BaseException:
+        proc.kill()
+        raise
 
 
 def close(proc, client, profile=None):

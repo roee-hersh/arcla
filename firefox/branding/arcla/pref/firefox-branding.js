@@ -5,11 +5,13 @@ pref("startup.homepage_welcome_url", "");
 pref("startup.homepage_welcome_url.additional", "");
 pref("app.update.url.manual", "https://github.com/roee-hersh/arcla");
 pref("app.update.url.details", "https://github.com/roee-hersh/arcla");
-pref("devtools.selfxss.count", 5);
+// Pasting into the developer console asks for confirmation first, as in release Firefox.
+pref("devtools.selfxss.count", 0);
 
 // Sidebar-first window: Firefox's vertical tabs, always shown and expanded, no title bar.
-pref("sidebar.revamp", true);
-pref("sidebar.verticalTabs", true);
+// The first two are locked: Arcla's window has no other place to list tabs.
+pref("sidebar.revamp", true, locked);
+pref("sidebar.verticalTabs", true, locked);
 pref("sidebar.visibility", "always-show");
 pref("sidebar.main.tools", "");
 pref("sidebar.verticalTabs.dragToPinPromo.dismissed", true);
@@ -30,3 +32,6 @@ pref("browser.startup.page", 3);
 // The command bar lists what you type for, not a default set of sites.
 pref("browser.urlbar.suggest.topsites", false);
 pref("browser.urlbar.trimHttps", true);
+
+// Tab groups are off until spaces handle them: a group is not tied to a space yet.
+pref("browser.tabs.groups.enabled", false, locked);

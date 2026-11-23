@@ -22,7 +22,7 @@ ARCLA_PREFS = {}
 with open(os.path.join(LAYER, "branding/arcla/pref/firefox-branding.js")) as f:
     import json
     import re
-    for key, value in re.findall(r'^pref\("([^"]+)",\s*(.+)\);', f.read(), re.M):
+    for key, value in re.findall(r'^pref\("([^"]+)",\s*(.+?)(?:,\s*(?:locked|sticky))?\);', f.read(), re.M):
         ARCLA_PREFS[key] = json.loads(value)
 
 INJECT = """

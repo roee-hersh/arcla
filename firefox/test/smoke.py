@@ -97,11 +97,15 @@ def main():
 
     def start():
         proc, m, _ = launch(args.binary, prefs=prefs, profile=profile)
-        m.chrome()
-        m.wait("return window.gBrowserInit?.delayedStartupFinished", what="startup")
-        if args.inject:
-            inject(m)
-        m.wait("return window.Arcla?._ready", what="Arcla interface")
+        try:
+            m.chrome()
+            m.wait("return window.gBrowserInit?.delayedStartupFinished", what="startup")
+            if args.inject:
+                inject(m)
+            m.wait("return window.Arcla?._ready", what="Arcla interface")
+        except BaseException:
+            close(proc, m)
+            raise
         return proc, m
 
     def step(name):
@@ -132,6 +136,9 @@ def main():
         assert m.js("return getComputedStyle(document.getElementById('tabbrowser-tabbox')).borderTopLeftRadius") == "10px"
         assert "gradient" in m.js("return getComputedStyle(document.body).backgroundImage")
         assert m.js("return gBrowser.tabContainer.verticalMode"), "vertical tabs are off"
+        if not args.inject:
+            assert m.js("return Services.prefs.prefIsLocked('sidebar.verticalTabs')"), "vertical tabs can be turned off"
+            assert m.js("return Services.prefs.getIntPref('devtools.selfxss.count')") == 0
         urlbar = m.js(RECT, "#urlbar")
         assert urlbar["right"] <= sidebar["right"] and urlbar["y"] > 20, urlbar
 
@@ -231,6 +238,49 @@ def main():
         assert s["tabs"] == [] and s["pinned"] == ["Design System", "Roadmap", "Pull Requests"], s
         assert "Tickets" in s["hidden"], s
         open_page(m, "Reading List")
+
+        step("8b. A new tab opened while editing an address still gets the centred bar")
+        m.js("document.getElementById('Browser:OpenLocation').doCommand()")
+        m.wait("return gURLBar.focused && document.documentElement.getAttribute('arcla-cmd') == 'anchored'", what="anchored bar")
+        m.js("document.getElementById('cmd_newNavigatorTab').doCommand()")
+        m.wait("return document.documentElement.getAttribute('arcla-cmd') == 'center'", what="centred bar on the new tab")
+        m.js("gURLBar.handleRevert(); gBrowser.removeTab(gBrowser.selectedTab, { animate: false })")
+        m.wait("return gBrowser.selectedTab.label == 'Reading List'", what="back on Reading List")
+
+        step("8c. Deleting an empty space leaves you on a real tab, with no hidden blank tab behind")
+        m.js("Arcla.addSpace(); document.getElementById('arcla-editor').hidePopover()")
+        assert m.js("return Arcla.spaces.length") == 3
+        m.js("Arcla.deleteSpace(Arcla.activeId)")
+        s = m.js(SIDEBAR)
+        assert s["spaces"] == ["Personal", "Work"] and s["space"] == "Work" and s["selected"] == "Tickets", s
+        assert m.js("return gBrowser.tabs.filter(t => t.hasAttribute('arcla-placeholder')).length") == 0
+        m.js("Arcla.stepSpace(-1)")
+        assert m.js(SIDEBAR)["selected"] == "Reading List"
+
+        if args.inject:
+            print("step 8d skipped with --inject: a second window does not get the injected interface")
+        else:
+            step("8d. Two windows share the list of spaces")
+            m.js("OpenBrowserWindow()")
+            m.wait("""
+              const w = [...Services.wm.getEnumerator('navigator:browser')].find(x => x != window);
+              return w?.Arcla?._ready;
+            """, what="second window")
+            m.js("""
+              const w = [...Services.wm.getEnumerator('navigator:browser')].find(x => x != window);
+              w.Arcla.addSpace(); w.document.getElementById('arcla-editor').hidePopover();
+            """)
+            m.wait("return Arcla.spaces.length == 3", what="new space reaching the first window")
+            # A change in this window must not drop the space the other one added.
+            m.js("Arcla.stepSpace(1); Arcla.stepSpace(-1)")
+            names = m.js("return JSON.parse(Services.prefs.getStringPref('arcla.spaces')).map(s => s.name)")
+            assert names == ["Personal", "Work", "Space 3"], names
+            m.js("""
+              const w = [...Services.wm.getEnumerator('navigator:browser')].find(x => x != window);
+              w.Arcla.deleteSpace(w.Arcla.activeId); w.close();
+            """)
+            m.wait("return Arcla.spaces.length == 2 && [...Services.wm.getEnumerator('navigator:browser')].length == 1", what="space deleted, window closed")
+            assert m.js(SIDEBAR)["space"] == "Personal"
 
         step("9. Hiding the sidebar gives the page the window; the command bar still opens")
         m.js("Arcla.toggleSidebar()")
