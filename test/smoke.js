@@ -120,9 +120,31 @@ async function main() {
 
     // 7. (Keyboard accelerators live in the native app menu; Playwright's synthetic keys bypass it.)
 
-    // 8. Drag a tab into the pinned section.
-    await win.locator('#tabs .row:has-text("Release Notes")').dragTo(win.locator('#pinned .row').first());
+    // 8. Drag a tab into the pinned section, with a sidebar redraw landing mid-press
+    //    (as when a page finishes loading); the redraw must not cancel the drag.
+    const center = (sel, text) => win.evaluate(([q, t]) => {
+      const el = [...document.querySelectorAll(q)].find((e) => !t || e.textContent.includes(t));
+      const b = el.getBoundingClientRect();
+      return [b.x + b.width / 2, b.y + b.height / 2];
+    }, [sel, text]);
+    const [sx, sy] = await center('#tabs .row', 'Release Notes');
+    const [px, py] = await center('#pinned .row');
+    await win.mouse.move(sx, sy);
+    await win.mouse.down();
+    await win.evaluate(() => { render(); return new Promise((r) => setTimeout(r, 50)); });
+    await win.mouse.move(px, py - 6, { steps: 6 });
+    await win.mouse.up();
     await win.waitForFunction(() => document.querySelectorAll('#pinned .row').length === 4);
+
+    //    The same for a plain click.
+    const [cx, cy] = await center('#tabs .row', 'Reading List');
+    await win.mouse.move(cx, cy);
+    await win.mouse.down();
+    await win.evaluate(() => { render(); return new Promise((r) => setTimeout(r, 50)); });
+    await win.mouse.up();
+    await waitTitle('Reading List');
+    await win.click('#tabs .row:has-text("Forecast")');
+    await waitTitle('Forecast');
 
     // 9. Spaces: switch, theme changes, per-space tabs.
     await win.click('.space-dot:nth-child(2)');

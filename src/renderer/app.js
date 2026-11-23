@@ -503,11 +503,22 @@ function deleteSpace(id) {
 
 /* ---------- Rendering ---------- */
 
+// Redrawing replaces the sidebar rows, so a redraw that lands while the mouse is held on one
+// (a page finishing loading, say) would swallow the click or cancel the drag. Hold redraws
+// from mouse-down until the click or drag is over.
+let pressing = false;
+const releasePress = () => { if (pressing) { pressing = false; render(); } };
+$('#sidebar').addEventListener('mousedown', (e) => { if (e.button === 0) pressing = true; }, true);
+// The click event follows mouseup in the same task, so release on the next one.
+window.addEventListener('mouseup', () => setTimeout(releasePress, 0), true);
+window.addEventListener('blur', releasePress);
+window.addEventListener('contextmenu', releasePress, true); // a native menu swallows the mouseup
+
 let renderQueued = false;
 function render() {
   if (renderQueued) return;
   renderQueued = true;
-  queueMicrotask(() => { renderQueued = false; if (!drag) renderNow(); });
+  queueMicrotask(() => { renderQueued = false; if (!drag && !pressing) renderNow(); });
 }
 
 function rowHtml(id, sp) {
@@ -858,6 +869,7 @@ $('#sidebar').addEventListener('dragend', endDrag);
 function endDrag() {
   if (!drag) return;
   drag = null;
+  pressing = false; // a drag ends with dragend, not mouseup
   clearDropMarks();
   document.body.classList.remove('dragging', 'no-pointer');
   renderNow();
