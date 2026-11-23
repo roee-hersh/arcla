@@ -26,6 +26,7 @@ var Arcla = {
   TAB_SPACE: "arcla-space",
   TAB_PINNED: "arcla-pinned",
   TAB_PLACEHOLDER: "arcla-placeholder",
+  WINDOW_ACTIVE: "arcla-active-space",
 
   spaces: [],
   activeId: null,
@@ -50,6 +51,7 @@ var Arcla = {
     this.darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
     this.darkQuery.addEventListener("change", () => this.applyTheme());
 
+    this.restoreActiveSpace();
     this.render();
     this.applySpace();
   },
@@ -91,7 +93,25 @@ var Arcla = {
   saveState() {
     this._saved = JSON.stringify(this.spaces);
     Services.prefs.setStringPref(this.PREF_SPACES, this._saved);
+    // The active space belongs to the window and is saved with its session; the
+    // preference only decides where a brand new window starts.
     Services.prefs.setStringPref(this.PREF_ACTIVE, this.activeId);
+    try {
+      SessionStore.setCustomWindowValue(window, this.WINDOW_ACTIVE, this.activeId);
+    } catch (e) {
+      // The window is not tracked by the session store (yet).
+    }
+  },
+
+  restoreActiveSpace() {
+    let saved = "";
+    try {
+      saved = SessionStore.getCustomWindowValue(window, this.WINDOW_ACTIVE);
+    } catch (e) {}
+    if (saved && saved != this.activeId && this.spaces.some(s => s.id == saved)) {
+      this.activeId = saved;
+      this.render();
+    }
   },
 
   /* Another window added, edited or deleted a space. */
@@ -324,6 +344,7 @@ var Arcla = {
     // The saved session is applied after the window opens; pick up each tab's saved space
     // and pinned state once it is in place.
     window.addEventListener("SSWindowRestored", () => {
+      this.restoreActiveSpace();
       for (const tab of gBrowser.tabs) {
         this.adoptTab(tab, true);
       }
