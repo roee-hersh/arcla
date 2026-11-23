@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data: blob:; style-src 'self' 'unsafe-inline'">
+  <title>Arcla</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="grain"></div>
+  <div id="drag-strip"></div>
+
+  <div id="app">
+    <aside id="sidebar">
+      <div class="sb-top">
+        <div class="win-controls">
+          <button class="wc wc-close" data-win="close" title="Close"></button>
+          <button class="wc wc-min" data-win="minimize" title="Minimize"></button>
+          <button class="wc wc-max" data-win="maximize" title="Zoom"></button>
+        </div>
+        <button class="icon-btn" id="btn-sidebar" data-icon="sidebar" title="Hide sidebar"></button>
+        <span class="grow"></span>
+        <button class="icon-btn" id="btn-back" data-icon="back" title="Back"></button>
+        <button class="icon-btn" id="btn-forward" data-icon="forward" title="Forward"></button>
+        <button class="icon-btn" id="btn-reload" data-icon="reload" title="Reload"></button>
+      </div>
+
+      <div id="urlbar" role="button" tabindex="-1">
+        <span id="url-text"></span>
+        <button class="icon-btn small" id="btn-copy-url" data-icon="link" title="Copy URL"></button>
+      </div>
+
+      <div id="space-view">
+        <div id="favorites" class="zone" data-zone="favorites"></div>
+
+        <div id="space-head">
+          <span id="space-icon"></span>
+          <span id="space-name"></span>
+          <button class="icon-btn small" id="btn-space-more" data-icon="more" title="Space options"></button>
+        </div>
+
+        <div id="pinned" class="zone list" data-zone="pinned"></div>
+
+        <div id="divider">
+          <span class="line"></span>
+          <button id="btn-clear" title="Close all unpinned tabs"><span data-icon="down"></span>Clear</button>
+        </div>
+
+        <div id="btn-newtab" class="row" role="button">
+          <span class="fav" data-icon="plus"></span>
+          <span class="title">New Tab</span>
+        </div>
+
+        <div id="tabs" class="zone list" data-zone="tabs"></div>
+      </div>
+
+      <div class="sb-bottom">
+        <span class="grow"></span>
+        <div id="space-dots"></div>
+        <span class="grow"></span>
+        <button class="icon-btn" id="btn-add-space" data-icon="plus" title="New Space"></button>
+      </div>
+
+      <div id="drop-line"></div>
+      <div id="sb-resizer"></div>
+    </aside>
+
+    <main id="content">
+      <div id="views"></div>
+
+      <div id="empty">
+        <div class="empty-inner">
+          <div class="empty-mark"></div>
+          <p>Press <kbd id="kbd-newtab"></kbd> to open a new tab</p>
+        </div>
+      </div>
+
+      <div id="error" hidden>
+        <div class="error-inner">
+          <h1 id="error-title"></h1>
+          <p id="error-desc"></p>
+          <button id="error-retry">Try Again</button>
+        </div>
+      </div>
+
+      <div id="progress"></div>
+
+      <div id="findbar" hidden>
+        <input id="find-input" type="text" placeholder="Find in page" spellcheck="false">
+        <span id="find-count"></span>
+        <button class="icon-btn small" id="find-prev" data-icon="up" title="Previous"></button>
+        <button class="icon-btn small" id="find-next" data-icon="down" title="Next"></button>
+        <button class="icon-btn small" id="find-close" data-icon="close" title="Close"></button>
+      </div>
+
+      <div id="status"></div>
+    </main>
+  </div>
+
+  <div id="edge-hover"></div>
+
+  <div id="cmd-backdrop" hidden>
+    <div id="cmdbar">
+      <div class="cmd-input-row">
+        <span class="cmd-icon" data-icon="search"></span>
+        <input id="cmd-input" type="text" placeholder="Search or Enter URL…" spellcheck="false" autocomplete="off">
+      </div>
+      <div id="cmd-list"></div>
+    </div>
+  </div>
+
+  <div id="popover" hidden></div>
+  <div id="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
