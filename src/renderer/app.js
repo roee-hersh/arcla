@@ -57,29 +57,55 @@ function defaultState() {
   };
 }
 
+const WEB_URL = /^https?:\/\//i;
+
+/** Favicon URLs come from pages and are loaded by the browser UI itself: web and small data: images only. */
+function safeFavicon(url) {
+  if (typeof url !== 'string') return null;
+  if (WEB_URL.test(url)) return url;
+  if (/^data:image\//i.test(url) && url.length <= 65536) return url;
+  return null;
+}
+
 function loadState() {
-  const s = api.loadState();
-  if (!s || !Array.isArray(s.spaces) || !s.spaces.length || typeof s.tabs !== 'object') return defaultState();
-  const d = defaultState();
-  s.favorites = Array.isArray(s.favorites) ? s.favorites : [];
-  s.history = Array.isArray(s.history) ? s.history : [];
-  s.sidebarWidth = s.sidebarWidth || d.sidebarWidth;
-  // Drop dangling ids so a hand-edited or half-written file can't break rendering.
-  const known = (id) => !!s.tabs[id];
-  s.favorites = s.favorites.filter(known);
-  for (const sp of s.spaces) {
-    sp.pinned = (sp.pinned || []).filter(known);
-    sp.tabs = (sp.tabs || []).filter(known);
-    sp.theme = sp.theme || { color: 'lavender', mode: 'auto' };
+  try {
+    const s = api.loadState();
+    const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+    if (!isObj(s) || !Array.isArray(s.spaces) || !isObj(s.tabs)) return defaultState();
+    const d = defaultState();
+    for (const [id, t] of Object.entries(s.tabs)) {
+      if (!isObj(t) || typeof t.url !== 'string') { delete s.tabs[id]; continue; }
+      t.id = id;
+      t.title = typeof t.title === 'string' ? t.title : '';
+      t.favicon = safeFavicon(t.favicon);
+    }
+    // Drop dangling ids so a hand-edited or half-written file can't break rendering.
+    const ids = (list) => (Array.isArray(list) ? list.filter((id) => typeof id === 'string' && s.tabs[id]) : []);
+    s.spaces = s.spaces.filter((sp) => isObj(sp) && typeof sp.id === 'string');
+    if (!s.spaces.length) return d;
+    s.favorites = ids(s.favorites);
+    for (const sp of s.spaces) {
+      sp.name = typeof sp.name === 'string' && sp.name ? sp.name : 'Space';
+      sp.icon = typeof sp.icon === 'string' ? sp.icon : '';
+      sp.pinned = ids(sp.pinned);
+      sp.tabs = ids(sp.tabs);
+      sp.theme = isObj(sp.theme) ? sp.theme : { color: 'lavender', mode: 'auto' };
+    }
+    s.history = Array.isArray(s.history) ? s.history.filter((h) => isObj(h) && typeof h.url === 'string') : [];
+    s.sidebarWidth = Number(s.sidebarWidth) || d.sidebarWidth;
+    if (!s.spaces.some((sp) => sp.id === s.activeSpaceId)) s.activeSpaceId = s.spaces[0].id;
+    return s;
+  } catch (err) {
+    console.warn('Saved state is unreadable; starting fresh.', err);
+    return defaultState();
   }
-  if (!s.spaces.some((sp) => sp.id === s.activeSpaceId)) s.activeSpaceId = s.spaces[0].id;
-  return s;
 }
 
 const state = loadState();
 const rt = {};               // per-tab runtime info: loading, audible, muted, back, fwd, error, ready, zoom
 const views = new Map();     // tabId -> <webview>
 const closedTabs = [];       // for Reopen Closed Tab
+let fsTab = null;            // tab currently in page-initiated fullscreen
 const R = (id) => (rt[id] ||= {});
 
 let saveTimer = null;
@@ -194,19 +220,30 @@ function ensureView(tab) {
     try { r.back = wv.canGoBack(); r.fwd = wv.canGoForward(); } catch { /* not attached yet */ }
   };
 
-  on('dom-ready', () => { r.ready = true; syncNav(); if (r.muted) wv.setAudioMuted(true); render(); });
+  on('dom-ready', () => { r.ready = true; r.wcId = wv.getWebContentsId(); syncNav(); if (r.muted) wv.setAudioMuted(true); render(); });
   on('did-start-loading', () => { r.loading = true; render(); });
-  on('did-stop-loading', () => { r.loading = false; syncNav(); render(); });
-  on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) r.error = null; });
+  on('did-stop-loading', () => {
+    r.loading = false;
+    syncNav();
+    // A tab whose only navigation became a download never shows a page; don't keep it around.
+    if (!r.committed && !r.error && locate(id)?.zone === 'tabs') {
+      let shown = '';
+      try { shown = wv.getURL(); } catch { /* not attached */ }
+      if (!shown) { closeTab(id); closedTabs.pop(); return; }
+    }
+    render();
+  });
+  on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument && r.error) { r.error = null; render(); } });
   on('page-title-updated', (e) => {
     tab.title = e.title;
     const h = state.history.find((x) => x.url === tab.url);
     if (h) h.title = e.title;
     render(); save();
   });
-  on('page-favicon-updated', (e) => { tab.favicon = (e.favicons || [])[0] || null; render(); save(); });
+  on('page-favicon-updated', (e) => { tab.favicon = (e.favicons || []).map(safeFavicon).find(Boolean) || null; render(); save(); });
   on('did-navigate', (e) => {
     if (e.url.startsWith('chrome-error:')) return;
+    r.committed = true;
     if (hostOf(e.url) !== hostOf(tab.url)) { tab.favicon = null; tab.title = ''; }
     tab.url = e.url;
     addHistory(tab);
@@ -219,15 +256,15 @@ function ensureView(tab) {
   });
   on('did-fail-load', (e) => {
     if (!e.isMainFrame || e.errorCode === -3) return; // -3: aborted (e.g. superseded navigation)
-    r.error = { title: 'This page couldn’t be loaded', desc: `${hostOf(e.validatedURL)} — ${e.errorDescription || `error ${e.errorCode}`}` };
+    r.error = { url: e.validatedURL, title: 'This page couldn’t be loaded', desc: `${hostOf(e.validatedURL)} — ${e.errorDescription || `error ${e.errorCode}`}` };
     r.loading = false;
     render();
   });
   on('render-process-gone', () => { r.error = { title: 'This page crashed', desc: 'Reload to try again.' }; r.loading = false; render(); });
   on('media-started-playing', () => { r.audible = true; render(); });
   on('media-paused', () => { r.audible = false; render(); });
-  on('enter-html-full-screen', () => document.body.classList.add('html-fs'));
-  on('leave-html-full-screen', () => document.body.classList.remove('html-fs'));
+  on('enter-html-full-screen', () => { fsTab = id; render(); });
+  on('leave-html-full-screen', () => { if (fsTab === id) fsTab = null; render(); });
   on('update-target-url', (e) => { if (activeTab()?.id === id) setStatus(e.url); });
   on('found-in-page', (e) => {
     const res = e.result;
@@ -243,6 +280,7 @@ function ensureView(tab) {
 function destroyView(id) {
   const wv = views.get(id);
   if (wv) { views.delete(id); wv.remove(); }
+  if (fsTab === id) fsTab = null; // its leave-fullscreen event will never arrive
   delete rt[id];
 }
 
@@ -382,10 +420,15 @@ function navigate(input) {
   const url = resolveInput(input);
   const tab = activeTab();
   if (!tab) return createTab(url);
-  R(tab.id).error = null;
-  tab.url = url;
   const wv = ensureView(tab);
-  if (R(tab.id).ready) wv.loadURL(url).catch(() => {}); else wv.src = url;
+  if (R(tab.id).ready) {
+    // tab.url only changes when the navigation commits (did-navigate), so the URL pill can
+    // never name a site other than the page on screen if the load is cancelled or blocked.
+    wv.loadURL(url).catch(() => {});
+  } else {
+    tab.url = url; // nothing has been shown yet
+    wv.src = url;
+  }
   wv.focus();
   render(); save();
 }
@@ -502,7 +545,7 @@ function renderNow() {
     `<button class="space-dot${s.id === sp.id ? ' active' : ''}" data-space="${s.id}" title="${esc(s.name)}">${s.icon ? esc(s.icon) : '<span class="dot"></span>'}</button>`).join('');
 
   const urlText = $('#url-text');
-  urlText.textContent = tab ? hostOf(tab.url) : 'Search or Enter URL…';
+  urlText.textContent = tab ? hostOf(r.error?.url || tab.url) : 'Search or Enter URL…';
   urlText.classList.toggle('placeholder', !tab);
   $('#btn-copy-url').hidden = !tab;
 
@@ -515,6 +558,7 @@ function renderNow() {
 
   for (const [id, wv] of views) wv.classList.toggle('active', !!tab && id === tab.id);
   $('#content').classList.toggle('is-empty', !tab);
+  document.body.classList.toggle('html-fs', !!tab && fsTab === tab.id);
   $('#progress').classList.toggle('on', !!r.loading);
   const err = $('#error');
   err.hidden = !r.error;
@@ -616,7 +660,13 @@ function reloadActive(hard = false) {
   const wv = activeView();
   if (!tab || !wv) return;
   const r = R(tab.id);
-  if (r.error) { r.error = null; wv.loadURL(tab.url).catch(() => {}); render(); return; }
+  if (r.error) {
+    const target = r.error.url || tab.url; // the page that failed, not the one before it
+    r.error = null;
+    wv.loadURL(target).catch(() => {});
+    render();
+    return;
+  }
   if (!r.ready) return;
   if (hard) wv.reloadIgnoringCache(); else wv.reload();
 }
@@ -1086,7 +1136,16 @@ const COMMANDS = {
 };
 
 api.onCommand(({ name, arg }) => COMMANDS[name]?.(arg));
-api.onOpenUrl(({ url, background }) => createTab(url, { background }));
+api.onOpenUrl(({ url, background, openerId }) => {
+  if (!WEB_URL.test(url)) return;
+  let space = activeSpace();
+  const opener = openerId != null && Object.keys(rt).find((id) => rt[id].wcId === openerId && state.tabs[id]);
+  if (opener) {
+    space = locate(opener)?.space || space;                           // stay in the opener's space
+    if (opener !== activeSpace().activeTabId) background = true;      // hidden tabs can't steal focus
+  }
+  createTab(url, { background, space });
+});
 api.onSearchText(({ text }) => createTab(SEARCH + encodeURIComponent(text)));
 api.onToast(({ text }) => toast(text));
 api.onWindowState((s) => { if ('fullscreen' in s) document.body.classList.toggle('fullscreen', s.fullscreen); });

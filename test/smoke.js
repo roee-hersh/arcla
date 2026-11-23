@@ -23,6 +23,7 @@ async function main() {
   const server = http.createServer((req, res) => {
     const name = decodeURIComponent(req.url.slice(1)) || 'Home';
     res.setHeader('content-type', 'text/html');
+    if (name === 'BadIcon') return res.end('<!doctype html><title>BadIcon</title><link rel="icon" href="file:///etc/hostname">bad icon');
     res.end(page(name, colors[name.length % colors.length]));
   }).listen(0);
   const base = `http://localhost:${server.address().port}`;
@@ -156,7 +157,42 @@ async function main() {
     await win.waitForSelector('#error:not([hidden])');
     await shot('07-error');
 
-    // 12. State is persisted.
+    // 12. Retry targets the page that failed, and the pill names it.
+    assert.equal(await urlText(), 'localhost:1');
+    assert.equal(await win.evaluate(() => rt[activeTab().id].error.url), 'http://localhost:1/');
+    assert.match(await win.evaluate(() => activeTab().url), /\/Forecast$/); // still the committed page
+
+    // 13. Web content can't open local files or OS handlers, read ungranted permissions,
+    //     or make the browser UI fetch a file: favicon.
+    await win.click('#tabs .row:has-text("Reading List")');
+    await waitTitle('Reading List');
+    await win.waitForFunction(() => rt[activeTab().id].wcId);
+    const before = await count('#tabs .row');
+    const perm = await win.evaluate(() => activeView().executeJavaScript(
+      "window.open('file:///etc/passwd'); window.open('data:text/html,x'); window.open('vscode://x'); window.open('/BadIcon'); Notification.permission", true));
+    assert.notEqual(perm, 'granted');
+    await win.waitForSelector('#tabs .row:has-text("BadIcon")');
+    assert.equal(await count('#tabs .row'), before + 1);
+    // Fourth popup in one burst, so it must not have taken focus.
+    assert.equal(await win.locator('#tabs .row.active .title').textContent(), 'Reading List');
+    await win.click('#tabs .row:has-text("BadIcon")');
+    await waitTitle('BadIcon');
+    await sleep(500);
+    assert.equal(await win.evaluate(() => activeTab().favicon), null);
+
+    // 14. Popups from a hidden tab open in the background.
+    await win.evaluate(() => views.get(activeSpace().tabs.find((id) => state.tabs[id].title === 'Reading List')).executeJavaScript("window.open('/Sneaky')", true));
+    await win.waitForSelector('#tabs .row:has-text("Sneaky")');
+    assert.equal(await win.locator('#tabs .row.active .title').textContent(), 'BadIcon');
+
+    // 15. A new tab to a dead host shows the error instead of vanishing.
+    await menu('new-tab');
+    await win.fill('#cmd-input', 'http://localhost:1/dead');
+    await win.keyboard.press('Enter');
+    await win.waitForSelector('#error:not([hidden])');
+    assert.equal(await count('#tabs .row'), before + 3);
+
+    // 16. State is persisted.
     await sleep(700);
     const saved = JSON.parse(fs.readFileSync(path.join(userData, 'state.json'), 'utf8'));
     assert.equal(saved.spaces[0].theme.color, 'peach');

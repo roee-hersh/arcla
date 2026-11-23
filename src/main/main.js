@@ -17,6 +17,43 @@ app.userAgentFallback = app.userAgentFallback
   .replace(/\sElectron\/\S+/, '')
   .replace(new RegExp(`\\s${app.getName()}\\/\\S+`, 'i'), '');
 
+const WEB_URL = /^https?:\/\//i;
+// The only non-web schemes a page may hand to the OS, and only after the user agrees.
+const EXTERNAL_SCHEMES = new Set(['mailto:', 'tel:', 'sms:']);
+let externalPromptOpen = false;
+
+async function confirmOpenExternal(url) {
+  let scheme;
+  try { scheme = new URL(url).protocol; } catch { return; }
+  if (!EXTERNAL_SCHEMES.has(scheme) || !win || externalPromptOpen) return;
+  externalPromptOpen = true;
+  try {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      message: `Open this ${scheme.slice(0, -1)} link in another app?`,
+      detail: url.length > 200 ? `${url.slice(0, 200)}…` : url,
+      buttons: ['Open', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response === 0) await shell.openExternal(url);
+  } catch { /* no handler registered */ } finally {
+    externalPromptOpen = false;
+  }
+}
+
+// Popup throttle: a page gets at most 20 new tabs per 10s, and rapid-fire ones never take focus.
+const recentOpens = new WeakMap();
+function admitOpen(contents) {
+  const now = Date.now();
+  const times = (recentOpens.get(contents) || []).filter((t) => now - t < 10000);
+  recentOpens.set(contents, times);
+  if (times.length >= 20) return null;
+  const burst = times.length > 0 && now - times[times.length - 1] < 1000;
+  times.push(now);
+  return { burst };
+}
+
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
@@ -38,6 +75,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       webviewTag: true,
       spellcheck: false,
     },
@@ -55,7 +93,9 @@ function createWindow() {
   // Harden every <webview> the UI creates: no preload, no node.
   win.webContents.on('will-attach-webview', (_e, webPreferences, params) => {
     delete webPreferences.preload;
+    delete webPreferences.preloadURL;
     webPreferences.nodeIntegration = false;
+    webPreferences.nodeIntegrationInSubFrames = false;
     webPreferences.contextIsolation = true;
     webPreferences.sandbox = true;
     params.partition = PARTITION;
@@ -71,26 +111,44 @@ function createWindow() {
 app.on('web-contents-created', (_e, contents) => {
   if (contents.getType() !== 'webview') return;
 
+  // Pages may only open ordinary web pages in new tabs. Local files, data: documents and
+  // arbitrary OS protocol handlers are never reachable from web content.
   contents.setWindowOpenHandler(({ url, disposition }) => {
-    if (/^(https?|file|about|data|blob):/i.test(url)) {
-      send('open-url', { url, background: disposition === 'background-tab', openerId: contents.id });
+    const admitted = admitOpen(contents);
+    if (!admitted) return { action: 'deny' };
+    if (WEB_URL.test(url)) {
+      send('open-url', { url, background: disposition === 'background-tab' || admitted.burst, openerId: contents.id });
     } else {
-      shell.openExternal(url).catch(() => {});
+      confirmOpenExternal(url);
     }
     return { action: 'deny' };
+  });
+
+  // Electron silently cancels navigation when a page's beforeunload handler objects; ask instead.
+  contents.on('will-prevent-unload', (e) => {
+    if (!win) return e.preventDefault();
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'question',
+      message: 'Leave this page?',
+      detail: 'Changes you made may not be saved.',
+      buttons: ['Leave', 'Stay'],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (choice === 0) e.preventDefault();
   });
 
   contents.on('context-menu', (_ev, p) => {
     const t = [];
     const newTab = (url, background = true) => send('open-url', { url, background, openerId: contents.id });
-    if (p.linkURL) {
+    if (WEB_URL.test(p.linkURL)) {
       t.push(
         { label: 'Open Link in New Tab', click: () => newTab(p.linkURL) },
         { label: 'Copy Link', click: () => clipboard.writeText(p.linkURL) },
         { type: 'separator' },
       );
     }
-    if (p.mediaType === 'image' && p.srcURL) {
+    if (p.mediaType === 'image' && WEB_URL.test(p.srcURL)) {
       t.push(
         { label: 'Open Image in New Tab', click: () => newTab(p.srcURL) },
         { label: 'Copy Image', click: () => contents.copyImageAt(p.x, p.y) },
@@ -145,25 +203,46 @@ function setupSession() {
   };
   const remembered = new Map(); // `${origin}|${permission}` -> boolean, for this run only
 
+  // file:, data: and sandboxed documents all share the opaque origin "null"; never key on it.
+  const originOf = (url) => {
+    try {
+      const { origin } = new URL(url);
+      return origin && origin !== 'null' ? origin : null;
+    } catch { return null; }
+  };
+
   ses.setPermissionRequestHandler((wc, permission, callback, details) => {
     if (autoAllow.has(permission)) return callback(true);
+    if (permission === 'openExternal') {
+      confirmOpenExternal(details.externalURL || '');
+      return callback(false);
+    }
     const label = askLabel[permission];
     if (!label || !win) return callback(false);
-    let origin = '';
-    try { origin = new URL(details.requestingUrl || wc.getURL()).origin; } catch { return callback(false); }
-    const key = `${origin}|${permission}`;
-    if (remembered.has(key)) return callback(remembered.get(key));
+    const url = details.requestingUrl || wc.getURL();
+    const origin = originOf(url);
+    const key = origin && `${origin}|${permission}`;
+    if (key && remembered.has(key)) return callback(remembered.get(key));
+    const who = origin || (url.startsWith('file:') ? url.slice(0, 120) : 'This page');
     dialog.showMessageBox(win, {
       type: 'question',
-      message: `Allow ${origin} to ${label}?`,
+      message: `Allow ${who} to ${label}?`,
       buttons: ['Allow', 'Don’t Allow'],
       defaultId: 1,
       cancelId: 1,
     }).then(({ response }) => {
-      remembered.set(key, response === 0);
+      if (key) remembered.set(key, response === 0); // opaque origins are asked every time
       callback(response === 0);
     });
   });
+
+  // Without a check handler Electron reports every permission as already granted.
+  ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
+    if (autoAllow.has(permission)) return true;
+    const origin = originOf(requestingOrigin);
+    return !!origin && remembered.get(`${origin}|${permission}`) === true;
+  });
+  ses.setDevicePermissionHandler(() => false); // no WebUSB / WebHID / Web Serial
 
   ses.on('will-download', (_e, item) => {
     const name = item.getFilename();
