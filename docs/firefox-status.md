@@ -9,7 +9,7 @@ Electron prototype in `src/` is untouched. How the layer is organised and how to
 | | Evidence |
 |---|---|
 | Unmodified Firefox 160.0.1 compiles from source and runs | `docs/firefox/01-unmodified-firefox.png` |
-| Arcla builds as a layer: 3 patches (12 lines), branding, one component, no Firefox source in the repo | `firefox/scripts/apply.sh` + `build.sh linux` |
+| Arcla builds as a layer: 3 patches (6 lines added, 1 changed), branding, one component, no Firefox source in the repo | `firefox/scripts/apply.sh` + `build.sh linux` |
 | Sidebar-first window, URL pill, command bar, favorites, pinned rows, spaces with themes, two windows sharing spaces, restart persistence | `firefox/test/smoke.py`: all 14 stages pass; `02`–`05` screenshots |
 | Rebrand: app name, vendor, window title, icon, binary `arcla`, package name | `07-arcla-about-support.png` |
 | Google sign-in page shows the normal form | `firefox/test/web.py`; `06-arcla-google-sign-in.png` |

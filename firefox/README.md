@@ -12,7 +12,7 @@ Status, measurements and what is not done: [`docs/firefox-status.md`](../docs/fi
 | `upstream.conf` | The Firefox release Arcla is built on (version, checksum, URL). |
 | `mozconfigs/` | Build configurations: `linux`, `windows-cross`, `macos-cross`, `linux-artifact`, plus `vanilla` (unmodified Firefox) and `common` (shared options). |
 | `branding/arcla/` | Arcla's names, icons and default preferences. `branding/make-icons.py` draws the icons. |
-| `patches/` | Changes to Firefox's own files. Three, twelve lines in total: register the component, load it in the browser window, set the vendor name and keep `Firefox/NNN` in the user agent. |
+| `patches/` | Changes to Firefox's own files. Three, adding six lines and changing one: register the component, load it in the browser window, set the vendor name and keep `Firefox/NNN` in the user agent. |
 | `src/` | New files, copied over the Firefox tree as is. The interface is `src/browser/components/arcla/content/arcla.css` and `arcla.js`. |
 | `scripts/` | `fetch.sh`, `apply.sh`, `build.sh`, `package.sh`, `run.sh`. |
 | `test/` | `smoke.py` (interface), `web.py` (Google sign-in page, add-on install), `dev.py` (screenshot helper), `marionette.py` (driver). |
