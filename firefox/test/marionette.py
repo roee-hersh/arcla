@@ -1,0 +1,133 @@
+"""A minimal Marionette client: enough to drive the browser's own window from a test.
+
+Marionette is Firefox's built-in remote-control server (started with --marionette,
+listening on 127.0.0.1:2828). Messages are length-prefixed JSON.
+"""
+import base64
+import json
+import os
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+
+
+class Marionette:
+    def __init__(self, port=2828, timeout=60):
+        deadline = time.time() + timeout
+        while True:
+            try:
+                self.sock = socket.create_connection(("127.0.0.1", port), timeout=120)
+                break
+            except OSError:
+                if time.time() > deadline:
+                    raise
+                time.sleep(0.5)
+        self.buf = b""
+        self.id = 0
+        self._recv()  # server hello
+        self.send("WebDriver:NewSession", {})
+
+    def _recv(self):
+        while b":" not in self.buf:
+            self.buf += self._read()
+        length, _, rest = self.buf.partition(b":")
+        length = int(length)
+        while len(rest) < length:
+            rest += self._read()
+        self.buf = rest[length:]
+        return json.loads(rest[:length])
+
+    def _read(self):
+        data = self.sock.recv(65536)
+        if not data:
+            raise ConnectionError("browser closed the Marionette connection")
+        return data
+
+    def send(self, name, params=None):
+        self.id += 1
+        msg = json.dumps([0, self.id, name, params or {}]).encode()
+        self.sock.sendall(str(len(msg)).encode() + b":" + msg)
+        _, _, error, result = self._recv()
+        if error:
+            raise RuntimeError(f"{name}: {error.get('error')}: {error.get('message')}")
+        if isinstance(result, dict) and set(result) == {"value"}:
+            return result["value"]
+        return result
+
+    def chrome(self):
+        self.send("Marionette:SetContext", {"value": "chrome"})
+
+    def content(self):
+        self.send("Marionette:SetContext", {"value": "content"})
+
+    def js(self, script, *args):
+        """Run a function body; `return` gives the result."""
+        return self.send("WebDriver:ExecuteScript", {"script": script, "args": list(args)})
+
+    def js_async(self, script, *args, timeout_ms=30000):
+        """Run a function body whose last argument is a callback (resolve)."""
+        self.send("WebDriver:SetTimeouts", {"script": timeout_ms})
+        return self.send("WebDriver:ExecuteAsyncScript", {"script": script, "args": list(args)})
+
+    def wait(self, script, *args, timeout=20, what=None):
+        deadline = time.time() + timeout
+        while True:
+            value = self.js(script, *args)
+            if value:
+                return value
+            if time.time() > deadline:
+                raise AssertionError(f"timed out waiting for: {what or script}")
+            time.sleep(0.2)
+
+    def screenshot(self, path):
+        data = self.send("WebDriver:TakeScreenshot", {"full": True})
+        with open(path, "wb") as f:
+            f.write(base64.b64decode(data))
+
+    def navigate(self, url):
+        self.send("WebDriver:Navigate", {"url": url})
+
+    def quit(self):
+        try:
+            self.send("Marionette:Quit", {"flags": ["eForceQuit"]})
+        except Exception:
+            pass
+
+
+def launch(binary, prefs=None, profile=None, args=(), width=1440, height=900):
+    """Start the browser with a throwaway profile and return (process, Marionette, profile dir)."""
+    profile = profile or tempfile.mkdtemp(prefix="arcla-profile-")
+    lines = {
+        "marionette.port": 2828,
+        "browser.shell.checkDefaultBrowser": False,
+        "browser.aboutwelcome.enabled": False,
+        "datareporting.policy.dataSubmissionEnabled": False,
+        "toolkit.telemetry.reportingpolicy.firstRun": False,
+        "browser.startup.homepage_override.mstone": "ignore",
+        "startup.homepage_welcome_url": "",
+        "app.update.enabled": False,
+        "browser.tabs.warnOnClose": False,
+        "browser.warnOnQuit": False,
+    }
+    lines.update(prefs or {})
+    with open(os.path.join(profile, "user.js"), "a") as f:
+        for key, value in lines.items():
+            f.write(f"user_pref({json.dumps(key)}, {json.dumps(value)});\n")
+    cmd = [binary, "--marionette", "--no-remote", "--profile", profile,
+           "--width", str(width), "--height", str(height), *args]
+    # Driving the browser's own window (not just pages) needs this opt-in.
+    env = dict(os.environ, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1")
+    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return proc, Marionette(), profile
+
+
+def close(proc, client, profile=None):
+    client.quit()
+    try:
+        proc.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    if profile:
+        shutil.rmtree(profile, ignore_errors=True)

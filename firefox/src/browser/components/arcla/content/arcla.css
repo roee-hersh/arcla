@@ -1,0 +1,142 @@
+/* Arcla's window layout, laid over Firefox's own vertical-tabs sidebar.
+ * Theme variables (--arcla-bg1, -bg2, -fg, -accent, -active-bg) are set per space from arcla.js.
+ * --arcla-sb-w and --arcla-top-h track the sidebar width and the height of the toolbar strip. */
+
+:root {
+  --arcla-bg1: #e3dcfa;
+  --arcla-bg2: #ecd5f3;
+  --arcla-fg: #1f1a33;
+  --arcla-accent: #6b4fd8;
+  --arcla-active-bg: #fff;
+  --arcla-gap: 8px;
+  --arcla-radius: 10px;
+  --arcla-sb-w: 240px;
+  --arcla-top-h: 84px;
+  --arcla-fg-08: color-mix(in srgb, var(--arcla-fg) 8%, transparent);
+  --arcla-fg-12: color-mix(in srgb, var(--arcla-fg) 12%, transparent);
+  --arcla-fg-20: color-mix(in srgb, var(--arcla-fg) 20%, transparent);
+  --arcla-fg-50: color-mix(in srgb, var(--arcla-fg) 50%, transparent);
+  --arcla-fg-70: color-mix(in srgb, var(--arcla-fg) 70%, transparent);
+
+  /* Firefox's own theme variables, pointed at the space theme. */
+  --toolbox-bgcolor: transparent !important;
+  --toolbox-bgcolor-inactive: transparent !important;
+  --toolbox-textcolor: var(--arcla-fg) !important;
+  --toolbox-textcolor-inactive: var(--arcla-fg) !important;
+  --toolbar-bgcolor: transparent !important;
+  --toolbar-color: var(--arcla-fg) !important;
+  --toolbarbutton-icon-fill: var(--arcla-fg-70) !important;
+  --sidebar-background-color: transparent !important;
+  --sidebar-text-color: var(--arcla-fg) !important;
+  --tabpanel-background-color: transparent !important;
+  --tab-selected-bgcolor: var(--arcla-active-bg) !important;
+  --tab-selected-textcolor: var(--arcla-fg) !important;
+  --tab-hover-background-color: var(--arcla-fg-08) !important;
+  --chrome-content-separator-color: transparent !important;
+}
+
+/* ---------- Window ---------- */
+
+#main-window > body {
+  background: linear-gradient(155deg, var(--arcla-bg1), var(--arcla-bg2)) !important;
+  color: var(--arcla-fg);
+}
+
+/* The toolbar strip leaves the top of the window and sits over the top of the sidebar. */
+#navigator-toolbox {
+  position: absolute !important;
+  z-index: 3;
+  top: 0;
+  inset-inline-start: 0;
+  width: var(--arcla-sb-w);
+  box-sizing: border-box;
+  padding: 2px var(--arcla-gap) 0;
+  background: none !important;
+  border: 0 !important;
+}
+#toolbar-menubar:not([autohide="false"]),
+#TabsToolbar,
+#PersonalToolbar {
+  display: none !important;
+}
+
+#browser {
+  flex: 1;
+  background: none !important;
+}
+
+/* ---------- Sidebar ---------- */
+
+#sidebar-container {
+  padding-top: var(--arcla-top-h);
+  background: none !important;
+  border: 0 !important;
+}
+#sidebar-launcher-splitter {
+  background: none !important;
+  border: 0 !important;
+}
+
+/* Toolbar strip: one row of buttons, then the URL pill on a row of its own. */
+#nav-bar {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+#nav-bar-customization-target {
+  display: contents !important;
+}
+#nav-bar > toolbartabstop,
+#alltabs-button,
+#nav-bar .titlebar-spacer,
+#nav-bar-overflow-button {
+  display: none !important;
+}
+#back-button { order: 1; }
+#forward-button { order: 2; }
+#stop-reload-button { order: 3; }
+#nav-bar-customization-target > :not(#back-button, #forward-button, #stop-reload-button, #urlbar-container) { order: 5; }
+#PanelUI-button { order: 6; margin-inline-start: auto !important; }
+#urlbar-container {
+  order: 10;
+  flex: 1 0 100% !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  margin: 2px 0 8px !important;
+  padding: 0 !important;
+}
+
+/* ---------- Page ---------- */
+
+#tabbrowser-tabbox {
+  margin: var(--arcla-gap) var(--arcla-gap) var(--arcla-gap) 0;
+  border-radius: var(--arcla-radius);
+  overflow: clip;
+  background: Canvas;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 2px 10px rgba(0, 0, 0, 0.12);
+  outline: 0 !important;
+  border: 0 !important;
+}
+#tabbrowser-tabpanels,
+.browserContainer,
+.browserStack,
+.browserStack > browser {
+  border-radius: var(--arcla-radius);
+  border: 0 !important;
+  outline: 0 !important;
+  margin: 0 !important;
+}
+
+/* Page-initiated fullscreen (video etc.) takes the whole window. */
+:root[inDOMFullscreen] #tabbrowser-tabbox {
+  margin: 0;
+  border-radius: 0;
+}
+:root[inDOMFullscreen] :is(#tabbrowser-tabpanels, .browserContainer, .browserStack, .browserStack > browser) {
+  border-radius: 0;
+}
