@@ -80,7 +80,10 @@ def main():
           return n && n.id.startsWith("addon-webext-permissions") && n.button && !n.button.disabled;
         """, timeout=60, what="install confirmation panel")
         m.js("document.documentElement.removeAttribute('remotecontrol')")
-        m.screenshot(os.path.join(args.out, "web-addon-prompt.png"))
+        # The confirmation is a separate OS-level panel, so capture the whole display.
+        if shutil.which("import"):
+            time.sleep(0.5)
+            subprocess.run(["import", "-window", "root", os.path.join(args.out, "web-addon-prompt.png")], check=False)
         m.js('document.querySelector("#notification-popup popupnotification:not([hidden])").button.click()')
         addon = m.js_async("""
           const [id, done] = arguments;
