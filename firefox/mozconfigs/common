@@ -1,0 +1,11 @@
+# Shared by every Arcla build. Included from the per-platform files.
+ac_add_options --enable-application=browser
+ac_add_options --with-branding=browser/branding/arcla
+ac_add_options --with-app-name=arcla
+ac_add_options --with-app-basename=Arcla
+ac_add_options --with-distribution-id=app.arcla
+ac_add_options --disable-debug-symbols
+ac_add_options --disable-tests
+ac_add_options --disable-crashreporter
+ac_add_options --disable-updater
+ac_add_options --disable-default-browser-agent
