@@ -33,5 +33,5 @@ pref("browser.startup.page", 3);
 pref("browser.urlbar.suggest.topsites", false);
 pref("browser.urlbar.trimHttps", true);
 
-// Tab groups are off until spaces handle them: a group is not tied to a space yet.
-pref("browser.tabs.groups.enabled", false, locked);
+// Folders in the sidebar are Firefox's tab groups; each belongs to the space of its tabs.
+pref("browser.tabs.groups.enabled", true, locked);

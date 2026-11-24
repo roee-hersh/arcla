@@ -61,6 +61,19 @@ Fixed in the tests (verified with `--inject` only):
 - `web.py` took its full-screen screenshot only with ImageMagick (`import`); it now also uses PowerShell on
   Windows and `screencapture` on macOS (`marionette.capture_screen`).
 
+Interface changes made on this PC afterwards (2026-11-24), run with `--inject` only, `smoke.py` passing
+including the new stages 2 (letters) and 6b (folders, kept across a restart in stage 11):
+
+- **Folders in the sidebar.** Firefox's tab groups, switched on and drawn as plain rows with a folder icon above
+  the divider; click to open or close, as in Firefox. A folder belongs to the space of its tabs and is hidden in
+  the others. Tabs in a folder count as pinned: Clear leaves them. A folder button sits in the space header (shown
+  on hover); it puts the tab on screen into a new folder and opens Firefox's rename panel.
+- **Letter icons.** A page without an icon of its own shows the first letter of its title on a coloured tile
+  (colour picked from the title), instead of every such tab showing the same globe.
+- **Lighter look.** Hover, favourite tiles and the URL pill use a see-through white over the window gradient
+  instead of a grey tint; the gradient has two soft highlights; tab rows are 34 px with less space between them;
+  favourite tiles are rounder; the space name is larger.
+
 Not a browser problem: this PC's DNS does not resolve `example.com` (curl fails the same way), so pages using it
 show Firefox's error page here.
 
@@ -116,7 +129,9 @@ Artifact mode was not tried: the full compile works on this machine.
 - **Signing.** Nothing is code-signed or notarised.
 - **Address-bar identity cues.** The unfocused URL pill hides the "Not Secure" text label (the icon and address stay),
   and with the sidebar hidden no address is visible at all. A design decision to make, not yet made.
-- **Tab groups** are switched off: a group is not tied to a space yet.
+- **Folders** (Firefox's tab groups, see below) were only run with `--inject` on Windows, not in a compiled build.
+  Dragging tabs into and out of folders, nested folders and Firefox's own group menu (rename, colour, save) were
+  not tested; the folder button and Firefox's "Add tab to new group" are the ways in.
 - Customize-toolbar mode, private windows, fullscreen and right-to-left layouts were not looked at.
 - Differences from the prototype: `Ctrl+T` opens a blank tab under the command bar (the prototype opens no tab
   until you pick something); the pill shows the address, not only the host; pinned rows close like normal tabs;

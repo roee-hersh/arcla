@@ -21,6 +21,9 @@
     --arcla-fg-20: color-mix(in srgb, var(--arcla-fg) 20%, transparent);
     --arcla-fg-50: color-mix(in srgb, var(--arcla-fg) 50%, transparent);
     --arcla-fg-70: color-mix(in srgb, var(--arcla-fg) 70%, transparent);
+    /* Light, see-through surfaces over the window gradient: hover, tiles, the URL pill. */
+    --arcla-glass: light-dark(rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.07));
+    --arcla-glass-hover: light-dark(rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.12));
 
     /* Firefox's own theme variables, pointed at the space theme. */
     --toolbox-bgcolor: transparent !important;
@@ -42,7 +45,10 @@
   /* ---------- Window ---------- */
 
   & > body {
-    background: linear-gradient(155deg, var(--arcla-bg1), var(--arcla-bg2)) !important;
+    background:
+      radial-gradient(90% 60% at 0% 0%, color-mix(in srgb, var(--arcla-bg1), light-dark(white, black) 35%), transparent),
+      radial-gradient(70% 70% at 100% 100%, color-mix(in srgb, var(--arcla-bg2), var(--arcla-accent) 18%), transparent),
+      linear-gradient(155deg, var(--arcla-bg1), var(--arcla-bg2)) !important;
     color: var(--arcla-fg);
   }
 
@@ -169,12 +175,12 @@
   }
   #urlbar:not([focused]) {
     > .urlbar-background {
-      background-color: var(--arcla-fg-08) !important;
+      background-color: var(--arcla-glass) !important;
       border-color: transparent !important;
       box-shadow: none !important;
     }
     &:hover > .urlbar-background {
-      background-color: var(--arcla-fg-12) !important;
+      background-color: var(--arcla-glass-hover) !important;
     }
     /* The pill shows where you are and nothing else. */
     #trust-label,
@@ -269,6 +275,36 @@
     font-size: 13px;
     color: var(--arcla-fg) !important;
   }
+  #tabbrowser-arrowscrollbox .tabbrowser-tab:not([pinned]) {
+    --tab-min-height: 34px;
+    --tab-block-margin: 1px;
+  }
+
+  /* A page without an icon of its own: the first letter of its title on a coloured tile. */
+  .tabbrowser-tab[arcla-letter]:not([image], [busy], [pending]) {
+    .tab-icon-image {
+      visibility: hidden;
+    }
+    .tab-icon-stack::after {
+      content: var(--arcla-letter);
+      grid-area: 1 / 1;
+      place-self: center;
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      background: hsl(var(--arcla-letter-hue) 62% 54%);
+      color: #fff;
+      font: 700 10px/16px system-ui, sans-serif;
+      text-align: center;
+    }
+  }
+  #pinned-tabs-container .tabbrowser-tab[arcla-letter]:not([image], [busy], [pending]) .tab-icon-stack::after {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 20px;
+  }
   .tabbrowser-tab .tab-content {
     color: var(--arcla-fg) !important;
   }
@@ -285,7 +321,7 @@
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14) !important;
   }
   .tabbrowser-tab:not([selected]):hover > .tab-stack > .tab-background {
-    background: var(--arcla-fg-08) !important;
+    background: var(--arcla-glass) !important;
   }
 
   /* Favorites: Firefox's pinned tabs, as a grid of tiles shared by every space. */
@@ -307,12 +343,13 @@
     }
     .tab-background {
       margin-inline: 4px !important;
+      border-radius: 12px !important;
     }
     .tabbrowser-tab:not([selected]) > .tab-stack > .tab-background {
-      background: var(--arcla-fg-08) !important;
+      background: var(--arcla-glass) !important;
     }
     .tabbrowser-tab:not([selected]):hover > .tab-stack > .tab-background {
-      background: var(--arcla-fg-12) !important;
+      background: var(--arcla-glass-hover) !important;
     }
     .tab-icon-image {
       width: 20px !important;
@@ -348,9 +385,9 @@
   }
   #arcla-space-name {
     flex: 1;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
-    color: var(--arcla-fg-50);
+    color: var(--arcla-fg-70);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -383,8 +420,56 @@
     opacity: 0;
   }
   #arcla-space-head:hover #arcla-space-more,
-  #arcla-space-more:focus-visible {
+  #arcla-space-more:focus-visible,
+  #arcla-space-head:hover #arcla-new-folder,
+  #arcla-new-folder:focus-visible {
     opacity: 1;
+  }
+  #arcla-new-folder {
+    background-image: url("chrome://global/skin/icons/folder.svg");
+    opacity: 0;
+  }
+
+  /* ---------- Folders: Firefox's tab groups, drawn as plain rows with a folder icon ---------- */
+
+  tab-group[arcla-elsewhere] {
+    display: none !important;
+  }
+  tab-group > .tab-group-label-container {
+    padding: 0 !important;
+    margin: 1px 0 !important;
+    min-height: 34px;
+  }
+  tab-group .tab-group-label-hover-highlight {
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: var(--arcla-radius) !important;
+    background: none !important;
+    outline: 0 !important;
+  }
+  tab-group .tab-group-label-container:hover .tab-group-label-hover-highlight {
+    background: var(--arcla-glass) !important;
+  }
+  tab-group .tab-group-label {
+    display: flex !important;
+    align-items: center;
+    height: 34px;
+    min-height: 34px !important;
+    margin: 0 !important;
+    padding: 0 10px 0 36px !important;
+    border-radius: var(--arcla-radius) !important;
+    background: url("chrome://global/skin/icons/folder.svg") 11px center / 16px no-repeat !important;
+    -moz-context-properties: fill;
+    fill: var(--arcla-fg-70);
+    color: var(--arcla-fg) !important;
+    font-size: 13px !important;
+    font-weight: 400 !important;
+    text-align: start !important;
+    outline: 0 !important;
+    max-width: none !important;
+  }
+  tab-group .tab-group-line {
+    display: none !important;
   }
   #arcla-add-space {
     background-image: url("chrome://global/skin/icons/plus.svg");

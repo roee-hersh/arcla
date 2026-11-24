@@ -80,6 +80,8 @@ Firefox supplies the hard parts; Arcla rearranges and extends them.
 | Command bar | Firefox's address bar, focused: centred for a blank tab, next to the pill when editing an address. Results, search, history and autofill are Firefox's. |
 | Favorites grid | Firefox's pinned tabs, drawn as tiles. Shared by all spaces. |
 | Pinned tabs | New: a per-tab flag saved with the session; pinned rows are kept above the divider. |
+| Folders | Firefox's tab groups, drawn as folder rows above the divider. Each belongs to the space of its tabs. |
+| Letter icons | New: a page without an icon gets the first letter of its title on a coloured tile. |
 | Spaces | New: each tab is tagged with a space (saved with the session); other spaces' tabs are hidden with Firefox's hidden-tab support. Space list and themes live in the `arcla.spaces` preference. |
 | Space themes | CSS variables set from the space's colour and light/dark mode. |
 

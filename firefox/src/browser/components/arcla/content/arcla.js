@@ -221,6 +221,12 @@ var Arcla = {
       this.spaceIcon,
       this.spaceName,
       el("button", {
+        id: "arcla-new-folder",
+        class: "arcla-icon-btn small",
+        title: "New Folder",
+        onclick: () => this.newFolder(),
+      }),
+      el("button", {
         id: "arcla-space-more",
         class: "arcla-icon-btn small",
         title: "Space options",
@@ -359,6 +365,59 @@ var Arcla = {
       this.scheduleApply();
     });
     container.addEventListener("TabClose", () => this.scheduleApply());
+    for (const type of ["TabGrouped", "TabUngrouped", "TabGroupCreate", "TabGroupRemoved", "TabGroupExpand"]) {
+      container.addEventListener(type, () => this.scheduleApply());
+    }
+
+    // Pages without an icon of their own get a coloured letter instead of the same globe.
+    for (const tab of gBrowser.tabs) {
+      this.updateLetter(tab);
+    }
+    container.addEventListener("TabOpen", e => this.updateLetter(e.target));
+    container.addEventListener("TabAttrModified", e => {
+      if (e.detail.changed.some(a => a == "label" || a == "image")) {
+        this.updateLetter(e.target);
+      }
+    });
+  },
+
+  updateLetter(tab) {
+    const label = (tab.label || "").trim();
+    let blank = true;
+    try {
+      blank = isBlankPageURL(tab.linkedBrowser.currentURI.spec);
+    } catch (e) {}
+    const letter = blank ? "" : (label.match(/[\p{L}\p{N}]/u)?.[0] || "").toLocaleUpperCase();
+    if (!letter) {
+      tab.removeAttribute("arcla-letter");
+      return;
+    }
+    let hash = 0;
+    for (const ch of label) {
+      hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+    }
+    tab.setAttribute("arcla-letter", letter);
+    tab.style.setProperty("--arcla-letter", JSON.stringify(letter));
+    tab.style.setProperty("--arcla-letter-hue", String(hash % 360));
+  },
+
+  /* A folder is a Firefox tab group, started from the tab on screen. */
+  newFolder() {
+    let tab = gBrowser.selectedTab;
+    if (tab.pinned || tab.hasAttribute(this.TAB_PLACEHOLDER) || tab.group) {
+      tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true });
+      this.setSpace(tab, this.activeId);
+    }
+    // At the top of the pinned section.
+    const first = this.tabsIn(this.activeId).find(t => t != tab && !t.group && this.isRowPinned(t));
+    const group = gBrowser.addTabGroup([tab], {
+      label: "New Folder",
+      color: "grey",
+      insertBefore: first || tab,
+      showCreateUI: true,
+    });
+    this.scheduleApply();
+    return group;
   },
 
   /* Give a tab its space and pinned state, from the saved session when it has one. */
@@ -397,8 +456,9 @@ var Arcla = {
     SessionStore.setCustomTabValue(tab, this.TAB_SPACE, id);
   },
 
+  /* Above the divider: pinned rows and the tabs inside folders. */
   isRowPinned(tab) {
-    return tab.hasAttribute(this.TAB_PINNED) && !tab.pinned;
+    return (tab.hasAttribute(this.TAB_PINNED) || !!tab.group) && !tab.pinned;
   },
 
   /* Tabs of a space, in order, leaving out favorites (which belong to every space). */
@@ -442,6 +502,10 @@ var Arcla = {
         gBrowser.hideTab(tab);
       }
     }
+    // A folder belongs to the space of its tabs.
+    for (const group of gBrowser.tabGroups || []) {
+      group.toggleAttribute("arcla-elsewhere", !group.tabs.some(t => this.spaceOf(t) == id));
+    }
     // A space with a real tab does not need its blank stand-in any more.
     if (this.tabsIn(id).some(t => !t.hasAttribute(this.TAB_PLACEHOLDER))) {
       this.dropPlaceholders(id, gBrowser.selectedTab);
@@ -475,12 +539,14 @@ var Arcla = {
 
   /* Pinned rows stay ahead of the other rows of their space, so tab order matches what is drawn. */
   orderPinned() {
-    const mine = this.tabsIn(this.activeId);
+    // Tabs in folders stay where Firefox keeps them: moving one would take it out of its folder.
+    const loose = () => this.tabsIn(this.activeId).filter(t => !t.group);
+    const mine = loose();
     const sorted = [...mine.filter(t => this.isRowPinned(t)), ...mine.filter(t => !this.isRowPinned(t))];
     this._ordering = true;
     try {
       sorted.forEach((tab, i) => {
-        const current = this.tabsIn(this.activeId);
+        const current = loose();
         if (current[i] != tab) {
           gBrowser.moveTabBefore(tab, current[i]);
         }
@@ -510,10 +576,10 @@ var Arcla = {
 
   /* Dragging a row across the divider pins or unpins it. */
   onTabMove(tab) {
-    if (this._ordering || tab.pinned || this.spaceOf(tab) != this.activeId) {
+    if (this._ordering || tab.pinned || tab.group || this.spaceOf(tab) != this.activeId) {
       return;
     }
-    const mine = this.tabsIn(this.activeId);
+    const mine = this.tabsIn(this.activeId).filter(t => !t.group);
     const i = mine.indexOf(tab);
     const before = mine[i - 1];
     const after = mine[i + 1];
@@ -525,7 +591,7 @@ var Arcla = {
   },
 
   setPinned(tab, on) {
-    if (tab.pinned) {
+    if (tab.pinned || tab.group) {
       return;
     }
     tab.toggleAttribute(this.TAB_PINNED, on);

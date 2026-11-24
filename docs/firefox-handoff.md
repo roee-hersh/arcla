@@ -102,7 +102,6 @@ A compiled Arcla keeps the interface inside `browser/omni.ja`; changing it means
   Google Safe Browsing API key: none exist, and all matter before a build is given to users.
 - Whether the URL pill should show security wording, and whether an address should stay visible when the sidebar
   is hidden.
-- Tab groups are switched off until spaces handle them.
 - Window controls sit at the top left of the sidebar on every system. That is where macOS has them; on Windows
   programs normally have them top right. They work there; moving them is a layout choice, not a fix.
 - `--version` prints "Arcla Arcla 160.0.1" because vendor and app name are the same word.

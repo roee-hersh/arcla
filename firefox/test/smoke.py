@@ -165,6 +165,14 @@ def main():
         """)
         assert tops["fav"] == tops["fav2"] and tops["fav2x"] > tops["favx"], tops  # a grid, not a list
         assert tops["fav"] < tops["head"] < tops["pin"] < tops["divider"] < tops["newtab"] < tops["tab"] < tops["dots"], tops
+        # The sample pages have no icon: each gets its first letter on a tile, not the same globe.
+        letters = m.js("""
+          return gBrowser.tabs.map(t => [t.label, t.getAttribute('arcla-letter'),
+            getComputedStyle(t.querySelector('.tab-icon-stack'), '::after').content,
+            getComputedStyle(t.querySelector('.tab-icon-image')).visibility]);
+        """)
+        for label, letter, content, visibility in letters:
+            assert letter == label[0] and content == f'"{label[0]}"' and visibility == "hidden", (label, letter, content, visibility)
         shot(m, "main")
 
         step("3. Pin and unpin a row")
@@ -224,6 +232,21 @@ def main():
         assert m.js("return getComputedStyle(gBrowser.selectedTab).color != getComputedStyle(document.body).backgroundColor")
         shot(m, "work-space")
 
+        step("6b. A folder (Firefox tab group) holds tabs above the divider, in its own space")
+        m.js("Arcla.newFolder(); for (const p of document.querySelectorAll('panel')) { if (p.state == 'open') p.hidePopup(); }")
+        folder = m.js("""
+          const g = gBrowser.tabGroups[0];
+          const y = sel => document.querySelector(sel).getBoundingClientRect().y;
+          return g && { label: g.label, tabs: g.tabs.map(t => t.label), shown: g.querySelector('.tab-group-label-container').getBoundingClientRect().height > 0,
+                        above: g.querySelector('.tab-group-label-container').getBoundingClientRect().y < y('#arcla-divider'),
+                        icon: getComputedStyle(g.querySelector('.tab-group-label')).backgroundImage };
+        """)
+        assert folder and folder["label"] == "New Folder" and folder["tabs"] == ["Tickets"], folder
+        assert folder["shown"] and folder["above"] and "folder.svg" in folder["icon"], folder
+        m.js("Arcla.clearTabs()")  # nothing loose in this space: the tab in the folder stays
+        assert m.js("return gBrowser.tabGroups[0]?.tabs.map(t => t.label)") == ["Tickets"]
+        shot(m, "folder")
+
         step("7. Switching back restores the first space's tabs and theme")
         m.js("Arcla.stepSpace(-1)")
         s = m.js(SIDEBAR)
@@ -231,6 +254,7 @@ def main():
         assert s["pinned"] == ["Design System", "Roadmap", "Pull Requests"], s
         assert "Tickets" in s["hidden"] and "Tickets" not in s["tabs"], s
         assert s["selected"] == "Fresh", s
+        assert m.js("return gBrowser.tabGroups[0].querySelector('.tab-group-label-container').getBoundingClientRect().height") == 0, "Work's folder shows in Personal"
 
         step("8. Clear closes the unpinned tabs of this space only")
         m.js("Arcla.clearTabs()")
@@ -345,6 +369,8 @@ def main():
         m.js("Arcla.stepSpace(1)")
         s = m.js(SIDEBAR)
         assert s["space"] == "Work" and s["mode"] == "dark" and "Tickets" in s["tabs"], s
+        g = m.js("const g = gBrowser.tabGroups[0]; return g && [g.label, g.tabs.map(t => t.label), g.querySelector('.tab-group-label-container').getBoundingClientRect().height > 0]")
+        assert g == ["New Folder", ["Tickets"], True], g
         shot(m, "after-restart")
     finally:
         close(proc, m)
