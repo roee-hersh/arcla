@@ -1,0 +1,112 @@
+diff --git a/chrome/browser/ui/layout_constants.cc b/chrome/browser/ui/layout_constants.cc
+index b8206dc188..606055d824 100644
+--- a/chrome/browser/ui/layout_constants.cc
++++ b/chrome/browser/ui/layout_constants.cc
+@@ -157,12 +157,14 @@ int GetLayoutConstant(LayoutConstant constant) {
+       return 20;
+     case LayoutConstant::kMainBackgroundRegionCornerRadius:
+     case LayoutConstant::kToolbarCornerRadius:
+-    case LayoutConstant::kVerticalTabCornerRadius:
+       return 8;
++    // Arcla: taller, rounder rows and favorite tiles in the sidebar.
++    case LayoutConstant::kVerticalTabCornerRadius:
++      return 10;
+     case LayoutConstant::kVerticalTabHeight:
+-      return 30;
++      return 36;
+     case LayoutConstant::kVerticalTabPinnedHeight:
+-      return 32;
++      return 44;
+     case LayoutConstant::kVerticalTabMinWidth:
+       return 32;
+     case LayoutConstant::kVerticalTabStripHorizontalPadding:
+diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.cc b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+index 5a4f868185..52935f7b88 100644
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -528,6 +528,10 @@ bool LocationBarView::IsInitialized() const {
+ }
+ 
+ int LocationBarView::GetBorderRadius() const {
++  if (arcla_in_sidebar_) {
++    constexpr int kArclaLocationBarRadius = 10;
++    return std::min(kArclaLocationBarRadius, ComputeBorderRadius(size()));
++  }
+   return ComputeBorderRadius(size());
+ }
+ 
+@@ -1441,8 +1445,14 @@ void LocationBarView::RefreshBackground() {
+   if (is_popup_mode_) {
+     SetBackground(views::CreateSolidBackground(background_color_));
+   } else {
++    // Arcla: the radius is derived from the height passed here, so a capped
++    // height gives the sidebar's rounded rectangle instead of a pill.
++    gfx::Size shape_size = size();
++    if (arcla_in_sidebar_) {
++      shape_size.set_height(std::min(shape_size.height(), 2 * GetBorderRadius()));
++    }
+     SetBackground(CreateRoundRectBackground(
+-        background_color_, border_color, size(),
++        background_color_, border_color, shape_size,
+         /*blend_mode=*/SkBlendMode::kSrcOver,
+         /*antialias=*/true, /*should_border_scale=*/true));
+   }
+diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.h b/chrome/browser/ui/views/location_bar/location_bar_view.h
+index 856d9d7c66..6200049b70 100644
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.h
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.h
+@@ -300,6 +300,17 @@ class LocationBarView
+   // presentation_receiver_window_view is about to be sunsetted in a year or so.
+   BrowserWindowInterface* browser() { return browser_; }
+ 
++  // Arcla: in the sidebar layout the bar is a rounded rectangle, not a pill.
++  void set_arcla_in_sidebar(bool in_sidebar) {
++    arcla_in_sidebar_ = in_sidebar;
++    // Called while the bar is between parents, where it has no colours to
++    // refresh from; it repaints when it is attached again.
++    if (GetWidget()) {
++      RefreshBackground();
++      SchedulePaint();
++    }
++  }
++
+   // LocationIconView::Delegate:
+   const LocationBarModel* GetLocationBarModel() const override;
+   bool IsEditingOrEmpty() const override;
+@@ -321,6 +332,7 @@ class LocationBarView
+   OmniboxPopupUI* GetOmniboxPopupUI();
+ 
+  private:
++  bool arcla_in_sidebar_ = false;
+   FRIEND_TEST_ALL_PREFIXES(SecurityIndicatorTest, CheckIndicatorText);
+   FRIEND_TEST_ALL_PREFIXES(TouchLocationBarViewBrowserTest,
+                            OmniboxViewViewsSize);
+diff --git a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc
+index 8b3b8210cd..163b33dd46 100644
+--- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc
+@@ -99,6 +99,9 @@ PinnedTabContainerViewVerticalLayout::CalculateProposedLayout(
+                                       (child_width +
+                                        PinnedTabContainerView::kTabPadding)) +
+                            1));
++    // Arcla: favorites are at most four to a row, and share the row's width.
++    constexpr int kArclaFavoritesPerRow = 4;
++    children_on_row = std::min(children_on_row, kArclaFavoritesPerRow);
+ 
+     // Allocate extra space to the tabs.
+     available_width -=
+diff --git a/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc b/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
+index dd7a0a899f..bdefbc7526 100644
+--- a/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
++++ b/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
+@@ -191,7 +191,9 @@ bool VerticalTabStyleViews::ShouldPaintTabBackgroundColor(
+     return true;
+   }
+ 
+-  return delegate_->ShouldPaintTabBackgroundColor();
++  // Arcla: a tab that is neither active nor hovered has no box of its own;
++  // the sidebar's gradient shows through.
++  return false;
+ }
+ 
+ SkColor VerticalTabStyleViews::GetCurrentTabBackgroundColor(
