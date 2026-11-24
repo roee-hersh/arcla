@@ -134,9 +134,19 @@ def launch(binary, prefs=None, profile=None, args=(), width=1440, height=900):
         raise
 
 
+def powershell(script, *args, check=False):
+    """Run a PowerShell script block with string arguments ($args[0], ...), spaces in them included."""
+    # -Command joins everything after it into one command line, so each argument is quoted here.
+    quoted = " ".join("'" + str(a).replace("'", "''") + "'" for a in args)
+    return subprocess.run(["powershell", "-NoProfile", "-Command", "& {" + script + "} " + quoted], check=check)
+
+
 _WINDOWS_CAPTURE = r"""
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-$b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+# Physical pixels, or a scaled display is captured only in part.
+Add-Type -Name Dpi -Namespace Arcla -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
+[void][Arcla.Dpi]::SetProcessDPIAware()
+$b =[System.Windows.Forms.SystemInformation]::VirtualScreen
 $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
 [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
 $bmp.Save($args[0], [System.Drawing.Imaging.ImageFormat]::Png)
@@ -146,8 +156,8 @@ $bmp.Save($args[0], [System.Drawing.Imaging.ImageFormat]::Png)
 def capture_screen(path):
     """Save the whole desktop, OS panels and window frames included. Returns False if no tool for it."""
     if sys.platform == "win32":
-        cmd = ["powershell", "-NoProfile", "-Command", "& {" + _WINDOWS_CAPTURE + "}", path]
-    elif sys.platform == "darwin":
+        return powershell(_WINDOWS_CAPTURE, path).returncode == 0
+    if sys.platform == "darwin":
         cmd = ["screencapture", "-x", path]
     elif shutil.which("import"):
         cmd = ["import", "-window", "root", path]

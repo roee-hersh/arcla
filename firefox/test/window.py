@@ -12,14 +12,13 @@ for a built Arcla also the icon embedded in the executable.
 import argparse
 import ctypes
 import os
-import subprocess
 import sys
 import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from marionette import capture_screen, launch, close  # noqa: E402
+from marionette import capture_screen, launch, close, powershell  # noqa: E402
 from dev import ARCLA_PREFS, inject  # noqa: E402
 
 MAXIMIZED, MINIMIZED, NORMAL = 1, 2, 3  # window.windowState
@@ -67,12 +66,14 @@ class Mouse:
         self.move(p["x"], p["y"])
         time.sleep(0.15)
         self.button(self.DOWN)
-        time.sleep(0.15)
-        for i in range(1, 11):
-            self.move(p["x"] + dx * i / 10, p["y"] + dy * i / 10)
-            time.sleep(0.03)
-        time.sleep(0.15)
-        self.button(self.UP)
+        try:
+            time.sleep(0.15)
+            for i in range(1, 11):
+                self.move(p["x"] + dx * i / 10, p["y"] + dy * i / 10)
+                time.sleep(0.03)
+            time.sleep(0.15)
+        finally:
+            self.button(self.UP)  # never leave the user's mouse button held down
         time.sleep(0.6)
 
 
@@ -92,7 +93,7 @@ def main():
 
     if not args.inject:
         icon = os.path.join(args.out, "window-icon.png")
-        subprocess.run(["powershell", "-NoProfile", "-Command", "& {" + ICON + "}", args.binary, icon], check=True)
+        powershell(ICON, os.path.abspath(args.binary), icon, check=True)
 
     profile = tempfile.mkdtemp(prefix="arcla-window-")
     proc, m, _ = launch(args.binary, prefs=dict(ARCLA_PREFS) if args.inject else {}, profile=profile)
@@ -131,11 +132,12 @@ def main():
             assert p["hit"] == "nav-bar", p  # empty toolbar, not a button
             mouse.click(p)  # bring the window to the front; the screenshot tool may have taken it
             before = state()
-            mouse.drag(p, 150, 60)
+            mouse.drag(p, 150, 60)  # physical pixels
             after = state()
-            # Windows' drag threshold can swallow a few pixels of the movement.
+            # screenX is in CSS pixels; Windows' drag threshold can swallow a few pixels of the movement.
+            dpr = m.js("return devicePixelRatio")
             moved = (after["x"] - before["x"], after["y"] - before["y"])
-            assert abs(moved[0] - 150) <= 8 and abs(moved[1] - 60) <= 8, (where, before, after)
+            assert abs(moved[0] - 150 / dpr) <= 8 and abs(moved[1] - 60 / dpr) <= 8, (where, dpr, before, after)
 
         step("3. Double-clicking the toolbar strip maximises and restores, like a title bar")
         m.js("window.moveTo(100, 100)")

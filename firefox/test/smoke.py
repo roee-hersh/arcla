@@ -323,7 +323,8 @@ def main():
         """)
         assert popup["popup"] and not popup["arcla"], popup
         assert popup["toolboxPosition"] != "absolute" and abs(popup["toolboxWidth"] - popup["windowWidth"]) < 2, popup
-        assert popup["bodyBackground"] != arcla_background, (popup, arcla_background)
+        # Not Arcla's gradient, not even with other colours (its angle, e.g. "linear-gradient(155deg").
+        assert arcla_background.split(",")[0] not in popup["bodyBackground"], (popup, arcla_background)
         m.wait("return [...Services.wm.getEnumerator('navigator:browser')].length == 1", what="popup closed")
         # Or the restored session would open the popup again.
         m.js("gBrowser.removeTab(gBrowser.tabs.find(t => t.label == 'Opener'), { animate: false })")
