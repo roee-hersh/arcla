@@ -1,0 +1,10 @@
+# Development build tuned for a small machine (4 cores, 15 GB RAM).
+is_debug = false
+is_component_build = true
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+dcheck_always_on = false
+treat_warnings_as_errors = false
+chrome_pgo_phase = 0
+use_remoteexec = false
