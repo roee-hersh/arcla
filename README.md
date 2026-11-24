@@ -23,9 +23,9 @@ The checkout and build output need about 60 GB and live outside the repository, 
 
 - `chromium/VERSION`, `chromium/DEPOT_TOOLS_REVISION` – the pinned Chromium and build-tool versions.
 - `chromium/args.gn` – build settings, tuned for a small machine.
-- `chromium/patches/` – every change Arcla makes to Chromium, applied in name order. After editing the checkout, `chromium/export.sh <name.patch> <paths...>` writes the changes to those files back as a patch.
+- `chromium/patches/` – every change Arcla makes to Chromium, applied in name order. After editing the checkout, `chromium/export.sh <name.patch> <paths...>` writes the changes to those files back as a patch; each Chromium file belongs to one patch. `chromium/apply.sh` can be run again after a patch changes.
 
-What the patches do today: name the browser Arcla (English strings and product name) and turn on Chromium's vertical tab strip by default.
+What the patches do today: name the browser Arcla (English strings and product name, keeping the Chromium credit and copyright), turn on Chromium's vertical tab strip by default, and keep Arcla's profile in `~/.config/arcla` so it never touches an installed Chromium's profile.
 
 ## Electron prototype
 

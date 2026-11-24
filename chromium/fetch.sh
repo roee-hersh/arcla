@@ -28,6 +28,24 @@ solutions = [
 target_os = ["linux"]
 EOF
 
+# gclient leaves an existing unmanaged checkout where it is, so move it to
+# the pinned tag here when VERSION has changed.
+src_version() {
+  sed 's/.*=//' src/chrome/VERSION | paste -sd.
+}
+if [ -d src/.git ] && [ "$(src_version)" != "$version" ]; then
+  if [ -n "$(git -C src status --porcelain --untracked-files=no)" ]; then
+    echo "src has local changes; revert them before moving to $version" >&2
+    exit 1
+  fi
+  git -C src fetch --depth 1 origin "refs/tags/$version"
+  git -C src checkout --quiet FETCH_HEAD
+fi
+
 gclient sync --no-history --nohooks --shallow -j 8
+if [ "$(src_version)" != "$version" ]; then
+  echo "src is at $(src_version), expected $version" >&2
+  exit 1
+fi
 gclient runhooks
 echo "Chromium $version is in $ARCLA_CHROMIUM_DIR/src"

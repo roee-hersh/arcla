@@ -1,5 +1,5 @@
 diff --git a/chrome/app/chromium_strings.grd b/chrome/app/chromium_strings.grd
-index dea90cda0b..83dfe7b60c 100644
+index dea90cda0b..d026bf7ea8 100644
 --- a/chrome/app/chromium_strings.grd
 +++ b/chrome/app/chromium_strings.grd
 @@ -294,15 +294,15 @@ If you update this file, be sure also to update google_chrome_strings.grd. -->
@@ -40,7 +40,7 @@ index dea90cda0b..83dfe7b60c 100644
          </message>
        </if>
        <if expr="is_linux">
-@@ -331,25 +331,25 @@ If you update this file, be sure also to update google_chrome_strings.grd. -->
+@@ -331,10 +331,10 @@ If you update this file, be sure also to update google_chrome_strings.grd. -->
            Cancel
          </message>
          <message name="IDS_TERMS_DIALOG_TITLE" desc="Window title for the Terms of Service dialog">
@@ -53,17 +53,7 @@ index dea90cda0b..83dfe7b60c 100644
          </message>
        </if>
        <if expr="is_chromeos">
-         <message name="IDS_PRODUCT_OS_NAME" desc="The ChromeOS application name">
--          ChromiumOS
-+          ArclaOS
-         </message>
-         <message name="IDS_SHORT_PRODUCT_OS_NAME" desc="The ChromeOS application short name">
--          ChromiumOS
-+          ArclaOS
-         </message>
-         <message name="IDS_INSTALLED_PRODUCT_OS_NAME" desc="Installed OS name">
--          ChromiumOS
-+          ArclaOS
+@@ -349,7 +349,7 @@ If you update this file, be sure also to update google_chrome_strings.grd. -->
          </message>
        </if>
        <message name="IDS_PRODUCT_LOGO_ENTERPRISE_ALT_TEXT" desc="Alt text for the Chromium Enterprise logo image." formatter_data="android_java">
@@ -167,27 +157,8 @@ index dea90cda0b..83dfe7b60c 100644
        </message>
        <if expr="_is_chrome_for_testing_branded">
          <then>
-@@ -515,22 +515,22 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
-         </then>
-         <else>
-           <message name="IDS_ABOUT_VERSION_COMPANY_NAME" desc="Company name on the about pages">
--            The Chromium Authors
-+            The Arcla Authors
-           </message>
-           <message name="IDS_ABOUT_VERSION_COPYRIGHT" desc="Copyright information on the about pages">
--            Copyright <ph name="YEAR">{0,date,y}<ex>2016</ex></ph> The Chromium Authors. All rights reserved.
-+            Copyright <ph name="YEAR">{0,date,y}<ex>2016</ex></ph> The Arcla Authors. All rights reserved.
-           </message>
-         </else>
-       </if>
-       <if expr="is_chromeos">
-         <message name="IDS_ABOUT_CROS_VERSION_LICENSE" desc="Additional text displayed beneath the Chromium open source URLs for ChromeOS.">
--          ChromiumOS is made possible by additional <ph name="BEGIN_LINK_CROS_OSS">&lt;a target="_blank" href="$1"&gt;</ph>open source software<ph name="END_LINK_CROS_OSS">&lt;/a&gt;</ph>.
-+          ArclaOS is made possible by additional <ph name="BEGIN_LINK_CROS_OSS">&lt;a target="_blank" href="$1"&gt;</ph>open source software<ph name="END_LINK_CROS_OSS">&lt;/a&gt;</ph>.
-         </message>
-         <message name="IDS_ABOUT_CROS_WITH_LINUX_VERSION_LICENSE" desc="Additional text displayed beneath the Chromium open source URLs for ChromeOS when Crostini is installed.">
--          ChromiumOS is made possible by additional <ph name="BEGIN_LINK_CROS_OSS">&lt;a target="_blank" href="$1"&gt;</ph>open source software<ph name="END_LINK_CROS_OSS">&lt;/a&gt;</ph>, as is <ph name="BEGIN_LINK_LINUX_OSS">&lt;a target="_blank" href="$2"&gt;</ph>Linux development environment<ph name="END_LINK_LINUX_OSS">&lt;/a&gt;</ph>.
-+          ArclaOS is made possible by additional <ph name="BEGIN_LINK_CROS_OSS">&lt;a target="_blank" href="$1"&gt;</ph>open source software<ph name="END_LINK_CROS_OSS">&lt;/a&gt;</ph>, as is <ph name="BEGIN_LINK_LINUX_OSS">&lt;a target="_blank" href="$2"&gt;</ph>Linux development environment<ph name="END_LINK_LINUX_OSS">&lt;/a&gt;</ph>.
+@@ -530,7 +530,7 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
+           ChromiumOS is made possible by additional <ph name="BEGIN_LINK_CROS_OSS">&lt;a target="_blank" href="$1"&gt;</ph>open source software<ph name="END_LINK_CROS_OSS">&lt;/a&gt;</ph>, as is <ph name="BEGIN_LINK_LINUX_OSS">&lt;a target="_blank" href="$2"&gt;</ph>Linux development environment<ph name="END_LINK_LINUX_OSS">&lt;/a&gt;</ph>.
          </message>
          <message name="IDS_ABOUT_SAFETY_INFORMATION" desc="The safety label in the About box." translateable="false">
 -          Not used in Chromium. Placeholder to keep resource maps in sync.
@@ -195,7 +166,7 @@ index dea90cda0b..83dfe7b60c 100644
          </message>
        </if>
        <if expr="_is_chrome_for_testing_branded">
-@@ -541,134 +541,134 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
+@@ -541,122 +541,122 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
          </then>
          <else>
            <message name="IDS_ABOUT_TERMS_OF_SERVICE" desc="The terms of service label in the About box." translateable="false">
@@ -345,10 +316,7 @@ index dea90cda0b..83dfe7b60c 100644
  
  <ph name="USER_DATA_DIRECTORY">$1<ex>C:\Documents and Settings\devint\Local Settings\Application Data\Google\Chrome</ex></ph>
        </message>
-       <if expr="is_chromeos">
-         <message name="IDS_EULA_CHECKBOX_ENABLE_LOGGING" desc="The label of the checkbox to enable/disable crash and user metrics logging">
--          Optional: Help improve ChromiumOS features and performance by automatically sending diagnostic and usage data to Google.
-+          Optional: Help improve ArclaOS features and performance by automatically sending diagnostic and usage data to Google.
+@@ -666,9 +666,9 @@ Chromium cannot read and write to its data directory:
          </message>
        </if>
        <message name="IDS_PROFILE_TOO_NEW_ERROR" desc="Error displayed on startup when the profile is from a newer version of the product and can not be read">
@@ -940,7 +908,7 @@ index dea90cda0b..83dfe7b60c 100644
          </message>
        </if>
        <if expr="not use_titlecase and not is_chromeos">
-@@ -1169,45 +1169,45 @@ Chromium is unable to recover your settings.
+@@ -1169,17 +1169,17 @@ Chromium is unable to recover your settings.
            </then>
            <else>
              <message name="IDS_ABOUT" desc="The text label of the About Chrome menu item">
@@ -960,10 +928,8 @@ index dea90cda0b..83dfe7b60c 100644
 +          About &amp;Arcla
          </message>
          <message name="IDS_RELAUNCH_TO_UPDATE" desc="The text label of the relaunch to update ChromeOS menu item">
--          Relaunch to update &amp;ChromiumOS
-+          Relaunch to update &amp;ArclaOS
-         </message>
-       </if>
+           Relaunch to update &amp;ChromiumOS
+@@ -1188,26 +1188,26 @@ Chromium is unable to recover your settings.
  
        <if expr="is_macosx">
          <message name="IDS_APP_MENU_PRODUCT_NAME" desc="The application's short name, used for the Mac's application menu, activity monitor, etc. This should be less than 16 characters. Example: Chrome, not Google Chrome." translateable="false">
@@ -1187,7 +1153,7 @@ index dea90cda0b..83dfe7b60c 100644
          </message>
        </if>
  
-@@ -1384,292 +1384,292 @@ Chromium is unable to recover your settings.
+@@ -1384,189 +1384,189 @@ Chromium is unable to recover your settings.
        <if expr="not use_titlecase">
          <message name="IDS_AVATAR_BUTTON_INTERCEPT_BUBBLE_CHROME_SIGNIN_TEXT"
            desc="Text asking the user to sign into Chromium while the Chromium Signin Bubble intercept is shown.">
@@ -1433,31 +1399,21 @@ index dea90cda0b..83dfe7b60c 100644
          </message>
        </if>
  
-       <!-- Sync/sign-in error messages -->
-       <if expr="is_chromeos">
-         <message name="IDS_SIGNIN_ERROR_SECONDARY_ACCOUNT_DISPLAY_SOURCE" desc="Context title shown in the notification header of sign-in error notification for ChromiumOS Secondary Accounts.">
--          ChromiumOS System
-+          ArclaOS System
-         </message>
-         <message name="IDS_SYNC_SIGN_IN_ERROR_BUBBLE_VIEW_MESSAGE" desc="Message in the sign-in error notification when the user's sign-in credentials are out of date.">
--          ChromiumOS could not sync your data because your account sign-in details are out of date.
-+          ArclaOS could not sync your data because your account sign-in details are out of date.
+@@ -1579,7 +1579,7 @@ Chromium is unable to recover your settings.
+           ChromiumOS could not sync your data because your account sign-in details are out of date.
          </message>
          <message name="IDS_SYNC_SIGN_IN_ERROR_BUBBLE_VIEW_MESSAGE_2" desc="Message in the sign-in error notification when the user's sign-in credentials are out of date.">
 -          ChromiumOS could not save Chromium data in your Google Account because your account sign-in details are out of date
-+          ArclaOS could not save Arcla data in your Google Account because your account sign-in details are out of date
++          ChromiumOS could not save Arcla data in your Google Account because your account sign-in details are out of date
          </message>
          <message name="IDS_SYNC_UNAVAILABLE_ERROR_BUBBLE_VIEW_MESSAGE" desc="Message in the sign-in error notification when sync is not available for their domain.">
--          ChromiumOS could not sync your data because Sync is not available for your domain.
-+          ArclaOS could not sync your data because Sync is not available for your domain.
-         </message>
-         <message name="IDS_SYNC_OTHER_SIGN_IN_ERROR_BUBBLE_VIEW_MESSAGE" desc="Message in the sign-in error notification when there's an error signing in.">
--          ChromiumOS could not sync your data due to an error signing in.
-+          ArclaOS could not sync your data due to an error signing in.
+           ChromiumOS could not sync your data because Sync is not available for your domain.
+@@ -1588,88 +1588,88 @@ Chromium is unable to recover your settings.
+           ChromiumOS could not sync your data due to an error signing in.
          </message>
          <message name="IDS_SYNC_OTHER_SIGN_IN_ERROR_BUBBLE_VIEW_MESSAGE_2" desc="Message in the sign-in error notification when there's an error signing in.">
 -          ChromiumOS could not save Chromium data in your Google Account due to an error signing in
-+          ArclaOS could not save Arcla data in your Google Account due to an error signing in
++          ChromiumOS could not save Arcla data in your Google Account due to an error signing in
          </message>
          <message name="IDS_SYNC_PASSPHRASE_ERROR_BUBBLE_VIEW_MESSAGE_2" desc="Message in the sync error bubble view when the user needs to enter their sync passphrase.">
 -          To use and save Chromium data in your Google Account, enter your passphrase
@@ -1810,19 +1766,6 @@ index dea90cda0b..83dfe7b60c 100644
          </message>
          <message name="IDS_RELAUNCH_AND_UPDATE" desc="The button in the Update Recommended dialog which updates and relaunches Chrome.">
            Relaunch
-@@ -1892,10 +1892,10 @@ Chromium is unable to recover your settings.
-       </if>
-       <if expr="is_chromeos">
-         <message name="IDS_UPDATE_RECOMMENDED_DIALOG_TITLE" desc="The window title for the Update Recommended dialog.">
--          Restart ChromiumOS
-+          Restart ArclaOS
-         </message>
-         <message name="IDS_UPDATE_RECOMMENDED" desc="The main text of the Update Recommended dialog.">
--          ChromiumOS needs to be restarted to apply the update.
-+          ArclaOS needs to be restarted to apply the update.
-         </message>
-         <message name="IDS_RELAUNCH_AND_UPDATE" desc="The button in the Update Recommended dialog which updates and restarts ChromeOS.">
-           Restart
 @@ -1904,77 +1904,77 @@ Chromium is unable to recover your settings.
  
        <if expr="is_win or is_macosx or is_linux">
@@ -2047,7 +1990,7 @@ index dea90cda0b..83dfe7b60c 100644
          </message>
          <message name="IDS_LENS_PERMISSION_BUBBLE_DIALOG_TITLE"
            desc="The title of the lens permission search bubble dialog, introducing Lens as a way to search what's on their screen.">
-@@ -2619,17 +2619,17 @@ Chromium is unable to recover your settings.
+@@ -2619,7 +2619,7 @@ Chromium is unable to recover your settings.
        <!-- OOBE -->
        <if expr="is_chromeos">
          <message name="IDS_INSTALLING_UPDATE" desc="Label shown on the updates installation screen during OOBE">
@@ -2055,11 +1998,8 @@ index dea90cda0b..83dfe7b60c 100644
 +          Please wait while Arcla installs the latest system updates.
          </message>
          <message name="IDS_EULA_SCREEN_ACCESSIBLE_TITLE" desc="Title to be spoken on opening the OOBE EULA screen">
--          ChromiumOS terms
-+          ArclaOS terms
-         </message>
-       </if>
- 
+           ChromiumOS terms
+@@ -2629,7 +2629,7 @@ Chromium is unable to recover your settings.
        <!-- Native notifications for Windows 10 -->
        <if expr="is_win">
          <message name="IDS_WIN_NOTIFICATION_SETTINGS_CONTEXT_MENU_ITEM_NAME" desc="The name of the button in Windows Notification Center which leads to Chrome notification settings.">
@@ -2075,9 +2015,9 @@ index dea90cda0b..83dfe7b60c 100644
 -              =0 {A Chromium update is available}
 -              =1 {A Chromium update is available}
 -              other {A Chromium update has been available for # days}}
-+              =0 {A Arcla update is available}
-+              =1 {A Arcla update is available}
-+              other {A Arcla update has been available for # days}}
++              =0 {An Arcla update is available}
++              =1 {An Arcla update is available}
++              other {An Arcla update has been available for # days}}
            </message>
            <message name="IDS_RELAUNCH_RECOMMENDED_BODY" desc="The body text of a dialog that tells users that a browser relaunch is recommended for an update with Incognito counter.">
               {COUNT, plural,
@@ -2209,7 +2149,7 @@ index dea90cda0b..83dfe7b60c 100644
        </if>
        <message name="IDS_DESKTOP_MEDIA_PICKER_TITLE_WEB_CONTENTS_ONLY" desc="Title for the window picker dialog shown when desktop capture of a tab is requested by an app.">
 -        Share a Chromium tab
-+        Share a Arcla tab
++        Share an Arcla tab
        </message>
        <!-- Idle timeout bubble. -->
        <if expr="toolkit_views">
@@ -2324,7 +2264,7 @@ index dea90cda0b..83dfe7b60c 100644
          </message>
          <message name="IDS_PROFILE_PICKER_PROFILE_SWITCH_SUBTITLE" desc="Profile picker profile switch subtitle">
 -          A Chromium profile with this account already exists on this device
-+          A Arcla profile with this account already exists on this device
++          An Arcla profile with this account already exists on this device
          </message>
          <message name="IDS_PROFILE_PICKER_FORCE_SIGN_IN_ERROR_DIALOG_NOT_SUPPORTED_BY_GLIC_FLOW_BODY" desc="Body of the force sign in error dialog, the dialog is shown when the user attempts to reauth a profile while in the Glic version. This flow is not supported in this version of the picker. The overall purpose of the dialog is to redirect the user to the regular picker to finalize the reauth." translateable="false">
 -          To use this profile with Glic, open Chromium and sign in
@@ -2860,7 +2800,7 @@ index dea90cda0b..83dfe7b60c 100644
        <!-- Profile Picker Glic version-->
        <message name="IDS_PROFILE_PICKER_MAIN_VIEW_TITLE_GLIC" desc="Profile picker main view title for Glic version. 'Glic' has a special styling." translateable="false">
 -        Choose a Chromium profile to use with <ph name="START_GLIC_STYLING">&lt;span class="glic-brand-style"&gt;</ph>Glic<ph name="END_GLIC_STYLING">&lt;/span&gt;</ph>
-+        Choose a Arcla profile to use with <ph name="START_GLIC_STYLING">&lt;span class="glic-brand-style"&gt;</ph>Glic<ph name="END_GLIC_STYLING">&lt;/span&gt;</ph>
++        Choose an Arcla profile to use with <ph name="START_GLIC_STYLING">&lt;span class="glic-brand-style"&gt;</ph>Glic<ph name="END_GLIC_STYLING">&lt;/span&gt;</ph>
        </message>
        <message name="IDS_PROFILE_PICKER_MAIN_VIEW_TITLE_GLIC_NO_PROFILE" desc="Profile picker main view title for Glic version when no profiles are eligible to use Glic. 'Glic' has a special styling." translateable="false">
 -        Sign into Chromium with your Google Account to use <ph name="START_GLIC_STYLING">&lt;span class="glic-brand-style"&gt;</ph>Glic<ph name="END_GLIC_STYLING">&lt;/span&gt;</ph>
@@ -3185,7 +3125,7 @@ index dea90cda0b..83dfe7b60c 100644
      </messages>
    </release>
 diff --git a/chrome/app/settings_chromium_strings.grdp b/chrome/app/settings_chromium_strings.grdp
-index a27bc91f83..d036e2c448 100644
+index a27bc91f83..be0d9e1289 100644
 --- a/chrome/app/settings_chromium_strings.grdp
 +++ b/chrome/app/settings_chromium_strings.grdp
 @@ -4,7 +4,7 @@
@@ -3197,7 +3137,7 @@ index a27bc91f83..d036e2c448 100644
      </message>
    </if>
    <!-- About Page -->
-@@ -19,67 +19,67 @@
+@@ -19,25 +19,25 @@
      </then>
      <else>
        <message name="IDS_SETTINGS_ABOUT_PROGRAM" desc="Menu title for the About Chromium page.">
@@ -3229,15 +3169,7 @@ index a27bc91f83..d036e2c448 100644
      </message>
    </if>
    <if expr="is_chromeos">
-     <message name="IDS_SETTINGS_ABOUT_OS" desc="Menu title for the About ChromiumOS page.">
--      About ChromiumOS
-+      About ArclaOS
-     </message>
-     <message name="IDS_OS_SETTINGS_TAG_OS_VERSION" desc="Text for search result item which, when clicked, navigates the user to about ChromeOS settings, which gives information about the current ChromeOS version.">
--      ChromiumOS version
-+      ArclaOS version
-     </message>
-   </if>
+@@ -51,35 +51,35 @@
  
    <!-- Autofill Page -->
    <message name="IDS_SETTINGS_SIGNED_OUT_USER_LABEL" desc="Label which is shown at the top of the compromised password section if user is signed out.">
@@ -3767,7 +3699,7 @@ index f8363d5b29..0be169d626 100644
  MAC_CREATOR_CODE=Cr24
  MAC_TEAM_ID=
 diff --git a/components/components_chromium_strings.grd b/components/components_chromium_strings.grd
-index 154a930642..c72502436f 100644
+index 154a930642..b797ee9335 100644
 --- a/components/components_chromium_strings.grd
 +++ b/components/components_chromium_strings.grd
 @@ -196,7 +196,7 @@
@@ -3849,13 +3781,13 @@ index 154a930642..c72502436f 100644
  
        <message name="IDS_VERSION_UI_LICENSE" desc="The label below the copyright message, containing the URLs.">
 -        Chromium is made possible by the <ph name="BEGIN_LINK_CHROMIUM">&lt;a target="_blank" href="$1" aria-description="$3"&gt;</ph>Chromium<ph name="END_LINK_CHROMIUM">&lt;/a&gt;</ph> open source project and other <ph name="BEGIN_LINK_OSS">&lt;a target="_blank" href="$2" aria-description="$3"&gt;</ph>open source software<ph name="END_LINK_OSS">&lt;/a&gt;</ph>.
-+        Arcla is made possible by the <ph name="BEGIN_LINK_CHROMIUM">&lt;a target="_blank" href="$1" aria-description="$3"&gt;</ph>Arcla<ph name="END_LINK_CHROMIUM">&lt;/a&gt;</ph> open source project and other <ph name="BEGIN_LINK_OSS">&lt;a target="_blank" href="$2" aria-description="$3"&gt;</ph>open source software<ph name="END_LINK_OSS">&lt;/a&gt;</ph>.
++        Arcla is made possible by the <ph name="BEGIN_LINK_CHROMIUM">&lt;a target="_blank" href="$1" aria-description="$3"&gt;</ph>Chromium<ph name="END_LINK_CHROMIUM">&lt;/a&gt;</ph> open source project and other <ph name="BEGIN_LINK_OSS">&lt;a target="_blank" href="$2" aria-description="$3"&gt;</ph>open source software<ph name="END_LINK_OSS">&lt;/a&gt;</ph>.
        </message>
  
        <if expr="is_chromeos">
          <message name="IDS_VERSION_UI_LICENSE_CHROMIUM" desc="The label below the copyright message, containing the link to the Chromium project.">
 -          Chromium is made possible by the <ph name="BEGIN_LINK_CHROMIUM">&lt;a target="_blank" href="$1"&gt;</ph>Chromium<ph name="END_LINK_CHROMIUM">&lt;/a&gt;</ph> open source project.
-+          Arcla is made possible by the <ph name="BEGIN_LINK_CHROMIUM">&lt;a target="_blank" href="$1"&gt;</ph>Arcla<ph name="END_LINK_CHROMIUM">&lt;/a&gt;</ph> open source project.
++          Arcla is made possible by the <ph name="BEGIN_LINK_CHROMIUM">&lt;a target="_blank" href="$1"&gt;</ph>Chromium<ph name="END_LINK_CHROMIUM">&lt;/a&gt;</ph> open source project.
          </message>
  
          <message name="IDS_VERSION_UI_LICENSE_OTHER" desc="The label below the copyright message, containing the link to other open source software.">
