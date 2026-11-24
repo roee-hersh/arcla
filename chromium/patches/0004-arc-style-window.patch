@@ -87,7 +87,7 @@ index 1cc98a4df8..491aa6e84a 100644
  // view.
  inline constexpr int kVerticalTabStripUncollapsedMaxWidth = 400;
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 764e295293..6767215868 100644
+index 764e295293..eec663d2de 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -1120,6 +1120,10 @@ BrowserView::BrowserView(BrowserWindowInterface* browser)
@@ -95,13 +95,13 @@ index 764e295293..6767215868 100644
  
  BrowserView::~BrowserView() {
 +  // Arcla: the location bar must be back beside its toolbar before views are
-+  // destroyed.
-+  ArclaCloseCommandBar();
++  // destroyed. Only the view is moved; nothing else is touched this late.
++  ArclaReturnCommandBarView();
 +
    // Remove the layout manager to avoid dangling. This needs to be earlier than
    // other cleanups that destroy views referenced in the layout manager.
    SetLayoutManager(nullptr);
-@@ -1602,6 +1606,123 @@ bool BrowserView::IsInSplitView() const {
+@@ -1602,6 +1606,144 @@ bool BrowserView::IsInSplitView() const {
    return multi_contents_view_->IsInSplitView();
  }
  
@@ -149,13 +149,20 @@ index 764e295293..6767215868 100644
 +    if (!lent) {
 +      return false;
 +    }
++    // Remember where focus was in this tab, so that coming back to the tab
++    // later returns to the page and not to the command bar.
++    if (WebContents* const contents = GetActiveWebContents()) {
++      contents->StoreFocus();
++    }
++    // The location bar already paints to its own layer, which puts it above
++    // the page.
 +    arcla_command_bar_ = AddChildView(std::move(lent));
 +    arcla_command_bar_->SetProperty(views::kViewIgnoredByLayoutKey, true);
-+    // A layer puts it above the page.
-+    arcla_command_bar_->SetPaintToLayer();
-+    arcla_command_bar_->layer()->SetFillsBoundsOpaquely(false);
 +    arcla_command_bar_->SetVisible(true);
 +    ArclaLayoutCommandBar();
++  } else if (arcla_command_bar_for_new_tab_ && !for_new_tab) {
++    // Switching an empty new-tab bar to the address: show the address again.
++    location_bar->GetOmniboxView()->RevertAll();
 +  }
 +  arcla_command_bar_for_new_tab_ = for_new_tab;
 +  location_bar->set_arcla_open_in_new_tab(for_new_tab);
@@ -173,16 +180,21 @@ index 764e295293..6767215868 100644
 +  }
 +  LocationBarView* const location_bar = toolbar_->location_bar_view();
 +  location_bar->set_arcla_open_in_new_tab(false);
-+  if (arcla_command_bar_for_new_tab_) {
-+    location_bar->GetOmniboxView()->RevertAll();
++  // Put the current address back, whatever was typed.
++  location_bar->GetOmniboxView()->RevertAll();
++  ArclaReturnCommandBarView();
++  InvalidateLayout();
++}
++
++void BrowserView::ArclaReturnCommandBarView() {
++  if (!arcla_command_bar_) {
++    return;
 +  }
 +  arcla_command_bar_for_new_tab_ = false;
 +  std::unique_ptr<views::View> view =
 +      RemoveChildViewT(arcla_command_bar_.ExtractAsDangling().get());
-+  view->DestroyLayer();
 +  view->ClearProperty(views::kViewIgnoredByLayoutKey);
 +  vertical_tab_strip_region_view_->ArclaReturnLocationBar(std::move(view));
-+  InvalidateLayout();
 +}
 +
 +void BrowserView::ArclaOnOmniboxBlurred() {
@@ -196,8 +208,17 @@ index 764e295293..6767215868 100644
 +}
 +
 +void BrowserView::ArclaCloseCommandBarIfBlurred() {
-+  if (!arcla_command_bar_ || !toolbar_ || !toolbar_->location_bar_view() ||
-+      toolbar_->location_bar_view()->omnibox_view()->HasFocus()) {
++  if (!arcla_command_bar_ || !GetWidget()) {
++    return;
++  }
++  // Stay open while another window or a bubble has the keyboard (focus comes
++  // back here afterwards; activation re-runs this check), and while focus is
++  // on any control inside the bar.
++  if (!GetWidget()->IsActive()) {
++    return;
++  }
++  const views::View* const focused = GetFocusManager()->GetFocusedView();
++  if (focused && arcla_command_bar_->Contains(focused)) {
 +    return;
 +  }
 +  ArclaCloseCommandBar();
@@ -225,7 +246,7 @@ index 764e295293..6767215868 100644
  void BrowserView::OnVerticalTabStripModeChanged(
      tabs::VerticalTabStripStateController* controller) {
    // Clear selection model
-@@ -1624,6 +1745,8 @@ void BrowserView::OnVerticalTabStripModeChanged(
+@@ -1624,6 +1766,8 @@ void BrowserView::OnVerticalTabStripModeChanged(
      horizontal_tab_strip_region_view_->InitializeTabStrip();
    }
  
@@ -234,7 +255,20 @@ index 764e295293..6767215868 100644
    GetFrameView()->OnTabStripStateChanged();
  
    UpdateTabSearchBubbleHost();
-@@ -2387,6 +2510,18 @@ void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
+@@ -2001,7 +2145,11 @@ void BrowserView::OnActiveTabChanged(content::WebContents* old_contents,
+     // We do not store the focus when closing the tab to work-around bug 4633.
+     // Some reports seem to show that the focus manager and/or focused view can
+     // be garbage at that point, it is not clear why.
+-    old_contents->StoreFocus();
++    // Arcla: with the new-tab command bar open, focus is in the bar; the
++    // tab's own focus was stored when the bar opened.
++    if (!arcla_command_bar_for_new_tab_) {
++      old_contents->StoreFocus();
++    }
+   }
+ 
+   WebContentsObserver::Observe(new_contents);
+@@ -2387,6 +2535,18 @@ void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
      return;
    }
  #endif
@@ -253,7 +287,7 @@ index 764e295293..6767215868 100644
    if (!IsLocationBarVisible()) {
      return;
    }
-@@ -3121,7 +3256,11 @@ bool BrowserView::IsToolbarShowing() const {
+@@ -3121,7 +3281,11 @@ bool BrowserView::IsToolbarShowing() const {
  bool BrowserView::IsLocationBarVisible() const {
    return WindowFeatureController::From(browser_)->SupportsWindowFeature(
               WindowFeatureController::WindowFeature::kFeatureLocationBar) &&
@@ -266,7 +300,21 @@ index 764e295293..6767215868 100644
  }
  
  void BrowserView::ShowUpdateChromeDialog() {
-@@ -4850,9 +4989,7 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4213,6 +4377,13 @@ void BrowserView::OnWidgetDestroying(views::Widget* widget) {
+ 
+ void BrowserView::OnWidgetActivationChanged(views::Widget* widget,
+                                             bool active) {
++  // Arcla: once the window is active again, close the command bar if focus
++  // did not come back to it.
++  if (active && arcla_command_bar_) {
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(&BrowserView::ArclaCloseCommandBarIfBlurred,
++                                  weak_ptr_factory_.GetWeakPtr()));
++  }
+   if (browser_->GetWindow()) {
+     if (active) {
+       if (restore_focus_on_activation_.has_value() &&
+@@ -4850,9 +5021,7 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
    // caller will hit-test the window controls before finally falling back to
    // HTCAPTION.
    gfx::Rect tabstrip_background_bounds = bounds();
@@ -277,7 +325,7 @@ index 764e295293..6767215868 100644
    if (tabstrip_background_bounds.Contains(point)) {
      return HTNOWHERE;
    }
-@@ -4922,6 +5059,7 @@ void BrowserView::Layout(PassKey) {
+@@ -4922,6 +5091,7 @@ void BrowserView::Layout(PassKey) {
    }
  
    LayoutSuperclass<views::View>(this);
@@ -285,7 +333,7 @@ index 764e295293..6767215868 100644
  
    // TODO(jamescook): Why was this in the middle of layout code?
    toolbar_->location_bar()->UpdateFocusBehavior(IsToolbarVisible());
-@@ -5211,6 +5349,7 @@ void BrowserView::AddedToWidget() {
+@@ -5211,6 +5381,7 @@ void BrowserView::AddedToWidget() {
        horizontal_tab_strip_region_view_->InitializeTabStrip();
      }
    }
@@ -293,25 +341,7 @@ index 764e295293..6767215868 100644
  
    dialog_anchor_ = std::make_unique<views::ViewSubregionAnchor>(
        kBrowserDialogAnchorElementId, *this);
-@@ -5299,6 +5438,17 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
-   }
- #endif
- 
-+  // Arcla: Escape closes the command bar once the omnibox has nothing left
-+  // to undo, and returns focus to the page.
-+  if (arcla_command_bar_ && accelerator.key_code() == ui::VKEY_ESCAPE &&
-+      accelerator.key_state() == ui::Accelerator::KeyState::PRESSED &&
-+      !accelerator.IsShiftDown() && !accelerator.IsCtrlDown() &&
-+      !accelerator.IsAltDown()) {
-+    ArclaCloseCommandBar();
-+    RestoreFocus();
-+    return true;
-+  }
-+
-   int command_id;
-   // Though AcceleratorManager should not send unknown |accelerator| to us, it's
-   // still possible the command cannot be executed now.
-@@ -5519,6 +5669,21 @@ void BrowserView::UpdateFastResizeForContentViews(bool fast_resize) {
+@@ -5519,6 +5690,21 @@ void BrowserView::UpdateFastResizeForContentViews(bool fast_resize) {
  }
  
  int BrowserView::GetClientAreaTop() {
@@ -334,10 +364,10 @@ index 764e295293..6767215868 100644
  
    // Get the top of the top view in browser view coordinates.
 diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
-index 750e46c97b..1365679861 100644
+index 750e46c97b..be50bec484 100644
 --- a/chrome/browser/ui/views/frame/browser_view.h
 +++ b/chrome/browser/ui/views/frame/browser_view.h
-@@ -894,6 +894,26 @@ class BrowserView : public BrowserWindow,
+@@ -894,6 +894,28 @@ class BrowserView : public BrowserWindow,
    // as to what tabs are affected.
    void RevealTopContainerIfNeeded();
  
@@ -358,6 +388,8 @@ index 750e46c97b..1365679861 100644
 + private:
 +  void ArclaLayoutCommandBar();
 +  void ArclaCloseCommandBarIfBlurred();
++  // Moves the location bar back to the sidebar without touching the omnibox.
++  void ArclaReturnCommandBarView();
 +  raw_ptr<views::View> arcla_command_bar_ = nullptr;
 +  bool arcla_command_bar_for_new_tab_ = false;
 +
@@ -638,10 +670,10 @@ index 462a89218b..24e89e7a8c 100644
    SidePanelContentAnimation CalculateSidePanelContentAnimation() const;
  
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-index 338178e75c..98ebf65e05 100644
+index 338178e75c..032ac61020 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-@@ -364,6 +364,78 @@ bool VerticalTabStripRegionView::IsPositionInWindowCaption(
+@@ -364,6 +364,80 @@ bool VerticalTabStripRegionView::IsPositionInWindowCaption(
    return true;
  }
  
@@ -665,7 +697,9 @@ index 338178e75c..98ebf65e05 100644
 +  if (!arcla_location_bar_ || !arcla_toolbar_) {
 +    return nullptr;
 +  }
-+  arcla_lent_row_height_ = std::max(1, arcla_location_bar_->height());
++  // The preferred height, since the row has no size in a collapsed sidebar.
++  arcla_lent_row_height_ =
++      std::max(1, arcla_location_bar_->GetPreferredSize().height());
 +  InvalidateLayout();
 +  return RemoveChildViewT(arcla_location_bar_.ExtractAsDangling().get());
 +}
@@ -720,7 +754,7 @@ index 338178e75c..98ebf65e05 100644
  void VerticalTabStripRegionView::SetToolbarHeightForLayout(int toolbar_height) {
    top_button_container_->SetToolbarHeightForLayout(toolbar_height);
  }
-@@ -477,6 +549,40 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
+@@ -477,6 +551,40 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
             button_size.height())});
    available.Inset(gfx::Insets::TLBR(button_size.height(), 0, 0, 0));
  
@@ -761,7 +795,7 @@ index 338178e75c..98ebf65e05 100644
    // Just so that there's never a zero-size tabstrip.
    available.set_height(std::max(1, available.height()));
  
-@@ -1219,8 +1325,11 @@ void VerticalTabStripRegionView::UnregisterExpandOnHoverLock(
+@@ -1219,8 +1327,11 @@ void VerticalTabStripRegionView::UnregisterExpandOnHoverLock(
  void VerticalTabStripRegionView::OnOmniboxPopupVisibilityChanged(bool is_open) {
    if (is_open) {
      if (!omnibox_open_lock_) {
@@ -821,6 +855,38 @@ index 5c8d5a6d20..d1605807d8 100644
    raw_ptr<VerticalTabStripTopContainer> top_button_container_ = nullptr;
    raw_ptr<views::Separator> top_button_separator_ = nullptr;
    raw_ptr<VerticalTabStripBottomContainer> bottom_button_container_ = nullptr;
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_view_views.cc b/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
+index 6d919ced44..6e63a1a18c 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
+@@ -59,6 +59,7 @@
+ #include "chrome/browser/ui/views/chrome_layout_provider.h"
+ #include "chrome/browser/ui/views/frame/contents_web_view.h"
+ #include "chrome/browser/ui/views/location_bar/icon_label_bubble_view.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
+ #include "chrome/browser/ui/views/omnibox/omnibox_placeholder_util.h"
+ #include "chrome/browser/ui/views/omnibox/omnibox_popup_closer.h"
+@@ -2211,6 +2212,19 @@ bool OmniboxViewViews::HandleKeyEvent(views::Textfield* textfield,
+     return false;
+   }
+ 
++  // Arcla: Escape closes the command bar straight away and returns to the
++  // page, instead of first undoing the edit.
++  if (event.key_code() == ui::VKEY_ESCAPE && !event.IsShiftDown() &&
++      !event.IsControlDown() && !event.IsAltDown() && location_bar_view_) {
++    if (BrowserView* const browser_view =
++            BrowserView::GetBrowserViewForBrowser(location_bar_view_->browser());
++        browser_view && browser_view->arcla_command_bar_open()) {
++      browser_view->ArclaCloseCommandBar();
++      browser_view->RestoreFocus();
++      return true;
++    }
++  }
++
+   // Show a notification if the clipboard is restricted by the rules of the
+   // data leak prevention policy. This state is used by the
+   // IsTextEditCommandEnabled(ui::TextEditCommand::PASTE) cases below.
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 index 7f404c6864..1de435036e 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
