@@ -810,10 +810,10 @@ index 338178e75c..032ac61020 100644
      }
    } else {
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
-index 5c8d5a6d20..d1605807d8 100644
+index 5c8d5a6d20..78c96b2fde 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
-@@ -83,6 +83,22 @@ class VerticalTabStripRegionView final
+@@ -83,6 +83,25 @@ class VerticalTabStripRegionView final
  
    bool IsPositionInWindowCaption(const gfx::Point& point) override;
  
@@ -832,11 +832,14 @@ index 5c8d5a6d20..d1605807d8 100644
 +  std::unique_ptr<views::View> ArclaLendLocationBar();
 +  void ArclaReturnLocationBar(std::unique_ptr<views::View> location_bar);
 +  bool arcla_location_bar_lent() const { return arcla_lent_row_height_ > 0; }
++  // For the "New Tab" row in the tab list, which stands in for the button
++  // this metric was recorded for.
++  void ArclaRecordNewTabButtonPressed() { RecordNewTabButtonPressed(); }
 +
    // These methods provide the toolbar height and exclusion width, before the
    // layout of this view, for use in calculating positioning of child views. If
    // an exclusion width is provided, nothing can be rendered within the
-@@ -215,7 +231,7 @@ class VerticalTabStripRegionView final
+@@ -215,7 +234,7 @@ class VerticalTabStripRegionView final
    void OnOmniboxInputStateChanged() override {}
    void OnOmniboxInputInProgress(bool in_progress) override {}
    void OnOmniboxFocusChanged(OmniboxFocusState state,
@@ -845,7 +848,7 @@ index 5c8d5a6d20..d1605807d8 100644
    void OnOmniboxPopupVisibilityChanged(bool is_open) override;
  
    void OnActiveTabChanged(const tabs::TabInterface* active_tab) override;
-@@ -225,6 +241,9 @@ class VerticalTabStripRegionView final
+@@ -225,6 +244,9 @@ class VerticalTabStripRegionView final
    double organizer_panel_show_percent_ = 0.0;
  
    raw_ptr<views::View> content_area_view_ = nullptr;
