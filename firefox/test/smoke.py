@@ -239,10 +239,10 @@ def main():
           const y = sel => document.querySelector(sel).getBoundingClientRect().y;
           return g && { label: g.label, tabs: g.tabs.map(t => t.label), shown: g.querySelector('.tab-group-label-container').getBoundingClientRect().height > 0,
                         above: g.querySelector('.tab-group-label-container').getBoundingClientRect().y < y('#arcla-divider'),
-                        icon: getComputedStyle(g.querySelector('.tab-group-label')).backgroundImage };
+                        icon: getComputedStyle(g.querySelector('.tab-group-label'), '::before').maskImage };
         """)
         assert folder and folder["label"] == "New Folder" and folder["tabs"] == ["Tickets"], folder
-        assert folder["shown"] and folder["above"] and "folder.svg" in folder["icon"], folder
+        assert folder["shown"] and folder["above"] and "svg" in folder["icon"], folder
         m.js("Arcla.clearTabs()")  # nothing loose in this space: the tab in the folder stays
         assert m.js("return gBrowser.tabGroups[0]?.tabs.map(t => t.label)") == ["Tickets"]
         shot(m, "folder")

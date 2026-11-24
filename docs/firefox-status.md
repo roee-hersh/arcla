@@ -69,9 +69,13 @@ including the new stages 2 (letters) and 6b (folders, kept across a restart in s
   the others. Tabs in a folder count as pinned: Clear leaves them. A folder button sits in the space header (shown
   on hover); it puts the tab on screen into a new folder and opens Firefox's rename panel.
 - **Letter icons.** A page without an icon of its own shows the first letter of its title on a coloured tile
-  (colour picked from the title), instead of every such tab showing the same globe.
+  (colour picked from the title), instead of every such tab showing the same globe. The tile sits exactly where
+  Firefox draws a site's icon (measured: both 17 px in; at first the tiles were centred in Firefox's wider icon
+  box and sat 4 px to the right of real icons). The folder icon and the space icon line up with them too.
+- **Folder icon.** An outline folder drawn in the text colour, open while the folder is open and closed when it
+  is collapsed (Firefox's bookmark-folder icon was used at first and looked out of place).
 - **Lighter look.** Hover, favourite tiles and the URL pill use a see-through white over the window gradient
-  instead of a grey tint; the gradient has two soft highlights; tab rows are 34 px with less space between them;
+  instead of a grey tint; the gradient has two soft highlights; tab and folder rows are 34 px apart (were 43);
   favourite tiles are rounder; the space name is larger.
 
 Not a browser problem: this PC's DNS does not resolve `example.com` (curl fails the same way), so pages using it
