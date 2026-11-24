@@ -9,6 +9,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -114,6 +115,8 @@ def launch(binary, prefs=None, profile=None, args=(), width=1440, height=900):
         "app.update.enabled": False,
         "browser.tabs.warnOnClose": False,
         "browser.warnOnQuit": False,
+        # On Windows a fresh profile otherwise asks the OS to pin the browser to the taskbar.
+        "browser.bypassAutoTriggerActions": True,
     }
     lines.update(prefs or {})
     with open(os.path.join(profile, "user.js"), "a") as f:
@@ -129,6 +132,28 @@ def launch(binary, prefs=None, profile=None, args=(), width=1440, height=900):
     except BaseException:
         proc.kill()
         raise
+
+
+_WINDOWS_CAPTURE = r"""
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+[System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+$bmp.Save($args[0], [System.Drawing.Imaging.ImageFormat]::Png)
+"""
+
+
+def capture_screen(path):
+    """Save the whole desktop, OS panels and window frames included. Returns False if no tool for it."""
+    if sys.platform == "win32":
+        cmd = ["powershell", "-NoProfile", "-Command", "& {" + _WINDOWS_CAPTURE + "}", path]
+    elif sys.platform == "darwin":
+        cmd = ["screencapture", "-x", path]
+    elif shutil.which("import"):
+        cmd = ["import", "-window", "root", path]
+    else:
+        return False
+    return subprocess.run(cmd, check=False).returncode == 0
 
 
 def close(proc, client, profile=None):

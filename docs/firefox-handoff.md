@@ -40,8 +40,9 @@ This is how most of the interface was written, and it is the fastest loop:
    popup-window stage proves nothing); branding, locked preferences and the user agent are not Arcla's.
 
 On Linux the tests need a display: prefix with `xvfb-run -a -s "-screen 0 1440x900x24"`. On Windows and macOS
-they use the real desktop. The tests are plain Python 3 with no packages; they were only ever run on Linux, so
-expect to fix small path or timing assumptions elsewhere.
+they use the real desktop. The tests are plain Python 3 with no packages; they run on Linux and (since 2026-11-24)
+on Windows. On Windows, stock Firefox can be unpacked from its installer with 7-Zip instead of installed
+(the files are in `core\`), and `firefox/test/window.py` checks the window buttons and dragging with the real mouse.
 
 A compiled Arcla keeps the interface inside `browser/omni.ja`; changing it means rebuilding
 (`apply.sh` + `build.sh <target> faster`, 5 to 35 seconds) and repackaging (about 3 minutes).
@@ -87,10 +88,11 @@ A compiled Arcla keeps the interface inside `browser/omni.ja`; changing it means
 
 ## Never verified anywhere
 
-- Window controls and window dragging. The Linux test display had no window manager, so Firefox drew no controls.
-  The stylesheet puts `.titlebar-buttonbox-container` first in the toolbar strip and pads 70px for the macOS
-  traffic lights; both are guesses. `browser.tabs.inTitlebar` is set to 1.
-- Anything at all on Windows or macOS: launch, layout, icons, installer, the unsigned-app steps for macOS.
+- Window controls and window dragging on Linux and macOS. The Linux test display had no window manager, so
+  Firefox drew no controls; the 70px padding for the macOS traffic lights is a guess. On **Windows** they were
+  checked with real mouse input on 2026-11-24 (`firefox/test/window.py`), with `--inject` on stock Firefox.
+- The compiled Arcla on Windows (installer, icon, branding, the two-window stage) and anything on macOS. Only
+  stock Firefox with `--inject` has been run on Windows; see `firefox-status.md`.
 - A real Google login, DRM video, drag and drop between favorites / pinned rows / tabs, private windows,
   customize mode, fullscreen, right-to-left.
 
@@ -101,6 +103,8 @@ A compiled Arcla keeps the interface inside `browser/omni.ja`; changing it means
 - Whether the URL pill should show security wording, and whether an address should stay visible when the sidebar
   is hidden.
 - Tab groups are switched off until spaces handle them.
+- Window controls sit at the top left of the sidebar on every system. That is where macOS has them; on Windows
+  programs normally have them top right. They work there; moving them is a layout choice, not a fix.
 - `--version` prints "Arcla Arcla 160.0.1" because vendor and app name are the same word.
 
 ## Repository rules that apply

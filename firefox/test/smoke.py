@@ -298,6 +298,8 @@ def main():
         assert m.js(RECT, "#sidebar-container")["w"] > 180
 
         step("10. A popup window opened by a page keeps Firefox's plain layout")
+        # Firefox draws a gradient of its own on Windows, so compare with Arcla's, not with "none".
+        arcla_background = m.js("return getComputedStyle(document.body).backgroundImage")
         open_page(m, "Opener")
         m.wait("return [...Services.wm.getEnumerator('navigator:browser')].length == 2", what="popup window")
         popup = m.js_async("""
@@ -321,7 +323,7 @@ def main():
         """)
         assert popup["popup"] and not popup["arcla"], popup
         assert popup["toolboxPosition"] != "absolute" and abs(popup["toolboxWidth"] - popup["windowWidth"]) < 2, popup
-        assert "gradient" not in popup["bodyBackground"], popup
+        assert popup["bodyBackground"] != arcla_background, (popup, arcla_background)
         m.wait("return [...Services.wm.getEnumerator('navigator:browser')].length == 1", what="popup closed")
         # Or the restored session would open the popup again.
         m.js("gBrowser.removeTab(gBrowser.tabs.find(t => t.label == 'Opener'), { animate: false })")

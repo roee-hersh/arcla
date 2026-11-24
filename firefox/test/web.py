@@ -21,7 +21,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from marionette import launch, close  # noqa: E402
+from marionette import capture_screen, launch, close  # noqa: E402
 from dev import ARCLA_PREFS, inject  # noqa: E402
 
 ADDON_PAGE = "https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/"
@@ -81,9 +81,8 @@ def main():
         """, timeout=60, what="install confirmation panel")
         m.js("document.documentElement.removeAttribute('remotecontrol')")
         # The confirmation is a separate OS-level panel, so capture the whole display.
-        if shutil.which("import"):
-            time.sleep(0.5)
-            subprocess.run(["import", "-window", "root", os.path.join(args.out, "web-addon-prompt.png")], check=False)
+        time.sleep(0.5)
+        capture_screen(os.path.join(args.out, "web-addon-prompt.png"))
         m.js('document.querySelector("#notification-popup popupnotification:not([hidden])").button.click()')
         addon = m.js_async("""
           const [id, done] = arguments;

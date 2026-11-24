@@ -15,7 +15,7 @@ Status, measurements and what is not done: [`docs/firefox-status.md`](../docs/fi
 | `patches/` | Changes to Firefox's own files. Three, adding six lines and changing one: register the component, load it in the browser window, set the vendor name and keep `Firefox/NNN` in the user agent. |
 | `src/` | New files, copied over the Firefox tree as is. The interface is `src/browser/components/arcla/content/arcla.css` and `arcla.js`. |
 | `scripts/` | `fetch.sh`, `apply.sh`, `build.sh`, `package.sh`, `run.sh`. |
-| `test/` | `smoke.py` (interface), `web.py` (Google sign-in page, add-on install), `dev.py` (screenshot helper), `marionette.py` (driver). |
+| `test/` | `smoke.py` (interface), `web.py` (Google sign-in page, add-on install), `window.py` (window buttons and dragging with the real mouse; Windows only), `dev.py` (screenshot helper), `marionette.py` (driver). |
 
 ## Install
 
@@ -24,7 +24,7 @@ Nothing is published yet; the packages come out of the build below, in `$ARCLA_W
 | Platform | Package | How to run | Tested |
 |---|---|---|---|
 | Linux x86_64 | `arcla-<version>.en-US.linux-x86_64.tar.xz` (82 MB) | Unpack anywhere, run `arcla/arcla`. | Yes: smoke test and web check pass. |
-| Windows x86_64 | `arcla-<version>.en-US.win64.installer.exe` (86 MB), or the `.zip` | Run the installer. It is unsigned: on the SmartScreen warning choose "More info", then "Run anyway". | Not on Windows. |
+| Windows x86_64 | `arcla-<version>.en-US.win64.installer.exe` (86 MB), or the `.zip` | Run the installer. It is unsigned: on the SmartScreen warning choose "More info", then "Run anyway". | The build itself not yet. Its interface files pass the tests on Windows 11 with `--inject` on stock Firefox. |
 | macOS, Apple Silicon | `arcla-<version>.en-US.mac.dmg` (103 MB) | Copy `Arcla.app` to Applications, then run `xattr -cr /Applications/Arcla.app && codesign --force --deep --sign - /Applications/Arcla.app` once, because it is unsigned. | Not on a Mac. |
 
 ## Build
@@ -54,6 +54,14 @@ name. Both compile and package; neither result has been run on its own system ye
 ```sh
 xvfb-run -a -s "-screen 0 1440x900x24" python3 firefox/test/smoke.py $ARCLA_WORK/obj-linux/dist/bin/arcla
 xvfb-run -a -s "-screen 0 1440x900x24" python3 firefox/test/web.py   $ARCLA_WORK/obj-linux/dist/bin/arcla
+```
+
+On Windows (PowerShell, no display wrapper needed):
+
+```powershell
+python firefox\test\smoke.py  C:\path\to\arcla.exe
+python firefox\test\web.py    C:\path\to\arcla.exe
+python firefox\test\window.py C:\path\to\arcla.exe   # moves the real mouse for about 30 s
 ```
 
 Screenshots land in `firefox/test/out/`. Both scripts take `--inject`, which loads the interface files into a

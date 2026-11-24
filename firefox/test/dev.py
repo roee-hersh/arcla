@@ -9,6 +9,7 @@ contains them and must be run without it.
 """
 import argparse
 import os
+import pathlib
 import sys
 import time
 
@@ -16,10 +17,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from marionette import launch, close  # noqa: E402
 
 LAYER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CONTENT = os.path.join(LAYER, "src/browser/components/arcla/content")
+CONTENT = os.path.join(LAYER, "src", "browser", "components", "arcla", "content")
 
 ARCLA_PREFS = {}
-with open(os.path.join(LAYER, "branding/arcla/pref/firefox-branding.js")) as f:
+with open(os.path.join(LAYER, "branding/arcla/pref/firefox-branding.js"), encoding="utf-8") as f:
     import json
     import re
     for key, value in re.findall(r'^pref\("([^"]+)",\s*(.+?)(?:,\s*(?:locked|sticky))?\);', f.read(), re.M):
@@ -28,14 +29,14 @@ with open(os.path.join(LAYER, "branding/arcla/pref/firefox-branding.js")) as f:
 INJECT = """
   const [dir] = arguments;
   Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler)
-    .setSubstitution("arcla-dev", Services.io.newURI("file://" + dir + "/"));
+    .setSubstitution("arcla-dev", Services.io.newURI(dir + "/"));
   window.windowUtils.loadSheet(Services.io.newURI("resource://arcla-dev/arcla.css"), window.windowUtils.AUTHOR_SHEET);
   Services.scriptloader.loadSubScript("resource://arcla-dev/arcla.js", window);
 """
 
 
 def inject(m):
-    m.js(INJECT, CONTENT)
+    m.js(INJECT, pathlib.Path(CONTENT).resolve().as_uri())
 
 
 def main():

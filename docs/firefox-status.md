@@ -17,6 +17,53 @@ Electron prototype in `src/` is untouched. How the layer is organised and how to
 | uBlock Origin installs from addons.mozilla.org through the site's own button and Firefox's prompt | `firefox/test/web.py`; `08`, `09` screenshots |
 | Linux package: `arcla-160.0.1.en-US.linux-x86_64.tar.xz`, 82 MB; unpacked into a clean folder it passes the smoke test | `firefox/scripts/package.sh linux` |
 
+## Windows 11, on a real PC
+
+Run on 2026-11-24 on Windows 11 Pro (build 26300), 2560x1440 at 100 % scaling, Python 3.14.
+
+**The compiled Arcla for Windows has not been run yet.** Its installer
+(`arcla-160.0.1.en-US.win64.installer.exe`) was not on this PC, so everything below was run on **stock Firefox
+160.0.1** (the official win64 installer from archive.mozilla.org, SHA-256 checked against Mozilla's `SHA256SUMS`,
+Mozilla signature valid, unpacked with 7-Zip instead of installed) with `--inject`. That proves Arcla's interface
+files on Windows; it does not prove branding, locked preferences, the installer, the icon, or the second window.
+
+| Command | Result |
+|---|---|
+| `python firefox\test\smoke.py <firefox.exe> --inject` | Passes, all stages (8d is skipped by `--inject`). Failed at stage 10 before the fix below. |
+| `python firefox\test\web.py <firefox.exe> --inject` | Passes: Google shows its sign-in form; uBlock Origin installs from addons.mozilla.org. |
+| `python firefox\test\window.py <firefox.exe> --inject` (new) | Passes, three runs in a row. |
+
+Seen on screen (`docs/firefox/10`–`12`, cropped to the browser window; the full-screen originals show the
+rest of the desktop and are not committed):
+
+- **Window controls work on Windows.** Firefox draws minimise, maximise and close at the start of the toolbar strip,
+  on the row with back and forward. Real mouse clicks on each do what they say; restore replaces maximise
+  while maximised; the close button closes the window. Maximised, the buttons sit in the top-left corner of the screen.
+  They are at the top *left*, where macOS puts them; Windows programs normally have them top right. Whether to
+  move them is a design decision, listed in [`firefox-handoff.md`](firefox-handoff.md).
+- **Dragging works** from the empty parts of both toolbar rows (window moves by the drag distance, within the few
+  pixels Windows' drag threshold swallows), and a double-click there maximises and restores, like a title bar. The space name,
+  the tab list's empty area and the bottom bar do not drag the window (as in stock Firefox's vertical tabs).
+- The window has Windows 11's rounded corners and frame; Firefox marks it `windowsmica`, and the
+  translucent gradient lets a blurred trace of what is behind show at the very top edge.
+
+Fixed in the tests (verified with `--inject` only):
+
+- `smoke.py` stage 10 asserted that a popup window has no gradient background. On Windows stock Firefox draws a
+  gradient of its own there, so the stage now checks that the popup's background differs from Arcla's.
+- `dev.py` built the injected files' address as `"file://" + path`, which is not a valid URI with a Windows path
+  (Firefox accepted it anyway); it now uses `pathlib`'s `as_uri()`, and reads the preferences file as UTF-8.
+- Each fresh test profile made Firefox ask Windows to pin it to the taskbar (a Windows "Would you like to pin
+  Firefox to your taskbar?" notification per run, from Firefox's onboarding message
+  `PIN_FIREFOX_TASKBAR_WIN_OS_PROMPT`). The test launcher now sets `browser.bypassAutoTriggerActions`;
+  checked by relaunching: no new notification. A real Arcla first run will presumably ask the same; that is
+  Firefox's normal first-run behaviour and was left alone in the product.
+- `web.py` took its full-screen screenshot only with ImageMagick (`import`); it now also uses PowerShell on
+  Windows and `screencapture` on macOS (`marionette.capture_screen`).
+
+Not a browser problem: this PC's DNS does not resolve `example.com` (curl fails the same way), so pages using it
+show Firefox's error page here.
+
 ## Measured (4 cores, 15 GB RAM)
 
 | Step | Time |
@@ -52,9 +99,9 @@ Artifact mode was not tried: the full compile works on this machine.
 ## Not verified, or not done
 
 - **A real Google login.** Only the first sign-in page was checked; finishing needs an account.
-- **Window controls** (close / minimise / maximise). The test display has no window manager, so Firefox
-  draws none there. A rule places them at the start of the toolbar strip; it has never been seen working.
-- **macOS and Windows, on real machines.** Nothing has been run there. The macOS traffic-light spacing is a guess.
+- **Window controls** (close / minimise / maximise) on Linux and macOS. On Windows they work (see above, with
+  `--inject`); the Linux test display has no window manager, and the macOS traffic-light spacing is a guess.
+- **The compiled Arcla on Windows** (installer, icon, branding, second window) and **anything on macOS**: not run yet.
 - **Drag and drop** between favorites / pinned / tabs is Firefox's own plus a rule that pins a row dragged above
   the divider; only the keyboard path (`Ctrl+D`) is tested.
 - **Remaining Firefox wording and images.** The brand strings are Arcla, but some of Firefox's interface text
@@ -86,7 +133,7 @@ Both use Firefox's own cross-compile path (clang, with the SDKs fetched by the b
   `arcla-160.0.1.en-US.win64.zip` (130 MB) and `arcla-160.0.1.en-US.win64.installer.exe` (86 MB).
 - Two things had to be installed on the Linux machine first: `msitools` (to unpack the Windows SDK) and the
   32-bit C library (`libc6:i386`; Mozilla's bundled Wine, used to run Microsoft's `midl.exe`, needs it).
-- **It has not been run on Windows.** Under the bundled Wine, `arcla.exe --version` prints `Arcla Arcla 160.0.1`,
+- **It has not been run on Windows yet** (the interface files have, with `--inject`; see "Windows 11, on a real PC"). Under the bundled Wine, `arcla.exe --version` prints `Arcla Arcla 160.0.1`,
   so the binary loads; its window did not open there (that Wine build is for build tools), so there is no
   screenshot and the interface is unverified on Windows.
 - The installer still shows the generic globe artwork from Firefox's unofficial branding, and nothing is signed:

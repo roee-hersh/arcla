@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Window controls and window dragging, with real mouse input. Windows only.
+
+  window.py BINARY [--inject] [--out DIR]
+
+Moves and clicks the real mouse pointer, so leave the mouse alone while it runs (about 30 s).
+Checks that the browser's own minimise / maximise / restore / close buttons work, that the
+toolbar strip drags the window and that double-clicking it maximises, the way a title bar
+does on Windows. Writes full-screen screenshots (window frame, taskbar and all) to DIR, and
+for a built Arcla also the icon embedded in the executable.
+"""
+import argparse
+import ctypes
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from marionette import capture_screen, launch, close  # noqa: E402
+from dev import ARCLA_PREFS, inject  # noqa: E402
+
+MAXIMIZED, MINIMIZED, NORMAL = 1, 2, 3  # window.windowState
+# Physical screen position of a point inside an element; fx/fy are fractions of its box.
+POINT = """
+  const [sel, fx, fy] = arguments;
+  const e = document.querySelector(sel);
+  if (!e) return null;
+  const r = e.getBoundingClientRect();
+  if (!r.width || !r.height) return null;
+  const x = r.x + r.width * fx, y = r.y + r.height * fy;
+  const hit = document.elementFromPoint(x, y);
+  return { x: (mozInnerScreenX + x) * devicePixelRatio, y: (mozInnerScreenY + y) * devicePixelRatio,
+           hit: hit?.id || hit?.localName };
+"""
+ICON = r"""
+Add-Type -AssemblyName System.Drawing
+[System.Drawing.Icon]::ExtractAssociatedIcon($args[0]).ToBitmap().Save($args[1], [System.Drawing.Imaging.ImageFormat]::Png)
+"""
+
+
+class Mouse:
+    DOWN, UP = 0x0002, 0x0004
+
+    def __init__(self):
+        self.u32 = ctypes.windll.user32
+        self.u32.SetProcessDPIAware()  # so positions are physical pixels, like the ones POINT returns
+
+    def move(self, x, y):
+        self.u32.SetCursorPos(int(x), int(y))
+
+    def button(self, flag):
+        self.u32.mouse_event(flag, 0, 0, 0, 0)
+
+    def click(self, p, double=False):
+        self.move(p["x"], p["y"])
+        time.sleep(0.15)
+        for _ in range(2 if double else 1):
+            self.button(self.DOWN)
+            self.button(self.UP)
+            time.sleep(0.05)
+        time.sleep(0.8)
+
+    def drag(self, p, dx, dy):
+        self.move(p["x"], p["y"])
+        time.sleep(0.15)
+        self.button(self.DOWN)
+        time.sleep(0.15)
+        for i in range(1, 11):
+            self.move(p["x"] + dx * i / 10, p["y"] + dy * i / 10)
+            time.sleep(0.03)
+        time.sleep(0.15)
+        self.button(self.UP)
+        time.sleep(0.6)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("binary")
+    ap.add_argument("--inject", action="store_true")
+    ap.add_argument("--out", default=os.path.join(HERE, "out"))
+    args = ap.parse_args()
+    if sys.platform != "win32":
+        sys.exit("window.py drives the Windows mouse; on other systems check window controls by hand")
+    os.makedirs(args.out, exist_ok=True)
+    mouse = Mouse()
+
+    def step(name):
+        print(f"step {name}", flush=True)
+
+    if not args.inject:
+        icon = os.path.join(args.out, "window-icon.png")
+        subprocess.run(["powershell", "-NoProfile", "-Command", "& {" + ICON + "}", args.binary, icon], check=True)
+
+    profile = tempfile.mkdtemp(prefix="arcla-window-")
+    proc, m, _ = launch(args.binary, prefs=dict(ARCLA_PREFS) if args.inject else {}, profile=profile)
+    try:
+        m.chrome()
+        m.wait("return window.gBrowserInit?.delayedStartupFinished", what="startup")
+        if args.inject:
+            inject(m)
+        m.wait("return window.Arcla?._ready", what="Arcla interface")
+        m.js("document.documentElement.removeAttribute('remotecontrol'); window.moveTo(100, 100); window.focus()")
+        time.sleep(0.8)
+        state = lambda: m.js("return { x: screenX, y: screenY, state: windowState }")
+        point = lambda sel, fx=0.5, fy=0.5: m.js(POINT, sel, fx, fy)
+
+        def wait_state(want, what):
+            deadline = time.time() + 5
+            while state()["state"] != want:
+                if time.time() > deadline:
+                    raise AssertionError(f"{what}: window state {state()}, expected {want}")
+                time.sleep(0.2)
+
+        step("1. The window draws its own minimise, maximise and close buttons at the top of the sidebar")
+        assert m.js("return document.documentElement.getAttribute('customtitlebar')") == "true"
+        buttons = {name: point(f"#nav-bar .titlebar-{name}") for name in ("min", "max", "close")}
+        assert all(buttons.values()), buttons
+        back = point("#back-button")
+        assert buttons["min"]["x"] < buttons["max"]["x"] < buttons["close"]["x"] < back["x"], (buttons, back)
+        assert abs(buttons["min"]["y"] - back["y"]) < 4, (buttons, back)  # same row as back / forward
+        capture_screen(os.path.join(args.out, "window-desktop.png"))
+
+        step("2. Dragging the toolbar strip moves the window")
+        for where in [(0.55, 0.45), (0.93, 0.12)]:  # row 2 between the buttons, row 1 past forward
+            m.js("window.moveTo(100, 100)")
+            time.sleep(0.4)
+            p = point("#nav-bar", *where)
+            assert p["hit"] == "nav-bar", p  # empty toolbar, not a button
+            mouse.click(p)  # bring the window to the front; the screenshot tool may have taken it
+            before = state()
+            mouse.drag(p, 150, 60)
+            after = state()
+            # Windows' drag threshold can swallow a few pixels of the movement.
+            moved = (after["x"] - before["x"], after["y"] - before["y"])
+            assert abs(moved[0] - 150) <= 8 and abs(moved[1] - 60) <= 8, (where, before, after)
+
+        step("3. Double-clicking the toolbar strip maximises and restores, like a title bar")
+        m.js("window.moveTo(100, 100)")
+        time.sleep(0.4)
+        mouse.click(point("#nav-bar", 0.55, 0.45), double=True)
+        wait_state(MAXIMIZED, "double-click")
+        mouse.click(point("#nav-bar", 0.55, 0.45), double=True)
+        wait_state(NORMAL, "second double-click")
+
+        step("4. Maximise, restore and minimise buttons")
+        mouse.click(point("#nav-bar .titlebar-max"))
+        wait_state(MAXIMIZED, "maximise button")
+        capture_screen(os.path.join(args.out, "window-maximized.png"))
+        restore = point("#nav-bar .titlebar-restore")
+        assert restore and not point("#nav-bar .titlebar-max"), "restore button should replace maximise"
+        mouse.click(restore)
+        wait_state(NORMAL, "restore button")
+        mouse.click(point("#nav-bar .titlebar-min"))
+        wait_state(MINIMIZED, "minimise button")
+        m.js("window.restore()")
+        wait_state(NORMAL, "restore after minimise")
+
+        step("5. The close button closes the window")
+        m.js("window.focus()")
+        time.sleep(0.5)
+        mouse.click(point("#nav-bar .titlebar-close"))
+        proc.wait(timeout=20)
+    finally:
+        close(proc, m, profile)
+    print(f"window test passed; screenshots in {args.out}")
+
+
+if __name__ == "__main__":
+    main()
