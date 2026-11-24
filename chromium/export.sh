@@ -13,9 +13,10 @@ src="$ARCLA_CHROMIUM_DIR/src"
 # The files an existing patch already covers are always exported again, so
 # paths only need to be given for files that are new to the patch.
 if [ -s "$target" ]; then
+  covered_files="$(patch_files "$target")"
   while IFS= read -r covered; do
-    set -- "$@" "$covered"
-  done < <(patch_files "$target")
+    [ -n "$covered" ] && set -- "$@" "$covered"
+  done <<< "$covered_files"
 fi
 [ $# -ge 1 ] || { echo "$name does not exist yet; give the paths it covers" >&2; exit 2; }
 
@@ -29,8 +30,15 @@ for other in "$ARCLA_REPO"/chromium/patches/*.patch; do
   done
 done
 
-# Mark new files so that the diff includes them.
-git -C "$src" add --intent-to-add -- "$@"
+# Mark new files so that the diff includes them. A covered file that has been
+# deleted from the checkout is skipped: the diff then leaves it out.
+for path in "$@"; do
+  if [ -e "$src/$path" ]; then
+    git -C "$src" add --intent-to-add -- "$path"
+  elif ! git -C "$src" cat-file -e "HEAD:$path" 2>/dev/null; then
+    git -C "$src" rm --quiet --cached --force --ignore-unmatch -- "$path"
+  fi
+done
 
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
