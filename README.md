@@ -4,7 +4,7 @@ A sidebar-first desktop browser: vertical tabs, spaces with their own colour the
 
 Arcla is moving from an Electron prototype to a real browser built from Chromium's source. Both live here for now:
 
-- **Chromium build** (`chromium/`) – the real browser. So far it is Chromium 158 renamed to Arcla, with the tabs, the navigation buttons and the address bar in a sidebar, no toolbar across the top, and the page shown as a rounded card set into the window colour. Linux only.
+- **Chromium build** (`chromium/`) – the real browser. So far it is Chromium 158 renamed to Arcla, with the tabs, the navigation buttons and the address bar in a sidebar, no toolbar across the top, the page shown as a rounded card set into the window colour, and a command bar on `Ctrl+T` and `Ctrl+L`. Linux only.
 - **Electron prototype** (`src/`) – the full sidebar design, used as the reference for what the Chromium build should become. Google blocks sign-in from it, so it is not meant for daily use.
 
 ![Arcla](docs/screenshot.png)
@@ -23,9 +23,9 @@ The checkout and build output need about 60 GB and live outside the repository, 
 
 - `chromium/VERSION`, `chromium/DEPOT_TOOLS_REVISION` – the pinned Chromium and build-tool versions.
 - `chromium/args.gn` – build settings, tuned for a small machine.
-- `chromium/patches/` – every change Arcla makes to Chromium, applied in name order. After editing the checkout, `chromium/export.sh <name.patch> <paths...>` writes the changes to those files back as a patch; each Chromium file belongs to one patch. `chromium/apply.sh` can be run again after a patch changes.
+- `chromium/patches/` – every change Arcla makes to Chromium, applied in name order. After editing the checkout, `chromium/export.sh <name.patch> <paths...>` writes the changes to those files back as a patch; each Chromium file belongs to one patch, and files a patch already covers are re-exported without being named. `chromium/apply.sh` can be run again after a patch changes.
 
-What the patches do today: name the browser Arcla (English strings and product name, keeping the Chromium credit and copyright), turn on Chromium's vertical tab strip by default, keep Arcla's profile in `~/.config/arcla` so it never touches an installed Chromium's profile, and move the toolbar into the sidebar: back, forward, reload and the menus on one row, the address bar on the next, both hidden while the sidebar is collapsed (`Ctrl+L` opens it again). Switching to horizontal tabs puts the toolbar back on top. With the toolbar in the sidebar, the window colour runs around the page, which is inset 8 px from the window edges with rounded corners; fullscreen, split view and an open side panel keep Chromium's own framing.
+What the patches do today: name the browser Arcla (English strings and product name, keeping the Chromium credit and copyright), turn on Chromium's vertical tab strip by default, keep Arcla's profile in `~/.config/arcla` so it never touches an installed Chromium's profile, and move the toolbar into the sidebar: back, forward, reload and the menus on one row, the address bar on the next, both hidden while the sidebar is collapsed. Switching to horizontal tabs puts the toolbar back on top. With the toolbar in the sidebar, the window colour runs around the page, which is inset 8 px from the window edges with rounded corners; fullscreen, split view and an open side panel keep Chromium's own framing. `Ctrl+T` and `Ctrl+L` open the command bar: the address bar lifts out of the sidebar and floats over the middle of the page with its suggestions. From `Ctrl+T` it starts empty and opens the result in a new tab; from `Ctrl+L` it holds the current address. `Esc` or clicking elsewhere puts it back.
 
 ## Electron prototype
 
@@ -73,5 +73,5 @@ State lives in `state.json` in the app's user-data directory.
 
 ## Not built yet
 
-- **Chromium build:** the rest of the Arc-style sidebar (favorites, pinned tabs, spaces with their own colours, command bar), Arcla icons, translated strings, Windows and macOS builds, installers, auto-update, a persistent build machine and CI for the Chromium build.
+- **Chromium build:** the rest of the Arc-style sidebar (favorites, pinned tabs, spaces with their own colours, open tabs and commands in the command bar), Arcla icons, translated strings, Windows and macOS builds, installers, auto-update, a persistent build machine and CI for the Chromium build.
 - **Electron prototype:** folders, split view, profiles, tab auto-archiving, extensions, sync, password manager.
