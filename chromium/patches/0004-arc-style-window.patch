@@ -87,7 +87,7 @@ index 1cc98a4df8..491aa6e84a 100644
  // view.
  inline constexpr int kVerticalTabStripUncollapsedMaxWidth = 400;
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 764e295293..e44effa114 100644
+index 764e295293..ee98eaa656 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -1120,6 +1120,10 @@ BrowserView::BrowserView(BrowserWindowInterface* browser)
@@ -101,7 +101,7 @@ index 764e295293..e44effa114 100644
    // Remove the layout manager to avoid dangling. This needs to be earlier than
    // other cleanups that destroy views referenced in the layout manager.
    SetLayoutManager(nullptr);
-@@ -1602,6 +1606,163 @@ bool BrowserView::IsInSplitView() const {
+@@ -1602,6 +1606,191 @@ bool BrowserView::IsInSplitView() const {
    return multi_contents_view_->IsInSplitView();
  }
  
@@ -142,6 +142,30 @@ index 764e295293..e44effa114 100644
 +         vertical_tab_strip_region_view_->arcla_has_toolbar();
 +}
 +
++std::pair<SkColor, SkColor> BrowserView::ArclaGradientColors() const {
++  const ui::ColorProvider* const colors = GetColorProvider();
++  const bool active = !GetWidget() || GetWidget()->ShouldPaintAsActive();
++  const SkColor frame = colors->GetColor(active ? ui::kColorFrameActive
++                                                : ui::kColorFrameInactive);
++  const bool dark = color_utils::IsDark(frame);
++  if (arcla_space_tint_) {
++    // Pastel versions of the space's colour on light windows, deep ones on
++    // dark windows.
++    const SkColor base = dark ? SkColorSetRGB(0x1C, 0x1B, 0x22) : SK_ColorWHITE;
++    return {color_utils::AlphaBlend(*arcla_space_tint_, base, 0.18f),
++            color_utils::AlphaBlend(*arcla_space_tint_, base, 0.34f)};
++  }
++  // No space: the frame colour, warming towards pink at the far corner.
++  const SkColor warm =
++      dark ? SkColorSetRGB(0x36, 0x26, 0x3C) : SkColorSetRGB(0xEC, 0xD5, 0xF3);
++  return {frame, color_utils::AlphaBlend(warm, frame, 0.85f)};
++}
++
++SkColor BrowserView::ArclaSidebarColor() const {
++  const auto [start, end] = ArclaGradientColors();
++  return color_utils::AlphaBlend(start, end, 0.7f);
++}
++
 +void BrowserView::ArclaSetSpaceTint(std::optional<SkColor> tint) {
 +  if (arcla_space_tint_ == tint) {
 +    return;
@@ -149,6 +173,10 @@ index 764e295293..e44effa114 100644
 +  arcla_space_tint_ = tint;
 +  if (GetWidget()) {
 +    GetWidget()->GetRootView()->SchedulePaint();
++  }
++  // The address field's colour is derived from the sidebar's.
++  if (toolbar_ && toolbar_->location_bar_view()) {
++    toolbar_->location_bar_view()->ArclaRefreshBackground();
 +  }
 +  if (vertical_tab_strip_region_view_) {
 +    vertical_tab_strip_region_view_->SchedulePaint();
@@ -265,7 +293,7 @@ index 764e295293..e44effa114 100644
  void BrowserView::OnVerticalTabStripModeChanged(
      tabs::VerticalTabStripStateController* controller) {
    // Clear selection model
-@@ -1624,6 +1785,8 @@ void BrowserView::OnVerticalTabStripModeChanged(
+@@ -1624,6 +1813,8 @@ void BrowserView::OnVerticalTabStripModeChanged(
      horizontal_tab_strip_region_view_->InitializeTabStrip();
    }
  
@@ -274,7 +302,7 @@ index 764e295293..e44effa114 100644
    GetFrameView()->OnTabStripStateChanged();
  
    UpdateTabSearchBubbleHost();
-@@ -2001,7 +2164,11 @@ void BrowserView::OnActiveTabChanged(content::WebContents* old_contents,
+@@ -2001,7 +2192,11 @@ void BrowserView::OnActiveTabChanged(content::WebContents* old_contents,
      // We do not store the focus when closing the tab to work-around bug 4633.
      // Some reports seem to show that the focus manager and/or focused view can
      // be garbage at that point, it is not clear why.
@@ -287,7 +315,7 @@ index 764e295293..e44effa114 100644
    }
  
    WebContentsObserver::Observe(new_contents);
-@@ -2387,6 +2554,18 @@ void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
+@@ -2387,6 +2582,18 @@ void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
      return;
    }
  #endif
@@ -306,7 +334,7 @@ index 764e295293..e44effa114 100644
    if (!IsLocationBarVisible()) {
      return;
    }
-@@ -3121,7 +3300,11 @@ bool BrowserView::IsToolbarShowing() const {
+@@ -3121,7 +3328,11 @@ bool BrowserView::IsToolbarShowing() const {
  bool BrowserView::IsLocationBarVisible() const {
    return WindowFeatureController::From(browser_)->SupportsWindowFeature(
               WindowFeatureController::WindowFeature::kFeatureLocationBar) &&
@@ -319,7 +347,7 @@ index 764e295293..e44effa114 100644
  }
  
  void BrowserView::ShowUpdateChromeDialog() {
-@@ -4213,6 +4396,13 @@ void BrowserView::OnWidgetDestroying(views::Widget* widget) {
+@@ -4213,6 +4424,13 @@ void BrowserView::OnWidgetDestroying(views::Widget* widget) {
  
  void BrowserView::OnWidgetActivationChanged(views::Widget* widget,
                                              bool active) {
@@ -333,7 +361,7 @@ index 764e295293..e44effa114 100644
    if (browser_->GetWindow()) {
      if (active) {
        if (restore_focus_on_activation_.has_value() &&
-@@ -4850,9 +5040,7 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4850,9 +5068,7 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
    // caller will hit-test the window controls before finally falling back to
    // HTCAPTION.
    gfx::Rect tabstrip_background_bounds = bounds();
@@ -344,7 +372,7 @@ index 764e295293..e44effa114 100644
    if (tabstrip_background_bounds.Contains(point)) {
      return HTNOWHERE;
    }
-@@ -4922,6 +5110,7 @@ void BrowserView::Layout(PassKey) {
+@@ -4922,6 +5138,7 @@ void BrowserView::Layout(PassKey) {
    }
  
    LayoutSuperclass<views::View>(this);
@@ -352,7 +380,7 @@ index 764e295293..e44effa114 100644
  
    // TODO(jamescook): Why was this in the middle of layout code?
    toolbar_->location_bar()->UpdateFocusBehavior(IsToolbarVisible());
-@@ -5211,6 +5400,7 @@ void BrowserView::AddedToWidget() {
+@@ -5211,6 +5428,7 @@ void BrowserView::AddedToWidget() {
        horizontal_tab_strip_region_view_->InitializeTabStrip();
      }
    }
@@ -360,7 +388,7 @@ index 764e295293..e44effa114 100644
  
    dialog_anchor_ = std::make_unique<views::ViewSubregionAnchor>(
        kBrowserDialogAnchorElementId, *this);
-@@ -5519,6 +5709,21 @@ void BrowserView::UpdateFastResizeForContentViews(bool fast_resize) {
+@@ -5519,6 +5737,21 @@ void BrowserView::UpdateFastResizeForContentViews(bool fast_resize) {
  }
  
  int BrowserView::GetClientAreaTop() {
@@ -383,10 +411,10 @@ index 764e295293..e44effa114 100644
  
    // Get the top of the top view in browser view coordinates.
 diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
-index 750e46c97b..21e4c44bd2 100644
+index 750e46c97b..5d446c155e 100644
 --- a/chrome/browser/ui/views/frame/browser_view.h
 +++ b/chrome/browser/ui/views/frame/browser_view.h
-@@ -894,6 +894,37 @@ class BrowserView : public BrowserWindow,
+@@ -894,6 +894,42 @@ class BrowserView : public BrowserWindow,
    // as to what tabs are affected.
    void RevealTopContainerIfNeeded();
  
@@ -411,6 +439,11 @@ index 750e46c97b..21e4c44bd2 100644
 +  // The gradient belongs to the sidebar layout; horizontal tabs keep
 +  // Chromium's flat frame.
 +  bool arcla_gradient_enabled() const;
++  // The two ends of the window's gradient (top leading, bottom trailing),
++  // opaque. With a space shown they are tints of its colour.
++  std::pair<SkColor, SkColor> ArclaGradientColors() const;
++  // The gradient's middle colour, for controls that need one flat colour.
++  SkColor ArclaSidebarColor() const;
 +
 + private:
 +  void ArclaLayoutCommandBar();

@@ -17,7 +17,7 @@ index f92a70a676..5af9188513 100644
  BASE_FEATURE_PARAM(int, kTabGroupsFocusingIphMinTabs, &kTabGroupsFocusing, 10);
  
 diff --git a/chrome/browser/ui/views/frame/custom_corners.cc b/chrome/browser/ui/views/frame/custom_corners.cc
-index afb36d5a41..708e178efb 100644
+index afb36d5a41..5dc3609b95 100644
 --- a/chrome/browser/ui/views/frame/custom_corners.cc
 +++ b/chrome/browser/ui/views/frame/custom_corners.cc
 @@ -2,6 +2,9 @@
@@ -30,7 +30,7 @@ index afb36d5a41..708e178efb 100644
  #include "chrome/browser/ui/views/frame/custom_corners.h"
  
  #include "base/check_op.h"
-@@ -61,6 +64,32 @@ void CustomCorners::PaintPath(gfx::Canvas* canvas,
+@@ -61,6 +64,29 @@ void CustomCorners::PaintPath(gfx::Canvas* canvas,
          std::holds_alternative<ToolbarTheme>(color_choice.color)
              ? ThemedBackground::ThemeChoice::kToolbarTheme
              : ThemedBackground::ThemeChoice::kFrameTheme);
@@ -48,12 +48,9 @@ index afb36d5a41..708e178efb 100644
 +          SkPoint::Make(-view_in_window.x(), -view_in_window.y()),
 +          SkPoint::Make(window_bounds.width() - view_in_window.x(),
 +                        window_bounds.height() - view_in_window.y())};
-+      const std::optional<SkColor> tint = browser_view().arcla_space_tint();
-+      const SkColor4f colors[2] = {
-+          SkColor4f::FromColor(tint ? SkColorSetA(*tint, 0x26)
-+                                    : SkColorSetA(SK_ColorWHITE, 0x38)),
-+          SkColor4f::FromColor(tint ? SkColorSetA(*tint, 0x66)
-+                                    : SkColorSetA(SK_ColorBLACK, 0x0C))};
++      const auto [start, end] = browser_view().ArclaGradientColors();
++      const SkColor4f colors[2] = {SkColor4f::FromColor(start),
++                                   SkColor4f::FromColor(end)};
 +      cc::PaintFlags gradient_flags;
 +      gradient_flags.setShader(cc::PaintShader::MakeLinearGradient(
 +          points, colors, nullptr, 2, SkTileMode::kClamp));

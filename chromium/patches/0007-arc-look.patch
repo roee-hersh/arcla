@@ -1,3 +1,38 @@
+diff --git a/chrome/browser/ui/color/chrome_color_mixers.cc b/chrome/browser/ui/color/chrome_color_mixers.cc
+index 8432f49468..24bdc94f0b 100644
+--- a/chrome/browser/ui/color/chrome_color_mixers.cc
++++ b/chrome/browser/ui/color/chrome_color_mixers.cc
+@@ -23,6 +23,12 @@
+ #include "chrome/browser/ui/color/omnibox_color_mixer.h"
+ #include "chrome/browser/ui/color/product_specifications_color_mixer.h"
+ #include "chrome/browser/ui/color/tab_strip_color_mixer.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_mixer.h"
++#include "ui/color/color_provider.h"
++#include "ui/color/color_provider_key.h"
++#include "ui/color/color_recipe.h"
++#include "third_party/skia/include/core/SkColor.h"
+ #include "ui/color/color_provider_utils.h"
+ 
+ namespace {
+@@ -88,6 +94,17 @@ void AddChromeColorMixers(ui::ColorProvider* provider,
+   // Must be the last one in order to override other mixer colors.
+   AddNativeChromeColorMixer(provider, key);
+ 
++  // Arcla: with no theme chosen, the window is Arcla's lavender, not
++  // Chromium's blue. Themes and a chosen accent colour still win.
++  if (!key.custom_theme && !key.user_color) {
++    const bool dark = key.color_mode == ui::ColorProviderKey::ColorMode::kDark;
++    ui::ColorMixer& arcla_mixer = provider->AddMixer();
++    arcla_mixer[ui::kColorFrameActive] = {
++        dark ? SkColorSetRGB(0x2B, 0x25, 0x3F) : SkColorSetRGB(0xE3, 0xDC, 0xFA)};
++    arcla_mixer[ui::kColorFrameInactive] = {
++        dark ? SkColorSetRGB(0x26, 0x22, 0x36) : SkColorSetRGB(0xEA, 0xE6, 0xF7)};
++  }
++
+   if (key.custom_theme) {
+     key.custom_theme->AddColorMixers(provider, key);
+   }
 diff --git a/chrome/browser/ui/layout_constants.cc b/chrome/browser/ui/layout_constants.cc
 index b8206dc188..606055d824 100644
 --- a/chrome/browser/ui/layout_constants.cc
@@ -21,7 +56,7 @@ index b8206dc188..606055d824 100644
        return 32;
      case LayoutConstant::kVerticalTabStripHorizontalPadding:
 diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.cc b/chrome/browser/ui/views/location_bar/location_bar_view.cc
-index 5a4f868185..52935f7b88 100644
+index 5a4f868185..17a505db8a 100644
 --- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
 +++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
 @@ -528,6 +528,10 @@ bool LocationBarView::IsInitialized() const {
@@ -35,7 +70,28 @@ index 5a4f868185..52935f7b88 100644
    return ComputeBorderRadius(size());
  }
  
-@@ -1441,8 +1445,14 @@ void LocationBarView::RefreshBackground() {
+@@ -1424,6 +1428,20 @@ void LocationBarView::RefreshBackground() {
+     background_color_ = gfx::Tween::ColorValueBetween(opacity, normal, hovered);
+   }
+ 
++  // Arcla: at rest in the sidebar the field is a faint darkening of the
++  // sidebar's own colour (stronger on hover), not a white pill.
++  if (arcla_in_sidebar_ && !is_caret_visible && !input_in_progress &&
++      !high_contrast) {
++    if (BrowserView* const browser_view =
++            BrowserView::GetBrowserViewForBrowser(browser_);
++        browser_view && !browser_view->arcla_command_bar_open()) {
++      const SkColor sidebar = browser_view->ArclaSidebarColor();
++      const SkColor ink = color_utils::GetColorWithMaxContrast(sidebar);
++      background_color_ = color_utils::AlphaBlend(
++          ink, sidebar, gfx::Tween::FloatValueBetween(opacity, 0.08f, 0.12f));
++    }
++  }
++
+   SkColor border_color = SK_ColorTRANSPARENT;
+   if (high_contrast) {
+     // High contrast schemes get a border stroke even on a rounded omnibox.
+@@ -1441,8 +1459,14 @@ void LocationBarView::RefreshBackground() {
    if (is_popup_mode_) {
      SetBackground(views::CreateSolidBackground(background_color_));
    } else {
@@ -52,13 +108,20 @@ index 5a4f868185..52935f7b88 100644
          /*antialias=*/true, /*should_border_scale=*/true));
    }
 diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.h b/chrome/browser/ui/views/location_bar/location_bar_view.h
-index 856d9d7c66..6200049b70 100644
+index 856d9d7c66..c8cf65127c 100644
 --- a/chrome/browser/ui/views/location_bar/location_bar_view.h
 +++ b/chrome/browser/ui/views/location_bar/location_bar_view.h
-@@ -300,6 +300,17 @@ class LocationBarView
+@@ -300,6 +300,24 @@ class LocationBarView
    // presentation_receiver_window_view is about to be sunsetted in a year or so.
    BrowserWindowInterface* browser() { return browser_; }
  
++  // Arcla: recomputes the field's colours, which follow the sidebar's.
++  void ArclaRefreshBackground() {
++    if (GetWidget()) {
++      RefreshBackground();
++    }
++  }
++
 +  // Arcla: in the sidebar layout the bar is a rounded rectangle, not a pill.
 +  void set_arcla_in_sidebar(bool in_sidebar) {
 +    arcla_in_sidebar_ = in_sidebar;
@@ -73,7 +136,7 @@ index 856d9d7c66..6200049b70 100644
    // LocationIconView::Delegate:
    const LocationBarModel* GetLocationBarModel() const override;
    bool IsEditingOrEmpty() const override;
-@@ -321,6 +332,7 @@ class LocationBarView
+@@ -321,6 +339,7 @@ class LocationBarView
    OmniboxPopupUI* GetOmniboxPopupUI();
  
   private:
@@ -95,11 +158,86 @@ index 8b3b8210cd..163b33dd46 100644
  
      // Allocate extra space to the tabs.
      available_width -=
+diff --git a/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc b/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
+index 9e6a5d18dc..4bddb41fd9 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
+@@ -652,8 +652,18 @@ void TabGroupHeaderView::UpdateColors() {
+   if (!GetColorProvider()) {
+     return;
+   }
+-  const SkColor background_color = GetBackgroundColor();
+-  const SkColor foreground_color = GetForegroundColor();
++  SkColor background_color = GetBackgroundColor();
++  SkColor foreground_color = GetForegroundColor();
++  // Arcla: the header of the space being shown is a plain title on the
++  // sidebar, not a coloured bar; the space's colour is in the window tint.
++  if (orientation_ == TabStripOrientation::kVertical && delegate_->IsValid() &&
++      delegate_->IsGroupFocused() && !delegate_->GetTabGroup().is_ephemeral()) {
++    const bool frame_active = GetWidget() && GetWidget()->ShouldPaintAsActive();
++    background_color = SK_ColorTRANSPARENT;
++    foreground_color = GetColorProvider()->GetColor(
++        frame_active ? kColorTabForegroundInactiveFrameActive
++                     : kColorTabForegroundInactiveFrameInactive);
++  }
+ 
+   // Update label.
+   group_header_label_->SetEnabledColor(foreground_color);
+diff --git a/chrome/browser/ui/views/tabs/common/tab_view.cc b/chrome/browser/ui/views/tabs/common/tab_view.cc
+index 7ad4897a75..73a941c467 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -1241,11 +1241,10 @@ void TabView::UpdateBorder() {
+       SetBorder(views::CreateEmptyBorder(gfx::Insets(GetLayoutConstant(
+           LayoutConstant::kVerticalTabPinnedBorderThickness))));
+     } else {
+-      SetBorder(views::CreateRoundedRectBorder(
+-          GetLayoutConstant(LayoutConstant::kVerticalTabPinnedBorderThickness),
+-          GetLayoutConstant(LayoutConstant::kVerticalTabCornerRadius),
+-          IsFrameActive() ? kColorVerticalTabPinnedOutline
+-                          : kColorTabDividerFrameInactive));
++      // Arcla: favorite tiles have a faint fill (see VerticalTabStyleViews)
++      // and no outline; the border only keeps the tile's insets.
++      SetBorder(views::CreateEmptyBorder(gfx::Insets(GetLayoutConstant(
++          LayoutConstant::kVerticalTabPinnedBorderThickness))));
+     }
+   } else if (GetBorder()) {
+     SetBorder(nullptr);
 diff --git a/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc b/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
-index dd7a0a899f..bdefbc7526 100644
+index dd7a0a899f..d792506c4b 100644
 --- a/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
 +++ b/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
-@@ -191,7 +191,9 @@ bool VerticalTabStyleViews::ShouldPaintTabBackgroundColor(
+@@ -4,6 +4,9 @@
+ 
+ #include "chrome/browser/ui/views/tabs/common/vertical_tab_style_views.h"
+ 
++#include "ui/color/color_provider.h"
++#include "ui/color/color_id.h"
++#include "ui/gfx/color_utils.h"
+ #include <optional>
+ #include <string>
+ 
+@@ -158,6 +161,19 @@ void VerticalTabStyleViews::PaintTabBackgroundFill(
+     canvas->DrawRect(gfx::ScaleToEnclosingRect(
+                          delegate_->GetView()->GetLocalBounds(), scale),
+                      flags);
++  } else if (const TabView* const tab =
++                 views::AsViewClass<TabView>(delegate_->GetView());
++             tab && tab->pinned() && !fill_id.has_value()) {
++    // Arcla: a favorite tile at rest is a faint darkening of the sidebar.
++    const SkColor ink = color_utils::GetColorWithMaxContrast(
++        delegate_->GetView()->GetColorProvider()->GetColor(
++            ui::kColorFrameActive));
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(SkColorSetA(ink, 0x14));
++    canvas->DrawRect(gfx::ScaleToEnclosingRect(
++                         delegate_->GetView()->GetLocalBounds(), scale),
++                     flags);
+   }
+ 
+   if (fill_id.has_value()) {
+@@ -191,7 +207,9 @@ bool VerticalTabStyleViews::ShouldPaintTabBackgroundColor(
      return true;
    }
  
