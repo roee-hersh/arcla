@@ -19,8 +19,13 @@ Status, measurements and what is not done: [`docs/firefox-status.md`](../docs/fi
 
 ## Install
 
-There is no installer yet. The Linux build produces `arcla-<version>.en-US.linux-x86_64.tar.xz` (82 MB): unpack it
-anywhere and run `arcla/arcla`. It is not published anywhere; you get it by building, below.
+Nothing is published yet; the packages come out of the build below, in `$ARCLA_WORK/obj-<target>/dist/`.
+
+| Platform | Package | How to run | Tested |
+|---|---|---|---|
+| Linux x86_64 | `arcla-<version>.en-US.linux-x86_64.tar.xz` (82 MB) | Unpack anywhere, run `arcla/arcla`. | Yes: smoke test and web check pass. |
+| Windows x86_64 | `arcla-<version>.en-US.win64.installer.exe` (86 MB), or the `.zip` | Run the installer. It is unsigned: on the SmartScreen warning choose "More info", then "Run anyway". | Not on Windows. |
+| macOS, Apple Silicon | `arcla-<version>.en-US.mac.dmg` (103 MB) | Copy `Arcla.app` to Applications, then run `xattr -cr /Applications/Arcla.app && codesign --force --deep --sign - /Applications/Arcla.app` once, because it is unsigned. | Not on a Mac. |
 
 ## Build
 
@@ -40,9 +45,9 @@ firefox/scripts/package.sh linux         # arcla-<version>.tar.xz in obj-linux/d
 
 After changing only the interface files: `apply.sh`, then `build.sh linux faster` (measured: 4.7 s).
 
-Other targets, from Linux: `build.sh windows-cross` (compiles and packages a zip and an installer; not yet run on
-Windows) and `build.sh macos-cross` (see the status file). Each needs its Rust target
-(`rustup target add x86_64-pc-windows-msvc` / `aarch64-apple-darwin`) and, for Windows, `msitools` and `libc6:i386`.
+Other targets, from Linux: `build.sh windows-cross` and `build.sh macos-cross`, then `package.sh` with the same
+name. Both compile and package; neither result has been run on its own system yet. Each needs its Rust target
+(`rustup target add x86_64-pc-windows-msvc` / `aarch64-apple-darwin`) and the packages `msitools` and `libc6:i386` (Windows) or `rsync` (macOS).
 
 ## Test
 

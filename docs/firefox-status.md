@@ -30,6 +30,8 @@ Electron prototype in `src/` is untouched. How the layer is organised and how to
 | Configure a Windows cross-build from Linux (fetches a 2 GB Windows SDK from Microsoft) | 3 min 44 s |
 | Full compile, Arcla for Windows x86_64, cross-compiled from Linux | 77 min 51 s |
 | Package for Windows (zip + installer) | 2 min 57 s |
+| Full compile, Arcla for macOS arm64, cross-compiled from Linux (interrupted and resumed) | about 68 min in total |
+| Package for macOS (dmg) | 28 s |
 | Configure a macOS cross-build from Linux (fetches the macOS SDK) | 39 s |
 
 Artifact mode was not tried: the full compile works on this machine.
@@ -89,12 +91,20 @@ Both use Firefox's own cross-compile path (clang, with the SDKs fetched by the b
 - The installer still shows the generic globe artwork from Firefox's unofficial branding, and nothing is signed:
   Windows SmartScreen will warn on download and on first run.
 
-**macOS (Apple Silicon): configure passes; compile in progress at the time of writing.**
+**macOS (Apple Silicon): compiles and packages.**
 
-- Even when it compiles, the app will be unsigned and un-notarised. macOS refuses to open such an app unless the
-  user overrides it, and on Apple Silicon unsigned code does not run at all, so at least an ad-hoc signature is
-  needed. Proper distribution needs an Apple Developer ID certificate and notarisation, which this machine does
-  not have. It cannot be run or tested from Linux.
+- `build.sh macos-cross` compiled, and `package.sh macos-cross` produced `arcla-160.0.1.en-US.mac.dmg` (103 MB)
+  containing `Arcla.app` (arm64, bundle id `app.arcla.arcla`, minimum macOS 10.15).
+- The compile was interrupted by a restart of the build machine at about 42 minutes and then needed `rsync`
+  installed for the app-bundle step. The resumed runs took 25 min 54 s and 23 s, so the total is roughly
+  68 minutes; there is no single clean measurement.
+- **It has not been run on a Mac**, and cannot be from Linux.
+- It is not signed with a Developer ID and not notarised. The main executable carries only the ad-hoc signature
+  the linker adds; the app bundle as a whole has none. Gatekeeper will refuse it on first open. To try it:
+  copy `Arcla.app` to Applications, then in Terminal run
+  `xattr -cr /Applications/Arcla.app && codesign --force --deep --sign - /Applications/Arcla.app`.
+  These steps are the usual ones for unsigned apps and are untested for this build.
+- Intel Macs are not covered: this is an Apple Silicon build only.
 
 ## Rebuild
 
