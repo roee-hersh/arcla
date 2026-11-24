@@ -1,10 +1,35 @@
 # Arcla
 
-A sidebar-first desktop browser: vertical tabs, spaces with their own colour themes, favorites, pinned tabs and a command bar instead of a toolbar. Built on Electron (Chromium).
+A sidebar-first desktop browser: vertical tabs, spaces with their own colour themes, favorites, pinned tabs and a command bar instead of a toolbar.
+
+Arcla is moving from an Electron prototype to a real browser built from Chromium's source. Both live here for now:
+
+- **Chromium build** (`chromium/`) – the real browser. So far it is Chromium 158 renamed to Arcla with tabs in a sidebar by default. Linux only.
+- **Electron prototype** (`src/`) – the full sidebar design, used as the reference for what the Chromium build should become. Google blocks sign-in from it, so it is not meant for daily use.
 
 ![Arcla](docs/screenshot.png)
 
-## Run
+## Chromium build
+
+![Arcla on Chromium](docs/chromium-screenshot.png)
+
+```sh
+chromium/fetch.sh   # download depot_tools and the pinned Chromium source (about 30 GB)
+chromium/apply.sh   # apply the Arcla patches
+chromium/build.sh   # build; the result is src/out/Arcla/chrome in the build directory
+```
+
+The checkout and build output need about 60 GB and live outside the repository, in `../chromium-build` unless `ARCLA_CHROMIUM_DIR` points elsewhere. The first build compiles all of Chromium, which took about 8 hours on 4 cores with 15 GB of memory. A rebuild after changing the patched files took 9 minutes.
+
+- `chromium/VERSION`, `chromium/DEPOT_TOOLS_REVISION` – the pinned Chromium and build-tool versions.
+- `chromium/args.gn` – build settings, tuned for a small machine.
+- `chromium/patches/` – every change Arcla makes to Chromium, applied in name order. After editing the checkout, `chromium/export.sh <name.patch> <paths...>` writes the changes to those files back as a patch.
+
+What the patches do today: name the browser Arcla (English strings and product name) and turn on Chromium's vertical tab strip by default.
+
+## Electron prototype
+
+### Run
 
 ```sh
 npm install
@@ -13,7 +38,7 @@ npm start
 
 `npm run dist` packages an installer with electron-builder (dmg / nsis / AppImage).
 
-## What's in it
+### What's in it
 
 - **Sidebar** – URL pill, favorites grid, pinned tabs, today's tabs, `Clear`, resizable, hideable (hover the left edge to peek).
 - **Spaces** – separate pinned/unpinned tabs per space, 8 colour themes, light/dark/auto, emoji icon. Switch with the dots, a two-finger swipe on the sidebar, or shortcuts.
@@ -21,7 +46,7 @@ npm start
 - **Tabs** – drag to reorder or move between favorites / pinned / today, lazy loading for pinned tabs, mute, duplicate, move to another space, reopen closed.
 - Find in page, zoom, page context menu, downloads, permission prompts, session restore.
 
-## Shortcuts (`⌘` on macOS, `Ctrl` elsewhere)
+### Shortcuts (`⌘` on macOS, `Ctrl` elsewhere)
 
 | | |
 |---|---|
@@ -37,7 +62,7 @@ npm start
 | Back / forward | `⌘[` · `⌘]` |
 | Find · reload · zoom | `⌘F` · `⌘R` · `⌘+` `⌘-` `⌘0` |
 
-## Layout
+### Layout
 
 - `src/main/main.js` – window, app menu (owns all shortcuts), permissions, downloads, persistence.
 - `src/main/preload.js` – the small API the UI is allowed to call.
@@ -48,4 +73,5 @@ State lives in `state.json` in the app's user-data directory.
 
 ## Not built yet
 
-Folders, split view, profiles, tab auto-archiving, extensions, sync, password manager.
+- **Chromium build:** the Arc-style sidebar (URL pill, favorites, pinned tabs, spaces, command bar), Arcla icons, translated strings, Windows and macOS builds, installers, auto-update, a persistent build machine and CI for the Chromium build.
+- **Electron prototype:** folders, split view, profiles, tab auto-archiving, extensions, sync, password manager.
