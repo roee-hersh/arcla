@@ -145,10 +145,21 @@ index 750e46c97b..25593fefc8 100644
        tabs::VerticalTabStripStateController* controller);
  
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-index b1ea4a69f4..3835fa457f 100644
+index b1ea4a69f4..37eb495646 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-@@ -454,7 +454,11 @@ BrowserViewTabbedLayoutImpl::CalculateHorizontalLayout(
+@@ -69,6 +69,10 @@ namespace {
+ // Minimum area next to caption buttons to use as a grab handle.
+ constexpr int kVerticalTabsGrabHandleSize = 40;
+ 
++// Arcla: the page is drawn as a rounded card set into the window colour.
++constexpr int kArclaPageInset = 8;
++constexpr float kArclaPageCornerRadius = 10.0f;
++
+ // Maximum portion of the window a "size-restricted" contents-height side panel
+ // can take up. This is not the only limit on side panel size.
+ constexpr float kMaxContentsHeightSidePanelFraction = 2.f / 3.f;
+@@ -454,7 +458,11 @@ BrowserViewTabbedLayoutImpl::CalculateHorizontalLayout(
    layout.min_content_width = kContentsContainerMinimumWidth;
  
    // Get information about the vertical tabstrip, if present.
@@ -161,7 +172,7 @@ index b1ea4a69f4..3835fa457f 100644
    int min_vertical_tab_strip_width = 0;
    int preferred_vertical_tab_strip_width = 0;
    if (layout_data_->tab_strip_type == TabStripType::kVertical) {
-@@ -712,7 +716,10 @@ int BrowserViewTabbedLayoutImpl::GetMinimumGrabHandlePadding() const {
+@@ -712,7 +720,10 @@ int BrowserViewTabbedLayoutImpl::GetMinimumGrabHandlePadding() const {
  
  gfx::Size BrowserViewTabbedLayoutImpl::GetMinimumMainAreaSize(
      const BrowserLayoutParams& params) const {
@@ -173,7 +184,24 @@ index b1ea4a69f4..3835fa457f 100644
    const auto tab_strip_type = delegate().GetTabStripType();
    if (tab_strip_type == TabStripType::kVertical) {
      toolbar_size.Enlarge(GetExclusionWidth(params), 0);
-@@ -772,7 +779,8 @@ int BrowserViewTabbedLayoutImpl::GetCollapsedVerticalTabStripRelativeTop()
+@@ -753,6 +764,16 @@ BrowserViewTabbedLayoutImpl::GetVerticalTabStripCollapsedState() const {
+   return VerticalTabStripCollapsedState::kExpanded;
+ }
+ 
++bool BrowserViewTabbedLayoutImpl::ArclaPageInset() const {
++  return layout_data_ &&
++         layout_data_->tab_strip_type == TabStripType::kVertical &&
++         IsParentedTo(views().toolbar,
++                      views().vertical_tab_strip_region_view) &&
++         !is_fullscreen(layout_data_->window_state) &&
++         !layout_data_->horizontal_layout.has_side_panel() &&
++         !layout_data_->horizontal_layout.is_split_view;
++}
++
+ int BrowserViewTabbedLayoutImpl::GetCollapsedVerticalTabStripRelativeTop()
+     const {
+   // When the top container isn't in the browser view, the exclusion won't apply
+@@ -772,7 +793,8 @@ int BrowserViewTabbedLayoutImpl::GetCollapsedVerticalTabStripRelativeTop()
        base::ClampCeil(params.leading_exclusion.ContentWithPadding().height());
  
    // Try to align with toolbar. But if it's not visible, then don't.
@@ -183,7 +211,103 @@ index b1ea4a69f4..3835fa457f 100644
      return exclusion_height;
    }
  
-@@ -1358,6 +1366,18 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -890,6 +912,11 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+                     layout_data_->tab_strip_type == TabStripType::kHorizontal);
+   }
+ 
++  // Arcla: with the toolbar in the sidebar, the page is inset from the window
++  // edges and rounded, except in fullscreen.
++  const bool arcla_page_inset = ArclaPageInset();
++  gfx::Insets arcla_page_insets;
++
+   // This will be the area next to the vertical tab strip (if present) that will
+   // be targeted for the content area when animating. It allows other elements
+   // to "fly over" the contents.
+@@ -1004,9 +1031,11 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+                    views().browser_view)) {
+     gfx::Rect corner_bounds;
+     const double top_corner = layout_data_->vertical_tabs_top_corner();
++    // Arcla: the inset page has its own corners, so the pieces that curve the
++    // sidebar into a full-height page are not drawn.
+     const bool top_corner_visible =
+         layout_data_->tab_strip_type == TabStripType::kVertical &&
+-        top_corner > 0.0;
++        top_corner > 0.0 && !arcla_page_inset;
+ 
+     // The top corner is drawn when the tabstrip goes all the way to the top.
+     if (top_corner_visible) {
+@@ -1029,7 +1058,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+     const double bottom_corner = layout_data_->vertical_tabs_bottom_corner();
+     const bool bottom_corner_visible =
+         layout_data_->tab_strip_type == TabStripType::kVertical &&
+-        bottom_corner > 0.0;
++        bottom_corner > 0.0 && !arcla_page_inset;
+     if (bottom_corner_visible) {
+       auto preferred =
+           views().vertical_tab_strip_bottom_corner->GetPreferredSize();
+@@ -1092,7 +1121,9 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+     } else {
+       main_background_bounds = params.visual_client_area;
+     }
+-    const bool main_background_visibility = horizontal_layout.has_side_panel();
++    // Arcla: the window colour shows around the inset page.
++    const bool main_background_visibility =
++        horizontal_layout.has_side_panel() || arcla_page_inset;
+     main_background_layout =
+         &layout.AddChild(views().main_background_region, main_background_bounds,
+                          main_background_visibility);
+@@ -1226,8 +1257,9 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+   // especially obvious in split view, where turning the separator off provides
+   // the required top padding.
+   const auto& separator_info = layout_data_->separator_info;
++  // Arcla: no line across the top of the rounded page.
+   views().multi_contents_view->SetShouldShowTopSeparator(
+-      separator_info.multi_contents_separator);
++      separator_info.multi_contents_separator && !arcla_page_inset);
+ 
+   // Updating the top, left and right insets for contents container view when
+   // in split view. This is dependent on a number of other browser states.
+@@ -1286,11 +1318,24 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+     content_right =
+         std::min(content_right, browser_params.visual_client_area.right());
+   }
++  gfx::Rect contents_bounds(content_left, params.visual_client_area.y(),
++                            content_right - content_left,
++                            params.visual_client_area.height());
++  if (arcla_page_inset) {
++    // The strip kept free for the caption buttons already separates the page
++    // from the window's top edge. Anything else above the page (bookmarks
++    // bar, infobars) is a full-width bar, so the page keeps a margin under it.
++    // Bounds here are in logical coordinates: right is the trailing side.
++    const bool only_caption_strip_above =
++        contents_bounds.y() > browser_params.visual_client_area.y() &&
++        !infobar_visible && !delegate().IsBookmarkBarVisible();
++    arcla_page_insets =
++        gfx::Insets::TLBR(only_caption_strip_above ? 0 : kArclaPageInset, 0,
++                          kArclaPageInset, kArclaPageInset);
++    contents_bounds.Inset(arcla_page_insets);
++  }
+   auto& contents_layout =
+-      layout.AddChild(views().multi_contents_view,
+-                      gfx::Rect(content_left, params.visual_client_area.y(),
+-                                content_right - content_left,
+-                                params.visual_client_area.height()));
++      layout.AddChild(views().multi_contents_view, contents_bounds);
+ 
+   // Maybe expand and clip the web contents to avoid issues during animation.
+   if (browser_animations::GetPanelAnimationType() ==
+@@ -1299,6 +1344,10 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+       // Vertical span is whatever it is, minus any shadow overlay insets.
+       unclipped_contents_region.set_y(contents_layout.bounds.y());
+       unclipped_contents_region.set_height(contents_layout.bounds.height());
++      // Arcla: the target size keeps the page's trailing margin, so the page
++      // does not reflow again when the animation ends.
++      unclipped_contents_region.Inset(
++          gfx::Insets::TLBR(0, 0, 0, arcla_page_insets.right()));
+       if (side_panel_is_animating) {
+         // During animation, want the vertical extent of the contents region to
+         // be the exact extent that the contents will reach in the fully-closed
+@@ -1358,6 +1407,18 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
        caption_button_width =
            base::ClampCeil(browser_params.leading_exclusion.content.width()) -
            tabstrip_bounds->x();
@@ -202,7 +326,7 @@ index b1ea4a69f4..3835fa457f 100644
      }
  
      views().vertical_tab_strip_region_view->SetToolbarHeightForLayout(
-@@ -1469,6 +1489,15 @@ gfx::Rect BrowserViewTabbedLayoutImpl::CalculateTopContainerLayout(
+@@ -1469,6 +1530,15 @@ gfx::Rect BrowserViewTabbedLayoutImpl::CalculateTopContainerLayout(
        needs_exclusion = false;
      }
      layout.AddChild(views().toolbar, toolbar_bounds, toolbar_visible);
@@ -218,7 +342,44 @@ index b1ea4a69f4..3835fa457f 100644
    }
  
    // Lay out the bookmarks bar if one is present.
-@@ -1878,6 +1907,7 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+@@ -1518,6 +1588,10 @@ void BrowserViewTabbedLayoutImpl::ConfigureTopContainerBackground(
+       IsParentedTo(views().horizontal_tab_strip_region_view,
+                    views().top_container)) {
+     background->SetPrimaryColor(ui::kColorFrameActive);
++  } else if (ArclaPageInset()) {
++    // Arcla: with the toolbar in the sidebar, what is left of the top
++    // container is part of the window colour around the page.
++    background->SetPrimaryColor(CustomCornersBackground::FrameTheme());
+   } else {
+     background->SetPrimaryColor(CustomCornersBackground::ToolbarTheme());
+   }
+@@ -1603,6 +1677,11 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+       }
+     }
+     views().multi_contents_view->SetBackgroundRadii(content_corners);
++  } else {
++    // Arcla: round the inset page on all four corners, and square it again
++    // whenever it is not inset.
++    views().multi_contents_view->SetBackgroundRadii(gfx::RoundedCornersF(
++        ArclaPageInset() ? kArclaPageCornerRadius : 0.0f));
+   }
+ 
+   // Want to cut the vertical tabstrip and its decorations out of the top
+@@ -1715,8 +1794,11 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+                                           vertical_tabs_bottom_corner_amount) *
+             frame_color.opacity,
+     };
+-    // Vertical tab strip always draws trailing edge.
+-    vertical_tabs_outline.trailing = true;
++    // Vertical tab strip always draws trailing edge. Arcla: except next to the
++    // inset page, where sidebar and window are one colour; the edge returns
++    // while the sidebar floats over the page.
++    vertical_tabs_outline.trailing =
++        !ArclaPageInset() || animation.expand_on_hover_width > 0.0;
+     // Top edge is drawn when the tabstrip is not flush with the edge of the
+     // screen, or with a visual element that provides a natural border.
+     if (animation.expand_on_hover_width > 0.0 || top_corner < 0.0 ||
+@@ -1878,6 +1960,7 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
        // browser.
        if (layout_data_->window_state == WindowState::kNormal &&
            IsParentedTo(views().top_container, views().browser_view) &&
@@ -226,6 +387,36 @@ index b1ea4a69f4..3835fa457f 100644
            params.trailing_exclusion.IsEmpty()) {
          toolbar_corners[CornerOrientation::kTopTrailing] =
              toolbar_background->GetWindowCorner(/*upper=*/true);
+@@ -1988,6 +2071,13 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+       main_background->SetCornerColor(frame_color);
+     }
+ 
++    // Arcla: around the inset page the main background is the window colour.
++    if (ArclaPageInset()) {
++      main_background->SetPrimaryColor(CustomCornersBackground::FrameTheme());
++    } else {
++      main_background->SetPrimaryColor(CustomCornersBackground::ToolbarTheme());
++    }
++
+     CustomCornersBackground::Corners main_background_corners;
+ 
+     // Frame-colored corners are shown at the top in horizontal tabstrip mode.
+diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h
+index 462a89218b..24e89e7a8c 100644
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h
+@@ -91,6 +91,11 @@ class BrowserViewTabbedLayoutImpl : public BrowserViewLayoutImpl {
+   OrganizerPanelAnimation CalculateOrganizerPanelAnimation() const;
+   VerticalTabStripAnimation CalculateVerticalTabStripAnimation();
+   int GetCollapsedVerticalTabStripRelativeTop() const;
++
++  // Arcla: whether the page is drawn as a rounded card inset from the window
++  // edges. True with the toolbar in the sidebar, except in fullscreen, with a
++  // side panel open or in split view, which keep Chromium's own framing.
++  bool ArclaPageInset() const;
+   SeparatorInfo CalculateSeparatorInfo() const;
+   SidePanelContentAnimation CalculateSidePanelContentAnimation() const;
+ 
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 index 338178e75c..31ab316f3d 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
