@@ -1,0 +1,178 @@
+diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
+index 50da31fe97..1bf018bd4c 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
+@@ -38,7 +38,11 @@
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/compositor/layer.h"
+ #include "ui/views/background.h"
++#include "chrome/app/chrome_command_ids.h"
++#include "chrome/browser/ui/browser_commands.h"
++#include "ui/views/controls/button/label_button.h"
+ #include "ui/views/controls/scroll_view.h"
++#include "ui/views/layout/box_layout_view.h"
+ #include "ui/views/layout/layout_types.h"
+ #include "ui/views/layout/proposed_layout.h"
+ #include "ui/views/view.h"
+@@ -161,6 +165,39 @@ class TabStripView::TargetViewsTracker : public views::ViewObserver {
+       observations_{this};
+ };
+ 
++void TabStripView::ArclaClearUnpinnedTabs() {
++  TabStripCollectionController* const controller =
++      collection_node_ ? collection_node_->GetController() : nullptr;
++  if (!controller || !controller->GetBrowserView()) {
++    return;
++  }
++  BrowserWindowInterface* const browser = controller->GetBrowserView()->browser();
++  TabStripModel* const model = browser->GetTabStripModel();
++  const int first_unpinned = model->IndexOfFirstNonPinnedTab();
++  if (first_unpinned >= model->count()) {
++    return;
++  }
++  // A window cannot be left without tabs. With nothing pinned to fall back
++  // on, open a fresh tab first; it is added at the end and survives.
++  int keep_from = model->count();
++  if (first_unpinned == 0) {
++    chrome::NewTab(browser, NewTabTypes::kNewTabCommand);
++  }
++  for (int index = keep_from - 1; index >= first_unpinned; --index) {
++    model->CloseWebContentsAt(index, TabCloseTypes::CLOSE_USER_GESTURE |
++                                         TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
++  }
++}
++
++void TabStripView::ArclaNewTab() {
++  TabStripCollectionController* const controller =
++      collection_node_ ? collection_node_->GetController() : nullptr;
++  if (!controller || !controller->GetBrowserView()) {
++    return;
++  }
++  chrome::ExecuteCommand(controller->GetBrowserView()->browser(), IDC_NEW_TAB);
++}
++
+ TabStripView::TabStripView(TabCollectionNode* collection_node)
+     : orientation_(collection_node->orientation()),
+       collection_node_(collection_node),
+@@ -186,6 +223,32 @@ TabStripView::TabStripView(TabCollectionNode* collection_node)
+   tabs_separator->SetInactiveColorId(kColorTabDividerFrameInactive);
+   tabs_separator_ = tabs_separator;
+ 
++  if (orientation_ == TabStripOrientation::kVertical) {
++    // Arcla: [pinned grid] [---- Clear] [+ New Tab] [unpinned tabs].
++    auto clear_row = std::make_unique<views::BoxLayoutView>();
++    clear_row->SetOrientation(views::BoxLayout::Orientation::kHorizontal);
++    clear_row->SetCrossAxisAlignment(views::BoxLayout::CrossAxisAlignment::kCenter);
++    clear_row->SetBetweenChildSpacing(8);
++    auto* const line = clear_row->AddChildView(std::make_unique<FrameSeparator>());
++    line->SetColorId(kColorTabDividerFrameActive);
++    line->SetInactiveColorId(kColorTabDividerFrameInactive);
++    clear_row->SetFlexForView(line, 1);
++    auto* const clear_button =
++        clear_row->AddChildView(std::make_unique<views::LabelButton>(
++            base::BindRepeating(&TabStripView::ArclaClearUnpinnedTabs,
++                                base::Unretained(this)),
++            u"Clear"));
++    clear_button->SetTooltipText(u"Close all unpinned tabs");
++    arcla_clear_row_ = AddChildView(std::move(clear_row));
++
++    auto new_tab_row = std::make_unique<views::LabelButton>(
++        base::BindRepeating(&TabStripView::ArclaNewTab, base::Unretained(this)),
++        u"+   New Tab");
++    new_tab_row->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++    new_tab_row->SetTooltipText(u"New tab");
++    arcla_new_tab_row_ = AddChildView(std::move(new_tab_row));
++  }
++
+   unpinned_tabs_scroll_view_ = AddChildView(std::make_unique<views::ScrollView>(
+       views::ScrollView::ScrollWithLayers::kEnabled));
+   SetScrollViewProperties(unpinned_tabs_scroll_view_);
+diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_view.h b/chrome/browser/ui/views/tabs/common/tab_strip_view.h
+index 9a206e520b..962523bbf9 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.h
+@@ -146,6 +146,12 @@ class TabStripView final : public views::View,
+   raw_ptr<views::ScrollView> pinned_tabs_scroll_view_ = nullptr;
+   raw_ptr<PinnedTabContainerView> pinned_tabs_container_view_ = nullptr;
+   raw_ptr<views::Separator> tabs_separator_ = nullptr;
++  // Arcla, vertical strip only: a divider with a "Clear" button that closes
++  // the unpinned tabs, and a "New Tab" row above the unpinned tabs.
++  raw_ptr<views::View> arcla_clear_row_ = nullptr;
++  raw_ptr<views::View> arcla_new_tab_row_ = nullptr;
++  void ArclaClearUnpinnedTabs();
++  void ArclaNewTab();
+   raw_ptr<views::ScrollView> unpinned_tabs_scroll_view_ = nullptr;
+   raw_ptr<UnpinnedTabContainerView> unpinned_tabs_container_view_ = nullptr;
+   raw_ptr<TabScrollButtonContainer> tab_scroll_button_container_ = nullptr;
+diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
+index f016525adc..5a9e56559f 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
+@@ -290,6 +290,19 @@ views::ProposedLayout TabStripViewLayout::CalculateVerticalLayout(
+                                      unpinned_preferred_height != 0 &&
+                                      is_collapsed;
+ 
++  // Arcla: the "Clear" divider and the "New Tab" row sit between the pinned
++  // grid and the unpinned tabs while the sidebar is expanded.
++  constexpr int kArclaClearRowHeight = 24;
++  constexpr int kArclaNewTabRowHeight = 32;
++  views::View* const arcla_clear_row = tab_strip_view->arcla_clear_row_;
++  views::View* const arcla_new_tab_row = tab_strip_view->arcla_new_tab_row_;
++  const bool arcla_rows_visible =
++      arcla_clear_row && arcla_new_tab_row && !is_collapsed;
++  const int arcla_rows_height =
++      arcla_rows_visible
++          ? kArclaClearRowHeight + kArclaNewTabRowHeight + region_vertical_padding
++          : 0;
++
+   // If the height is bounded, calculate the available space for laying out the
+   // pinned and unpinned containers.
+   int remaining_height = 0;
+@@ -302,6 +315,7 @@ views::ProposedLayout TabStripViewLayout::CalculateVerticalLayout(
+       remaining_height -=
+           tabs_separator->GetPreferredSize().height() + region_vertical_padding;
+     }
++    remaining_height -= arcla_rows_height;
+     // Clamp the remaining height to 0 if we have less space.
+     remaining_height = std::max(remaining_height, 0);
+   }
+@@ -348,6 +362,25 @@ views::ProposedLayout TabStripViewLayout::CalculateVerticalLayout(
+   layouts.child_layouts.emplace_back(tabs_separator, should_show_separator,
+                                      separator_bounds);
+ 
++  if (arcla_clear_row && arcla_new_tab_row) {
++    gfx::Rect clear_bounds;
++    gfx::Rect new_tab_bounds;
++    if (arcla_rows_visible) {
++      const int row_width =
++          size_bounds.width().value() - 2 * region_horizontal_padding;
++      clear_bounds = gfx::Rect(region_horizontal_padding, y, row_width,
++                               kArclaClearRowHeight);
++      y += kArclaClearRowHeight;
++      new_tab_bounds = gfx::Rect(region_horizontal_padding, y, row_width,
++                                 kArclaNewTabRowHeight);
++      y += kArclaNewTabRowHeight + region_vertical_padding;
++    }
++    layouts.child_layouts.emplace_back(arcla_clear_row, arcla_rows_visible,
++                                       clear_bounds);
++    layouts.child_layouts.emplace_back(arcla_new_tab_row, arcla_rows_visible,
++                                       new_tab_bounds);
++  }
++
+   // Place the unpinned container using the entire available width, we do not
+   // inset the x value by `region_horizontal_padding` here because, when the tab
+   // strip is collapsed, tab groups need to draw the group colored line in this
+diff --git a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc
+index 64150f80cf..cdc2ff6fda 100644
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc
+@@ -86,6 +86,9 @@ void VerticalTabStripBottomContainer::OnNewTabButtonContextMenuClosed() {
+ }
+ 
+ void VerticalTabStripBottomContainer::UpdateButtonStyles(bool collapsed) {
++  // Arcla: the expanded sidebar has a "New Tab" row above the tabs instead.
++  new_tab_button_->SetVisible(collapsed);
++
+   auto orientation = collapsed ? views::LayoutOrientation::kVertical
+                                : views::LayoutOrientation::kHorizontal;
+ 
