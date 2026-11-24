@@ -19,7 +19,7 @@ chromium/apply.sh   # apply the Arcla patches
 chromium/build.sh   # build; the result is src/out/Arcla/chrome in the build directory
 ```
 
-The checkout and build output need about 60 GB and live outside the repository, in `../chromium-build` unless `ARCLA_CHROMIUM_DIR` points elsewhere. The first build compiles all of Chromium, which took about 8 hours on 4 cores with 15 GB of memory. A rebuild after changing the patched files took 9 minutes.
+The checkout and build output need about 60 GB and live outside the repository, in `../chromium-build` unless `ARCLA_CHROMIUM_DIR` points elsewhere. The first build compiles all of Chromium, which took about 8 hours on 4 cores with 15 GB of memory. A rebuild after the rename patch (every English string) took 9 minutes; a rebuild after a one-file C++ change took under a minute.
 
 - `chromium/VERSION`, `chromium/DEPOT_TOOLS_REVISION` – the pinned Chromium and build-tool versions.
 - `chromium/args.gn` – build settings, tuned for a small machine.
