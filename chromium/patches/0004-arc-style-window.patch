@@ -1,0 +1,494 @@
+diff --git a/chrome/browser/ui/tabs/vertical_tab_strip_state.h b/chrome/browser/ui/tabs/vertical_tab_strip_state.h
+index 1cc98a4df8..491aa6e84a 100644
+--- a/chrome/browser/ui/tabs/vertical_tab_strip_state.h
++++ b/chrome/browser/ui/tabs/vertical_tab_strip_state.h
+@@ -10,7 +10,8 @@ namespace tabs {
+ inline constexpr int kVerticalTabStripDefaultUncollapsedWidth = 240;
+ // TODO(crbug.com/465833741): Replace constant with derived value based on
+ // caption buttons.
+-inline constexpr int kVerticalTabStripUncollapsedMinWidth = 126;
++// Arcla: wide enough for the toolbar buttons that live in the sidebar.
++inline constexpr int kVerticalTabStripUncollapsedMinWidth = 200;
+ // TODO(crbug.com/465832180): Replace constant based width final max width for
+ // view.
+ inline constexpr int kVerticalTabStripUncollapsedMaxWidth = 400;
+diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
+index 764e295293..13fb276022 100644
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -1602,6 +1602,36 @@ bool BrowserView::IsInSplitView() const {
+   return multi_contents_view_->IsInSplitView();
+ }
+ 
++void BrowserView::ArclaUpdateToolbarPlacement() {
++  if (!toolbar_ || !vertical_tab_strip_region_view_ || !top_container_) {
++    return;
++  }
++  auto* controller = tabs::VerticalTabStripStateController::From(browser_);
++  const bool in_sidebar = controller && controller->ShouldDisplayVerticalTabs();
++  if (in_sidebar == vertical_tab_strip_region_view_->arcla_has_toolbar()) {
++    return;
++  }
++  if (in_sidebar) {
++    if (toolbar_->parent() != top_container_) {
++      return;
++    }
++    std::unique_ptr<views::View> location_bar = toolbar_->ArclaTakeLocationBar();
++    if (!location_bar) {
++      return;
++    }
++    vertical_tab_strip_region_view_->ArclaSetToolbar(
++        top_container_->RemoveChildViewT(toolbar_.get()),
++        std::move(location_bar));
++  } else {
++    std::unique_ptr<views::View> location_bar =
++        vertical_tab_strip_region_view_->ArclaTakeLocationBar();
++    top_container_->AddChildViewAt(
++        vertical_tab_strip_region_view_->ArclaTakeToolbar(), 0);
++    toolbar_->ArclaReturnLocationBar(std::move(location_bar));
++  }
++  InvalidateLayout();
++}
++
+ void BrowserView::OnVerticalTabStripModeChanged(
+     tabs::VerticalTabStripStateController* controller) {
+   // Clear selection model
+@@ -1624,6 +1654,8 @@ void BrowserView::OnVerticalTabStripModeChanged(
+     horizontal_tab_strip_region_view_->InitializeTabStrip();
+   }
+ 
++  ArclaUpdateToolbarPlacement();
++
+   GetFrameView()->OnTabStripStateChanged();
+ 
+   UpdateTabSearchBubbleHost();
+@@ -2387,6 +2419,12 @@ void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
+     return;
+   }
+ #endif
++  // Arcla: the location bar is hidden while the sidebar is collapsed.
++  if (vertical_tab_strip_region_view_ &&
++      vertical_tab_strip_region_view_->arcla_has_toolbar()) {
++    vertical_tab_strip_region_view_->ArclaRevealToolbar();
++  }
++
+   if (!IsLocationBarVisible()) {
+     return;
+   }
+@@ -3121,7 +3159,11 @@ bool BrowserView::IsToolbarShowing() const {
+ bool BrowserView::IsLocationBarVisible() const {
+   return WindowFeatureController::From(browser_)->SupportsWindowFeature(
+              WindowFeatureController::WindowFeature::kFeatureLocationBar) &&
+-         GetLocationBar()->IsVisible();
++         // Arcla: a location bar hidden by a collapsed sidebar still counts,
++         // since focusing it opens the sidebar.
++         (GetLocationBar()->IsVisible() ||
++          (vertical_tab_strip_region_view_ &&
++           vertical_tab_strip_region_view_->arcla_has_toolbar()));
+ }
+ 
+ void BrowserView::ShowUpdateChromeDialog() {
+@@ -4850,9 +4892,7 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+   // caller will hit-test the window controls before finally falling back to
+   // HTCAPTION.
+   gfx::Rect tabstrip_background_bounds = bounds();
+-  gfx::Point toolbar_origin = toolbar_->origin();
+-  views::View::ConvertPointToTarget(top_container_, this, &toolbar_origin);
+-  tabstrip_background_bounds.set_height(toolbar_origin.y());
++  tabstrip_background_bounds.set_height(GetClientAreaTop());
+   if (tabstrip_background_bounds.Contains(point)) {
+     return HTNOWHERE;
+   }
+@@ -5211,6 +5251,7 @@ void BrowserView::AddedToWidget() {
+       horizontal_tab_strip_region_view_->InitializeTabStrip();
+     }
+   }
++  ArclaUpdateToolbarPlacement();
+ 
+   dialog_anchor_ = std::make_unique<views::ViewSubregionAnchor>(
+       kBrowserDialogAnchorElementId, *this);
+@@ -5519,6 +5560,21 @@ void BrowserView::UpdateFastResizeForContentViews(bool fast_resize) {
+ }
+ 
+ int BrowserView::GetClientAreaTop() {
++  // Arcla: with the toolbar in the sidebar, the client area starts at the
++  // first thing shown in the top container, or under it when it only holds
++  // the strip kept free for the window's caption buttons.
++  if (toolbar_->parent() != top_container_) {
++    int top = top_container_->bounds().bottom();
++    for (const views::View* child : top_container_->children()) {
++      if (child->GetVisible() && !child->bounds().IsEmpty()) {
++        top = std::min(top, top_container_->y() + child->y());
++      }
++    }
++    return views::View::ConvertPointToTarget(top_container_->parent(), this,
++                                             gfx::Point(0, top))
++        .y();
++  }
++
+   views::View* top_view = toolbar_;
+ 
+   // Get the top of the top view in browser view coordinates.
+diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
+index 750e46c97b..25593fefc8 100644
+--- a/chrome/browser/ui/views/frame/browser_view.h
++++ b/chrome/browser/ui/views/frame/browser_view.h
+@@ -894,6 +894,10 @@ class BrowserView : public BrowserWindow,
+   // as to what tabs are affected.
+   void RevealTopContainerIfNeeded();
+ 
++  // Arcla: moves the toolbar into the sidebar while tabs are vertical, and
++  // back to the top of the window otherwise.
++  void ArclaUpdateToolbarPlacement();
++
+   void OnVerticalTabStripModeChanged(
+       tabs::VerticalTabStripStateController* controller);
+ 
+diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+index b1ea4a69f4..3835fa457f 100644
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -454,7 +454,11 @@ BrowserViewTabbedLayoutImpl::CalculateHorizontalLayout(
+   layout.min_content_width = kContentsContainerMinimumWidth;
+ 
+   // Get information about the vertical tabstrip, if present.
+-  const int toolbar_minimum_width = views().toolbar->GetMinimumSize().width();
++  // Arcla: a toolbar that lives in the sidebar takes no width at the top.
++  const int toolbar_minimum_width =
++      IsParentedTo(views().toolbar, views().top_container)
++          ? views().toolbar->GetMinimumSize().width()
++          : 0;
+   int min_vertical_tab_strip_width = 0;
+   int preferred_vertical_tab_strip_width = 0;
+   if (layout_data_->tab_strip_type == TabStripType::kVertical) {
+@@ -712,7 +716,10 @@ int BrowserViewTabbedLayoutImpl::GetMinimumGrabHandlePadding() const {
+ 
+ gfx::Size BrowserViewTabbedLayoutImpl::GetMinimumMainAreaSize(
+     const BrowserLayoutParams& params) const {
+-  gfx::Size toolbar_size = views().toolbar->GetMinimumSize();
++  gfx::Size toolbar_size =
++      IsParentedTo(views().toolbar, views().top_container)
++          ? views().toolbar->GetMinimumSize()
++          : gfx::Size();
+   const auto tab_strip_type = delegate().GetTabStripType();
+   if (tab_strip_type == TabStripType::kVertical) {
+     toolbar_size.Enlarge(GetExclusionWidth(params), 0);
+@@ -772,7 +779,8 @@ int BrowserViewTabbedLayoutImpl::GetCollapsedVerticalTabStripRelativeTop()
+       base::ClampCeil(params.leading_exclusion.ContentWithPadding().height());
+ 
+   // Try to align with toolbar. But if it's not visible, then don't.
+-  if (!delegate().IsToolbarVisible()) {
++  if (!delegate().IsToolbarVisible() ||
++      !IsParentedTo(views().toolbar, views().top_container)) {
+     return exclusion_height;
+   }
+ 
+@@ -1358,6 +1366,18 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+       caption_button_width =
+           base::ClampCeil(browser_params.leading_exclusion.content.width()) -
+           tabstrip_bounds->x();
++    } else if (IsParentedTo(views().toolbar,
++                            views().vertical_tab_strip_region_view) &&
++               !browser_params.leading_exclusion.IsEmpty()) {
++      // Arcla: the toolbar is inside the sidebar, but window buttons on the
++      // leading side still have to be kept clear.
++      toolbar_height =
++          base::ClampCeil(
++              browser_params.leading_exclusion.ContentWithPadding().height()) -
++          tabstrip_bounds->y();
++      caption_button_width =
++          base::ClampCeil(browser_params.leading_exclusion.content.width()) -
++          tabstrip_bounds->x();
+     }
+ 
+     views().vertical_tab_strip_region_view->SetToolbarHeightForLayout(
+@@ -1469,6 +1489,15 @@ gfx::Rect BrowserViewTabbedLayoutImpl::CalculateTopContainerLayout(
+       needs_exclusion = false;
+     }
+     layout.AddChild(views().toolbar, toolbar_bounds, toolbar_visible);
++  } else if (needs_exclusion &&
++             layout_data_->tab_strip_type == TabStripType::kVertical) {
++    // Arcla: the toolbar is in the sidebar. Keep a strip as tall as the
++    // window's caption buttons so they do not cover the page.
++    const int caption_height = base::ClampCeil(
++        std::max(params.leading_exclusion.ContentWithPadding().height(),
++                 params.trailing_exclusion.ContentWithPadding().height()));
++    params.SetTop(params.visual_client_area.y() + caption_height);
++    needs_exclusion = false;
+   }
+ 
+   // Lay out the bookmarks bar if one is present.
+@@ -1878,6 +1907,7 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+       // browser.
+       if (layout_data_->window_state == WindowState::kNormal &&
+           IsParentedTo(views().top_container, views().browser_view) &&
++          IsParentedTo(views().toolbar, views().top_container) &&
+           params.trailing_exclusion.IsEmpty()) {
+         toolbar_corners[CornerOrientation::kTopTrailing] =
+             toolbar_background->GetWindowCorner(/*upper=*/true);
+diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+index 338178e75c..31ab316f3d 100644
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -364,6 +364,51 @@ bool VerticalTabStripRegionView::IsPositionInWindowCaption(
+   return true;
+ }
+ 
++void VerticalTabStripRegionView::ArclaSetToolbar(
++    std::unique_ptr<views::View> toolbar,
++    std::unique_ptr<views::View> location_bar) {
++  CHECK(!arcla_toolbar_ && !arcla_location_bar_);
++  // The location bar goes first: children are destroyed in order, and the
++  // location bar must not outlive the toolbar it reports to.
++  const size_t index = *GetIndexOf(content_area_view_.get());
++  if (toolbar) {
++    arcla_toolbar_ = AddChildViewAt(std::move(toolbar), index);
++  }
++  if (location_bar) {
++    arcla_location_bar_ = AddChildViewAt(std::move(location_bar), index);
++  }
++  InvalidateLayout();
++}
++
++void VerticalTabStripRegionView::ArclaRevealToolbar() {
++  if (!arcla_toolbar_ || !arcla_location_bar_) {
++    return;
++  }
++  if (state_controller_->IsCollapsed() && !is_expanded_on_hover_) {
++    state_controller_->RequestCollapse(false);
++  }
++  arcla_toolbar_->SetVisible(true);
++  arcla_location_bar_->SetVisible(true);
++  InvalidateLayout();
++}
++
++std::unique_ptr<views::View> VerticalTabStripRegionView::ArclaTakeToolbar() {
++  if (!arcla_toolbar_) {
++    return nullptr;
++  }
++  InvalidateLayout();
++  return RemoveChildViewT(arcla_toolbar_.ExtractAsDangling().get());
++}
++
++std::unique_ptr<views::View>
++VerticalTabStripRegionView::ArclaTakeLocationBar() {
++  if (!arcla_location_bar_) {
++    return nullptr;
++  }
++  InvalidateLayout();
++  return RemoveChildViewT(arcla_location_bar_.ExtractAsDangling().get());
++}
++
+ void VerticalTabStripRegionView::SetToolbarHeightForLayout(int toolbar_height) {
+   top_button_container_->SetToolbarHeightForLayout(toolbar_height);
+ }
+@@ -477,6 +522,36 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
+            button_size.height())});
+   available.Inset(gfx::Insets::TLBR(button_size.height(), 0, 0, 0));
+ 
++  // Arcla: the toolbar buttons, then the location bar, each on its own row.
++  // Both are hidden while the sidebar is too narrow to hold them.
++  if (arcla_toolbar_ || arcla_location_bar_) {
++    constexpr int kArclaRowGap = 6;
++    // While the sidebar animates between collapsed and expanded the rows keep
++    // their full width and are clipped, so their contents do not reflow.
++    const int row_width =
++        std::max(available.width(), tabs::kVerticalTabStripUncollapsedMinWidth) -
++        2 * horizontal_padding;
++    const bool rows_visible =
++        (!target_collapse_state_.collapsed || is_expanded_on_hover_) &&
++        !blending_with_organizer_tray;
++    int y = available.y();
++    for (views::View* row : {arcla_toolbar_.get(), arcla_location_bar_.get()}) {
++      if (!row) {
++        continue;
++      }
++      gfx::Rect row_bounds;
++      if (rows_visible) {
++        const int row_height =
++            row->GetPreferredSize(views::SizeBounds(row_width, {})).height();
++        row_bounds = gfx::Rect(horizontal_padding, y, row_width, row_height);
++        y += row_height + kArclaRowGap;
++      }
++      layout.child_layouts.push_back(
++          {.child_view = row, .visible = rows_visible, .bounds = row_bounds});
++    }
++    available.Inset(gfx::Insets::TLBR(y - available.y(), 0, 0, 0));
++  }
++
+   // Just so that there's never a zero-size tabstrip.
+   available.set_height(std::max(1, available.height()));
+ 
+@@ -1219,8 +1294,11 @@ void VerticalTabStripRegionView::UnregisterExpandOnHoverLock(
+ void VerticalTabStripRegionView::OnOmniboxPopupVisibilityChanged(bool is_open) {
+   if (is_open) {
+     if (!omnibox_open_lock_) {
+-      omnibox_open_lock_ =
+-          GetExpandOnHoverLock(ExpandOnHoverLockType::kForceCollapse);
++      // Arcla: the omnibox is inside the sidebar, so the sidebar has to stay
++      // open while its popup is.
++      omnibox_open_lock_ = GetExpandOnHoverLock(
++          arcla_location_bar_ ? ExpandOnHoverLockType::kKeepExpanded
++                              : ExpandOnHoverLockType::kForceCollapse);
+       UpdateExpandOnHoverState();
+     }
+   } else {
+diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
+index 5c8d5a6d20..1fb864e18f 100644
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
+@@ -83,6 +83,17 @@ class VerticalTabStripRegionView final
+ 
+   bool IsPositionInWindowCaption(const gfx::Point& point) override;
+ 
++  // Arcla: the toolbar buttons and the location bar live at the top of the
++  // sidebar instead of across the top of the window.
++  void ArclaSetToolbar(std::unique_ptr<views::View> toolbar,
++                       std::unique_ptr<views::View> location_bar);
++  std::unique_ptr<views::View> ArclaTakeToolbar();
++  std::unique_ptr<views::View> ArclaTakeLocationBar();
++  bool arcla_has_toolbar() const { return arcla_toolbar_; }
++  // Expands a collapsed sidebar and shows the toolbar rows right away, so
++  // that the location bar can take focus.
++  void ArclaRevealToolbar();
++
+   // These methods provide the toolbar height and exclusion width, before the
+   // layout of this view, for use in calculating positioning of child views. If
+   // an exclusion width is provided, nothing can be rendered within the
+@@ -225,6 +236,8 @@ class VerticalTabStripRegionView final
+   double organizer_panel_show_percent_ = 0.0;
+ 
+   raw_ptr<views::View> content_area_view_ = nullptr;
++  raw_ptr<views::View> arcla_toolbar_ = nullptr;
++  raw_ptr<views::View> arcla_location_bar_ = nullptr;
+   raw_ptr<VerticalTabStripTopContainer> top_button_container_ = nullptr;
+   raw_ptr<views::Separator> top_button_separator_ = nullptr;
+   raw_ptr<VerticalTabStripBottomContainer> bottom_button_container_ = nullptr;
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+index 7f404c6864..1de435036e 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -155,6 +155,8 @@
+ #include "ui/color/color_provider.h"
+ #include "ui/compositor/layer.h"
+ #include "ui/gfx/canvas.h"
++#include "cc/paint/paint_flags.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/gfx/geometry/insets.h"
+ #include "ui/gfx/image/canvas_image_source.h"
+ #include "ui/gfx/paint_vector_icon.h"
+@@ -1558,6 +1560,75 @@ views::View* ToolbarView::GetDefaultFocusableChild() {
+   return location_bar_view_;
+ }
+ 
++std::unique_ptr<views::View> ToolbarView::ArclaTakeLocationBar() {
++  if (!location_bar_view_ || arcla_location_bar_spacer_ ||
++      location_bar_view_->parent() != this) {
++    return nullptr;
++  }
++  const size_t index = *GetIndexOf(location_bar_view_.get());
++  std::unique_ptr<views::View> location_bar =
++      RemoveChildViewT(location_bar_view_.get());
++  arcla_location_bar_spacer_ =
++      AddChildViewAt(std::make_unique<views::View>(), index);
++  arcla_location_bar_spacer_->SetProperty(
++      views::kFlexBehaviorKey,
++      views::FlexSpecification(views::LayoutOrientation::kHorizontal,
++                               views::MinimumFlexSizeRule::kScaleToZero,
++                               views::MaximumFlexSizeRule::kUnbounded)
++          .WithOrder(1));
++  InvalidateLayout();
++  SchedulePaint();
++  return location_bar;
++}
++
++void ToolbarView::ArclaReturnLocationBar(
++    std::unique_ptr<views::View> location_bar) {
++  if (!arcla_location_bar_spacer_ || !location_bar) {
++    return;
++  }
++  const size_t index = *GetIndexOf(arcla_location_bar_spacer_.get());
++  RemoveChildViewT(arcla_location_bar_spacer_.ExtractAsDangling().get());
++  AddChildViewAt(std::move(location_bar), index);
++  InvalidateLayout();
++  SchedulePaint();
++}
++
++void ToolbarView::OnPaintBackground(gfx::Canvas* canvas) {
++  // Arcla: in the sidebar, the sidebar's own background shows behind the
++  // buttons.
++  if (arcla_in_sidebar()) {
++    // The buttons keep their toolbar colours. Where a theme makes those hard
++    // to read on the frame colour, put a toolbar-coloured plate behind them.
++    const ui::ColorProvider* const colors = GetColorProvider();
++    const bool active = GetWidget() && GetWidget()->ShouldPaintAsActive();
++    const SkColor frame = colors->GetColor(active ? ui::kColorFrameActive
++                                                  : ui::kColorFrameInactive);
++    constexpr float kMinimumIconContrast = 3.0f;
++    if (color_utils::GetContrastRatio(
++            colors->GetColor(kColorToolbarButtonIcon), frame) <
++        kMinimumIconContrast) {
++      constexpr float kPlateRadius = 8.0f;
++      cc::PaintFlags flags;
++      flags.setAntiAlias(true);
++      flags.setColor(colors->GetColor(kColorToolbar));
++      canvas->DrawRoundRect(gfx::RectF(GetLocalBounds()), kPlateRadius, flags);
++    }
++    return;
++  }
++  AccessiblePaneView::OnPaintBackground(canvas);
++}
++
++bool ToolbarView::SetPaneFocusAndFocusDefault() {
++  // Arcla: the location bar is the toolbar's default focus but sits outside
++  // this pane while in the sidebar, so focus it directly.
++  if (arcla_in_sidebar() && location_bar_ && location_bar_view_->IsDrawn()) {
++    location_bar_->FocusLocation(/*is_user_initiated=*/true,
++                                 /*clear_focus_if_failed=*/false);
++    return true;
++  }
++  return AccessiblePaneView::SetPaneFocusAndFocusDefault();
++}
++
+ void ToolbarView::InitLayout() {
+   const int default_margin =
+       GetLayoutConstant(LayoutConstant::kToolbarIconDefaultMargin);
+@@ -1988,7 +2059,9 @@ gfx::Rect ToolbarView::GetFindBarBoundingBox(int contents_bottom) {
+ 
+   CHECK(location_bar_);
+ 
+-  if (!location_bar_->IsDrawn()) {
++  // Arcla: with the location bar in the sidebar the find bar is placed
++  // against the page instead.
++  if (!location_bar_->IsDrawn() || arcla_in_sidebar()) {
+     return gfx::Rect();
+   }
+ 
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.h b/chrome/browser/ui/views/toolbar/toolbar_view.h
+index e38c93e2c6..6772b06d16 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.h
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.h
+@@ -190,6 +190,15 @@ class ToolbarView : public views::AccessiblePaneView,
+   ExtensionsToolbarButton* GetExtensionsButton() const;
+   ReloadButton* reload_button() const { return reload_; }
+   LocationBarView* location_bar_view() const { return location_bar_view_; }
++
++  // Arcla: in the sidebar layout the location bar sits on its own row under
++  // the toolbar buttons, so it is handed to the sidebar and a stretching
++  // spacer takes its place among the buttons.
++  std::unique_ptr<views::View> ArclaTakeLocationBar();
++  void ArclaReturnLocationBar(std::unique_ptr<views::View> location_bar);
++  bool arcla_in_sidebar() const { return arcla_location_bar_spacer_; }
++  void OnPaintBackground(gfx::Canvas* canvas) override;
++  bool SetPaneFocusAndFocusDefault() override;
+   LocationBar* location_bar() const { return location_bar_; }
+   CustomTabBarView* custom_tab_bar() { return custom_tab_bar_; }
+   BatterySaverButton* battery_saver_button() const {
+@@ -417,6 +426,7 @@ class ToolbarView : public views::AccessiblePaneView,
+   raw_ptr<SplitTabsToolbarButton> split_tabs_ = nullptr;
+   raw_ptr<CustomTabBarView> custom_tab_bar_ = nullptr;
+   raw_ptr<LocationBarView> location_bar_view_ = nullptr;
++  raw_ptr<views::View> arcla_location_bar_spacer_ = nullptr;
+ 
+   // An alias for `location_bar_view_` or `toolbar_webview_->GetLocationBar()`.
+   raw_ptr<LocationBar> location_bar_ = nullptr;
