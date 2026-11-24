@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
-index 50da31fe97..96e0043760 100644
+index 50da31fe97..d7a42dbe7f 100644
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
 @@ -38,7 +38,13 @@
@@ -16,7 +16,7 @@ index 50da31fe97..96e0043760 100644
  #include "ui/views/layout/layout_types.h"
  #include "ui/views/layout/proposed_layout.h"
  #include "ui/views/view.h"
-@@ -161,6 +167,59 @@ class TabStripView::TargetViewsTracker : public views::ViewObserver {
+@@ -161,6 +167,80 @@ class TabStripView::TargetViewsTracker : public views::ViewObserver {
        observations_{this};
  };
  
@@ -32,6 +32,27 @@ index 50da31fe97..96e0043760 100644
 +  if (first_unpinned >= model->count()) {
 +    return;
 +  }
++  // Inside a space, only that space's tabs are cleared. A tab group cannot be
++  // empty, so a fresh tab is opened in it first and stays. These tabs leave
++  // the space one by one on purpose: the space itself is kept.
++  if (const std::optional<tab_groups::TabGroupId> space =
++          model->GetFocusedGroup()) {
++    chrome::NewTab(browser, NewTabTypes::kNewTabCommand);
++    const int keep = model->active_index();
++    if (keep == TabStripModel::kNoTab ||
++        model->GetTabGroupForTab(keep) != space) {
++      return;
++    }
++    for (int index = model->count() - 1; index >= 0; --index) {
++      if (index != keep && model->GetTabGroupForTab(index) == space) {
++        model->CloseWebContentsAt(
++            index, TabCloseTypes::CLOSE_USER_GESTURE |
++                       TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
++      }
++    }
++    return;
++  }
++
 +  // One tab has to survive, and it is made active before anything closes so
 +  // that the tabs being closed are never activated on the way. With a pinned
 +  // tab that is the active pinned tab, or else the last pinned one; with
@@ -76,7 +97,7 @@ index 50da31fe97..96e0043760 100644
  TabStripView::TabStripView(TabCollectionNode* collection_node)
      : orientation_(collection_node->orientation()),
        collection_node_(collection_node),
-@@ -186,6 +245,45 @@ TabStripView::TabStripView(TabCollectionNode* collection_node)
+@@ -186,6 +266,45 @@ TabStripView::TabStripView(TabCollectionNode* collection_node)
    tabs_separator->SetInactiveColorId(kColorTabDividerFrameInactive);
    tabs_separator_ = tabs_separator;
  
@@ -122,7 +143,7 @@ index 50da31fe97..96e0043760 100644
    unpinned_tabs_scroll_view_ = AddChildView(std::make_unique<views::ScrollView>(
        views::ScrollView::ScrollWithLayers::kEnabled));
    SetScrollViewProperties(unpinned_tabs_scroll_view_);
-@@ -264,6 +362,7 @@ void TabStripView::OnMouseExited(const ui::MouseEvent& event) {
+@@ -264,6 +383,7 @@ void TabStripView::OnMouseExited(const ui::MouseEvent& event) {
  
  void TabStripView::OnWidgetActivationChanged(views::Widget* widget,
                                               bool active) {

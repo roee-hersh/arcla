@@ -1,0 +1,48 @@
+diff --git a/chrome/browser/ui/ui_features.cc b/chrome/browser/ui/ui_features.cc
+index f92a70a676..cd58713598 100644
+--- a/chrome/browser/ui/ui_features.cc
++++ b/chrome/browser/ui/ui_features.cc
+@@ -557,7 +557,8 @@ BASE_FEATURE_PARAM(bool,
+ BASE_FEATURE(kAiOverlayDisableNavigationContext,
+              base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+-BASE_FEATURE(kTabGroupsFocusing, base::FEATURE_DISABLED_BY_DEFAULT);
++// Arcla: on, because spaces are tab groups shown one at a time.
++BASE_FEATURE(kTabGroupsFocusing, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE_PARAM(bool, kTabGroupsFocusFreezing, &kTabGroupsFocusing, true);
+ 
+diff --git a/chrome/browser/ui/views/frame/custom_corners.cc b/chrome/browser/ui/views/frame/custom_corners.cc
+index afb36d5a41..a601914338 100644
+--- a/chrome/browser/ui/views/frame/custom_corners.cc
++++ b/chrome/browser/ui/views/frame/custom_corners.cc
+@@ -61,6 +61,13 @@ void CustomCorners::PaintPath(gfx::Canvas* canvas,
+         std::holds_alternative<ToolbarTheme>(color_choice.color)
+             ? ThemedBackground::ThemeChoice::kToolbarTheme
+             : ThemedBackground::ThemeChoice::kFrameTheme);
++    // Arcla: the focused space's colour is washed over the window colour.
++    if (std::holds_alternative<FrameTheme>(color_choice.color)) {
++      if (const std::optional<SkColor> tint = browser_view().arcla_space_tint()) {
++        constexpr SkAlpha kArclaTintAlpha = 0x48;
++        canvas->DrawColor(SkColorSetA(*tint, kArclaTintAlpha));
++      }
++    }
+   } else {
+     ui::ColorId color_id = std::get<ui::ColorId>(color_choice.color);
+ 
+diff --git a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
+index e720d5df81..02e5d2bbfb 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
+@@ -56,7 +56,10 @@ views::ProposedLayout TabGroupViewVerticalLayout::CalculateProposedLayout(
+   }
+ 
+   if (TabGroupView().unfocus_header_) {
+-    if (TabGroupView().IsGroupFocused()) {
++    // Arcla: the space switcher's first dot leaves a space, so the "Unfocus"
++    // header is never shown in the sidebar.
++    constexpr bool kArclaShowUnfocusHeader = false;
++    if (kArclaShowUnfocusHeader && TabGroupView().IsGroupFocused()) {
+       gfx::Rect unfocus_bounds;
+       unfocus_bounds.set_x(header_bounds.x());
+       unfocus_bounds.set_y(height);
