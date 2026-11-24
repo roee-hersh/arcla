@@ -2,7 +2,8 @@
 
 Experiment on branch `claude/firefox-base` (draft PR #3, not to be merged until an engine is chosen). The
 Electron prototype in `src/` is untouched. How the layer is organised and how to build it:
-[`firefox/README.md`](../firefox/README.md). Screenshots: [`docs/firefox/`](firefox/).
+[`firefox/README.md`](../firefox/README.md). Screenshots: [`docs/firefox/`](firefox/). Notes for whoever continues the work:
+[`firefox-handoff.md`](firefox-handoff.md).
 
 ## What works (run on the compiled Arcla binary, Linux x86_64)
 
