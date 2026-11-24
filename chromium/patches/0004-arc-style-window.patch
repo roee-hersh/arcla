@@ -731,7 +731,7 @@ index 462a89218b..24e89e7a8c 100644
    SidePanelContentAnimation CalculateSidePanelContentAnimation() const;
  
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-index 338178e75c..060bdcb282 100644
+index 338178e75c..165d9a732a 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 @@ -4,6 +4,10 @@
@@ -764,7 +764,7 @@ index 338178e75c..060bdcb282 100644
  #include "chrome/browser/ui/tabs/tab_group_model.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
  #include "chrome/browser/ui/tabs/vertical_tab_strip_state.h"
-@@ -121,6 +137,354 @@ constexpr base::TimeDelta kVerticalTabsExpandOnHoverVelocityHeuristicEdgeDelay =
+@@ -121,6 +137,365 @@ constexpr base::TimeDelta kVerticalTabsExpandOnHoverVelocityHeuristicEdgeDelay =
  DEFINE_CLASS_CUSTOM_ELEMENT_EVENT_TYPE(VerticalTabStripRegionView,
                                         kAnimationCompletedEvent);
  
@@ -824,7 +824,7 @@ index 338178e75c..060bdcb282 100644
 +  explicit ArclaSpaceBar(BrowserView* browser_view)
 +      : browser_view_(browser_view) {
 +    SetOrientation(views::BoxLayout::Orientation::kHorizontal);
-+    SetMainAxisAlignment(views::BoxLayout::MainAxisAlignment::kCenter);
++    SetMainAxisAlignment(views::BoxLayout::MainAxisAlignment::kStart);
 +    SetCrossAxisAlignment(views::BoxLayout::CrossAxisAlignment::kCenter);
 +    SetBetweenChildSpacing(2);
 +    model()->AddObserver(this);
@@ -951,12 +951,20 @@ index 338178e75c..060bdcb282 100644
 +
 +    // Dots shrink to fit when there are many spaces, so that the first dot
 +    // and "+" always stay inside the bar.
-+    constexpr int kAddButtonAllowance = 28;
++    constexpr int kAddButtonAllowance = 2 * 24 + 8;
 +    const int dot_count = static_cast<int>(spaces.size()) + 1;
 +    const int dot_width = std::clamp(
 +        (width() - kAddButtonAllowance - GetBetweenChildSpacing() * dot_count) /
 +            dot_count,
 +        ArclaSpaceDot::kMinWidth, ArclaSpaceDot::kMaxWidth);
++
++    // The dots sit in the middle of the bar and "+" at its trailing end, as
++    // in Arc: [stretch][dots][stretch]["+"]. A leading box as wide as "+"
++    // keeps the dots centred on the sidebar.
++    constexpr int kArclaAddButtonWidth = 24;
++    auto* const leading_box = AddChildView(std::make_unique<views::View>());
++    leading_box->SetPreferredSize(gfx::Size(kArclaAddButtonWidth, 1));
++    SetFlexForView(AddChildView(std::make_unique<views::View>()), 1);
 +
 +    views::View* refocus = nullptr;
 +    auto* const all = AddChildView(std::make_unique<ArclaSpaceDot>(
@@ -993,9 +1001,12 @@ index 338178e75c..060bdcb282 100644
 +      }
 +    }
 +
++    SetFlexForView(AddChildView(std::make_unique<views::View>()), 1);
 +    auto* const add = AddChildView(std::make_unique<views::LabelButton>(
 +        base::BindRepeating(&ArclaSpaceBar::NewSpace, base::Unretained(this)),
 +        u"+"));
++    add->SetPreferredSize(gfx::Size(kArclaAddButtonWidth, kHeight));
++    add->SetHorizontalAlignment(gfx::ALIGN_CENTER);
 +    add->SetTooltipText(u"New space");
 +    add->SetEnabledTextColors(active ? kColorTabForegroundInactiveFrameActive
 +                                     : kColorTabForegroundInactiveFrameInactive);
@@ -1119,7 +1130,7 @@ index 338178e75c..060bdcb282 100644
  VerticalTabStripRegionView::VerticalTabStripRegionView(
      tabs::VerticalTabStripStateController* state_controller,
      actions::ActionItem* root_action_item,
-@@ -196,6 +560,8 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
+@@ -196,6 +571,8 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
    // Views that go into the content area above
    // --------------
  
@@ -1128,7 +1139,7 @@ index 338178e75c..060bdcb282 100644
    resize_area_ = AddChildView(std::make_unique<views::ResizeArea>(this));
    resize_area_->SetProperty(views::kViewIgnoredByLayoutKey, true);
    resize_area_->SetFocusBehavior(views::View::FocusBehavior::ACCESSIBLE_ONLY);
-@@ -364,6 +730,86 @@ bool VerticalTabStripRegionView::IsPositionInWindowCaption(
+@@ -364,6 +741,86 @@ bool VerticalTabStripRegionView::IsPositionInWindowCaption(
    return true;
  }
  
@@ -1215,7 +1226,7 @@ index 338178e75c..060bdcb282 100644
  void VerticalTabStripRegionView::SetToolbarHeightForLayout(int toolbar_height) {
    top_button_container_->SetToolbarHeightForLayout(toolbar_height);
  }
-@@ -465,18 +911,99 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
+@@ -465,18 +922,99 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
    // There's a bit of padding at the bottom of the tabstrip.
    available.Inset(gfx::Insets::TLBR(0, 0, vertical_padding, 0));
  
@@ -1321,7 +1332,7 @@ index 338178e75c..060bdcb282 100644
    // Just so that there's never a zero-size tabstrip.
    available.set_height(std::max(1, available.height()));
  
-@@ -1219,8 +1746,11 @@ void VerticalTabStripRegionView::UnregisterExpandOnHoverLock(
+@@ -1219,8 +1757,11 @@ void VerticalTabStripRegionView::UnregisterExpandOnHoverLock(
  void VerticalTabStripRegionView::OnOmniboxPopupVisibilityChanged(bool is_open) {
    if (is_open) {
      if (!omnibox_open_lock_) {
