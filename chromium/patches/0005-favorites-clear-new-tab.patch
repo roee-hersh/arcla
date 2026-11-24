@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
-index 50da31fe97..8a310f49f8 100644
+index 50da31fe97..50f6d4a0d4 100644
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
 @@ -38,7 +38,13 @@
@@ -16,7 +16,7 @@ index 50da31fe97..8a310f49f8 100644
  #include "ui/views/layout/layout_types.h"
  #include "ui/views/layout/proposed_layout.h"
  #include "ui/views/view.h"
-@@ -161,6 +167,98 @@ class TabStripView::TargetViewsTracker : public views::ViewObserver {
+@@ -161,6 +167,107 @@ class TabStripView::TargetViewsTracker : public views::ViewObserver {
        observations_{this};
  };
  
@@ -110,12 +110,21 @@ index 50da31fe97..8a310f49f8 100644
 +  arcla_clear_button_->SetEnabledTextColors(
 +      active ? kColorTabForegroundInactiveFrameActive
 +             : kColorTabForegroundInactiveFrameInactive);
++  // At rest only the divider line shows; "Clear" appears under the pointer
++  // or with keyboard focus, as in Arc.
++  arcla_clear_button_->SetTextColor(views::Button::STATE_NORMAL,
++                                    SK_ColorTRANSPARENT);
++  if (arcla_new_tab_label_) {
++    arcla_new_tab_label_->SetEnabledTextColors(
++        active ? kColorTabForegroundInactiveFrameActive
++               : kColorTabForegroundInactiveFrameInactive);
++  }
 +}
 +
  TabStripView::TabStripView(TabCollectionNode* collection_node)
      : orientation_(collection_node->orientation()),
        collection_node_(collection_node),
-@@ -186,6 +284,47 @@ TabStripView::TabStripView(TabCollectionNode* collection_node)
+@@ -186,6 +293,49 @@ TabStripView::TabStripView(TabCollectionNode* collection_node)
    tabs_separator->SetInactiveColorId(kColorTabDividerFrameInactive);
    tabs_separator_ = tabs_separator;
  
@@ -156,14 +165,16 @@ index 50da31fe97..8a310f49f8 100644
 +          new_tab_row->RegisterWillInvokeActionCallback(base::BindRepeating(
 +              &TabStripView::ArclaRecordNewTabRowPressed,
 +              base::Unretained(this)));
++      arcla_new_tab_label_ = new_tab_row.get();
 +      arcla_new_tab_row_ = AddChildView(std::move(new_tab_row));
++      ArclaUpdateRowColors();
 +    }
 +  }
 +
    unpinned_tabs_scroll_view_ = AddChildView(std::make_unique<views::ScrollView>(
        views::ScrollView::ScrollWithLayers::kEnabled));
    SetScrollViewProperties(unpinned_tabs_scroll_view_);
-@@ -264,6 +403,7 @@ void TabStripView::OnMouseExited(const ui::MouseEvent& event) {
+@@ -264,6 +414,7 @@ void TabStripView::OnMouseExited(const ui::MouseEvent& event) {
  
  void TabStripView::OnWidgetActivationChanged(views::Widget* widget,
                                               bool active) {
@@ -172,7 +183,7 @@ index 50da31fe97..8a310f49f8 100644
            collection_node_->GetController()->GetHoverCardController();
        hover_card_controller) {
 diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_view.h b/chrome/browser/ui/views/tabs/common/tab_strip_view.h
-index 9a206e520b..a0721f8be5 100644
+index 9a206e520b..fc2854053c 100644
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view.h
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.h
 @@ -5,6 +5,7 @@
@@ -191,7 +202,7 @@ index 9a206e520b..a0721f8be5 100644
  class ScrollView;
  class Separator;
  }  // namespace views
-@@ -146,6 +148,16 @@ class TabStripView final : public views::View,
+@@ -146,6 +148,17 @@ class TabStripView final : public views::View,
    raw_ptr<views::ScrollView> pinned_tabs_scroll_view_ = nullptr;
    raw_ptr<PinnedTabContainerView> pinned_tabs_container_view_ = nullptr;
    raw_ptr<views::Separator> tabs_separator_ = nullptr;
@@ -200,6 +211,7 @@ index 9a206e520b..a0721f8be5 100644
 +  raw_ptr<views::View> arcla_clear_row_ = nullptr;
 +  raw_ptr<views::View> arcla_new_tab_row_ = nullptr;
 +  raw_ptr<views::LabelButton> arcla_clear_button_ = nullptr;
++  raw_ptr<views::LabelButton> arcla_new_tab_label_ = nullptr;
 +  base::CallbackListSubscription arcla_new_tab_pressed_subscription_;
 +  void ArclaClearUnpinnedTabs();
 +  void ArclaRecordNewTabRowPressed();
