@@ -87,7 +87,7 @@ index 1cc98a4df8..491aa6e84a 100644
  // view.
  inline constexpr int kVerticalTabStripUncollapsedMaxWidth = 400;
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 764e295293..ee98eaa656 100644
+index 764e295293..5aa1b7b1d0 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -1120,6 +1120,10 @@ BrowserView::BrowserView(BrowserWindowInterface* browser)
@@ -157,8 +157,8 @@ index 764e295293..ee98eaa656 100644
 +  }
 +  // No space: the frame colour, warming towards pink at the far corner.
 +  const SkColor warm =
-+      dark ? SkColorSetRGB(0x36, 0x26, 0x3C) : SkColorSetRGB(0xEC, 0xD5, 0xF3);
-+  return {frame, color_utils::AlphaBlend(warm, frame, 0.85f)};
++      dark ? SkColorSetRGB(0x36, 0x26, 0x3C) : SkColorSetRGB(0xE8, 0xC3, 0xF5);
++  return {frame, warm};
 +}
 +
 +SkColor BrowserView::ArclaSidebarColor() const {
@@ -458,7 +458,7 @@ index 750e46c97b..5d446c155e 100644
        tabs::VerticalTabStripStateController* controller);
  
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-index b1ea4a69f4..37eb495646 100644
+index b1ea4a69f4..9a998507ad 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 @@ -69,6 +69,10 @@ namespace {
@@ -620,42 +620,40 @@ index b1ea4a69f4..37eb495646 100644
        if (side_panel_is_animating) {
          // During animation, want the vertical extent of the contents region to
          // be the exact extent that the contents will reach in the fully-closed
-@@ -1358,6 +1407,18 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
-       caption_button_width =
-           base::ClampCeil(browser_params.leading_exclusion.content.width()) -
-           tabstrip_bounds->x();
+@@ -1355,6 +1404,16 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+       // leading caption buttons).
+       toolbar_height = toolbar_bounds->bottom() - tabstrip_bounds->y();
+ 
++      caption_button_width =
++          base::ClampCeil(browser_params.leading_exclusion.content.width()) -
++          tabstrip_bounds->x();
 +    } else if (IsParentedTo(views().toolbar,
 +                            views().vertical_tab_strip_region_view) &&
 +               !browser_params.leading_exclusion.IsEmpty()) {
 +      // Arcla: the toolbar is inside the sidebar, but window buttons on the
-+      // leading side still have to be kept clear.
-+      toolbar_height =
-+          base::ClampCeil(
-+              browser_params.leading_exclusion.ContentWithPadding().height()) -
-+          tabstrip_bounds->y();
-+      caption_button_width =
-+          base::ClampCeil(browser_params.leading_exclusion.content.width()) -
-+          tabstrip_bounds->x();
-     }
- 
-     views().vertical_tab_strip_region_view->SetToolbarHeightForLayout(
-@@ -1469,6 +1530,15 @@ gfx::Rect BrowserViewTabbedLayoutImpl::CalculateTopContainerLayout(
++      // leading side still have to be kept clear. Only their width is used:
++      // their height follows the sidebar's top row, so feeding it back into
++      // that row's height would never settle.
+       caption_button_width =
+           base::ClampCeil(browser_params.leading_exclusion.content.width()) -
+           tabstrip_bounds->x();
+@@ -1469,6 +1528,15 @@ gfx::Rect BrowserViewTabbedLayoutImpl::CalculateTopContainerLayout(
        needs_exclusion = false;
      }
      layout.AddChild(views().toolbar, toolbar_bounds, toolbar_visible);
 +  } else if (needs_exclusion &&
 +             layout_data_->tab_strip_type == TabStripType::kVertical) {
-+    // Arcla: the toolbar is in the sidebar. Keep a strip as tall as the
-+    // window's caption buttons so they do not cover the page.
++    // Arcla: the toolbar is in the sidebar. Window buttons on the leading
++    // side sit over the sidebar, so the page reaches the top; trailing ones
++    // would cover the page, so a strip as tall as they are is kept free.
 +    const int caption_height = base::ClampCeil(
-+        std::max(params.leading_exclusion.ContentWithPadding().height(),
-+                 params.trailing_exclusion.ContentWithPadding().height()));
++        params.trailing_exclusion.ContentWithPadding().height());
 +    params.SetTop(params.visual_client_area.y() + caption_height);
 +    needs_exclusion = false;
    }
  
    // Lay out the bookmarks bar if one is present.
-@@ -1518,6 +1588,10 @@ void BrowserViewTabbedLayoutImpl::ConfigureTopContainerBackground(
+@@ -1518,6 +1586,10 @@ void BrowserViewTabbedLayoutImpl::ConfigureTopContainerBackground(
        IsParentedTo(views().horizontal_tab_strip_region_view,
                     views().top_container)) {
      background->SetPrimaryColor(ui::kColorFrameActive);
@@ -666,7 +664,7 @@ index b1ea4a69f4..37eb495646 100644
    } else {
      background->SetPrimaryColor(CustomCornersBackground::ToolbarTheme());
    }
-@@ -1603,6 +1677,11 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+@@ -1603,6 +1675,11 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
        }
      }
      views().multi_contents_view->SetBackgroundRadii(content_corners);
@@ -678,7 +676,7 @@ index b1ea4a69f4..37eb495646 100644
    }
  
    // Want to cut the vertical tabstrip and its decorations out of the top
-@@ -1715,8 +1794,11 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+@@ -1715,8 +1792,11 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
                                            vertical_tabs_bottom_corner_amount) *
              frame_color.opacity,
      };
@@ -692,7 +690,7 @@ index b1ea4a69f4..37eb495646 100644
      // Top edge is drawn when the tabstrip is not flush with the edge of the
      // screen, or with a visual element that provides a natural border.
      if (animation.expand_on_hover_width > 0.0 || top_corner < 0.0 ||
-@@ -1878,6 +1960,7 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+@@ -1878,6 +1958,7 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
        // browser.
        if (layout_data_->window_state == WindowState::kNormal &&
            IsParentedTo(views().top_container, views().browser_view) &&
@@ -700,7 +698,7 @@ index b1ea4a69f4..37eb495646 100644
            params.trailing_exclusion.IsEmpty()) {
          toolbar_corners[CornerOrientation::kTopTrailing] =
              toolbar_background->GetWindowCorner(/*upper=*/true);
-@@ -1988,6 +2071,13 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+@@ -1988,6 +2069,13 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
        main_background->SetCornerColor(frame_color);
      }
  
@@ -731,7 +729,7 @@ index 462a89218b..24e89e7a8c 100644
    SidePanelContentAnimation CalculateSidePanelContentAnimation() const;
  
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-index 338178e75c..165d9a732a 100644
+index 338178e75c..2096c4c82e 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 @@ -4,6 +4,10 @@
@@ -1139,7 +1137,7 @@ index 338178e75c..165d9a732a 100644
    resize_area_ = AddChildView(std::make_unique<views::ResizeArea>(this));
    resize_area_->SetProperty(views::kViewIgnoredByLayoutKey, true);
    resize_area_->SetFocusBehavior(views::View::FocusBehavior::ACCESSIBLE_ONLY);
-@@ -364,6 +741,86 @@ bool VerticalTabStripRegionView::IsPositionInWindowCaption(
+@@ -364,13 +741,105 @@ bool VerticalTabStripRegionView::IsPositionInWindowCaption(
    return true;
  }
  
@@ -1156,6 +1154,8 @@ index 338178e75c..165d9a732a 100644
 +  if (location_bar) {
 +    arcla_location_bar_ = AddChildViewAt(std::move(location_bar), index);
 +  }
++  // No line between the address field and the tabs.
++  top_button_separator_->SetVisible(false);
 +  InvalidateLayout();
 +}
 +
@@ -1210,6 +1210,7 @@ index 338178e75c..165d9a732a 100644
 +  if (!arcla_toolbar_) {
 +    return nullptr;
 +  }
++  top_button_separator_->SetVisible(true);
 +  InvalidateLayout();
 +  return RemoveChildViewT(arcla_toolbar_.ExtractAsDangling().get());
 +}
@@ -1226,7 +1227,24 @@ index 338178e75c..165d9a732a 100644
  void VerticalTabStripRegionView::SetToolbarHeightForLayout(int toolbar_height) {
    top_button_container_->SetToolbarHeightForLayout(toolbar_height);
  }
-@@ -465,18 +922,99 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
+ 
+ void VerticalTabStripRegionView::SetCaptionButtonWidthForLayout(
+     int caption_button_width) {
+-  top_button_container_->SetCaptionButtonWidthForLayout(caption_button_width);
++  // Arcla: with the toolbar in an expanded sidebar, the whole top row starts
++  // after the window buttons, so the container itself has nothing to avoid.
++  const bool arcla_row = arcla_toolbar_ && !target_collapse_state_.collapsed;
++  const int arcla_width = arcla_row ? caption_button_width : 0;
++  if (arcla_caption_width_ != arcla_width) {
++    arcla_caption_width_ = arcla_width;
++    InvalidateLayout();
++  }
++  top_button_container_->SetCaptionButtonWidthForLayout(
++      arcla_row ? 0 : caption_button_width);
+ }
+ 
+ void VerticalTabStripRegionView::SetIsExitingExpandOnHoverForLayout(
+@@ -465,18 +934,110 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
    // There's a bit of padding at the bottom of the tabstrip.
    available.Inset(gfx::Insets::TLBR(0, 0, vertical_padding, 0));
  
@@ -1259,9 +1277,18 @@ index 338178e75c..165d9a732a 100644
 +      (!target_collapse_state_.collapsed || is_expanded_on_hover_) &&
 +      !blending_with_organizer_tray;
 +  int top_container_width = top_row_width;
++  // Where the top row starts: after the window buttons when they lead.
++  int top_row_x = horizontal_padding;
 +  if (arcla_toolbar_ && arcla_rows_visible) {
 +    constexpr int kArclaToggleWidth = 40;
-+    top_container_width = std::min(top_row_width, kArclaToggleWidth);
++    constexpr int kArclaGapAfterWindowButtons = 6;
++    if (arcla_caption_width_ > 0) {
++      top_row_x = std::max(top_row_x,
++                           arcla_caption_width_ + kArclaGapAfterWindowButtons);
++    }
++    top_container_width =
++        std::min(std::max(0, top_row_width - (top_row_x - horizontal_padding)),
++                 kArclaToggleWidth);
 +  }
 +
    // Lay out the top button container.
@@ -1274,7 +1301,7 @@ index 338178e75c..165d9a732a 100644
 -               ? button_size.width()
 -               : std::max(0, available.width() - 2 * horizontal_padding),
 -           button_size.height())});
-+       .bounds = gfx::Rect(horizontal_padding, 0, top_container_width,
++       .bounds = gfx::Rect(top_row_x, 0, top_container_width,
 +                           button_size.height())});
 +  if (arcla_toolbar_) {
 +    gfx::Rect toolbar_bounds;
@@ -1285,13 +1312,15 @@ index 338178e75c..165d9a732a 100644
 +          std::max(available.width(),
 +                   tabs::kVerticalTabStripUncollapsedMinWidth) -
 +          2 * horizontal_padding;
-+      const int toolbar_width = std::max(0, full_row_width - top_container_width);
++      const int toolbar_width =
++          std::max(0, full_row_width - top_container_width -
++                          (top_row_x - horizontal_padding));
 +      const int toolbar_height = std::min(
 +          button_size.height(),
 +          arcla_toolbar_->GetPreferredSize(views::SizeBounds(toolbar_width, {}))
 +              .height());
 +      toolbar_bounds = gfx::Rect(
-+          horizontal_padding + top_container_width,
++          top_row_x + top_container_width,
 +          (button_size.height() - toolbar_height) / 2, toolbar_width,
 +          toolbar_height);
 +    }
@@ -1332,7 +1361,7 @@ index 338178e75c..165d9a732a 100644
    // Just so that there's never a zero-size tabstrip.
    available.set_height(std::max(1, available.height()));
  
-@@ -1219,8 +1757,11 @@ void VerticalTabStripRegionView::UnregisterExpandOnHoverLock(
+@@ -1219,8 +1780,11 @@ void VerticalTabStripRegionView::UnregisterExpandOnHoverLock(
  void VerticalTabStripRegionView::OnOmniboxPopupVisibilityChanged(bool is_open) {
    if (is_open) {
      if (!omnibox_open_lock_) {
@@ -1347,7 +1376,7 @@ index 338178e75c..165d9a732a 100644
      }
    } else {
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
-index 5c8d5a6d20..cee73956f6 100644
+index 5c8d5a6d20..af22793582 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
 @@ -39,6 +39,7 @@ class VerticalTabStripTopContainer;
@@ -1395,13 +1424,15 @@ index 5c8d5a6d20..cee73956f6 100644
    void OnOmniboxPopupVisibilityChanged(bool is_open) override;
  
    void OnActiveTabChanged(const tabs::TabInterface* active_tab) override;
-@@ -225,6 +247,10 @@ class VerticalTabStripRegionView final
+@@ -225,6 +247,12 @@ class VerticalTabStripRegionView final
    double organizer_panel_show_percent_ = 0.0;
  
    raw_ptr<views::View> content_area_view_ = nullptr;
 +  raw_ptr<views::View> arcla_toolbar_ = nullptr;
 +  raw_ptr<views::View> arcla_location_bar_ = nullptr;
 +  int arcla_lent_row_height_ = 0;
++  // Arcla: width taken by window buttons at the leading end of the top row.
++  int arcla_caption_width_ = 0;
 +  raw_ptr<ArclaSpaceBar> arcla_space_bar_ = nullptr;
    raw_ptr<VerticalTabStripTopContainer> top_button_container_ = nullptr;
    raw_ptr<views::Separator> top_button_separator_ = nullptr;
@@ -1439,7 +1470,7 @@ index 6d919ced44..6e63a1a18c 100644
    // data leak prevention policy. This state is used by the
    // IsTextEditCommandEnabled(ui::TextEditCommand::PASTE) cases below.
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-index 7f404c6864..c09a1d37e0 100644
+index 7f404c6864..c511c7ba7a 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 @@ -155,6 +155,8 @@
@@ -1451,7 +1482,7 @@ index 7f404c6864..c09a1d37e0 100644
  #include "ui/gfx/geometry/insets.h"
  #include "ui/gfx/image/canvas_image_source.h"
  #include "ui/gfx/paint_vector_icon.h"
-@@ -1558,6 +1560,88 @@ views::View* ToolbarView::GetDefaultFocusableChild() {
+@@ -1558,6 +1560,96 @@ views::View* ToolbarView::GetDefaultFocusableChild() {
    return location_bar_view_;
  }
  
@@ -1467,6 +1498,11 @@ index 7f404c6864..c09a1d37e0 100644
 +  // trailing side next to the menu, as in Arc.
 +  arcla_location_bar_spacer_ =
 +      AddChildViewAt(std::make_unique<views::View>(), 0);
++  // The menu button leads the row, next to the sidebar toggle, which leaves
++  // back, forward and reload alone at the trailing end.
++  if (app_menu_button_) {
++    ReorderChildView(app_menu_button_, 0);
++  }
 +  // The profile button is left out of the sidebar; profiles stay reachable
 +  // from the menu.
 +  if (avatar_) {
@@ -1491,6 +1527,9 @@ index 7f404c6864..c09a1d37e0 100644
 +    return;
 +  }
 +  RemoveChildViewT(arcla_location_bar_spacer_.ExtractAsDangling().get());
++  if (app_menu_button_) {
++    ReorderChildView(app_menu_button_, children().size());
++  }
 +  AddChildViewAt(std::move(location_bar),
 +                 std::min(arcla_location_bar_index_, children().size()));
 +  if (avatar_ && arcla_avatar_was_visible_) {
@@ -1540,7 +1579,7 @@ index 7f404c6864..c09a1d37e0 100644
  void ToolbarView::InitLayout() {
    const int default_margin =
        GetLayoutConstant(LayoutConstant::kToolbarIconDefaultMargin);
-@@ -1988,7 +2072,9 @@ gfx::Rect ToolbarView::GetFindBarBoundingBox(int contents_bottom) {
+@@ -1988,7 +2080,9 @@ gfx::Rect ToolbarView::GetFindBarBoundingBox(int contents_bottom) {
  
    CHECK(location_bar_);
  

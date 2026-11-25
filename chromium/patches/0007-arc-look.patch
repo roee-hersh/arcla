@@ -1,5 +1,22 @@
+diff --git a/chrome/browser/themes/theme_service.cc b/chrome/browser/themes/theme_service.cc
+index cc3523cb5c..1990717dfa 100644
+--- a/chrome/browser/themes/theme_service.cc
++++ b/chrome/browser/themes/theme_service.cc
+@@ -762,7 +762,11 @@ ui::ColorProviderKey ThemeService::GetColorProviderKey(
+   } else if (GetIsGrayscale()) {
+     key.user_color_source = ui::ColorProviderKey::UserColorSource::kGrayscale;
+   } else if (GetIsBaseline()) {
+-    key.user_color_source = ui::ColorProviderKey::UserColorSource::kBaseline;
++    // Arcla: with no colour chosen, the palette grows from Arcla's violet
++    // instead of Chromium's baseline blue.
++    // Keep in step with kArclaSeed in chrome_color_mixers.cc.
++    key.user_color = SkColorSetRGB(0x7B, 0x5C, 0xD6);
++    key.user_color_source = ui::ColorProviderKey::UserColorSource::kAccent;
+   } else {
+     CHECK(key.user_color.has_value());
+     key.user_color_source = ui::ColorProviderKey::UserColorSource::kAccent;
 diff --git a/chrome/browser/ui/color/chrome_color_mixers.cc b/chrome/browser/ui/color/chrome_color_mixers.cc
-index 8432f49468..24bdc94f0b 100644
+index 8432f49468..8ecb6304f4 100644
 --- a/chrome/browser/ui/color/chrome_color_mixers.cc
 +++ b/chrome/browser/ui/color/chrome_color_mixers.cc
 @@ -23,6 +23,12 @@
@@ -15,17 +32,20 @@ index 8432f49468..24bdc94f0b 100644
  #include "ui/color/color_provider_utils.h"
  
  namespace {
-@@ -88,6 +94,17 @@ void AddChromeColorMixers(ui::ColorProvider* provider,
+@@ -88,6 +94,20 @@ void AddChromeColorMixers(ui::ColorProvider* provider,
    // Must be the last one in order to override other mixer colors.
    AddNativeChromeColorMixer(provider, key);
  
 +  // Arcla: with no theme chosen, the window is Arcla's lavender, not
 +  // Chromium's blue. Themes and a chosen accent colour still win.
-+  if (!key.custom_theme && !key.user_color) {
++  // Keep in step with the seed set in ThemeService::GetColorProviderKey().
++  constexpr SkColor kArclaSeed = SkColorSetRGB(0x7B, 0x5C, 0xD6);
++  if (!key.custom_theme && key.user_color == kArclaSeed &&
++      key.user_color_source == ui::ColorProviderKey::UserColorSource::kAccent) {
 +    const bool dark = key.color_mode == ui::ColorProviderKey::ColorMode::kDark;
 +    ui::ColorMixer& arcla_mixer = provider->AddMixer();
 +    arcla_mixer[ui::kColorFrameActive] = {
-+        dark ? SkColorSetRGB(0x2B, 0x25, 0x3F) : SkColorSetRGB(0xE3, 0xDC, 0xFA)};
++        dark ? SkColorSetRGB(0x2B, 0x25, 0x3F) : SkColorSetRGB(0xDF, 0xD4, 0xF7)};
 +    arcla_mixer[ui::kColorFrameInactive] = {
 +        dark ? SkColorSetRGB(0x26, 0x22, 0x36) : SkColorSetRGB(0xEA, 0xE6, 0xF7)};
 +  }
@@ -34,10 +54,20 @@ index 8432f49468..24bdc94f0b 100644
      key.custom_theme->AddColorMixers(provider, key);
    }
 diff --git a/chrome/browser/ui/layout_constants.cc b/chrome/browser/ui/layout_constants.cc
-index b8206dc188..606055d824 100644
+index b8206dc188..2cbbb5b3b1 100644
 --- a/chrome/browser/ui/layout_constants.cc
 +++ b/chrome/browser/ui/layout_constants.cc
-@@ -157,12 +157,14 @@ int GetLayoutConstant(LayoutConstant constant) {
+@@ -84,7 +84,8 @@ int GetLayoutConstant(LayoutConstant constant) {
+     case LayoutConstant::kLocationBarTrailingDecorationInnerPadding:
+       return touch_ui ? 3 : 8;
+     case LayoutConstant::kLocationBarHeight:
+-      return touch_ui ? 36 : 34;
++      // Arcla: as tall as a sidebar row.
++      return 36;
+     // LINT.IfChange(LocationBarIconSize)
+     case LayoutConstant::kLocationBarIconSize:
+       return touch_ui ? 20 : 16;
+@@ -157,16 +158,19 @@ int GetLayoutConstant(LayoutConstant constant) {
        return 20;
      case LayoutConstant::kMainBackgroundRegionCornerRadius:
      case LayoutConstant::kToolbarCornerRadius:
@@ -55,8 +85,178 @@ index b8206dc188..606055d824 100644
      case LayoutConstant::kVerticalTabMinWidth:
        return 32;
      case LayoutConstant::kVerticalTabStripHorizontalPadding:
+-      return 12;
++      // Arcla: the same margin as around the page card.
++      return 8;
+     case LayoutConstant::kVerticalTabStripUncollapsedVerticalPadding:
+       return 12;
+     case LayoutConstant::kVerticalTabStripCollapsedVerticalPadding:
+diff --git a/chrome/browser/ui/views/frame/browser_frame_view_linux.cc b/chrome/browser/ui/views/frame/browser_frame_view_linux.cc
+index 474b8356af..42bb98bd03 100644
+--- a/chrome/browser/ui/views/frame/browser_frame_view_linux.cc
++++ b/chrome/browser/ui/views/frame/browser_frame_view_linux.cc
+@@ -155,10 +155,10 @@ BrowserLayoutParams BrowserFrameViewLinux::GetBrowserLayoutParams() const {
+   // On Linux, buttons may be split between leading and trailing.
+   // Account for both in the exclusion areas.
+ 
+-  auto* const provider = views::WindowButtonOrderProvider::GetInstance();
++  // Arcla: ask the layout, which decides where the buttons really are.
+ 
+   gfx::Rect leading_bounds;
+-  for (auto button : provider->leading_buttons()) {
++  for (auto button : layout_->leading_buttons()) {
+     if (auto* const button_view = layout_->GetFrameButton(button);
+         button_view && button_view->GetVisible()) {
+       leading_bounds.Union(button_view->bounds());
+@@ -172,7 +172,7 @@ BrowserLayoutParams BrowserFrameViewLinux::GetBrowserLayoutParams() const {
+   }
+ 
+   gfx::Rect trailing_bounds;
+-  for (auto button : provider->trailing_buttons()) {
++  for (auto button : layout_->trailing_buttons()) {
+     if (auto* const button_view = layout_->GetFrameButton(button);
+         button_view && button_view->GetVisible()) {
+       trailing_bounds.Union(button_view->bounds());
+@@ -190,13 +190,11 @@ BrowserLayoutParams BrowserFrameViewLinux::GetBrowserLayoutParams() const {
+ }
+ 
+ bool BrowserFrameViewLinux::CaptionButtonsOnLeadingEdge() const {
+-  auto* const provider = views::WindowButtonOrderProvider::GetInstance();
+-  return !provider->leading_buttons().empty();
++  return !layout_->leading_buttons().empty();
+ }
+ 
+ bool BrowserFrameViewLinux::CaptionButtonsOnTrailingEdge() const {
+-  auto* const provider = views::WindowButtonOrderProvider::GetInstance();
+-  return !provider->trailing_buttons().empty();
++  return !layout_->trailing_buttons().empty();
+ }
+ 
+ BrowserFrameViewLinux::BoundsAndMargins
+diff --git a/chrome/browser/ui/views/frame/opaque_browser_frame_view.cc b/chrome/browser/ui/views/frame/opaque_browser_frame_view.cc
+index f826f627b2..e3cfcb02bc 100644
+--- a/chrome/browser/ui/views/frame/opaque_browser_frame_view.cc
++++ b/chrome/browser/ui/views/frame/opaque_browser_frame_view.cc
+@@ -185,6 +185,18 @@ void OpaqueBrowserFrameView::InitViews() {
+         views::CAPTION_BUTTON_ICON_CLOSE, HTMAXBUTTON,
+         features::IsRoundedIconsEnabled() ? views::kCloseIcon
+                                           : views::kWindowControlCloseOldIcon);
++#if BUILDFLAG(IS_LINUX)
++    // Arcla: the window buttons are three coloured dots at the leading end of
++    // the sidebar's top row.
++    static_cast<views::FrameCaptionButton*>(close_button_.get())
++        ->ArclaSetDotColor(SkColorSetRGB(0xFF, 0x5F, 0x57));
++    static_cast<views::FrameCaptionButton*>(minimize_button_.get())
++        ->ArclaSetDotColor(SkColorSetRGB(0xFE, 0xBC, 0x2E));
++    static_cast<views::FrameCaptionButton*>(maximize_button_.get())
++        ->ArclaSetDotColor(SkColorSetRGB(0x28, 0xC8, 0x40));
++    static_cast<views::FrameCaptionButton*>(restore_button_.get())
++        ->ArclaSetDotColor(SkColorSetRGB(0x28, 0xC8, 0x40));
++#endif
+   } else if (GetFrameButtonStyle() == FrameButtonStyle::kImageButton) {
+     minimize_button_ =
+         CreateImageButton(IDR_MINIMIZE, IDR_MINIMIZE_H, IDR_MINIMIZE_P,
+diff --git a/chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.cc b/chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.cc
+index 56d1635045..0e3625ff22 100644
+--- a/chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.cc
++++ b/chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.cc
+@@ -66,8 +66,17 @@ OpaqueBrowserFrameViewLayout::~OpaqueBrowserFrameViewLayout() = default;
+ void OpaqueBrowserFrameViewLayout::SetButtonOrdering(
+     const std::vector<views::FrameButton>& leading_buttons,
+     const std::vector<views::FrameButton>& trailing_buttons) {
++#if BUILDFLAG(IS_LINUX)
++  // Arcla: the window buttons always lead, in the order close, minimize,
++  // maximize, whatever the desktop's own setting, because the page card
++  // reaches the window's top edge where trailing buttons would sit.
++  leading_buttons_ = {views::FrameButton::kClose, views::FrameButton::kMinimize,
++                      views::FrameButton::kMaximize};
++  trailing_buttons_.clear();
++#else
+   leading_buttons_ = leading_buttons;
+   trailing_buttons_ = trailing_buttons;
++#endif
+ }
+ 
+ const views::Button* OpaqueBrowserFrameViewLayout::GetFrameButton(
+@@ -445,7 +454,16 @@ void OpaqueBrowserFrameViewLayout::SetBoundsForButton(
+   // to the screen left, for left-aligned buttons) to obey Fitts' Law.
+   const bool is_frame_condensed = delegate_->IsFrameCondensed();
+ 
++#if BUILDFLAG(IS_LINUX)
++  // Arcla: dot-style buttons sit closer together.
++  const int button_width =
++      delegate_->GetFrameButtonStyle() ==
++              OpaqueBrowserFrameViewLayoutDelegate::FrameButtonStyle::kMdButton
++          ? 20
++          : views::GetCaptionButtonWidth();
++#else
+   const int button_width = views::GetCaptionButtonWidth();
++#endif
+ 
+   gfx::Size button_size = button->GetPreferredSize();
+   if (delegate_->GetFrameButtonStyle() ==
+@@ -483,6 +501,15 @@ void OpaqueBrowserFrameViewLayout::SetBoundsForButton(
+       int extra_width = top_area_padding.leading;
+       int button_start_spacing =
+           GetWindowCaptionSpacing(button_id, true, !placed_leading_button_);
++#if BUILDFLAG(IS_LINUX)
++      // Arcla: the first dot lines up with the sidebar's content.
++      if (!placed_leading_button_ &&
++          delegate_->GetFrameButtonStyle() ==
++              OpaqueBrowserFrameViewLayoutDelegate::FrameButtonStyle::
++                  kMdButton) {
++        button_start_spacing += 8;
++      }
++#endif
+ 
+       available_space_leading_x_ += button_start_spacing;
+       minimum_size_for_buttons_ += button_start_spacing;
+diff --git a/chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.h b/chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.h
+index 4a92fd22a4..da8f4b559b 100644
+--- a/chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.h
++++ b/chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.h
+@@ -8,6 +8,7 @@
+ #include <vector>
+ 
+ #include "base/memory/raw_ptr.h"
++#include "build/build_config.h"
+ #include "base/memory/raw_ptr_exclusion.h"
+ #include "chrome/browser/ui/views/frame/opaque_browser_frame_view.h"
+ #include "ui/views/layout/layout_manager.h"
+@@ -59,6 +60,12 @@ class OpaqueBrowserFrameViewLayout : public views::LayoutManager {
+   }
+ 
+   // Configures the button ordering in the frame.
++  const std::vector<views::FrameButton>& leading_buttons() const {
++    return leading_buttons_;
++  }
++  const std::vector<views::FrameButton>& trailing_buttons() const {
++    return trailing_buttons_;
++  }
+   void SetButtonOrdering(
+       const std::vector<views::FrameButton>& leading_buttons,
+       const std::vector<views::FrameButton>& trailing_buttons);
+@@ -240,10 +247,18 @@ class OpaqueBrowserFrameViewLayout : public views::LayoutManager {
+   raw_ptr<views::View> window_icon_ = nullptr;
+   raw_ptr<views::Label, DanglingUntriaged> window_title_ = nullptr;
+ 
++#if BUILDFLAG(IS_LINUX)
++  // Arcla: see SetButtonOrdering().
++  std::vector<views::FrameButton> leading_buttons_{
++      views::FrameButton::kClose, views::FrameButton::kMinimize,
++      views::FrameButton::kMaximize};
++  std::vector<views::FrameButton> trailing_buttons_;
++#else
+   std::vector<views::FrameButton> leading_buttons_;
+   std::vector<views::FrameButton> trailing_buttons_{
+       views::FrameButton::kMinimize, views::FrameButton::kMaximize,
+       views::FrameButton::kClose};
++#endif
+ 
+   raw_ptr<views::ClientView> client_view_ = nullptr;
+ 
 diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.cc b/chrome/browser/ui/views/location_bar/location_bar_view.cc
-index 5a4f868185..17a505db8a 100644
+index 5a4f868185..ff097256fd 100644
 --- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
 +++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
 @@ -528,6 +528,10 @@ bool LocationBarView::IsInitialized() const {
@@ -70,7 +270,61 @@ index 5a4f868185..17a505db8a 100644
    return ComputeBorderRadius(size());
  }
  
-@@ -1424,6 +1428,20 @@ void LocationBarView::RefreshBackground() {
+@@ -852,6 +856,27 @@ void LocationBarView::Layout(PassKey) {
+   // label/chip.
+   const double kLeadingDecorationMaxFraction = 0.5;
+ 
++  // Arcla: at rest in the sidebar the field shows the address and nothing
++  // else. The security chip stays whenever it has a warning to give, and
++  // everything comes back in the command bar.
++  bool arcla_text_only = false;
++  if (arcla_in_sidebar_) {
++    BrowserView* const browser_view =
++        BrowserView::GetBrowserViewForBrowser(browser_);
++    const security_state::SecurityLevel level =
++        GetLocationBarModel()->GetSecurityLevel();
++    arcla_text_only = browser_view && !browser_view->arcla_command_bar_open() &&
++                      !ShouldShowKeywordBubble();
++    if (arcla_text_only && (level == security_state::NONE ||
++                            level == security_state::SECURE)) {
++      icon_left = 0;
++      text_left = 2;
++    } else if (arcla_text_only) {
++      arcla_text_only = false;
++    }
++  }
++  const bool arcla_hide_location_icon = arcla_text_only;
++
+   const bool show_overriding_permission_chip =
+       permission_dashboard_view_->GetVisible() && !ShouldShowKeywordBubble();
+   if (show_overriding_permission_chip) {
+@@ -860,7 +885,9 @@ void LocationBarView::Layout(PassKey) {
+                                       permission_dashboard_view_);
+   }
+ 
+-  if (ShouldShowKeywordBubble()) {
++  if (arcla_hide_location_icon && !show_overriding_permission_chip) {
++    location_icon_view_->SetVisible(false);
++  } else if (ShouldShowKeywordBubble()) {
+     location_icon_view_->SetVisible(false);
+     leading_decorations.AddDecoration(
+         vertical_padding, location_height, false, kLeadingDecorationMaxFraction,
+@@ -890,7 +917,13 @@ void LocationBarView::Layout(PassKey) {
+     }
+   };
+ 
+-  if (features::IsPageActionsElevatedToolbarEnabled()) {
++  if (arcla_text_only) {
++    // Bookmark star, zoom and the other page actions are left out; they have
++    // no room in a sidebar-wide field.
++    if (page_action_container_) {
++      page_action_container_->SetBoundsRect(gfx::Rect());
++    }
++  } else if (features::IsPageActionsElevatedToolbarEnabled()) {
+     if (page_action_container_ && page_action_container_->GetVisible()) {
+       const bool is_capsule_active = page_action_container_->IsCapsuleActive();
+       const int capsule_height =
+@@ -1424,6 +1457,20 @@ void LocationBarView::RefreshBackground() {
      background_color_ = gfx::Tween::ColorValueBetween(opacity, normal, hovered);
    }
  
@@ -91,7 +345,7 @@ index 5a4f868185..17a505db8a 100644
    SkColor border_color = SK_ColorTRANSPARENT;
    if (high_contrast) {
      // High contrast schemes get a border stroke even on a rounded omnibox.
-@@ -1441,8 +1459,14 @@ void LocationBarView::RefreshBackground() {
+@@ -1441,8 +1488,14 @@ void LocationBarView::RefreshBackground() {
    if (is_popup_mode_) {
      SetBackground(views::CreateSolidBackground(background_color_));
    } else {
@@ -203,8 +457,23 @@ index 7ad4897a75..73a941c467 100644
      }
    } else if (GetBorder()) {
      SetBorder(nullptr);
+diff --git a/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc b/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
+index d2b935e0c8..711ebd5c3e 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view_vertical_layout.cc
+@@ -186,7 +186,9 @@ bool TabViewVerticalLayout::IsChildVisible(const views::View* child_view,
+       return TabView().active_ && hovered_or_focused;
+     }
+ 
+-    return TabView().active_ || hovered_or_focused;
++    // Arcla: the close button shows only under the pointer or with focus,
++    // also on the active tab.
++    return hovered_or_focused;
+   }
+ 
+   NOTREACHED() << "Unknown tab child view";
 diff --git a/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc b/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
-index dd7a0a899f..d792506c4b 100644
+index dd7a0a899f..62311da85b 100644
 --- a/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
 +++ b/chrome/browser/ui/views/tabs/common/vertical_tab_style_views.cc
 @@ -4,6 +4,9 @@
@@ -217,10 +486,22 @@ index dd7a0a899f..d792506c4b 100644
  #include <optional>
  #include <string>
  
-@@ -158,6 +161,19 @@ void VerticalTabStyleViews::PaintTabBackgroundFill(
+@@ -158,6 +161,31 @@ void VerticalTabStyleViews::PaintTabBackgroundFill(
      canvas->DrawRect(gfx::ScaleToEnclosingRect(
                           delegate_->GetView()->GetLocalBounds(), scale),
                       flags);
++    if (selection_state == TabStyle::TabSelectionState::kActive) {
++      // Arcla: a soft shadow along the lower edge lifts the active tab off
++      // the sidebar. It is drawn inside the tab, which is all a tab may
++      // paint.
++      gfx::Rect edge = gfx::ScaleToEnclosingRect(
++          delegate_->GetView()->GetLocalBounds(), scale);
++      const int thickness = std::max(1, base::ClampRound(scale));
++      edge.set_y(edge.bottom() - thickness);
++      edge.set_height(thickness);
++      flags.setColor(SkColorSetARGB(0x1F, 0, 0, 0));
++      canvas->DrawRect(edge, flags);
++    }
 +  } else if (const TabView* const tab =
 +                 views::AsViewClass<TabView>(delegate_->GetView());
 +             tab && tab->pinned() && !fill_id.has_value()) {
@@ -237,7 +518,7 @@ index dd7a0a899f..d792506c4b 100644
    }
  
    if (fill_id.has_value()) {
-@@ -191,7 +207,9 @@ bool VerticalTabStyleViews::ShouldPaintTabBackgroundColor(
+@@ -191,7 +219,9 @@ bool VerticalTabStyleViews::ShouldPaintTabBackgroundColor(
      return true;
    }
  
@@ -248,3 +529,85 @@ index dd7a0a899f..d792506c4b 100644
  }
  
  SkColor VerticalTabStyleViews::GetCurrentTabBackgroundColor(
+diff --git a/ui/views/window/frame_caption_button.cc b/ui/views/window/frame_caption_button.cc
+index b5a42bcec5..4b1021cfb2 100644
+--- a/ui/views/window/frame_caption_button.cc
++++ b/ui/views/window/frame_caption_button.cc
+@@ -316,7 +316,53 @@ void FrameCaptionButton::MaybeRefreshIconAndInkdropBaseColor() {
+   UpdateInkDropBaseColor();
+ }
+ 
++void FrameCaptionButton::ArclaSetDotColor(SkColor color) {
++  arcla_dot_color_ = color;
++  SchedulePaint();
++}
++
+ void FrameCaptionButton::PaintButtonContents(gfx::Canvas* canvas) {
++  if (arcla_dot_color_) {
++    constexpr float kDotRadius = 6.0f;
++    const gfx::PointF center(GetContentsBounds().CenterPoint());
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    // A window in the background shows grey dots, as on macOS.
++    flags.setColor(paint_as_active_ || GetState() == STATE_HOVERED ||
++                           GetState() == STATE_PRESSED
++                       ? *arcla_dot_color_
++                       : SkColorSetARGB(0x40, 0x80, 0x80, 0x80));
++    canvas->DrawCircle(center, kDotRadius, flags);
++    if (GetState() == STATE_PRESSED) {
++      flags.setColor(SkColorSetARGB(0x33, 0, 0, 0));
++      canvas->DrawCircle(center, kDotRadius, flags);
++    }
++    if (GetState() == STATE_HOVERED || GetState() == STATE_PRESSED) {
++      // The glyph: a cross, a dash or a plus, by what the button does.
++      flags.setColor(SkColorSetARGB(0x99, 0, 0, 0));
++      flags.setStyle(cc::PaintFlags::kStroke_Style);
++      flags.setStrokeWidth(1.2f);
++      constexpr float kArm = 2.6f;
++      if (icon_ == CAPTION_BUTTON_ICON_CLOSE) {
++        canvas->DrawLine(gfx::PointF(center.x() - kArm, center.y() - kArm),
++                         gfx::PointF(center.x() + kArm, center.y() + kArm),
++                         flags);
++        canvas->DrawLine(gfx::PointF(center.x() - kArm, center.y() + kArm),
++                         gfx::PointF(center.x() + kArm, center.y() - kArm),
++                         flags);
++      } else {
++        canvas->DrawLine(gfx::PointF(center.x() - kArm - 0.6f, center.y()),
++                         gfx::PointF(center.x() + kArm + 0.6f, center.y()),
++                         flags);
++        if (icon_ != CAPTION_BUTTON_ICON_MINIMIZE) {
++          canvas->DrawLine(gfx::PointF(center.x(), center.y() - kArm - 0.6f),
++                           gfx::PointF(center.x(), center.y() + kArm + 0.6f),
++                           flags);
++        }
++      }
++    }
++    return;
++  }
+   constexpr SkAlpha kHighlightVisibleOpacity = 0x14;
+   SkAlpha highlight_alpha = SK_AlphaTRANSPARENT;
+   if (hover_animation().is_animating()) {
+diff --git a/ui/views/window/frame_caption_button.h b/ui/views/window/frame_caption_button.h
+index caa9069b9c..e70e52bf06 100644
+--- a/ui/views/window/frame_caption_button.h
++++ b/ui/views/window/frame_caption_button.h
+@@ -100,6 +100,10 @@ class VIEWS_EXPORT FrameCaptionButton : public Button {
+ 
+   CaptionButtonIcon GetIcon() const { return icon_; }
+ 
++  // Arcla: draws the button as a filled dot of this colour, with its glyph
++  // shown only under the pointer.
++  void ArclaSetDotColor(SkColor color);
++
+   const gfx::ImageSkia& icon_image() const { return icon_image_; }
+ 
+   const gfx::VectorIcon* icon_definition_for_test() const {
+@@ -132,6 +136,8 @@ class VIEWS_EXPORT FrameCaptionButton : public Button {
+  private:
+   class HighlightPathGenerator;
+ 
++  std::optional<SkColor> arcla_dot_color_;
++
+   // Determines what alpha to use for the icon based on animation and
+   // active state.
+   SkAlpha GetAlphaForIcon(SkAlpha base_alpha) const;
