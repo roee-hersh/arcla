@@ -17,20 +17,22 @@ index f92a70a676..5af9188513 100644
  BASE_FEATURE_PARAM(int, kTabGroupsFocusingIphMinTabs, &kTabGroupsFocusing, 10);
  
 diff --git a/chrome/browser/ui/views/frame/custom_corners.cc b/chrome/browser/ui/views/frame/custom_corners.cc
-index afb36d5a41..5dc3609b95 100644
+index afb36d5a41..8a39107962 100644
 --- a/chrome/browser/ui/views/frame/custom_corners.cc
 +++ b/chrome/browser/ui/views/frame/custom_corners.cc
-@@ -2,6 +2,9 @@
+@@ -2,6 +2,11 @@
  // Use of this source code is governed by a BSD-style license that can be
  // found in the LICENSE file.
  
 +#include "cc/paint/paint_shader.h"
++#include "chrome/grit/theme_resources.h"
++#include "ui/base/theme_provider.h"
 +#include "ui/views/widget/widget.h"
 +#include "third_party/skia/include/core/SkColor.h"
  #include "chrome/browser/ui/views/frame/custom_corners.h"
  
  #include "base/check_op.h"
-@@ -61,6 +64,29 @@ void CustomCorners::PaintPath(gfx::Canvas* canvas,
+@@ -61,6 +66,31 @@ void CustomCorners::PaintPath(gfx::Canvas* canvas,
          std::holds_alternative<ToolbarTheme>(color_choice.color)
              ? ThemedBackground::ThemeChoice::kToolbarTheme
              : ThemedBackground::ThemeChoice::kFrameTheme);
@@ -40,7 +42,9 @@ index afb36d5a41..5dc3609b95 100644
 +    // window coordinates so that the sidebar, the strip above the page and
 +    // the area around the page read as one surface.
 +    if (std::holds_alternative<FrameTheme>(color_choice.color) &&
-+        GetView().GetWidget() && browser_view().arcla_gradient_enabled()) {
++        GetView().GetWidget() && browser_view().arcla_gradient_enabled() &&
++        !(GetView().GetThemeProvider() &&
++          GetView().GetThemeProvider()->HasCustomImage(IDR_THEME_FRAME))) {
 +      const gfx::Rect window_bounds(GetView().GetWidget()->GetSize());
 +      const gfx::Rect view_in_window = GetView().ConvertRectToWidget(
 +          gfx::Rect(GetView().size()));

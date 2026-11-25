@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
-index 50da31fe97..5fe4a09d80 100644
+index 50da31fe97..367cb05dac 100644
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
 @@ -38,7 +38,16 @@
@@ -19,7 +19,7 @@ index 50da31fe97..5fe4a09d80 100644
  #include "ui/views/layout/layout_types.h"
  #include "ui/views/layout/proposed_layout.h"
  #include "ui/views/view.h"
-@@ -161,6 +170,185 @@ class TabStripView::TargetViewsTracker : public views::ViewObserver {
+@@ -161,6 +170,206 @@ class TabStripView::TargetViewsTracker : public views::ViewObserver {
        observations_{this};
  };
  
@@ -42,12 +42,16 @@ index 50da31fe97..5fe4a09d80 100644
 +  }
 +  // Whether "Clear" is showing.
 +  bool revealed() const {
-+    return button_ && (IsMouseHovered() || button_->HasFocus());
++    return button_ &&
++           (IsMouseHovered() || button_->HasFocus() || revealed_by_touch_);
 +  }
 +  void Refresh() {
 +    if (button_) {
 +      button_->SetTextColor(views::Button::STATE_NORMAL,
 +                            revealed() ? text_color_ : SK_ColorTRANSPARENT);
++      // An unseen button must not be pressable: on a touchscreen there is no
++      // hover, so the first tap on the row only shows it.
++      button_->SetCanProcessEventsWithinSubtree(revealed());
 +    }
 +    SchedulePaint();
 +  }
@@ -58,7 +62,10 @@ index 50da31fe97..5fe4a09d80 100644
 +
 +  // views::ViewObserver:
 +  void OnViewFocused(views::View* view) override { Refresh(); }
-+  void OnViewBlurred(views::View* view) override { Refresh(); }
++  void OnViewBlurred(views::View* view) override {
++    revealed_by_touch_ = false;
++    Refresh();
++  }
 +  void OnViewIsDeleting(views::View* view) override {
 +    button_observation_.Reset();
 +    button_ = nullptr;
@@ -74,12 +81,25 @@ index 50da31fe97..5fe4a09d80 100644
 +                       height());
 +  }
 +  void OnMouseEntered(const ui::MouseEvent& event) override { Refresh(); }
-+  void OnMouseExited(const ui::MouseEvent& event) override { Refresh(); }
++  void OnMouseExited(const ui::MouseEvent& event) override {
++    revealed_by_touch_ = false;
++    Refresh();
++  }
++  void OnGestureEvent(ui::GestureEvent* event) override {
++    if (event->type() == ui::EventType::kGestureTap && !revealed()) {
++      revealed_by_touch_ = true;
++      Refresh();
++      event->SetHandled();
++    }
++  }
 +  void OnPaint(gfx::Canvas* canvas) override {
 +    views::View::OnPaint(canvas);
++    // Laid out as for left-to-right, then mirrored with the button.
 +    const int end = revealed() ? button_->x() - 4 : width() - kInset;
-+    canvas->FillRect(gfx::Rect(kInset, height() / 2, std::max(0, end - kInset), 1),
-+                     line_color_);
++    canvas->FillRect(
++        GetMirroredRect(gfx::Rect(kInset, height() / 2,
++                                  std::max(0, end - kInset), 1)),
++        line_color_);
 +  }
 +
 + private:
@@ -89,6 +109,7 @@ index 50da31fe97..5fe4a09d80 100644
 +      this};
 +  SkColor line_color_ = SK_ColorTRANSPARENT;
 +  SkColor text_color_ = SK_ColorTRANSPARENT;
++  bool revealed_by_touch_ = false;
 +};
 +
 +BEGIN_METADATA(ArclaClearRow)
@@ -205,7 +226,7 @@ index 50da31fe97..5fe4a09d80 100644
  TabStripView::TabStripView(TabCollectionNode* collection_node)
      : orientation_(collection_node->orientation()),
        collection_node_(collection_node),
-@@ -186,6 +374,46 @@ TabStripView::TabStripView(TabCollectionNode* collection_node)
+@@ -186,6 +395,46 @@ TabStripView::TabStripView(TabCollectionNode* collection_node)
    tabs_separator->SetInactiveColorId(kColorTabDividerFrameInactive);
    tabs_separator_ = tabs_separator;
  
@@ -252,7 +273,7 @@ index 50da31fe97..5fe4a09d80 100644
    unpinned_tabs_scroll_view_ = AddChildView(std::make_unique<views::ScrollView>(
        views::ScrollView::ScrollWithLayers::kEnabled));
    SetScrollViewProperties(unpinned_tabs_scroll_view_);
-@@ -239,6 +467,12 @@ TabStripView::~TabStripView() {
+@@ -239,6 +488,12 @@ TabStripView::~TabStripView() {
  void TabStripView::AddedToWidget() {
    views::Widget* const widget = GetWidget();
    widget_observation_.Observe(widget);
@@ -265,7 +286,7 @@ index 50da31fe97..5fe4a09d80 100644
  }
  
  void TabStripView::RemovedFromWidget() {
-@@ -264,6 +498,7 @@ void TabStripView::OnMouseExited(const ui::MouseEvent& event) {
+@@ -264,6 +519,7 @@ void TabStripView::OnMouseExited(const ui::MouseEvent& event) {
  
  void TabStripView::OnWidgetActivationChanged(views::Widget* widget,
                                               bool active) {
