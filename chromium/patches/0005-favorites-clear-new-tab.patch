@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
-index 50da31fe97..7457d75096 100644
+index 50da31fe97..367cb05dac 100644
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
-@@ -38,7 +38,13 @@
+@@ -38,7 +38,16 @@
  #include "ui/base/metadata/metadata_impl_macros.h"
  #include "ui/compositor/layer.h"
  #include "ui/views/background.h"
@@ -12,14 +12,109 @@ index 50da31fe97..7457d75096 100644
 +#include "chrome/browser/ui/views/tabs/shared/new_tab_button.h"
 +#include "ui/views/controls/button/label_button.h"
  #include "ui/views/controls/scroll_view.h"
++#include "base/scoped_observation.h"
 +#include "ui/views/layout/box_layout_view.h"
++#include "ui/gfx/canvas.h"
++#include "ui/views/view_observer.h"
  #include "ui/views/layout/layout_types.h"
  #include "ui/views/layout/proposed_layout.h"
  #include "ui/views/view.h"
-@@ -161,6 +167,98 @@ class TabStripView::TargetViewsTracker : public views::ViewObserver {
+@@ -161,6 +170,206 @@ class TabStripView::TargetViewsTracker : public views::ViewObserver {
        observations_{this};
  };
  
++// Arcla: the divider between the pinned tabs and the rest. At rest it is a
++// thin line; under the pointer, or with keyboard focus on it, "Clear" shows
++// at its trailing end and the line stops short of it.
++class ArclaClearRow : public views::View, public views::ViewObserver {
++  METADATA_HEADER(ArclaClearRow, views::View)
++
++ public:
++  ArclaClearRow() { SetNotifyEnterExitOnChild(true); }
++
++  void set_button(views::LabelButton* button) {
++    button_ = button;
++    button_observation_.Observe(button);
++  }
++  void set_line_color(SkColor color) {
++    line_color_ = color;
++    SchedulePaint();
++  }
++  // Whether "Clear" is showing.
++  bool revealed() const {
++    return button_ &&
++           (IsMouseHovered() || button_->HasFocus() || revealed_by_touch_);
++  }
++  void Refresh() {
++    if (button_) {
++      button_->SetTextColor(views::Button::STATE_NORMAL,
++                            revealed() ? text_color_ : SK_ColorTRANSPARENT);
++      // An unseen button must not be pressable: on a touchscreen there is no
++      // hover, so the first tap on the row only shows it.
++      button_->SetCanProcessEventsWithinSubtree(revealed());
++    }
++    SchedulePaint();
++  }
++  void set_text_color(SkColor color) {
++    text_color_ = color;
++    Refresh();
++  }
++
++  // views::ViewObserver:
++  void OnViewFocused(views::View* view) override { Refresh(); }
++  void OnViewBlurred(views::View* view) override {
++    revealed_by_touch_ = false;
++    Refresh();
++  }
++  void OnViewIsDeleting(views::View* view) override {
++    button_observation_.Reset();
++    button_ = nullptr;
++  }
++
++  // views::View:
++  void Layout(PassKey) override {
++    if (!button_) {
++      return;
++    }
++    const gfx::Size size = button_->GetPreferredSize();
++    button_->SetBounds(width() - kInset - size.width(), 0, size.width(),
++                       height());
++  }
++  void OnMouseEntered(const ui::MouseEvent& event) override { Refresh(); }
++  void OnMouseExited(const ui::MouseEvent& event) override {
++    revealed_by_touch_ = false;
++    Refresh();
++  }
++  void OnGestureEvent(ui::GestureEvent* event) override {
++    if (event->type() == ui::EventType::kGestureTap && !revealed()) {
++      revealed_by_touch_ = true;
++      Refresh();
++      event->SetHandled();
++    }
++  }
++  void OnPaint(gfx::Canvas* canvas) override {
++    views::View::OnPaint(canvas);
++    // Laid out as for left-to-right, then mirrored with the button.
++    const int end = revealed() ? button_->x() - 4 : width() - kInset;
++    canvas->FillRect(
++        GetMirroredRect(gfx::Rect(kInset, height() / 2,
++                                  std::max(0, end - kInset), 1)),
++        line_color_);
++  }
++
++ private:
++  static constexpr int kInset = 10;
++  raw_ptr<views::LabelButton> button_ = nullptr;
++  base::ScopedObservation<views::View, views::ViewObserver> button_observation_{
++      this};
++  SkColor line_color_ = SK_ColorTRANSPARENT;
++  SkColor text_color_ = SK_ColorTRANSPARENT;
++  bool revealed_by_touch_ = false;
++};
++
++BEGIN_METADATA(ArclaClearRow)
++END_METADATA
++
 +void TabStripView::ArclaClearUnpinnedTabs() {
 +  TabStripCollectionController* const controller =
 +      collection_node_ ? collection_node_->GetController() : nullptr;
@@ -103,38 +198,48 @@ index 50da31fe97..7457d75096 100644
 +}
 +
 +void TabStripView::ArclaUpdateRowColors() {
-+  if (!arcla_clear_button_) {
++  if (!arcla_clear_button_ || !GetWidget()) {
 +    return;
 +  }
-+  const bool active = !GetWidget() || GetWidget()->ShouldPaintAsActive();
-+  arcla_clear_button_->SetEnabledTextColors(
++  const bool active = GetWidget()->ShouldPaintAsActive();
++  const SkColor ink = GetColorProvider()->GetColor(
 +      active ? kColorTabForegroundInactiveFrameActive
 +             : kColorTabForegroundInactiveFrameInactive);
++  // Section furniture is quieter than the tabs themselves.
++  const SkColor quiet = SkColorSetA(ink, 0x99);
++  for (const views::Button::ButtonState state :
++       {views::Button::STATE_HOVERED, views::Button::STATE_PRESSED}) {
++    arcla_clear_button_->SetTextColor(state, ink);
++  }
++  auto* const clear_row = static_cast<ArclaClearRow*>(arcla_clear_row_.get());
++  clear_row->set_line_color(SkColorSetA(ink, 0x24));
++  clear_row->set_text_color(quiet);
++  if (arcla_new_tab_label_) {
++    for (const views::Button::ButtonState state :
++         {views::Button::STATE_NORMAL, views::Button::STATE_HOVERED,
++          views::Button::STATE_PRESSED}) {
++      arcla_new_tab_label_->SetTextColor(state, quiet);
++    }
++  }
 +}
 +
  TabStripView::TabStripView(TabCollectionNode* collection_node)
      : orientation_(collection_node->orientation()),
        collection_node_(collection_node),
-@@ -186,6 +284,45 @@ TabStripView::TabStripView(TabCollectionNode* collection_node)
+@@ -186,6 +395,46 @@ TabStripView::TabStripView(TabCollectionNode* collection_node)
    tabs_separator->SetInactiveColorId(kColorTabDividerFrameInactive);
    tabs_separator_ = tabs_separator;
  
 +  if (orientation_ == TabStripOrientation::kVertical) {
 +    // Arcla: [pinned grid] [---- Clear] [+ New Tab] [unpinned tabs].
-+    auto clear_row = std::make_unique<views::BoxLayoutView>();
-+    clear_row->SetOrientation(views::BoxLayout::Orientation::kHorizontal);
-+    clear_row->SetCrossAxisAlignment(views::BoxLayout::CrossAxisAlignment::kCenter);
-+    clear_row->SetBetweenChildSpacing(8);
-+    auto* const line = clear_row->AddChildView(std::make_unique<FrameSeparator>());
-+    line->SetColorId(kColorTabDividerFrameActive);
-+    line->SetInactiveColorId(kColorTabDividerFrameInactive);
-+    clear_row->SetFlexForView(line, 1);
++    auto clear_row = std::make_unique<ArclaClearRow>();
 +    auto* const clear_button =
 +        clear_row->AddChildView(std::make_unique<views::LabelButton>(
 +            base::BindRepeating(&TabStripView::ArclaClearUnpinnedTabs,
 +                                base::Unretained(this)),
 +            u"Clear"));
 +    clear_button->SetTooltipText(u"Close all unpinned tabs");
++    clear_row->set_button(clear_button);
 +    arcla_clear_button_ = clear_button;
 +    arcla_clear_row_ = AddChildView(std::move(clear_row));
 +    ArclaUpdateRowColors();
@@ -150,18 +255,38 @@ index 50da31fe97..7457d75096 100644
 +          GetLayoutConstant(LayoutConstant::kVerticalTabStripButtonIconSize));
 +      new_tab_row->SetText(u"New Tab");
 +      new_tab_row->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++      // A plain row like the tabs under it, not a filled button.
++      new_tab_row->SetPaintTransparent(true);
++      new_tab_row->SetIconOpacity(0.6f);
++      // The "+" sits under the tabs' icons.
++      new_tab_row->SetInsets(gfx::Insets::TLBR(0, 9, 0, 8));
 +      arcla_new_tab_pressed_subscription_ =
 +          new_tab_row->RegisterWillInvokeActionCallback(base::BindRepeating(
 +              &TabStripView::ArclaRecordNewTabRowPressed,
 +              base::Unretained(this)));
++      arcla_new_tab_label_ = new_tab_row.get();
 +      arcla_new_tab_row_ = AddChildView(std::move(new_tab_row));
++      ArclaUpdateRowColors();
 +    }
 +  }
 +
    unpinned_tabs_scroll_view_ = AddChildView(std::make_unique<views::ScrollView>(
        views::ScrollView::ScrollWithLayers::kEnabled));
    SetScrollViewProperties(unpinned_tabs_scroll_view_);
-@@ -264,6 +401,7 @@ void TabStripView::OnMouseExited(const ui::MouseEvent& event) {
+@@ -239,6 +488,12 @@ TabStripView::~TabStripView() {
+ void TabStripView::AddedToWidget() {
+   views::Widget* const widget = GetWidget();
+   widget_observation_.Observe(widget);
++  ArclaUpdateRowColors();
++}
++
++void TabStripView::OnThemeChanged() {
++  views::View::OnThemeChanged();
++  ArclaUpdateRowColors();
+ }
+ 
+ void TabStripView::RemovedFromWidget() {
+@@ -264,6 +519,7 @@ void TabStripView::OnMouseExited(const ui::MouseEvent& event) {
  
  void TabStripView::OnWidgetActivationChanged(views::Widget* widget,
                                               bool active) {
@@ -170,7 +295,7 @@ index 50da31fe97..7457d75096 100644
            collection_node_->GetController()->GetHoverCardController();
        hover_card_controller) {
 diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_view.h b/chrome/browser/ui/views/tabs/common/tab_strip_view.h
-index 9a206e520b..a0721f8be5 100644
+index 9a206e520b..d047217cd4 100644
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view.h
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.h
 @@ -5,6 +5,7 @@
@@ -189,7 +314,15 @@ index 9a206e520b..a0721f8be5 100644
  class ScrollView;
  class Separator;
  }  // namespace views
-@@ -146,6 +148,16 @@ class TabStripView final : public views::View,
+@@ -68,6 +70,7 @@ class TabStripView final : public views::View,
+ 
+   // views::View:
+   void AddedToWidget() override;
++  void OnThemeChanged() override;
+   void RemovedFromWidget() override;
+   void OnMouseEntered(const ui::MouseEvent& event) override;
+   void OnMouseExited(const ui::MouseEvent& event) override;
+@@ -146,6 +149,17 @@ class TabStripView final : public views::View,
    raw_ptr<views::ScrollView> pinned_tabs_scroll_view_ = nullptr;
    raw_ptr<PinnedTabContainerView> pinned_tabs_container_view_ = nullptr;
    raw_ptr<views::Separator> tabs_separator_ = nullptr;
@@ -198,6 +331,7 @@ index 9a206e520b..a0721f8be5 100644
 +  raw_ptr<views::View> arcla_clear_row_ = nullptr;
 +  raw_ptr<views::View> arcla_new_tab_row_ = nullptr;
 +  raw_ptr<views::LabelButton> arcla_clear_button_ = nullptr;
++  raw_ptr<views::LabelButton> arcla_new_tab_label_ = nullptr;
 +  base::CallbackListSubscription arcla_new_tab_pressed_subscription_;
 +  void ArclaClearUnpinnedTabs();
 +  void ArclaRecordNewTabRowPressed();
@@ -207,7 +341,7 @@ index 9a206e520b..a0721f8be5 100644
    raw_ptr<UnpinnedTabContainerView> unpinned_tabs_container_view_ = nullptr;
    raw_ptr<TabScrollButtonContainer> tab_scroll_button_container_ = nullptr;
 diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
-index f016525adc..ed8b70bd03 100644
+index f016525adc..4559a90139 100644
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 @@ -2,6 +2,7 @@
@@ -224,8 +358,8 @@ index f016525adc..ed8b70bd03 100644
  
 +  // Arcla: the "Clear" divider and the "New Tab" row sit between the pinned
 +  // grid and the unpinned tabs while the sidebar is expanded.
-+  constexpr int kArclaClearRowHeight = 24;
-+  constexpr int kArclaNewTabRowHeight = 32;
++  constexpr int kArclaClearRowHeight = 18;
++  constexpr int kArclaNewTabRowHeight = 36;
 +  views::View* const arcla_clear_row = tab_strip_view->arcla_clear_row_;
 +  views::View* const arcla_new_tab_row = tab_strip_view->arcla_new_tab_row_;
 +  // Shown whenever the strip is wide enough for them, which includes a
