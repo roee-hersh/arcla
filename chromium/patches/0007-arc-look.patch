@@ -16,7 +16,7 @@ index cc3523cb5c..1990717dfa 100644
      CHECK(key.user_color.has_value());
      key.user_color_source = ui::ColorProviderKey::UserColorSource::kAccent;
 diff --git a/chrome/browser/ui/color/chrome_color_mixers.cc b/chrome/browser/ui/color/chrome_color_mixers.cc
-index 8432f49468..8ecb6304f4 100644
+index 8432f49468..fefb8d879f 100644
 --- a/chrome/browser/ui/color/chrome_color_mixers.cc
 +++ b/chrome/browser/ui/color/chrome_color_mixers.cc
 @@ -23,6 +23,12 @@
@@ -32,7 +32,7 @@ index 8432f49468..8ecb6304f4 100644
  #include "ui/color/color_provider_utils.h"
  
  namespace {
-@@ -88,6 +94,20 @@ void AddChromeColorMixers(ui::ColorProvider* provider,
+@@ -88,6 +94,25 @@ void AddChromeColorMixers(ui::ColorProvider* provider,
    // Must be the last one in order to override other mixer colors.
    AddNativeChromeColorMixer(provider, key);
  
@@ -46,6 +46,11 @@ index 8432f49468..8ecb6304f4 100644
 +    ui::ColorMixer& arcla_mixer = provider->AddMixer();
 +    arcla_mixer[ui::kColorFrameActive] = {
 +        dark ? SkColorSetRGB(0x2B, 0x25, 0x3F) : SkColorSetRGB(0xDF, 0xD4, 0xF7)};
++    if (!dark) {
++      // The active tab is a white card on the tinted sidebar.
++      arcla_mixer[kColorTabBackgroundActiveFrameActive] = {SK_ColorWHITE};
++      arcla_mixer[kColorTabBackgroundActiveFrameInactive] = {SK_ColorWHITE};
++    }
 +    arcla_mixer[ui::kColorFrameInactive] = {
 +        dark ? SkColorSetRGB(0x26, 0x22, 0x36) : SkColorSetRGB(0xEA, 0xE6, 0xF7)};
 +  }
@@ -54,7 +59,7 @@ index 8432f49468..8ecb6304f4 100644
      key.custom_theme->AddColorMixers(provider, key);
    }
 diff --git a/chrome/browser/ui/layout_constants.cc b/chrome/browser/ui/layout_constants.cc
-index b8206dc188..2cbbb5b3b1 100644
+index b8206dc188..2cffc572fa 100644
 --- a/chrome/browser/ui/layout_constants.cc
 +++ b/chrome/browser/ui/layout_constants.cc
 @@ -84,7 +84,8 @@ int GetLayoutConstant(LayoutConstant constant) {
@@ -67,7 +72,22 @@ index b8206dc188..2cbbb5b3b1 100644
      // LINT.IfChange(LocationBarIconSize)
      case LayoutConstant::kLocationBarIconSize:
        return touch_ui ? 20 : 16;
-@@ -157,16 +158,19 @@ int GetLayoutConstant(LayoutConstant constant) {
+@@ -129,10 +130,11 @@ int GetLayoutConstant(LayoutConstant constant) {
+     case LayoutConstant::kTabstripToolbarOverlap:
+       return 1;
+     case LayoutConstant::kToolbarButtonHeight:
+-      return touch_ui ? 48 : 34;
++      // Arcla: small enough for five buttons across the sidebar's top row.
++      return touch_ui ? 48 : 28;
+     case LayoutConstant::kToolbarButtonIconSize:
+-      return touch_ui ? kDefaultTouchableIconSize
+-                      : kDefaultIconSizeChromeRefresh;
++      // Arcla: finer icons, to suit the smaller buttons.
++      return touch_ui ? kDefaultTouchableIconSize : 16;
+     case LayoutConstant::kToolbarDividerCornerRadius:
+       return 1;
+     case LayoutConstant::kToolbarDividerHeight:
+@@ -157,16 +159,19 @@ int GetLayoutConstant(LayoutConstant constant) {
        return 20;
      case LayoutConstant::kMainBackgroundRegionCornerRadius:
      case LayoutConstant::kToolbarCornerRadius:
@@ -81,7 +101,7 @@ index b8206dc188..2cbbb5b3b1 100644
 +      return 36;
      case LayoutConstant::kVerticalTabPinnedHeight:
 -      return 32;
-+      return 44;
++      return 48;
      case LayoutConstant::kVerticalTabMinWidth:
        return 32;
      case LayoutConstant::kVerticalTabStripHorizontalPadding:
@@ -91,6 +111,25 @@ index b8206dc188..2cbbb5b3b1 100644
      case LayoutConstant::kVerticalTabStripUncollapsedVerticalPadding:
        return 12;
      case LayoutConstant::kVerticalTabStripCollapsedVerticalPadding:
+diff --git a/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc b/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc
+index 4eb92203f6..129d19762c 100644
+--- a/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc
++++ b/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc
+@@ -346,11 +346,9 @@ void VerticalTabStripStateControllerImpl::UpdateCollapseActionItem() {
+   const bool is_collapsed =
+       GetCollapseState() != VerticalTabStripCollapseState::kExpanded;
+ 
+-  const gfx::VectorIcon& icon = (is_collapsed == base::i18n::IsRTL())
+-                                    ? features::IsRoundedIconsEnabled()
+-                                          ? views::kMenuOpenIcon
+-                                          : views::kMenuOpenOldIcon
+-                                    : views::kMenuCloseCustomIcon;
++  // Arcla: one sidebar glyph for both states, as in Arc.
++  const gfx::VectorIcon& icon =
++      base::i18n::IsRTL() ? kDockToRightIcon : kDockToLeftIcon;
+ 
+   const auto& text =
+       is_collapsed ? IDS_EXPAND_VERTICAL_TABS : IDS_COLLAPSE_VERTICAL_TABS;
 diff --git a/chrome/browser/ui/views/frame/browser_frame_view_linux.cc b/chrome/browser/ui/views/frame/browser_frame_view_linux.cc
 index 474b8356af..42bb98bd03 100644
 --- a/chrome/browser/ui/views/frame/browser_frame_view_linux.cc
@@ -157,7 +196,7 @@ index f826f627b2..e3cfcb02bc 100644
      minimize_button_ =
          CreateImageButton(IDR_MINIMIZE, IDR_MINIMIZE_H, IDR_MINIMIZE_P,
 diff --git a/chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.cc b/chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.cc
-index 56d1635045..0e3625ff22 100644
+index 56d1635045..8c00310ee8 100644
 --- a/chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.cc
 +++ b/chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.cc
 @@ -66,8 +66,17 @@ OpaqueBrowserFrameViewLayout::~OpaqueBrowserFrameViewLayout() = default;
@@ -195,7 +234,22 @@ index 56d1635045..0e3625ff22 100644
  
    gfx::Size button_size = button->GetPreferredSize();
    if (delegate_->GetFrameButtonStyle() ==
-@@ -483,6 +501,15 @@ void OpaqueBrowserFrameViewLayout::SetBoundsForButton(
+@@ -454,8 +472,14 @@ void OpaqueBrowserFrameViewLayout::SetBoundsForButton(
+              base::NotFatalUntil::M162);
+     const int caption_button_center_size =
+         button_width - 2 * views::kCaptionButtonInkDropDefaultCornerRadius;
++#if BUILDFLAG(IS_LINUX)
++    // Arcla: the dots are centred on the sidebar's top row, whose height does
++    // not depend on the frame.
++    const int height = 46;
++#else
+     const int height =
+         delegate_->GetTopAreaHeight() - FrameEdgeInsets(false).top();
++#endif
+     const int corner_radius =
+         std::clamp((height - caption_button_center_size) / 2, 0,
+                    views::kCaptionButtonInkDropDefaultCornerRadius);
+@@ -483,6 +507,15 @@ void OpaqueBrowserFrameViewLayout::SetBoundsForButton(
        int extra_width = top_area_padding.leading;
        int button_start_spacing =
            GetWindowCaptionSpacing(button_id, true, !placed_leading_button_);
@@ -398,6 +452,20 @@ index 856d9d7c66..c8cf65127c 100644
    FRIEND_TEST_ALL_PREFIXES(SecurityIndicatorTest, CheckIndicatorText);
    FRIEND_TEST_ALL_PREFIXES(TouchLocationBarViewBrowserTest,
                             OmniboxViewViewsSize);
+diff --git a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.h b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.h
+index b23a13ce62..a36cbeb7a4 100644
+--- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.h
++++ b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view.h
+@@ -58,7 +58,8 @@ class PinnedTabContainerView
+   friend class PinnedTabContainerViewVerticalLayout;
+   friend class PinnedTabContainerViewHorizontalLayout;
+ 
+-  static constexpr int kTabPadding = 4;
++  // Arcla: wider gaps between favorite tiles.
++  static constexpr int kTabPadding = 8;
+ 
+   // DraggedTabsContainer:
+   views::ScrollView* GetScrollViewForContainer() const override;
 diff --git a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc
 index 8b3b8210cd..163b33dd46 100644
 --- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc

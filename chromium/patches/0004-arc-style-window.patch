@@ -729,7 +729,7 @@ index 462a89218b..24e89e7a8c 100644
    SidePanelContentAnimation CalculateSidePanelContentAnimation() const;
  
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-index 338178e75c..2096c4c82e 100644
+index 338178e75c..507d1336a3 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 @@ -4,6 +4,10 @@
@@ -1280,8 +1280,8 @@ index 338178e75c..2096c4c82e 100644
 +  // Where the top row starts: after the window buttons when they lead.
 +  int top_row_x = horizontal_padding;
 +  if (arcla_toolbar_ && arcla_rows_visible) {
-+    constexpr int kArclaToggleWidth = 40;
-+    constexpr int kArclaGapAfterWindowButtons = 6;
++    constexpr int kArclaToggleWidth = 28;
++    constexpr int kArclaGapAfterWindowButtons = 4;
 +    if (arcla_caption_width_ > 0) {
 +      top_row_x = std::max(top_row_x,
 +                           arcla_caption_width_ + kArclaGapAfterWindowButtons);
@@ -1333,7 +1333,7 @@ index 338178e75c..2096c4c82e 100644
 +  // Arcla: the location bar has the next row to itself. It is hidden while
 +  // the sidebar is collapsed.
 +  if (arcla_location_bar_ || arcla_lent_row_height_ > 0) {
-+    constexpr int kArclaRowGap = 6;
++    constexpr int kArclaRowGap = 0;
 +    const int row_width =
 +        std::max(available.width(), tabs::kVerticalTabStripUncollapsedMinWidth) -
 +        2 * horizontal_padding;
@@ -1470,7 +1470,7 @@ index 6d919ced44..6e63a1a18c 100644
    // data leak prevention policy. This state is used by the
    // IsTextEditCommandEnabled(ui::TextEditCommand::PASTE) cases below.
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-index 7f404c6864..c511c7ba7a 100644
+index 7f404c6864..fdeab85917 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 @@ -155,6 +155,8 @@
@@ -1482,7 +1482,7 @@ index 7f404c6864..c511c7ba7a 100644
  #include "ui/gfx/geometry/insets.h"
  #include "ui/gfx/image/canvas_image_source.h"
  #include "ui/gfx/paint_vector_icon.h"
-@@ -1558,6 +1560,96 @@ views::View* ToolbarView::GetDefaultFocusableChild() {
+@@ -1558,6 +1560,101 @@ views::View* ToolbarView::GetDefaultFocusableChild() {
    return location_bar_view_;
  }
  
@@ -1503,6 +1503,7 @@ index 7f404c6864..c511c7ba7a 100644
 +  if (app_menu_button_) {
 +    ReorderChildView(app_menu_button_, 0);
 +  }
++  layout_manager_->SetDefault(views::kMarginsKey, gfx::Insets());
 +  // The profile button is left out of the sidebar; profiles stay reachable
 +  // from the menu.
 +  if (avatar_) {
@@ -1530,6 +1531,10 @@ index 7f404c6864..c511c7ba7a 100644
 +  if (app_menu_button_) {
 +    ReorderChildView(app_menu_button_, children().size());
 +  }
++  layout_manager_->SetDefault(
++      views::kMarginsKey,
++      gfx::Insets::VH(
++          0, GetLayoutConstant(LayoutConstant::kToolbarElementPadding)));
 +  AddChildViewAt(std::move(location_bar),
 +                 std::min(arcla_location_bar_index_, children().size()));
 +  if (avatar_ && arcla_avatar_was_visible_) {
@@ -1579,7 +1584,18 @@ index 7f404c6864..c511c7ba7a 100644
  void ToolbarView::InitLayout() {
    const int default_margin =
        GetLayoutConstant(LayoutConstant::kToolbarIconDefaultMargin);
-@@ -1988,7 +2080,9 @@ gfx::Rect ToolbarView::GetFindBarBoundingBox(int contents_bottom) {
+@@ -1776,6 +1873,10 @@ void ToolbarView::LayoutCommon() {
+       interior_margin.set_right(0);
+     }
+   }
++  // Arcla: in the sidebar's narrow top row the buttons sit edge to edge.
++  if (arcla_in_sidebar()) {
++    interior_margin = gfx::Insets();
++  }
+   layout_manager_->SetInteriorMargin(interior_margin);
+ 
+   // Extend buttons to the window edge if we're either in a maximized or
+@@ -1988,7 +2089,9 @@ gfx::Rect ToolbarView::GetFindBarBoundingBox(int contents_bottom) {
  
    CHECK(location_bar_);
  
