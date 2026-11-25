@@ -15,6 +15,28 @@ index cc3523cb5c..1990717dfa 100644
    } else {
      CHECK(key.user_color.has_value());
      key.user_color_source = ui::ColorProviderKey::UserColorSource::kAccent;
+diff --git a/chrome/browser/ui/bookmarks/bookmark_bar_controller.cc b/chrome/browser/ui/bookmarks/bookmark_bar_controller.cc
+index 68287f6eb7..b1354c1f46 100644
+--- a/chrome/browser/ui/bookmarks/bookmark_bar_controller.cc
++++ b/chrome/browser/ui/bookmarks/bookmark_bar_controller.cc
+@@ -271,14 +271,10 @@ bool BookmarkBarController::ShouldShowBookmarkBar() const {
+       BookmarkModelFactory::GetForBrowserContext(profile);
+   const bool has_bookmarks = bookmark_model && bookmark_model->HasBookmarks();
+ 
+-  tab_groups::TabGroupSyncService* tab_group_service =
+-      tab_groups::TabGroupSyncServiceFactory::GetForProfile(profile);
+-  const bool has_saved_tab_groups =
+-      tab_group_service && !tab_group_service->GetAllGroups().empty() &&
+-      chrome::ShouldShowTabGroupsInBookmarkBar(profile);
+-
+   // The bookmark bar is only shown if the user has added something to it.
+-  if (!has_bookmarks && !has_saved_tab_groups) {
++  // Arcla: a space is a saved tab group and already lives in the sidebar,
++  // so having one is no reason to open the bookmark bar on new tabs.
++  if (!has_bookmarks) {
+     return false;
+   }
+ 
 diff --git a/chrome/browser/ui/color/chrome_color_mixers.cc b/chrome/browser/ui/color/chrome_color_mixers.cc
 index 8432f49468..fefb8d879f 100644
 --- a/chrome/browser/ui/color/chrome_color_mixers.cc
@@ -481,10 +503,10 @@ index 8b3b8210cd..163b33dd46 100644
      // Allocate extra space to the tabs.
      available_width -=
 diff --git a/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc b/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
-index 9e6a5d18dc..4bddb41fd9 100644
+index 9e6a5d18dc..c501eb0314 100644
 --- a/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_group_header_view.cc
-@@ -652,8 +652,18 @@ void TabGroupHeaderView::UpdateColors() {
+@@ -652,8 +652,21 @@ void TabGroupHeaderView::UpdateColors() {
    if (!GetColorProvider()) {
      return;
    }
@@ -498,9 +520,12 @@ index 9e6a5d18dc..4bddb41fd9 100644
 +      delegate_->IsGroupFocused() && !delegate_->GetTabGroup().is_ephemeral()) {
 +    const bool frame_active = GetWidget() && GetWidget()->ShouldPaintAsActive();
 +    background_color = SK_ColorTRANSPARENT;
-+    foreground_color = GetColorProvider()->GetColor(
-+        frame_active ? kColorTabForegroundInactiveFrameActive
-+                     : kColorTabForegroundInactiveFrameInactive);
++    // Quieter than the tabs under it.
++    foreground_color = SkColorSetA(
++        GetColorProvider()->GetColor(
++            frame_active ? kColorTabForegroundInactiveFrameActive
++                         : kColorTabForegroundInactiveFrameInactive),
++        0xB3);
 +  }
  
    // Update label.
