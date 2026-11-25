@@ -65,7 +65,7 @@ index afb36d5a41..8a39107962 100644
      ui::ColorId color_id = std::get<ui::ColorId>(color_choice.color);
  
 diff --git a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
-index e720d5df81..a1864d49b6 100644
+index e720d5df81..45a7aa7b93 100644
 --- a/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_group_view_vertical_layout.cc
 @@ -10,6 +10,7 @@
@@ -92,3 +92,53 @@ index e720d5df81..a1864d49b6 100644
        gfx::Rect unfocus_bounds;
        unfocus_bounds.set_x(header_bounds.x());
        unfocus_bounds.set_y(height);
+@@ -83,13 +91,23 @@ views::ProposedLayout TabGroupViewVerticalLayout::CalculateProposedLayout(
+     header_bounds.set_width(size_bounds.width().value() - header_bounds.x());
+   }
+ 
+-  layouts.child_layouts.emplace_back(TabGroupView().group_header_.get(),
+-                                     TabGroupView().group_header_->GetVisible(),
+-                                     header_bounds);
+-
+-  height +=
+-      header_bounds.height() + kGroupHeaderVerticalMargin + kTabVerticalPadding;
+-  width = std::max(width, header_bounds.width() + header_bounds.x());
++  // Arcla: at full width the sidebar names the selected space above its
++  // divider, so the group's own header is left out there.
++  const bool arcla_sidebar_names_space =
++      TabGroupView().IsGroupFocused() && size_bounds.width().is_bounded() &&
++      size_bounds.width().value() >= tabs::kVerticalTabStripUncollapsedMinWidth;
++  if (arcla_sidebar_names_space) {
++    layouts.child_layouts.emplace_back(TabGroupView().group_header_.get(),
++                                       false, gfx::Rect());
++  } else {
++    layouts.child_layouts.emplace_back(
++        TabGroupView().group_header_.get(),
++        TabGroupView().group_header_->GetVisible(), header_bounds);
++
++    height += header_bounds.height() + kGroupHeaderVerticalMargin +
++              kTabVerticalPadding;
++    width = std::max(width, header_bounds.width() + header_bounds.x());
++  }
+ 
+   // If the tab strip is not collapsed then the group line is below and left
+   // aligned with the header.
+diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc b/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc
+index 997eab88b6..95d4e59eb1 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.cc
+@@ -642,6 +642,14 @@ void TabStripCollectionController::UpdateFocusModeTheme(
+     }
+   }
+ 
++  // Arcla: in the sidebar layout a space tints the window itself (see
++  // BrowserView::ArclaGradientColors), and the rest of the palette stays
++  // Arcla's, so the whole interface is not regenerated from the space's
++  // colour.
++  if (browser_view_ && browser_view_->arcla_gradient_enabled()) {
++    color.reset();
++  }
++
+   if (browser_view_ && browser_view_->browser_widget()) {
+     browser_view_->browser_widget()->SetUserColorOverride(color);
+   }
