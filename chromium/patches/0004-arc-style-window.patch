@@ -93,7 +93,7 @@ index 1cc98a4df8..4c46e32b1b 100644
  inline constexpr int kVerticalTabStripCollapseSnapWidth =
      (kVerticalTabStripUncollapsedMinWidth + kVerticalTabStripCollapsedWidth) /
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 764e295293..b9bf2e569c 100644
+index 764e295293..5efc970e38 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -3,6 +3,7 @@
@@ -104,7 +104,15 @@ index 764e295293..b9bf2e569c 100644
  
  #include <stdint.h>
  
-@@ -1120,6 +1121,10 @@ BrowserView::BrowserView(BrowserWindowInterface* browser)
+@@ -68,6 +69,7 @@
+ #include "chrome/browser/sync/sync_service_factory.h"
+ #include "chrome/browser/themes/theme_properties.h"
+ #include "chrome/browser/themes/theme_service.h"
++#include "chrome/browser/ui/tabs/tab_group_theme.h"
+ #include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/browser/translate/chrome_translate_client.h"
+ #include "chrome/browser/ui/accelerator_table.h"
+@@ -1120,6 +1122,10 @@ BrowserView::BrowserView(BrowserWindowInterface* browser)
  }
  
  BrowserView::~BrowserView() {
@@ -115,7 +123,7 @@ index 764e295293..b9bf2e569c 100644
    // Remove the layout manager to avoid dangling. This needs to be earlier than
    // other cleanups that destroy views referenced in the layout manager.
    SetLayoutManager(nullptr);
-@@ -1602,6 +1607,207 @@ bool BrowserView::IsInSplitView() const {
+@@ -1602,6 +1608,225 @@ bool BrowserView::IsInSplitView() const {
    return multi_contents_view_->IsInSplitView();
  }
  
@@ -149,6 +157,24 @@ index 764e295293..b9bf2e569c 100644
 +  }
 +  vertical_tab_strip_region_view_->ArclaRefreshSpaces();
 +  InvalidateLayout();
++  // In the sidebar a space tints the window and the palette stays Arcla's;
++  // with horizontal tabs Chromium regenerates the palette from the focused
++  // group's colour. Put the override in the state the new layout expects.
++  std::optional<SkColor> focus_color;
++  if (!arcla_gradient_enabled() && GetWidget()) {
++    TabStripModel* const model = browser_->GetTabStripModel();
++    if (const auto focused = model->GetFocusedGroup();
++        focused && model->group_model() &&
++        model->group_model()->ContainsTabGroup(*focused) &&
++        !model->IsEphemeralTabGroup(*focused)) {
++      focus_color = GetColorProvider()->GetColor(GetTabGroupDialogColorId(
++          model->group_model()->GetTabGroup(*focused)->visual_data()->color()));
++    }
++  }
++  if (browser_widget_) {
++    browser_widget_->SetUserColorOverride(focus_color);
++  }
++
 +  // The window buttons change place and shape with the layout.
 +  if (GetWidget() && GetWidget()->non_client_view() &&
 +      GetWidget()->non_client_view()->frame_view()) {
@@ -323,7 +349,7 @@ index 764e295293..b9bf2e569c 100644
  void BrowserView::OnVerticalTabStripModeChanged(
      tabs::VerticalTabStripStateController* controller) {
    // Clear selection model
-@@ -1624,6 +1830,8 @@ void BrowserView::OnVerticalTabStripModeChanged(
+@@ -1624,6 +1849,8 @@ void BrowserView::OnVerticalTabStripModeChanged(
      horizontal_tab_strip_region_view_->InitializeTabStrip();
    }
  
@@ -332,7 +358,7 @@ index 764e295293..b9bf2e569c 100644
    GetFrameView()->OnTabStripStateChanged();
  
    UpdateTabSearchBubbleHost();
-@@ -2001,7 +2209,11 @@ void BrowserView::OnActiveTabChanged(content::WebContents* old_contents,
+@@ -2001,7 +2228,11 @@ void BrowserView::OnActiveTabChanged(content::WebContents* old_contents,
      // We do not store the focus when closing the tab to work-around bug 4633.
      // Some reports seem to show that the focus manager and/or focused view can
      // be garbage at that point, it is not clear why.
@@ -345,7 +371,7 @@ index 764e295293..b9bf2e569c 100644
    }
  
    WebContentsObserver::Observe(new_contents);
-@@ -2387,6 +2599,18 @@ void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
+@@ -2387,6 +2618,18 @@ void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
      return;
    }
  #endif
@@ -364,7 +390,7 @@ index 764e295293..b9bf2e569c 100644
    if (!IsLocationBarVisible()) {
      return;
    }
-@@ -3121,7 +3345,11 @@ bool BrowserView::IsToolbarShowing() const {
+@@ -3121,7 +3364,11 @@ bool BrowserView::IsToolbarShowing() const {
  bool BrowserView::IsLocationBarVisible() const {
    return WindowFeatureController::From(browser_)->SupportsWindowFeature(
               WindowFeatureController::WindowFeature::kFeatureLocationBar) &&
@@ -377,7 +403,7 @@ index 764e295293..b9bf2e569c 100644
  }
  
  void BrowserView::ShowUpdateChromeDialog() {
-@@ -4213,6 +4441,13 @@ void BrowserView::OnWidgetDestroying(views::Widget* widget) {
+@@ -4213,6 +4460,13 @@ void BrowserView::OnWidgetDestroying(views::Widget* widget) {
  
  void BrowserView::OnWidgetActivationChanged(views::Widget* widget,
                                              bool active) {
@@ -391,7 +417,7 @@ index 764e295293..b9bf2e569c 100644
    if (browser_->GetWindow()) {
      if (active) {
        if (restore_focus_on_activation_.has_value() &&
-@@ -4850,9 +5085,7 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4850,9 +5104,7 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
    // caller will hit-test the window controls before finally falling back to
    // HTCAPTION.
    gfx::Rect tabstrip_background_bounds = bounds();
@@ -402,7 +428,7 @@ index 764e295293..b9bf2e569c 100644
    if (tabstrip_background_bounds.Contains(point)) {
      return HTNOWHERE;
    }
-@@ -4922,6 +5155,7 @@ void BrowserView::Layout(PassKey) {
+@@ -4922,6 +5174,7 @@ void BrowserView::Layout(PassKey) {
    }
  
    LayoutSuperclass<views::View>(this);
@@ -410,7 +436,7 @@ index 764e295293..b9bf2e569c 100644
  
    // TODO(jamescook): Why was this in the middle of layout code?
    toolbar_->location_bar()->UpdateFocusBehavior(IsToolbarVisible());
-@@ -5211,6 +5445,7 @@ void BrowserView::AddedToWidget() {
+@@ -5211,6 +5464,7 @@ void BrowserView::AddedToWidget() {
        horizontal_tab_strip_region_view_->InitializeTabStrip();
      }
    }
@@ -418,7 +444,7 @@ index 764e295293..b9bf2e569c 100644
  
    dialog_anchor_ = std::make_unique<views::ViewSubregionAnchor>(
        kBrowserDialogAnchorElementId, *this);
-@@ -5519,6 +5754,21 @@ void BrowserView::UpdateFastResizeForContentViews(bool fast_resize) {
+@@ -5519,6 +5773,21 @@ void BrowserView::UpdateFastResizeForContentViews(bool fast_resize) {
  }
  
  int BrowserView::GetClientAreaTop() {
@@ -440,7 +466,7 @@ index 764e295293..b9bf2e569c 100644
    views::View* top_view = toolbar_;
  
    // Get the top of the top view in browser view coordinates.
-@@ -6114,6 +6364,12 @@ void BrowserView::PaintAsActiveChanged() {
+@@ -6114,6 +6383,12 @@ void BrowserView::PaintAsActiveChanged() {
  
    const bool is_active = browser_widget_->ShouldPaintAsActive();
  
@@ -790,7 +816,7 @@ index 462a89218b..24e89e7a8c 100644
    SidePanelContentAnimation CalculateSidePanelContentAnimation() const;
  
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-index 338178e75c..8038f7b81f 100644
+index 338178e75c..fdd08c4e3b 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 @@ -4,6 +4,10 @@
@@ -804,7 +830,7 @@ index 338178e75c..8038f7b81f 100644
  #include <algorithm>
  #include <optional>
  #include <utility>
-@@ -30,6 +34,21 @@
+@@ -30,6 +34,25 @@
  #include "chrome/browser/ui/tabs/features.h"
  #include "chrome/browser/ui/tabs/hover_tab_selector.h"
  #include "chrome/browser/ui/tabs/organizer/organizer_panel_utils.h"
@@ -812,6 +838,10 @@ index 338178e75c..8038f7b81f 100644
 +#include "base/strings/string_number_conversions.h"
 +#include "base/task/sequenced_task_runner.h"
 +#include "chrome/browser/ui/browser_commands.h"
++#include "base/scoped_observation.h"
++#include "base/feature_list.h"
++#include "components/saved_tab_groups/public/tab_group_sync_service.h"
++#include "chrome/browser/tab_group_sync/tab_group_sync_service_factory.h"
 +#include "components/prefs/pref_service.h"
 +#include "ui/views/controls/label.h"
 +#include "chrome/browser/profiles/profile.h"
@@ -826,7 +856,7 @@ index 338178e75c..8038f7b81f 100644
  #include "chrome/browser/ui/tabs/tab_group_model.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
  #include "chrome/browser/ui/tabs/vertical_tab_strip_state.h"
-@@ -121,6 +140,443 @@ constexpr base::TimeDelta kVerticalTabsExpandOnHoverVelocityHeuristicEdgeDelay =
+@@ -121,6 +144,472 @@ constexpr base::TimeDelta kVerticalTabsExpandOnHoverVelocityHeuristicEdgeDelay =
  DEFINE_CLASS_CUSTOM_ELEMENT_EVENT_TYPE(VerticalTabStripRegionView,
                                         kAnimationCompletedEvent);
  
@@ -879,7 +909,9 @@ index 338178e75c..8038f7b81f 100644
 +// Arcla: the space switcher at the bottom of the sidebar. A space is a tab
 +// group; choosing one focuses that group, so only its tabs are listed. The
 +// first dot leaves focus and lists every tab. "+" starts a new space.
-+class ArclaSpaceBar : public views::BoxLayoutView, public TabStripModelObserver {
++class ArclaSpaceBar : public views::BoxLayoutView,
++                      public TabStripModelObserver,
++                      public tab_groups::TabGroupSyncService::Observer {
 +  METADATA_HEADER(ArclaSpaceBar, views::BoxLayoutView)
 +
 + public:
@@ -993,9 +1025,15 @@ index 338178e75c..8038f7b81f 100644
 +    // Spaces, and their tint, belong to the sidebar layout only.
 +    VerticalTabStripRegionView* const region =
 +        views::AsViewClass<VerticalTabStripRegionView>(parent());
++    // Spaces are built on tab-group focusing; without it there are none.
 +    if (!GetWidget() || !model()->SupportsTabGroups() || !region ||
-+        !region->arcla_has_toolbar()) {
++        !region->arcla_has_toolbar() ||
++        !base::FeatureList::IsEnabled(features::kTabGroupsFocusing)) {
 +      browser_view_->ArclaSetSpaceTint(std::nullopt);
++      if (region) {
++        region->ArclaSetSpaceTitle(std::nullopt, std::u16string(),
++                                   SK_ColorTRANSPARENT);
++      }
 +      return;
 +    }
 +    CreateDefaultSpaceOnce();
@@ -1091,7 +1129,8 @@ index 338178e75c..8038f7b81f 100644
 +    }
 +
 +    browser_view_->ArclaSetSpaceTint(tint);
-+    region->ArclaSetSpaceTitle(focused, focused_name,
++    // Only a space is named; a temporary focus group keeps its own header.
++    region->ArclaSetSpaceTitle(tint ? focused : std::nullopt, focused_name,
 +                               tint.value_or(SK_ColorTRANSPARENT));
 +    InvalidateLayout();
 +    SchedulePaint();
@@ -1158,9 +1197,22 @@ index 338178e75c..8038f7b81f 100644
 +    }
 +  }
 +
++  // tab_groups::TabGroupSyncService::Observer:
++  void OnInitialized() override {
++    // The saved-groups service has finished loading and may have reset the
++    // new group's name and colour while it did; put them back, once.
++    sync_service_observation_.Reset();
++    if (default_space_) {
++      NameDefaultSpace(*default_space_);
++      default_space_.reset();
++    }
++  }
++  void OnWillBeDestroyed() override { sync_service_observation_.Reset(); }
++
 +  // A profile's first window starts inside a space called "Personal", so
-+  // that there is always a named space to be in, as in Arc. It is made once:
-+  // a user who deletes it does not get it back.
++  // that there is a named space to be in, as in Arc. It is made once per
++  // profile: a user who deletes it does not get it back, and session restore
++  // (on by default) brings it back on later starts.
 +  void CreateDefaultSpaceOnce() {
 +    // Registered in tab_strip_prefs.cc.
 +    static constexpr char kDefaultSpaceCreated[] = "arcla.default_space_created";
@@ -1169,9 +1221,9 @@ index 338178e75c..8038f7b81f 100644
 +        !browser_view_->GetIsNormalType() || model()->count() == 0) {
 +      return;
 +    }
-+    prefs->SetBoolean(kDefaultSpaceCreated, true);
 +    // A profile that already has tab groups keeps what it has.
 +    if (!model()->group_model()->ListTabGroups().empty()) {
++      prefs->SetBoolean(kDefaultSpaceCreated, true);
 +      return;
 +    }
 +    std::vector<int> indices;
@@ -1181,26 +1233,27 @@ index 338178e75c..8038f7b81f 100644
 +        indices.push_back(index);
 +      }
 +    }
++    // Nothing to put in it yet (every tab is pinned): try again later.
 +    if (indices.empty()) {
 +      return;
 +    }
++    prefs->SetBoolean(kDefaultSpaceCreated, true);
 +    // Entering a space activates its first tab; stay on the current one.
 +    content::WebContents* const active_tab = model()->GetActiveWebContents();
 +    const tab_groups::TabGroupId id = model()->AddToNewGroup(indices);
 +    NameDefaultSpace(id);
-+    // During startup the group's name and colour can be reset once more by
-+    // the services that pick the group up, so they are set again shortly
-+    // after.
-+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
-+        FROM_HERE,
-+        base::BindOnce(&ArclaSpaceBar::NameDefaultSpace,
-+                       weak_ptr_factory_.GetWeakPtr(), id),
-+        base::Seconds(1));
++    if (tab_groups::TabGroupSyncService* const service =
++            tab_groups::TabGroupSyncServiceFactory::GetForProfile(
++                browser_view_->GetProfile())) {
++      default_space_ = id;
++      sync_service_observation_.Observe(service);
++    }
 +    model()->EnterFocusMode(id);
 +    if (active_tab) {
 +      const int index = model()->GetIndexOfWebContents(active_tab);
-+      if (index != TabStripModel::kNoTab &&
-+          model()->GetTabGroupForTab(index) == id) {
++      if (index != TabStripModel::kNoTab && index != model()->active_index() &&
++          (model()->IsTabPinned(index) ||
++           model()->GetTabGroupForTab(index) == id)) {
 +        model()->ActivateTabAt(index);
 +      }
 +    }
@@ -1258,6 +1311,12 @@ index 338178e75c..8038f7b81f 100644
 +
 +  const raw_ptr<BrowserView> browser_view_;
 +  bool rebuild_pending_ = false;
++  // The "Personal" space made in this session, until the saved-groups
++  // service has loaded.
++  std::optional<tab_groups::TabGroupId> default_space_;
++  base::ScopedObservation<tab_groups::TabGroupSyncService,
++                          tab_groups::TabGroupSyncService::Observer>
++      sync_service_observation_{this};
 +  base::CallbackListSubscription paint_as_active_subscription_;
 +  std::map<tab_groups::TabGroupId, base::WeakPtr<content::WebContents>>
 +      last_tab_in_space_;
@@ -1270,7 +1329,7 @@ index 338178e75c..8038f7b81f 100644
  VerticalTabStripRegionView::VerticalTabStripRegionView(
      tabs::VerticalTabStripStateController* state_controller,
      actions::ActionItem* root_action_item,
-@@ -196,6 +652,8 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
+@@ -196,6 +685,8 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
    // Views that go into the content area above
    // --------------
  
@@ -1279,7 +1338,7 @@ index 338178e75c..8038f7b81f 100644
    resize_area_ = AddChildView(std::make_unique<views::ResizeArea>(this));
    resize_area_->SetProperty(views::kViewIgnoredByLayoutKey, true);
    resize_area_->SetFocusBehavior(views::View::FocusBehavior::ACCESSIBLE_ONLY);
-@@ -364,13 +822,122 @@ bool VerticalTabStripRegionView::IsPositionInWindowCaption(
+@@ -364,13 +855,122 @@ bool VerticalTabStripRegionView::IsPositionInWindowCaption(
    return true;
  }
  
@@ -1403,7 +1462,7 @@ index 338178e75c..8038f7b81f 100644
  }
  
  void VerticalTabStripRegionView::SetIsExitingExpandOnHoverForLayout(
-@@ -465,18 +1032,110 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
+@@ -465,18 +1065,110 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
    // There's a bit of padding at the bottom of the tabstrip.
    available.Inset(gfx::Insets::TLBR(0, 0, vertical_padding, 0));
  
@@ -1520,7 +1579,7 @@ index 338178e75c..8038f7b81f 100644
    // Just so that there's never a zero-size tabstrip.
    available.set_height(std::max(1, available.height()));
  
-@@ -916,6 +1575,7 @@ std::unique_ptr<views::View> VerticalTabStripRegionView::RemoveTabStripView(
+@@ -916,6 +1608,7 @@ std::unique_ptr<views::View> VerticalTabStripRegionView::RemoveTabStripView(
    omnibox_tab_helper_observation_.Reset();
    ResetExpandOnHoverTimers();
    is_expanded_on_hover_ = false;
@@ -1528,7 +1587,7 @@ index 338178e75c..8038f7b81f 100644
    return BaseTabStripRegionView::RemoveTabStripView(view);
  }
  
-@@ -993,6 +1653,7 @@ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
+@@ -993,6 +1686,7 @@ void VerticalTabStripRegionView::UpdateExpandOnHoverState(
        !state_controller_->IsCollapsed()) {
      ResetExpandOnHoverTimers();
      is_expanded_on_hover_ = false;
@@ -1536,7 +1595,7 @@ index 338178e75c..8038f7b81f 100644
      return;
    }
  
-@@ -1140,6 +1801,7 @@ void VerticalTabStripRegionView::ResetExpandOnHoverTimers() {
+@@ -1140,6 +1834,7 @@ void VerticalTabStripRegionView::ResetExpandOnHoverTimers() {
  
  void VerticalTabStripRegionView::AnimateExpandOnHover(bool expand) {
    is_expanded_on_hover_ = expand;
@@ -1544,7 +1603,7 @@ index 338178e75c..8038f7b81f 100644
    ResetExpandOnHoverTimers();
  
    if (expand) {
-@@ -1219,8 +1881,11 @@ void VerticalTabStripRegionView::UnregisterExpandOnHoverLock(
+@@ -1219,8 +1914,11 @@ void VerticalTabStripRegionView::UnregisterExpandOnHoverLock(
  void VerticalTabStripRegionView::OnOmniboxPopupVisibilityChanged(bool is_open) {
    if (is_open) {
      if (!omnibox_open_lock_) {

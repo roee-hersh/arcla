@@ -1,14 +1,15 @@
 diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
-index 50da31fe97..010edc33e1 100644
+index 50da31fe97..92f9155879 100644
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.cc
-@@ -38,7 +38,18 @@
+@@ -38,7 +38,20 @@
  #include "ui/base/metadata/metadata_impl_macros.h"
  #include "ui/compositor/layer.h"
  #include "ui/views/background.h"
 +#include "chrome/app/chrome_command_ids.h"
 +#include "chrome/browser/ui/browser_commands.h"
 +#include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
++#include "chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_expand_on_hover_lock.h"
 +#include "chrome/browser/ui/views/tabs/shared/new_tab_button.h"
 +#include "ui/views/controls/button/label_button.h"
  #include "ui/views/controls/scroll_view.h"
@@ -18,10 +19,11 @@ index 50da31fe97..010edc33e1 100644
 +#include "ui/gfx/canvas.h"
 +#include "ui/views/view_observer.h"
 +#include "ui/views/widget/widget.h"
++#include "ui/views/widget/widget_delegate.h"
  #include "ui/views/layout/layout_types.h"
  #include "ui/views/layout/proposed_layout.h"
  #include "ui/views/view.h"
-@@ -161,6 +172,280 @@ class TabStripView::TargetViewsTracker : public views::ViewObserver {
+@@ -161,6 +174,315 @@ class TabStripView::TargetViewsTracker : public views::ViewObserver {
        observations_{this};
  };
  
@@ -223,6 +225,19 @@ index 50da31fe97..010edc33e1 100644
 +  }
 +}
 +
++namespace {
++
++void ArclaInvalidateGroupLayouts(views::View* view) {
++  for (views::View* const child : view->children()) {
++    if (views::IsViewClass<TabGroupView>(child)) {
++      child->InvalidateLayout();
++    }
++    ArclaInvalidateGroupLayouts(child);
++  }
++}
++
++}  // namespace
++
 +void TabStripView::ArclaSetSpaceTitle(
 +    std::optional<tab_groups::TabGroupId> space,
 +    const std::u16string& name,
@@ -232,6 +247,10 @@ index 50da31fe97..010edc33e1 100644
 +  }
 +  if (arcla_space_ != space) {
 +    arcla_space_editor_.reset();
++    arcla_space_editor_lock_.reset();
++    // A group lays itself out differently while it is the selected space
++    // (no header of its own), and nothing else tells it that this changed.
++    ArclaInvalidateGroupLayouts(this);
 +  }
 +  arcla_space_ = space;
 +  static_cast<ArclaClearRow*>(arcla_clear_row_.get())
@@ -247,12 +266,30 @@ index 50da31fe97..010edc33e1 100644
 +void TabStripView::ArclaEditSpace() {
 +  TabStripCollectionController* const controller =
 +      collection_node_ ? collection_node_->GetController() : nullptr;
-+  if (!controller || !arcla_space_) {
++  if (!controller || !arcla_space_ ||
++      (arcla_space_editor_ && !arcla_space_editor_->IsClosed())) {
 +    return;
++  }
++  if (controller->GetBrowserView() &&
++      controller->GetBrowserView()->tab_strip_view()) {
++    arcla_space_editor_lock_ =
++        controller->GetBrowserView()->tab_strip_view()->GetExpandOnHoverLock(
++            ExpandOnHoverLockType::kKeepCurrentState);
 +  }
 +  arcla_space_editor_ = controller->ShowGroupEditorBubble(
 +      *arcla_space_, static_cast<ArclaClearRow*>(arcla_clear_row_.get())->title(),
 +      /*stop_context_menu_propagation=*/false);
++  if (arcla_space_editor_ && arcla_space_editor_->widget_delegate()) {
++    arcla_space_editor_->widget_delegate()->RegisterWindowClosingCallback(
++        base::BindOnce(&TabStripView::ArclaSpaceEditorClosed,
++                       arcla_weak_ptr_factory_.GetWeakPtr()));
++  } else {
++    arcla_space_editor_lock_.reset();
++  }
++}
++
++void TabStripView::ArclaSpaceEditorClosed() {
++  arcla_space_editor_lock_.reset();
 +}
 +
 +void TabStripView::ArclaRecordNewTabRowPressed() {
@@ -302,7 +339,7 @@ index 50da31fe97..010edc33e1 100644
  TabStripView::TabStripView(TabCollectionNode* collection_node)
      : orientation_(collection_node->orientation()),
        collection_node_(collection_node),
-@@ -186,6 +471,55 @@ TabStripView::TabStripView(TabCollectionNode* collection_node)
+@@ -186,6 +508,55 @@ TabStripView::TabStripView(TabCollectionNode* collection_node)
    tabs_separator->SetInactiveColorId(kColorTabDividerFrameInactive);
    tabs_separator_ = tabs_separator;
  
@@ -358,7 +395,7 @@ index 50da31fe97..010edc33e1 100644
    unpinned_tabs_scroll_view_ = AddChildView(std::make_unique<views::ScrollView>(
        views::ScrollView::ScrollWithLayers::kEnabled));
    SetScrollViewProperties(unpinned_tabs_scroll_view_);
-@@ -239,6 +573,12 @@ TabStripView::~TabStripView() {
+@@ -239,6 +610,12 @@ TabStripView::~TabStripView() {
  void TabStripView::AddedToWidget() {
    views::Widget* const widget = GetWidget();
    widget_observation_.Observe(widget);
@@ -371,7 +408,7 @@ index 50da31fe97..010edc33e1 100644
  }
  
  void TabStripView::RemovedFromWidget() {
-@@ -264,6 +604,7 @@ void TabStripView::OnMouseExited(const ui::MouseEvent& event) {
+@@ -264,6 +641,7 @@ void TabStripView::OnMouseExited(const ui::MouseEvent& event) {
  
  void TabStripView::OnWidgetActivationChanged(views::Widget* widget,
                                               bool active) {
@@ -380,10 +417,10 @@ index 50da31fe97..010edc33e1 100644
            collection_node_->GetController()->GetHoverCardController();
        hover_card_controller) {
 diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_view.h b/chrome/browser/ui/views/tabs/common/tab_strip_view.h
-index 9a206e520b..6897803016 100644
+index 9a206e520b..60f7dc9355 100644
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view.h
 +++ b/chrome/browser/ui/views/tabs/common/tab_strip_view.h
-@@ -5,11 +5,18 @@
+@@ -5,15 +5,24 @@
  #ifndef CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TAB_STRIP_VIEW_H_
  #define CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TAB_STRIP_VIEW_H_
  
@@ -393,6 +430,7 @@ index 9a206e520b..6897803016 100644
 +
 +#include "base/callback_list.h"
  #include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
  #include "base/scoped_observation.h"
  #include "chrome/browser/ui/views/tabs/shared/tab_strip_types.h"
  #include "components/prefs/pref_change_registrar.h"
@@ -402,7 +440,12 @@ index 9a206e520b..6897803016 100644
  #include "ui/base/metadata/metadata_header_macros.h"
  #include "ui/views/view.h"
  #include "ui/views/widget/widget_observer.h"
-@@ -26,6 +33,8 @@ class UnpinnedTabScrollableStateRecorder;
+ 
++class ExpandOnHoverLock;
+ class PrefService;
+ class TabCollectionNode;
+ class PinnedTabContainerView;
+@@ -26,6 +35,8 @@ class UnpinnedTabScrollableStateRecorder;
  }  // namespace tabs
  
  namespace views {
@@ -411,7 +454,7 @@ index 9a206e520b..6897803016 100644
  class ScrollView;
  class Separator;
  }  // namespace views
-@@ -46,6 +55,12 @@ class TabStripView final : public views::View,
+@@ -46,6 +57,12 @@ class TabStripView final : public views::View,
  
    views::Separator* GetTabsSeparator() const { return tabs_separator_; }
  
@@ -424,7 +467,7 @@ index 9a206e520b..6897803016 100644
    PinnedTabContainerView* GetPinnedTabsContainer() const;
    UnpinnedTabContainerView* GetUnpinnedTabsContainer() const;
    TabScrollButtonContainer* GetScrollButtonContainer() const;
-@@ -68,6 +83,7 @@ class TabStripView final : public views::View,
+@@ -68,6 +85,7 @@ class TabStripView final : public views::View,
  
    // views::View:
    void AddedToWidget() override;
@@ -432,7 +475,7 @@ index 9a206e520b..6897803016 100644
    void RemovedFromWidget() override;
    void OnMouseEntered(const ui::MouseEvent& event) override;
    void OnMouseExited(const ui::MouseEvent& event) override;
-@@ -146,6 +162,22 @@ class TabStripView final : public views::View,
+@@ -146,6 +164,25 @@ class TabStripView final : public views::View,
    raw_ptr<views::ScrollView> pinned_tabs_scroll_view_ = nullptr;
    raw_ptr<PinnedTabContainerView> pinned_tabs_container_view_ = nullptr;
    raw_ptr<views::Separator> tabs_separator_ = nullptr;
@@ -445,6 +488,9 @@ index 9a206e520b..6897803016 100644
 +  base::CallbackListSubscription arcla_new_tab_pressed_subscription_;
 +  std::optional<tab_groups::TabGroupId> arcla_space_;
 +  std::unique_ptr<views::Widget> arcla_space_editor_;
++  // Keeps a sidebar that has flown out on hover open while the editor is.
++  std::unique_ptr<ExpandOnHoverLock> arcla_space_editor_lock_;
++  void ArclaSpaceEditorClosed();
 +  void ArclaEditSpace();
 +  // The divider row's height: taller while it carries a space's name.
 +  int ArclaClearRowHeight() const;
@@ -455,6 +501,16 @@ index 9a206e520b..6897803016 100644
    raw_ptr<views::ScrollView> unpinned_tabs_scroll_view_ = nullptr;
    raw_ptr<UnpinnedTabContainerView> unpinned_tabs_container_view_ = nullptr;
    raw_ptr<TabScrollButtonContainer> tab_scroll_button_container_ = nullptr;
+@@ -171,6 +208,9 @@ class TabStripView final : public views::View,
+ 
+   base::ScopedObservation<views::Widget, views::WidgetObserver>
+       widget_observation_{this};
++
++  // Arcla. Must be the last member.
++  base::WeakPtrFactory<TabStripView> arcla_weak_ptr_factory_{this};
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TAB_STRIP_VIEW_H_
 diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc b/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
 index f016525adc..6698cd2207 100644
 --- a/chrome/browser/ui/views/tabs/common/tab_strip_view_layout.cc
