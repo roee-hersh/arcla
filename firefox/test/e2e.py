@@ -42,6 +42,13 @@ CENTER = """
           : kind == "sel" ? document.querySelector(label)
           : gBrowser.tabs.find(t => t.label == label && !t.hidden);
   if (!e) return null;
+  // A row is grabbed by its title, where people grab it (a favorite tile has only its icon).
+  if (arguments[2] && !e.pinned) {
+    const range = document.createRange();
+    range.selectNodeContents(e.querySelector(".tab-label, .tab-group-label"));
+    const t = range.getBoundingClientRect();
+    return [t.x + Math.min(t.width / 2, 40), t.y + t.height / 2];
+  }
   const r = e.getBoundingClientRect();
   return r.height > 0 ? [r.x + r.width / 2, r.y + r.height / 2] : null;
 """
@@ -112,7 +119,7 @@ class Session:
         """Drag a row to a target: ("above"|"below", kind, label), ("zone", "#id") or ("onto", kind, label).
 
         Goes in small steps and watches the whole way; returns after the drop."""
-        x, y = self.center(kind, label)
+        x, y = self.m.js(CENTER, kind, label, True)
         before = {(k, l): top for k, l, top, _ in self.layout()}
         with Drag(self.m, x, y) as d:
             time.sleep(0.2)
@@ -247,11 +254,11 @@ def main():
         s.check(s.kinds().get("Bravo") == "tab", f"Bravo is {s.kinds().get('Bravo')}, expected an ordinary tab")
 
         s.step("Drag a tab onto the Favorites zone (no favorites yet)")
-        s.drag("tab", "Alpha", ("zone", "#arcla-fav-drop"), "fav-zone")
+        s.drag("tab", "Alpha", ("zone", "#arcla-fav-drop > .tile"), "fav-zone")
         s.check(s.kinds().get("Alpha") == "favorite", f"Alpha is {s.kinds().get('Alpha')}, expected favorite")
 
         s.step("Drag a second tab onto the Favorites zone (over the grid)")
-        s.drag("tab", "Foxtrot", ("zone", "#arcla-fav-drop"), "fav-zone-2")
+        s.drag("tab", "Foxtrot", ("zone", "#arcla-fav-drop > .tile"), "fav-zone-2")
         s.check(s.kinds().get("Foxtrot") == "favorite", f"Foxtrot is {s.kinds().get('Foxtrot')}, expected favorite")
 
         s.step("Click a favorite tile")

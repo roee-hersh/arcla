@@ -112,7 +112,14 @@ the PC was in use.
 - **Removing a favorite** from the menu left it as a pinned row; it is an ordinary tab again.
 - **Captcha.** `try.py` kept a remote-control connection open, which pages can see. `preview.py` replaces it.
   Not checked against Google itself.
-- **Window buttons** are three small lights at the top left, close first, and the toolbar strip is one row.
+- **Window buttons** are three small lights at the top left, close first, and the toolbar strip is one row:
+  lights on the left, back / forward / reload on the right. The menu and extensions buttons sit at the bottom
+  left of the sidebar.
+- **A tab grabbed by its title** showed no drop zones (grabbed by its icon it did): such a drag starts on the
+  text, not on an element, and was not recognised. `e2e.py` now grabs every row by its title.
+- **Favorites drop**: the favorites stay visible and a dashed tile marks the place the dragged tab will take
+  (before, one box covered them all). Favorites are four wide tiles to a row.
+- The page thumbnail that popped up beside a hovered tab is switched off.
 - **The window first drawn as Firefox** in the preview copy: it loaded the stylesheet only after startup. It
   loads it with the window's document now (not checked by eye). A real build links the stylesheet in the window.
 - The mouse test once clicked into another program that was in front. `window.py` now refuses to press unless

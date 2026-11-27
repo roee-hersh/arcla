@@ -132,7 +132,21 @@
   #forward-button { order: 2; }
   #stop-reload-button { order: 3; }
   #nav-bar-customization-target > :not(#back-button, #forward-button, #stop-reload-button, #urlbar-container) { order: 5; }
-  #PanelUI-button { order: 6; margin-inline-start: auto !important; }
+  /* Top row as in Arc: lights and the sidebar button on the left, back / forward / reload on the
+   * right. The menu and extensions buttons move to the bottom left corner of the sidebar. */
+  #back-button { margin-inline-start: auto !important; }
+  #PanelUI-button,
+  #unified-extensions-button {
+    position: fixed !important;
+    bottom: 9px;
+    z-index: 4;
+    margin: 0 !important;
+  }
+  #PanelUI-button { inset-inline-start: 8px; }
+  #unified-extensions-button { inset-inline-start: 38px; }
+  #nav-bar #sidebar-button:is([checked], [open], [expanded]) > .toolbarbutton-icon {
+    background-color: transparent !important;
+  }
   #urlbar-container {
     order: 10;
     flex: 1 0 100% !important;
@@ -360,13 +374,13 @@
     margin-bottom: 4px;
     &::part(items-wrapper) {
       display: grid !important;
-      grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)) !important;
-      grid-auto-rows: 52px !important;
+      grid-template-columns: repeat(4, 1fr) !important; /* four wide tiles to a row, as in Arc */
+      grid-auto-rows: 48px !important;
       padding-inline: 4px !important;
     }
     .tabbrowser-tab {
-      min-height: 52px;
-      height: 52px;
+      min-height: 48px;
+      height: 48px;
       width: auto !important;
       min-width: 0 !important;
       max-width: none !important;
@@ -601,6 +615,31 @@
   #tabs-newtab-button {
     color: var(--arcla-fg-50) !important;
     --toolbarbutton-icon-fill: var(--arcla-fg-50) !important;
+    /* As wide as a tab row, not wider than the sidebar. */
+    box-sizing: border-box !important;
+    width: calc(100% - 18px) !important;
+    max-width: calc(100% - 18px) !important;
+  }
+  #arcla-fav-drop {
+    display: block;
+    border: 0;
+    background: none;
+    > .tile {
+      position: absolute;
+      box-sizing: border-box;
+      border: 1.5px dashed var(--arcla-fg-50);
+      border-radius: 12px;
+      background: var(--arcla-glass);
+    }
+    &[over] {
+      border: 0;
+      background: none;
+      > .tile {
+        border-style: solid;
+        border-color: var(--arcla-accent);
+        background: var(--arcla-glass-hover);
+      }
+    }
   }
 
   /* Drop zones shown while a tab is dragged. */

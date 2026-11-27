@@ -35,5 +35,7 @@ pref("browser.urlbar.trimHttps", true);
 
 // Folders in the sidebar are Firefox's tab groups; each belongs to the space of its tabs.
 pref("browser.tabs.groups.enabled", true, locked);
+// No page thumbnail popping up next to the sidebar while the pointer rests on a tab.
+pref("browser.tabs.hoverPreview.enabled", false);
 // Dropping a tab on another tab would make an unnamed folder of the two; folders are made on purpose.
 pref("browser.tabs.dragDrop.createGroup.enabled", false, locked);
