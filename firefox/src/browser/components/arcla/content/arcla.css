@@ -196,7 +196,7 @@
     padding-inline: 1px !important;
   }
   #nav-bar .toolbarbutton-1[disabled] {
-    --toolbarbutton-icon-fill: var(--arcla-fg-20);
+    --toolbarbutton-icon-fill: color-mix(in srgb, var(--arcla-fg) 38%, transparent);
   }
 
   /* ---------- URL pill ---------- */
@@ -262,11 +262,6 @@
   }
   #urlbar[focused]:not([popover-open]) > .urlbar-background {
     box-shadow: var(--urlbar-background-box-shadow-open) !important;
-  }
-  .urlbarView-row[selected] > .urlbarView-row-inner,
-  .urlbarView-row > .urlbarView-row-inner[selected] {
-    background-color: var(--arcla-accent) !important;
-    color: #fff !important;
   }
 
   /* ---------- Sidebar contents ---------- */
@@ -593,8 +588,9 @@
     color: var(--arcla-fg);
     background: var(--arcla-fg-08);
   }
-  #sidebar-container[arcla-has-tabs] #arcla-divider:hover #arcla-clear {
+  #sidebar-container[arcla-has-tabs] #arcla-clear {
     display: inline-flex;
+    color: var(--arcla-muted);
   }
   #tabs-newtab-button {
     color: var(--arcla-fg-50) !important;
@@ -623,6 +619,9 @@
       > * {
         display: none;
         pointer-events: none; /* the tile itself stays what the pointer is over */
+      }
+      &[hidden] {
+        display: none;
       }
       > img {
         width: 20px;
@@ -660,7 +659,8 @@
   }
   /* In the list the dragged row is lifted off it. */
   #tabbrowser-arrowscrollbox .tabbrowser-tab[dragtarget] > .tab-stack > .tab-background {
-    background: var(--arcla-active-bg) !important;
+    /* Solid: the rows it passes over must not show through it. */
+    background: color-mix(in srgb, var(--arcla-bg1), white 72%) !important;
     box-shadow: 0 10px 28px color-mix(in srgb, var(--arcla-fg) 22%, transparent), 0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 10%, transparent) !important;
   }
 
@@ -672,19 +672,21 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    border: 1.5px dashed var(--arcla-fg-50);
-    border-radius: 10px;
-    background: light-dark(#fbf9ff, #2a2a30);
-    color: var(--arcla-fg);
+    /* A quiet slot in the sidebar's own colour, not a bright box. */
+    border: 1px dashed color-mix(in srgb, var(--arcla-fg) 35%, transparent);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--arcla-bg1), white 18%);
+    color: var(--arcla-muted);
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     &[hidden] {
       display: none;
     }
     &[over] {
       border-style: solid;
       border-color: var(--arcla-accent);
-      background: light-dark(#fff, rgba(70, 70, 80, 0.95));
+      background: color-mix(in srgb, var(--arcla-bg1), white 55%);
+      color: var(--arcla-fg);
     }
   }
   /* Firefox's own drop target for pinning opens above the list and pushes everything down. */
@@ -882,8 +884,8 @@
   & {
     /* As in Arc, the address pill and the favorite tiles are the sidebar's own colour, a shade
      * lighter: a thin white veil over it, never a white box. */
-    --arcla-glass: light-dark(rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.08));
-    --arcla-glass-hover: light-dark(rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.13));
+    --arcla-glass: light-dark(rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.14));
+    --arcla-glass-hover: light-dark(rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.2));
     --arcla-row-radius: 8px;
     --arcla-gap-block: 51px; /* divider 18 + New Tab 32 + 1: the room above the first unpinned row */
   }
@@ -906,8 +908,9 @@
   }
 
   /* Top row, 28 high, 8 from the top: back / forward / reload, each 28 x 28. */
+  /* The top row and the window buttons share one line: both 28 high, 4 from the top. */
   #navigator-toolbox {
-    padding: 8px 8px 0;
+    padding: 4px 8px 0;
   }
   #nav-bar .toolbarbutton-1 {
     padding: 0 !important;
@@ -945,7 +948,7 @@
   }
   &[arcla-sidebar="hidden"] #sidebar-button {
     position: fixed !important;
-    top: 2px;
+    top: 4px;
     inset-inline-start: 8px;
     z-index: 4;
   }
@@ -960,7 +963,7 @@
   @media not (-moz-platform: macos) {
     #nav-bar > .titlebar-buttonbox-container {
       position: fixed !important;
-      top: 2px;
+      top: 4px;
       inset-inline-end: 8px;
       z-index: 4;
     }
@@ -995,7 +998,7 @@
       margin-inline-start: 0 !important;
     }
     #tabbrowser-tabbox {
-      margin-top: 32px;
+      margin-top: 36px;
     }
     &[inDOMFullscreen] #tabbrowser-tabbox {
       margin-top: 0;
@@ -1012,19 +1015,16 @@
   #urlbar:not([focused]) > .urlbar-background {
     background-color: var(--arcla-glass) !important;
   }
-  #urlbar:not([focused]) {
-    .urlbar-input-container > :not(.urlbar-input-box),
-    #identity-box,
-    #tracking-protection-icon-container,
-    #trust-icon-container,
-    #urlbar-search-button,
-    #page-action-buttons {
-      display: none !important;
+  /* The pill is drawn by the bar's place in the sidebar, so it stays put when the bar itself is
+   * open over the page: no hole is left behind. On a blank tab it holds a quiet prompt. */
+  #urlbar-container {
+    position: relative;
+    border-radius: 10px;
+    background: var(--arcla-glass);
+    &:hover {
+      background: var(--arcla-glass-hover);
     }
-    #urlbar-input {
-      opacity: 0 !important; /* still there to click on and to focus */
-    }
-    .urlbar-input-container::before {
+    &::before {
       content: var(--arcla-pill-text, "");
       position: absolute;
       inset: 0 12px;
@@ -1036,6 +1036,26 @@
       font-size: 13px;
       color: var(--arcla-fg);
       pointer-events: none;
+    }
+  }
+  &[arcla-pill-empty] #urlbar-container::before {
+    content: "Search or enter address";
+    color: var(--arcla-muted);
+  }
+  #urlbar:not([focused]) {
+    > .urlbar-background {
+      background-color: transparent !important;
+    }
+    .urlbar-input-container > :not(.urlbar-input-box),
+    #identity-box,
+    #tracking-protection-icon-container,
+    #trust-icon-container,
+    #urlbar-search-button,
+    #page-action-buttons {
+      display: none !important;
+    }
+    #urlbar-input {
+      opacity: 0 !important; /* still there to click on and to focus */
     }
   }
 
@@ -1169,8 +1189,13 @@
     border-radius: var(--arcla-row-radius) !important;
     color: var(--arcla-muted) !important;
     --toolbarbutton-icon-fill: var(--arcla-muted) !important;
+    background-color: transparent !important;
+    &:hover {
+      background-color: var(--arcla-glass) !important;
+    }
     > .toolbarbutton-text {
       padding-inline-start: 8px !important;
+      font-size: 13px !important;
     }
   }
   #tabbrowser-arrowscrollbox > .tabbrowser-tab[arcla-gap] {
@@ -1184,9 +1209,9 @@
   #vertical-tabs-newtab-button {
     display: none !important;
   }
-  /* A blank tab has no address to show: the pill's place stays, empty (a click there still opens the bar). */
-  &[arcla-cmd="center"] #urlbar:not([focused]) {
-    opacity: 0;
+  /* A new tab that has no page yet is not a row in the list (as in Arc): the bar over the page is it. */
+  #tabbrowser-arrowscrollbox .tabbrowser-tab[arcla-blank] {
+    display: none !important;
   }
   #tabbrowser-tabs:has(.tabbrowser-tab[arcla-gap][dragtarget]) .tabbrowser-tab[arcla-gap-next] {
     margin-top: var(--arcla-gap-block) !important;
@@ -1237,11 +1262,123 @@
     box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 14%, transparent), 0 2px 10px color-mix(in srgb, var(--arcla-fg) 10%, transparent);
   }
 
+  /* Titles read from the left edge whatever their language: a Hebrew or Arabic title starts beside
+   * its icon like every other row, and is cut off (faded) at the right. */
+  #tabbrowser-tabs .tab-label-container {
+    direction: ltr !important;
+  }
+  #tabbrowser-tabs .tab-label {
+    direction: ltr !important;
+    unicode-bidi: isolate;
+    text-align: left !important;
+  }
+  #tabbrowser-tabs .tab-label-container[textoverflow] {
+    mask-image: linear-gradient(to left, transparent, black var(--tab-label-mask-size, 2em)) !important;
+  }
+
+  /* More tabs than fit: no scrollbar in the gap beside the page and no extra line above the bottom
+   * row. The list fades out at whichever end has more to show. */
+  #tabbrowser-arrowscrollbox::part(scrollbox) {
+    scrollbar-width: none !important;
+  }
+  #tabbrowser-arrowscrollbox::part(overflow-start-indicator),
+  #tabbrowser-arrowscrollbox::part(overflow-end-indicator) {
+    display: none !important;
+  }
+  #tabbrowser-arrowscrollbox[overflowing]:not([scrolledtoend])::part(scrollbox) {
+    mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent);
+  }
+  #tabbrowser-arrowscrollbox[overflowing]:not([scrolledtostart])::part(scrollbox) {
+    mask-image: linear-gradient(to top, black calc(100% - 28px), transparent);
+  }
+  #tabbrowser-arrowscrollbox[overflowing]:not([scrolledtostart], [scrolledtoend])::part(scrollbox) {
+    mask-image: linear-gradient(to bottom, transparent, black 28px, black calc(100% - 28px), transparent);
+  }
+  #tabbrowser-tabs,
+  #tabbrowser-arrowscrollbox,
+  #vertical-tabs {
+    border: 0 !important;
+  }
+
+  /* The bar over the page holds a search glass, what you type, and nothing of Firefox's: no engine
+   * chip, shield or page buttons. Results are soft rows like the sidebar's, the chosen one a light
+   * veil of the accent, and the box does not change size when the list opens. */
+  #urlbar[focused] {
+    margin: 0 !important;
+    padding: 0 !important;
+    --urlbarView-highlight-background: color-mix(in srgb, var(--arcla-accent) 14%, transparent);
+    --urlbarView-highlight-color: light-dark(#1d1d1f, #f2f2f4);
+    .searchmode-switcher,
+    #identity-box,
+    #tracking-protection-icon-container,
+    #trust-icon-container,
+    #urlbar-search-button,
+    #page-action-buttons {
+      display: none !important;
+    }
+    .urlbar-input-container {
+      padding-inline: 16px !important;
+    }
+    .urlbar-input-container::before {
+      content: "";
+      flex: none;
+      width: 18px;
+      height: 18px;
+      margin-inline-end: 12px;
+      background-color: currentColor;
+      opacity: 0.55;
+      mask: url("chrome://global/skin/icons/search-glass.svg") center / 18px no-repeat;
+    }
+    /* Firefox draws the list's half of the box 5 wider on each side than the input's half. */
+    --urlbar-margin-inline: 0px !important;
+    .urlbarView-background {
+      inset-inline: 0 !important;
+      width: auto !important;
+    }
+    /* Firefox lets the box grow 8 on three sides when the list opens; it keeps its size here. */
+    > .urlbar-background {
+      inset-block-start: 0 !important;
+      inset-inline: 0 !important;
+    }
+    /* One box for the input and the list: the list has no surface or shadow of its own, so no
+     * seam shows where they meet. */
+    .urlbarView {
+      margin-inline: 0 !important;
+      box-sizing: border-box;
+      padding-inline: 9px !important;
+      background: none !important;
+      box-shadow: none !important;
+      border: 0 !important;
+    }
+    .urlbarView-row {
+      background-color: transparent !important;
+      padding-inline: 0 !important;
+    }
+    .urlbarView-row > .urlbarView-row-inner {
+      border-radius: 9px !important;
+    }
+    .urlbarView-row[selected] > .urlbarView-row-inner,
+    .urlbarView-row > .urlbarView-row-inner[selected] {
+      background-color: var(--urlbarView-highlight-background) !important;
+      color: var(--urlbarView-highlight-color) !important;
+    }
+    .urlbarView-row[label]::before {
+      display: none !important;
+    }
+    .urlbarView-action {
+      border: 0 !important;
+      background: none !important;
+      padding: 0 !important;
+    }
+  }
+
   /* Command bar on a blank tab: 640 wide, centred on the page, 160 below the page's top, corners 14,
    * input row 52 high, one soft shadow and no border line. */
   #urlbar[focused] {
     --urlbar-background-border-focused: 0;
-    --urlbar-background-box-shadow-open: 0 18px 50px rgba(31, 42, 60, 0.22), 0 0 0 0.5px rgba(31, 42, 60, 0.16);
+    /* An even, soft lift: a hairline all round, a wide soft shadow and a tight one. A single offset
+     * shadow read as a dark line under the box and nothing above it. */
+    --urlbar-background-box-shadow-open: 0 0 0 1px rgba(20, 20, 35, 0.07), 0 10px 36px rgba(20, 20, 35, 0.16), 0 2px 6px rgba(20, 20, 35, 0.07);
     --urlbar-background-border-radius: 14px;
     --urlbar-border-radius: 14px;
     > .urlbar-background {
@@ -1260,7 +1397,7 @@
     --arcla-page-left: 8px;
   }
   #urlbar[focused] {
-    top: calc(var(--arcla-page-top, 32px) + 160px);
+    top: calc(var(--arcla-page-top, 36px) + 160px) !important;
     inset-inline-start: calc(var(--arcla-page-left) + (100vw - var(--arcla-page-left) - 8px - min(640px, 100vw - var(--arcla-page-left) - 56px)) / 2);
     width: min(640px, calc(100vw - var(--arcla-page-left) - 56px)) !important;
     --urlbar-height: 52px;

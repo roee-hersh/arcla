@@ -34,6 +34,9 @@ pref("browser.urlbar.suggest.topsites", false);
 pref("browser.urlbar.trimHttps", true);
 // On a search results page the bar holds the page's address like on any other page, not the search words.
 pref("browser.urlbar.showSearchTerms.enabled", false);
+// The results list: no "Firefox Suggest" heading and no "press Tab to search with ..." rows.
+pref("browser.urlbar.groupLabels.enabled", false);
+pref("browser.urlbar.suggest.engines", false);
 
 // Folders in the sidebar are Firefox's tab groups; each belongs to the space of its tabs.
 pref("browser.tabs.groups.enabled", true, locked);

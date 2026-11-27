@@ -351,6 +351,7 @@ var Arcla = {
           isBlankPageURL(tab.linkedBrowser.currentURI.spec) && !tab.hasAttribute("busy") && !tab.hasAttribute("pending");
         tab.toggleAttribute("arcla-opened-blank", blank);
       } catch (ex) {}
+      this.markBlank(tab);
     }
     container.addEventListener("TabOpen", e => {
       // Only a tab opened without an address (New Tab) may close itself when left: see closeIfBlank.
@@ -363,7 +364,12 @@ var Arcla = {
           blank = isBlankPageURL(browser.currentURI.spec) && !browser.webProgress?.isLoadingDocument && !opened.hasAttribute("busy") && !opened.hasAttribute("pending");
         } catch (ex) {}
         opened.toggleAttribute("arcla-opened-blank", blank);
+        this.markBlank(opened);
       }, 0);
+      // A blank page loads too, briefly, and reports nothing when it is done: look again shortly.
+      for (const ms of [300, 1500]) {
+        setTimeout(() => opened.isConnected && this.markBlank(opened), ms);
+      }
       this.adoptTab(e.target, false);
       // Wait a turn: the tab that fills an empty space is marked just after it opens.
       Promise.resolve().then(() => {
@@ -375,6 +381,9 @@ var Arcla = {
     gBrowser.addTabsProgressListener({
       onLocationChange: (browser, webProgress, request, uri) => {
         const tab = gBrowser.getTabForBrowser(browser);
+        if (webProgress.isTopLevel && tab) {
+          this.markBlank(tab);
+        }
         if (webProgress.isTopLevel && tab?.hasAttribute(this.TAB_PLACEHOLDER) && !isBlankPageURL(uri.spec)) {
           this.setPlaceholder(tab, false);
           this.updateDivider();
@@ -435,6 +444,10 @@ var Arcla = {
     container.addEventListener("TabAttrModified", e => {
       if (e.detail.changed.some(a => a == "label" || a == "image")) {
         this.updateLetter(e.target);
+      }
+      // A page that has finished loading (or failed to) settles whether the tab is blank.
+      if (e.detail.changed.some(a => a == "busy" || a == "pending")) {
+        this.markBlank(e.target);
       }
     });
   },
@@ -630,7 +643,12 @@ var Arcla = {
       this._midFrozen = this.divider.getBoundingClientRect().top;
       if (this._dragTabs.includes(this._gapTab)) {
         const next = this.tabsIn(this.activeId).find(
-          t => !this.isRowPinned(t) && !t.hidden && !this._dragTabs.includes(t)
+          t =>
+            !this.isRowPinned(t) &&
+            !t.hidden &&
+            !t.hasAttribute("arcla-blank") &&
+            !t.hasAttribute(this.TAB_PLACEHOLDER) &&
+            !this._dragTabs.includes(t)
         );
         next?.setAttribute("arcla-gap-next", "true");
       }
@@ -659,8 +677,16 @@ var Arcla = {
         e => {
           const tabs = type == "drop" && !e.target.closest?.(".arcla-drop") ? this._dragTabs : null;
           const y = e.clientY;
+          // The tab was showing as a favorite tile when it was let go, but the drop itself went to
+          // something else (the list had just moved to make room): it still becomes a favorite.
+          const asFavorite = !!this._favGrow;
           setTimeout(() => {
-            if (tabs) {
+            if (tabs && asFavorite) {
+              this.setFavorite(
+                tabs.filter(t => t.isConnected && !t.closing),
+                true
+              );
+            } else if (tabs) {
               this.dropAboveFirstRow(tabs, y);
             }
             this.endTabDrag();
@@ -687,12 +713,11 @@ var Arcla = {
     const newRow = n % 4 == 0;
     this._favGrowBy = !newRow ? 0 : n ? 52 : 54;
     const grown = newRow && this._favGrow;
+    // A new row shows its tile only once the pointer is over the favorites and the list has made
+    // room: there is nowhere to draw it before that (a squashed stub read as a glitch).
     const tile = newRow
-      ? { x: left, y: top + rows * 52, height: grown ? 44 : 8 }
+      ? { x: left, y: top + rows * 52, height: grown ? 44 : 0 }
       : { x: left + (n % 4) * (width + 8), y: top + (rows - 1) * 52, height: 44 };
-    if (newRow && !grown && n) {
-      tile.y -= 6; // the stub sits in the 12 between the grid and the space name
-    }
     const zoneTop = top - 4;
     // Collapsed, the drop area reaches half way down the space name so that it is easy to enter.
     const zoneBottom = newRow && !grown ? this.spaceHead.getBoundingClientRect().top + 14 : tile.y + tile.height + 4;
@@ -708,6 +733,7 @@ var Arcla = {
       width: width + "px",
       height: tile.height + "px",
     });
+    this.favTile.hidden = !tile.height;
     this.favDrop.hidden = false;
   },
 
@@ -723,6 +749,7 @@ var Arcla = {
     if (by && this._midFrozen != null) {
       this._midFrozen += on ? by : -by;
     }
+    // The stub that hints at a new row is only worth showing once the pointer is there.
     document.getElementById("tabbrowser-tabs").toggleAttribute("arcla-over-fav", on);
     if (!this.favDrop.hidden) {
       this.placeFavDrop();
@@ -945,11 +972,15 @@ var Arcla = {
 
   updateDivider() {
     const mine = this.tabsIn(this.activeId);
-    const loose = mine.filter(t => !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER));
+    const loose = mine.filter(
+      t => !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && !t.hasAttribute("arcla-blank")
+    );
     const side = document.getElementById("sidebar-container");
     side.toggleAttribute("arcla-has-tabs", !!loose.length);
     // The first row below the divider keeps a gap above itself for the divider and New Tab.
-    const first = mine.find(t => !this.isRowPinned(t) && !t.hidden && !t.hasAttribute(this.TAB_PLACEHOLDER));
+    const first = mine.find(
+      t => !this.isRowPinned(t) && !t.hidden && !t.hasAttribute(this.TAB_PLACEHOLDER) && !t.hasAttribute("arcla-blank")
+    );
     for (const tab of gBrowser.tabs) {
       tab.toggleAttribute("arcla-gap", tab == first);
     }
@@ -965,8 +996,17 @@ var Arcla = {
     const current = this._midTop || 0;
     let top = 0;
     if (gap?.isConnected && gap.hasAttribute("arcla-gap")) {
-      // During a drag the rows move about under the pointer; the divider stays where it was.
-      const target = this._midFrozen ?? gap.getBoundingClientRect().top - 51;
+      // The divider and New Tab stay right above the first unpinned row, also while rows part for a
+      // dragged tab (a row pinned or unpinned by the drag moves that first row up or down a place).
+      // While that first row is itself the one in the air, the next one stands in for it; with none,
+      // they stay where they were.
+      let anchor = gap;
+      if (this._dragTabs?.includes(gap)) {
+        anchor = gBrowser.tabs.find(t => t.hasAttribute("arcla-gap-next"));
+      }
+      const box = anchor?.getBoundingClientRect();
+      // (A row that is not drawn has no place to follow.)
+      const target = box?.height ? box.top - 51 : (this._midFrozen ?? this.divider.getBoundingClientRect().top);
       top = Math.round((current + target - this.divider.getBoundingClientRect().top) * 100) / 100;
     }
     if (top != current) {
@@ -987,6 +1027,24 @@ var Arcla = {
       this._midLoop = this._dragTabs || performance.now() < this._midUntil ? requestAnimationFrame(tick) : 0;
     };
     this._midLoop = requestAnimationFrame(tick);
+  },
+
+  /* A tab with no page in it (and none on the way) is not drawn as a row: see arcla.css. */
+  markBlank(tab) {
+    let blank = false;
+    try {
+      const browser = tab.linkedBrowser;
+      blank =
+        !tab.pinned &&
+        isBlankPageURL(browser.currentURI.spec) &&
+        !browser.webProgress?.isLoadingDocument &&
+        !tab.hasAttribute("busy") &&
+        !tab.hasAttribute("pending");
+    } catch (e) {}
+    if (tab.hasAttribute("arcla-blank") != blank) {
+      tab.toggleAttribute("arcla-blank", blank);
+      this.updateDivider();
+    }
   },
 
   /* As in Arc, a new tab that never got an address does not stay behind as a "New Tab" row:
@@ -1029,6 +1087,12 @@ var Arcla = {
     if (tab.pinned) {
       return;
     }
+    // In a long list the selected row is brought into view.
+    setTimeout(() => {
+      if (tab.isConnected && tab.selected && !tab.hidden) {
+        tab.scrollIntoView({ block: "nearest" });
+      }
+    }, 0);
     const space = this.spaceOf(tab);
     this.lastTab.set(space, tab);
     // Something outside the sidebar brought up a tab from another space: follow it.
@@ -1274,9 +1338,10 @@ var Arcla = {
     } else {
       text = gBrowser.selectedTab.label || uri.scheme + ":";
     }
-    const bar = document.getElementById("urlbar");
-    bar.style.setProperty("--arcla-pill-text", JSON.stringify(text));
-    bar.setAttribute("arcla-pill", text);
+    const root = document.documentElement;
+    root.style.setProperty("--arcla-pill-text", JSON.stringify(text));
+    root.toggleAttribute("arcla-pill-empty", !text);
+    document.getElementById("urlbar").setAttribute("arcla-pill", text);
   },
 
   /* ---------- Keys ---------- */

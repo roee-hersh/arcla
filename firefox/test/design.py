@@ -55,7 +55,7 @@ MEASURE = """
     'forward': r(q('#forward-button .toolbarbutton-icon')),
     'reload': r(q('#stop-reload-button .toolbarbutton-icon, #reload-button .toolbarbutton-icon')),
     'sidebar button': r(q('#sidebar-button')),
-    'address pill': r(q('#urlbar .urlbar-background') || q('#urlbar')),
+    'address pill': r(q('#urlbar-container')),
     'space name row': r(q('#arcla-space-head')),
     'space icon': r(q('#arcla-space-icon')),
     'space name text': text(q('#arcla-space-name')),
@@ -103,26 +103,26 @@ def design():
     d = {
         "window": [0, 0, 1440, 900],
         # Windows and Linux; on macOS the system draws its lights at the left and these three move right.
-        "window minimize": [1312, 2, 40, 28],
-        "window maximize": [1352, 2, 40, 28],
-        "window close": [1392, 2, 40, 28],
-        "back": [8, 8, 28, 28],
-        "forward": [36, 8, 28, 28],
-        "reload": [64, 8, 28, 28],
-        "sidebar button": [220, 8, 28, 28],
-        "address pill": [8, 42, 240, 36],
-        "space name row": [8, 144, 240, 28],
-        "space icon": [18, 150, 16, 16],
-        "page": [256, 32, 1176, 860],
+        "window minimize": [1312, 4, 40, 28],
+        "window maximize": [1352, 4, 40, 28],
+        "window close": [1392, 4, 40, 28],
+        "back": [8, 4, 28, 28],
+        "forward": [36, 4, 28, 28],
+        "reload": [64, 4, 28, 28],
+        "sidebar button": [220, 4, 28, 28],
+        "address pill": [8, 38, 240, 36],
+        "space name row": [8, 140, 240, 28],
+        "space icon": [18, 146, 16, 16],
+        "page": [256, 36, 1176, 856],
         "menu button": [8, 862, 28, 28],
         "extensions button": [36, 862, 28, 28],
         "new space button": [220, 862, 28, 28],
     }
     for i in range(4):
-        d[f"favorite {i + 1}"] = [8 + 62 * i, 88, 54, 44]
-        d[f"favorite {i + 1} icon"] = [8 + 62 * i + 17, 100, 20, 20]
+        d[f"favorite {i + 1}"] = [8 + 62 * i, 84, 54, 44]
+        d[f"favorite {i + 1} icon"] = [8 + 62 * i + 17, 96, 20, 20]
     # Rows: 32 high, 2 apart, starting 2 under the space name.
-    y = 174
+    y = 170
     for name, indent in [("Inbox", 0), ("folder", 0), ("Design System", 16), ("Roadmap", 16), ("Docs", 0)]:
         if name == "folder":
             d["folder row"] = [8, y, 240, 32]
@@ -132,7 +132,6 @@ def design():
         y += 34
     y -= 2
     d["divider"] = [8, y, 240, 18]
-    d["divider line"] = [18, y + 8.5, 220, 1]
     y += 18
     d["new tab row"] = [8, y, 240, 32]
     d["new tab icon"] = [18, y + 8, 16, 16]
@@ -146,7 +145,8 @@ def design():
 
 
 # Text: only where it starts (x) is fixed by the design; its box depends on the font.
-TEXT_X = {"space name text": 42, "folder name text": 42, "new tab text": 42, "Inbox title": 42, "Design System title": 58,
+# The divider's line starts at 18 and runs to the quiet "Clear" at its right end (which ends at 238).
+TEXT_X = {"divider line": 18, "space name text": 42, "folder name text": 42, "new tab text": 42, "Inbox title": 42, "Design System title": 58,
           "Roadmap title": 58, "Docs title": 42, "Meeting notes title": 42, "Weekly report title": 42, "Release checklist title": 42}
 
 

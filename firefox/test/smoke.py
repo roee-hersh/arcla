@@ -132,7 +132,7 @@ def main():
         assert abs(sidebar["h"] - win["h"]) < 1, (sidebar, win)
         assert abs(toolbox["w"] - sidebar["w"]) < 2 and toolbox["y"] == 0, (toolbox, sidebar)
         # Windows and Linux leave a 32 px strip above the page for the window buttons; macOS has its lights in the sidebar.
-        top = 8 if sys.platform == "darwin" else 32
+        top = 8 if sys.platform == "darwin" else 36
         assert abs(page["y"] - top) < 1 and abs(win["h"] - page["bottom"] - 8) < 1, page
         assert abs(win["w"] - page["right"] - 8) < 1 and page["x"] >= sidebar["right"] - 1, page
         assert m.js("return getComputedStyle(document.getElementById('tabbrowser-tabbox')).borderTopLeftRadius") == "10px"
@@ -191,7 +191,7 @@ def main():
         pill = m.js("""
           const bar = document.getElementById('urlbar'), box = bar.querySelector('.urlbar-input-container');
           const drawn = e => e && e.getBoundingClientRect().width > 0;
-          return { text: getComputedStyle(box, '::before').content, raw: getComputedStyle(gURLBar.inputField).opacity,
+          return { text: getComputedStyle(document.getElementById('urlbar-container'), '::before').content, raw: getComputedStyle(gURLBar.inputField).opacity,
                    icons: ['identity-box', 'tracking-protection-icon-container', 'trust-icon-container'].filter(id => drawn(document.getElementById(id))),
                    title: gBrowser.selectedTab.label };
         """)

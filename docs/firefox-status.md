@@ -169,6 +169,33 @@ window, or not as wide as the sidebar). Found by running it and looking, all fix
 Intermittent, not explained: in one `e2e.py` run of six the first drag did not move its row (the other five
 passed); `smoke.py` timed out twice in about ten runs earlier the same day.
 
+**Reviewed by fresh eyes (2026-11-27, late).** The maintainer kept seeing faults within seconds that the tests
+and the developer missed. Screenshots of about 90 states (`tour.py` from a copy of a used profile and from a clean
+one, every `e2e.py` drag mid-air and after) went to two independent reviewers with a screenshot of Arc as the
+reference and the instruction to assume nothing was intended. They returned about 65 findings. Fixed from them,
+with `design.py`, `e2e.py` (three runs) and `smoke.py` passing afterwards on the preview copy:
+
+- The address pill no longer vanishes (leaving a hole) while the bar is open or on a blank tab.
+- A new tab with no page is not a "New Tab" row with a Firefox logo; New Tab's hover matches the rows'.
+- The bar over the page: no engine chip, shield or page buttons; one box with an even hairline and shadow that
+  does not change size when the list opens; soft result rows; no "Firefox Suggest" heading or tab-to-search rows.
+- Clicking the address opens that same bar (it opened as a white box hanging out of the sidebar).
+- Right-to-left titles start beside their icon instead of being pushed to the right edge.
+- The sidebar's top row and the window buttons are on one line; disabled arrows can be seen.
+- A long list fades at its ends, has no scrollbar in the gap beside the page, and brings the selected row into
+  view; "Clear" is always shown at the divider.
+- Dragging: the lifted row is solid (rows showed through it); the squashed dashed stub is gone; the "Pin" slot is
+  quiet; the divider and New Tab follow the rows instead of being overlapped by them.
+
+Reported and not done: favorite tiles that stretch to fill their row as in Arc (the design has four fixed tiles);
+no cue that a drop will land in a folder; the uneven gap above the page on Windows (36 against 8, for the window
+buttons); dark spaces with dark site icons; the space editor's look; the hidden-sidebar state has no address or
+navigation; the right-click menu was never captured (the screenshots cannot include it).
+
+Intermittent in tests while the PC was in use by its owner: menus and the results list sometimes did not open
+(they need the window to be the active one), and one favorites drop in five runs did not register before a
+fallback was added.
+
 Not a browser problem: this PC's DNS does not resolve `example.com` (curl fails the same way), so pages using it
 show Firefox's error page here.
 

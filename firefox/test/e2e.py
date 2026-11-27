@@ -260,11 +260,11 @@ def main():
         s.check(s.kinds().get("Bravo") == "tab", f"Bravo is {s.kinds().get('Bravo')}, expected an ordinary tab")
 
         s.step("Drag a tab onto the Favorites zone (no favorites yet)")
-        s.drag("tab", "Alpha", ("zone", "#arcla-fav-drop > .tile"), "fav-zone")
+        s.drag("tab", "Alpha", ("zone", "#arcla-fav-drop"), "fav-zone")
         s.check(s.kinds().get("Alpha") == "favorite", f"Alpha is {s.kinds().get('Alpha')}, expected favorite")
 
         s.step("Drag a second tab onto the Favorites zone (over the grid)")
-        s.drag("tab", "Foxtrot", ("zone", "#arcla-fav-drop > .tile"), "fav-zone-2")
+        s.drag("tab", "Foxtrot", ("zone", "#arcla-fav-drop"), "fav-zone-2")
         s.check(s.kinds().get("Foxtrot") == "favorite", f"Foxtrot is {s.kinds().get('Foxtrot')}, expected favorite")
 
         s.step("Fill the row of favorites, then drag a fifth onto them: a second row opens")
@@ -273,7 +273,7 @@ def main():
         s.menu("tab", "Golf", "Add to Favorites")
         s.menu("tab", "Hotel", "Add to Favorites")
         s.check(len(s.order("favorite")) == 4, f"favorites are {s.order('favorite')}")
-        s.drag("tab", "India", ("zone", "#arcla-fav-drop > .tile"), "fav-fifth")
+        s.drag("tab", "India", ("zone", "#arcla-fav-drop"), "fav-fifth")
         lay = {l: (top, h) for k, l, top, h in s.layout() if k in ("favorite", "head")}
         s.check(s.kinds().get("India") == "favorite", f"India is {s.kinds().get('India')}, expected favorite")
         if "India" in lay:
