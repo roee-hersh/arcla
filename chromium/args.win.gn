@@ -1,0 +1,12 @@
+# Windows installer build, cross-compiled on Linux (see win-toolchain.sh).
+is_debug = false
+is_component_build = false
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+dcheck_always_on = false
+treat_warnings_as_errors = false
+chrome_pgo_phase = 0
+use_remoteexec = false
+target_os = "win"
+target_cpu = "x64"
