@@ -906,8 +906,13 @@
   & > body {
     background: var(--arcla-bg1) !important;
   }
-  sidebar-main {
+  /* 256 until the user drags the sidebar's edge: Firefox then writes the chosen width on this box,
+   * and everything inside follows it (the inner box is told to in arcla.js). */
+  #sidebar-container {
     width: 256px;
+  }
+  sidebar-main {
+    width: auto !important;
   }
   /* Firefox spaces the parts of the tab strip 6 apart; the design gives each its own distance. */
   #tabbrowser-tabs {
@@ -932,8 +937,31 @@
   #urlbar-container {
     margin: 6px 0 0 !important;
   }
-  #sidebar-button {
-    display: none !important; /* the keyboard shortcut and the menu still hide the sidebar */
+  /* The button that hides and shows the sidebar ends the top row (28 x 28 at 220). With the sidebar
+   * hidden it is the one control left on screen, at the top left of the window: without it there
+   * is no visible way back. */
+  #nav-bar #sidebar-button {
+    order: 4;
+    margin: 0 !important;
+    margin-inline-start: auto !important;
+    padding: 0 !important;
+    > .toolbarbutton-icon {
+      box-sizing: border-box !important;
+      width: 28px !important;
+      height: 28px !important;
+      padding: 6px !important;
+      border-radius: 7px !important;
+    }
+  }
+  &[arcla-sidebar="hidden"] #sidebar-button {
+    position: fixed !important;
+    top: 2px;
+    inset-inline-start: 8px;
+    z-index: 4;
+  }
+  /* These two sit at the bottom of the sidebar; with it hidden they would float over the page. */
+  &[arcla-sidebar="hidden"] :is(#PanelUI-button, #unified-extensions-button) {
+    display: none !important;
   }
 
   /* Window buttons. Windows and Linux: the system's own three, in their usual order, at the top
@@ -1130,6 +1158,18 @@
   }
   #tabbrowser-arrowscrollbox > .tabbrowser-tab[arcla-gap] {
     margin-top: var(--arcla-gap-block) !important;
+  }
+  /* With more tabs than fit, Firefox hides New Tab in the list and shows another one under it.
+   * Here New Tab keeps its place under the divider and scrolls with the list. */
+  #tabbrowser-arrowscrollbox[overflowing] > #tabbrowser-arrowscrollbox-periphery > #tabs-newtab-button {
+    display: flex !important;
+  }
+  #vertical-tabs-newtab-button {
+    display: none !important;
+  }
+  /* A blank tab has no address to show: the pill's place stays, empty (a click there still opens the bar). */
+  &[arcla-cmd="center"] #urlbar:not([focused]) {
+    opacity: 0;
   }
   #tabbrowser-tabs:has(.tabbrowser-tab[arcla-gap][dragtarget]) .tabbrowser-tab[arcla-gap-next] {
     margin-top: var(--arcla-gap-block) !important;

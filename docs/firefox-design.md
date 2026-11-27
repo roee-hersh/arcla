@@ -12,7 +12,7 @@ All positions are CSS pixels in a 1440 x 900 window, as `[x, y, width, height]`.
 | | |
 |---|---|
 | Window colour | One flat colour per space, no gradient. Lavender space: `#CFC2F2`, text `#2A2340`, quiet text `#4E4669`. Other spaces: same lightness and saturation rule from their hue (`applyTheme` in `arcla.js`). |
-| Sidebar | 256 wide, 8 padding, so 240 of content. It has no surface or border of its own. |
+| Sidebar | 256 wide until its edge is dragged, 8 padding, so 240 of content at the default width; rows, tiles and the pill follow the width. It has no surface or border of its own. |
 | Page | Corners 10, 8 from the right and bottom edges, one soft shadow. Top: 32 on Windows and Linux, 8 on macOS. |
 | Window buttons | Windows and Linux: the system's three in their usual order at the top right, each 40 x 28, 2 from the top, 8 from the right; the strip above the page moves the window. macOS: the system's lights at the top left of the sidebar. |
 | Font | The system's interface font, 13 px; space name 12 px semibold. |
@@ -22,6 +22,7 @@ All positions are CSS pixels in a 1440 x 900 window, as `[x, y, width, height]`.
 | Part | Position and size |
 |---|---|
 | Back, forward, reload | 28 x 28 each at `[8, 8]`, `[36, 8]`, `[64, 8]` (on macOS at the right end of the row, after the lights). |
+| Sidebar button | 28 x 28 at `[220, 8]`, the end of the top row. With the sidebar hidden: at the top left of the window, `[8, 2]`. |
 | Address pill | `[8, 42, 240, 36]`, corners 10, white at 50%. Not shown for a blank tab; its place stays empty. |
 | Favorites | Four tiles to a row, each 54 x 44, 8 apart, corners 10, white at 50%; first row at y 88. Icon 20 x 20, centred. |
 | Space name | Row `[8, 144, 240, 28]`; icon box 16 x 16 at x 18; name starts at x 42. |

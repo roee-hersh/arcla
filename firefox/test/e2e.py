@@ -325,6 +325,21 @@ def main():
         time.sleep(0.6)
         s.check("Foxtrot" not in s.kinds(), "Foxtrot is still there after clicking its close button")
 
+        s.step("Hide the sidebar with its button, and bring it back with the same button")
+        s.click("sel", "#sidebar-button")
+        m.wait("return document.documentElement.getAttribute('arcla-sidebar') == 'hidden'", what="sidebar hidden")
+        s.shot("sidebar-hidden")
+        button = m.js("const b = document.getElementById('sidebar-button').getBoundingClientRect(); return [b.x, b.y, b.width, b.height]")
+        s.check(button[2] > 20 and button[3] > 20 and 0 <= button[0] < 60 and 0 <= button[1] < 40,
+                f"with the sidebar hidden its button is not at the top left of the window: {button}")
+        hit = m.js("const b = document.getElementById('sidebar-button').getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('#sidebar-button') != null")
+        s.check(hit, "something covers the sidebar button while the sidebar is hidden")
+        floating = m.js("return ['PanelUI-button', 'unified-extensions-button'].filter(id => document.getElementById(id).getBoundingClientRect().width > 0)")
+        s.check(not floating, f"buttons of the hidden sidebar are still drawn over the page: {floating}")
+        s.click("sel", "#sidebar-button")
+        m.wait("return document.documentElement.getAttribute('arcla-sidebar') == 'shown'", what="sidebar shown")
+        s.check(m.js("return document.getElementById('sidebar-container').getBoundingClientRect().width") > 200, "the sidebar did not come back")
+
         s.step("Add a space with the + at the bottom, then go back with the dots")
         s.click("sel", "#arcla-add-space")
         m.js("for (const p of document.querySelectorAll('[popover]')) { try { p.hidePopover(); } catch (e) {} }")

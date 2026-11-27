@@ -333,8 +333,25 @@ var Arcla = {
     const container = gBrowser.tabContainer;
     for (const tab of gBrowser.tabs) {
       this.adoptTab(tab, true);
+      // The blank tab a window starts with counts as opened blank too (see closeIfBlank).
+      try {
+        const blank =
+          isBlankPageURL(tab.linkedBrowser.currentURI.spec) && !tab.hasAttribute("busy") && !tab.hasAttribute("pending");
+        tab.toggleAttribute("arcla-opened-blank", blank);
+      } catch (ex) {}
     }
     container.addEventListener("TabOpen", e => {
+      // Only a tab opened without an address (New Tab) may close itself when left: see closeIfBlank.
+      // One opened on a link is blank too at this point, but already has its load under way.
+      const opened = e.target;
+      setTimeout(() => {
+        const browser = opened.linkedBrowser;
+        let blank = false;
+        try {
+          blank = isBlankPageURL(browser.currentURI.spec) && !browser.webProgress?.isLoadingDocument && !opened.hasAttribute("busy") && !opened.hasAttribute("pending");
+        } catch (ex) {}
+        opened.toggleAttribute("arcla-opened-blank", blank);
+      }, 0);
       this.adoptTab(e.target, false);
       // Wait a turn: the tab that fills an empty space is marked just after it opens.
       Promise.resolve().then(() => {
@@ -367,9 +384,10 @@ var Arcla = {
     });
     container.addEventListener("TabSelect", e => {
       this.onTabSelect(e.target);
-      // A turn later: when the tab is being closed, that is what brought the other one up.
+      // A moment later: when the tab is being closed, that is what brought the other one up; and a
+      // tab that was just opened on an address is still blank for an instant before it starts loading.
       const previous = e.detail?.previousTab;
-      setTimeout(() => this.closeIfBlank(previous), 0);
+      setTimeout(() => this.closeIfBlank(previous), 400);
     });
     container.addEventListener("TabMove", e => {
       this.onTabMove(e.target);
@@ -981,7 +999,14 @@ var Arcla = {
     const browser = tab.linkedBrowser;
     let blank = false;
     try {
-      blank = isBlankPageURL(browser.currentURI.spec) && !browser.canGoBack && !browser.canGoForward;
+      blank =
+        isBlankPageURL(browser.currentURI.spec) &&
+        !browser.canGoBack &&
+        !browser.canGoForward &&
+        // Not on its way somewhere: nothing loading, nothing typed for it, and it was opened blank.
+        !browser.webProgress?.isLoadingDocument &&
+        !browser.userTypedValue &&
+        tab.hasAttribute("arcla-opened-blank");
     } catch (e) {}
     if (blank) {
       gBrowser.removeTab(tab, { animate: false });

@@ -149,6 +149,26 @@ numbers. Run on the preview copy (stock Firefox 160.0.1 loading the interface by
 - `drag.py` crashed the browser once: it sent a drag event to an element a handler had just hidden, which
   Firefox's test-only dispatch function does not survive. The harness now looks again before sending.
 
+**Tested from a used profile (2026-11-27, night).** The maintainer opened the result and found the sidebar gone
+and, in a wider sidebar, the rows not filling it. Every test so far started from a clean profile at the default
+width. `tour.py` (new) starts on a copy of a real profile, walks through 18 states and saves a full-window
+screenshot of each to be looked at, with a line of facts per state (parts drawn over each other, outside the
+window, or not as wide as the sidebar). Found by running it and looking, all fixed:
+
+- **No way back from a hidden sidebar.** The design build had removed the sidebar button, and the profile had the
+  sidebar switched off. The button ends the top row again, and with the sidebar hidden it stays at the top left of
+  the window; the menu and extensions buttons no longer float over the page in that state. `e2e.py` hides and
+  shows the sidebar with the button.
+- **A sidebar dragged wider kept 240 px of content.** The 256 default was set on the wrong box. It is on the box
+  Firefox resizes now; checked at 348.
+- **Tabs still loading were closed** by the "close an empty New Tab when left" rule (four sites opened one after
+  another vanished). Only a tab opened without an address closes itself now, and not while anything is loading.
+- **With more tabs than fit**, New Tab left its place under the divider and a second one appeared at the bottom.
+- A blank tab no longer shows an empty address pill.
+
+Intermittent, not explained: in one `e2e.py` run of six the first drag did not move its row (the other five
+passed); `smoke.py` timed out twice in about ten runs earlier the same day.
+
 Not a browser problem: this PC's DNS does not resolve `example.com` (curl fails the same way), so pages using it
 show Firefox's error page here.
 
