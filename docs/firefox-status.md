@@ -128,6 +128,27 @@ the PC was in use.
   the test browser is under the pointer, and drag tests no longer use the real mouse.
 - Dragging a tab into a folder and out of it is tested now (`e2e.py` steps 15 and 16).
 
+**Built to a design (2026-11-27, evening).** After several rounds of "still does not look right", the window was
+drawn first as 1:1 screens, agreed, and then built to them: [`firefox-design.md`](firefox-design.md) has the
+numbers. Run on the preview copy (stock Firefox 160.0.1 loading the interface by itself) and with `--inject`:
+`design.py` (52 positions within 1 px of the design), `e2e.py` (19 steps), `smoke.py`. Not run: `window.py`
+(real mouse; the PC was in use), anything on macOS, a compiled build.
+
+- Flat colour per space, 256 px sidebar, the design's sizes for the top row, address pill, favorites (four 54 x 44
+  tiles to a row), space name, rows, divider, New Tab, bottom row, page and command bar.
+- **Window buttons**: the earlier three lights were Mac buttons on Windows. Now the system's own three at the top
+  right on Windows and Linux, with a 32 px strip above the page that moves the window; macOS keeps its lights
+  (not run there).
+- **Dragging**: in the list the row is lifted with a shadow; over the favorites it turns into its tile in the next
+  free place; a full row of four opens a second row and the list moves down for it (before, the place was drawn
+  over the space name); the "Pin" slot on the divider shows only while nothing is pinned; no page thumbnail
+  follows the pointer (not checked with a real mouse drag: the test's drags have no thumbnail either way).
+- **Command bar**: 640 wide, centred on the page, no border line, one shadow.
+- `smoke.py` timed out twice in about ten runs at the command-bar stage while the PC was busy with other programs;
+  not reproduced on demand and not explained.
+- `drag.py` crashed the browser once: it sent a drag event to an element a handler had just hidden, which
+  Firefox's test-only dispatch function does not survive. The harness now looks again before sending.
+
 Not a browser problem: this PC's DNS does not resolve `example.com` (curl fails the same way), so pages using it
 show Firefox's error page here.
 

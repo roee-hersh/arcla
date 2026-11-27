@@ -533,8 +533,14 @@ var Arcla = {
         e.stopPropagation();
         e.dataTransfer.dropEffect = "move";
         z.setAttribute("over", "true");
+        z.onover?.();
       });
-      z.addEventListener("dragleave", () => z.removeAttribute("over"));
+      z.addEventListener("dragleave", e => {
+        if (!z.contains(e.relatedTarget)) {
+          z.removeAttribute("over");
+          z.onout?.();
+        }
+      });
       z.addEventListener("drop", e => {
         e.preventDefault();
         e.stopPropagation();
@@ -551,6 +557,11 @@ var Arcla = {
     this.favDrop = zone("arcla-fav-drop", "", tabs => this.setFavorite(tabs, true));
     this.favTile = this.el("div", { class: "tile" });
     this.favDrop.append(this.favTile);
+    this.favDrop.onover = () => this.setFavGrow(true);
+    this.favDrop.onout = () => this.setFavGrow(false);
+    // What follows the pointer is the row itself (or its tile), not a thumbnail of the page.
+    this.noDragImage = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+    this.noDragImage.width = this.noDragImage.height = 1;
     this.pinDrop = zone("arcla-pin-drop", "Pin", tabs => {
       for (const tab of tabs) {
         if (tab.pinned) {
@@ -583,6 +594,8 @@ var Arcla = {
         return;
       }
       this._dragTabs = tab.multiselected ? gBrowser.selectedTabs : [tab];
+      e.dataTransfer.setDragImage(this.noDragImage, 0, 0);
+      this.fillFavTile(tab);
       // Before Firefox measures the rows (on the first dragover): see the gap rules in arcla.css.
       this._midFrozen = this.divider.getBoundingClientRect().top;
       if (this._dragTabs.includes(this._gapTab)) {
@@ -600,7 +613,10 @@ var Arcla = {
         if (!tab.pinned) {
           this.placeFavDrop();
         }
-        if (tab.pinned || !this.isRowPinned(tab)) {
+        // With rows already pinned, a tab is pinned by dropping it between them. The slot on the
+        // divider is for when there is nothing to drop between (and for a favorite on its way down).
+        const anyPinned = this.tabsIn(this.activeId).some(t => this.isRowPinned(t) && !this._dragTabs.includes(t));
+        if (tab.pinned || (!this.isRowPinned(tab) && !anyPinned)) {
           const d = this.divider.getBoundingClientRect();
           place(this.pinDrop, { y: d.y + d.height / 2 - 15, height: 30 });
         }
@@ -625,41 +641,77 @@ var Arcla = {
     }
   },
 
-  /* The next free place in the favorites grid (four to a row), and around it and the grid the area
-   * that takes the drop. With no favorites yet the place lies over the space name. */
+  /* The next free place among the favorites (four to a row, 8 apart), and around it and the grid
+   * the area that takes the drop. When the row is full, or there are no favorites yet, the next
+   * place is the first of a new row: it shows as a short stub under the grid, and the list moves
+   * down to make room for the row while the pointer is over the favorites (setFavGrow). */
   placeFavDrop() {
     const side = document.getElementById("sidebar-container").getBoundingClientRect();
-    const head = this.spaceHead.getBoundingClientRect();
+    const strip = document.getElementById("tabbrowser-tabs").getBoundingClientRect();
     const favs = gBrowser.tabs.filter(t => t.pinned && !t.hidden);
     const n = favs.length;
-    let cell = { x: side.x + 12, y: head.top - 6, width: (side.width - 24) / 4, height: 40 };
-    let inset = { x: 4, y: 2 };
-    let top = cell.y;
-    if (n) {
-      const first = favs[0].getBoundingClientRect();
-      const tile = favs[0].querySelector(".tab-background").getBoundingClientRect();
-      inset = { x: tile.x - first.x, y: tile.y - first.y };
-      cell = { x: first.x, y: first.y, width: first.width, height: first.height };
-      top = first.y;
+    const width = (side.width - 16 - 24) / 4;
+    const left = side.x + 8;
+    const top = n ? favs[0].getBoundingClientRect().top : strip.top + 10;
+    const rows = Math.ceil(n / 4);
+    const newRow = n % 4 == 0;
+    this._favGrowBy = !newRow ? 0 : n ? 52 : 54;
+    const grown = newRow && this._favGrow;
+    const tile = newRow
+      ? { x: left, y: top + rows * 52, height: grown ? 44 : 8 }
+      : { x: left + (n % 4) * (width + 8), y: top + (rows - 1) * 52, height: 44 };
+    if (newRow && !grown && n) {
+      tile.y -= 6; // the stub sits in the 12 between the grid and the space name
     }
-    const x = cell.x + (n % 4) * cell.width;
-    const y = cell.y + Math.floor(n / 4) * cell.height;
-    const bottom = y + cell.height;
-    // With no favorites yet only the tile itself takes the drop: the rows below start right under it.
-    const left = n ? side.x + 8 : x;
+    const zoneTop = top - 4;
+    // Collapsed, the drop area reaches half way down the space name so that it is easy to enter.
+    const zoneBottom = newRow && !grown ? this.spaceHead.getBoundingClientRect().top + 14 : tile.y + tile.height + 4;
     Object.assign(this.favDrop.style, {
       left: left + "px",
-      width: (n ? side.width - 16 : cell.width) + "px",
-      top: top - 2 + "px",
-      height: bottom - top + 4 + "px",
+      width: side.width - 16 + "px",
+      top: zoneTop + "px",
+      height: zoneBottom - zoneTop + "px",
     });
     Object.assign(this.favTile.style, {
-      left: x + inset.x - left + "px",
-      top: y + inset.y - (top - 2) + "px",
-      width: cell.width - 2 * inset.x + "px",
-      height: cell.height - 2 * inset.y + "px",
+      left: tile.x - left + "px",
+      top: tile.y - zoneTop + "px",
+      width: width + "px",
+      height: tile.height + "px",
     });
     this.favDrop.hidden = false;
+  },
+
+  /* The pointer came over the favorites with a tab (or left again): the dragged row turns into
+   * its tile in the free place, and a full grid makes room for one more row. */
+  setFavGrow(on) {
+    if (!!this._favGrow == on) {
+      return;
+    }
+    this._favGrow = on;
+    const by = this._favGrowBy || 0;
+    this.spaceHead.style.marginTop = on && by ? 12 + by + "px" : "";
+    if (by && this._midFrozen != null) {
+      this._midFrozen += on ? by : -by;
+    }
+    document.getElementById("tabbrowser-tabs").toggleAttribute("arcla-over-fav", on);
+    if (!this.favDrop.hidden) {
+      this.placeFavDrop();
+    }
+    this.scheduleMid();
+  },
+
+  /* What the tile shows while the dragged tab is over it: the tab's own icon, or its letter. */
+  fillFavTile(tab) {
+    const image = tab.getAttribute("image");
+    let icon;
+    if (image && !tab.hasAttribute("busy")) {
+      icon = document.createElementNS("http://www.w3.org/1999/xhtml", "img");
+      icon.src = image;
+    } else {
+      icon = this.el("span", { class: "letter", text: tab.getAttribute("arcla-letter") || "" });
+      icon.style.background = `hsl(${tab.style.getPropertyValue("--arcla-letter-hue") || 250} 60% 40%)`;
+    }
+    this.favTile.replaceChildren(icon);
   },
 
   /* Firefox lets a dragged tab travel above the first row (its list starts at the favorites here),
@@ -694,6 +746,7 @@ var Arcla = {
   },
 
   endTabDrag() {
+    this.setFavGrow(false);
     if (this._dragTabs) {
       this._midFrozen = undefined;
       for (const tab of gBrowser.tabs) {

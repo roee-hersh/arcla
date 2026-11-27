@@ -136,6 +136,11 @@ class Session:
                 d.to(d.x, y + 12 + (goal[1] - y - 12) * i / steps, steps=1, pause=0.02)
                 time.sleep(0.12)
                 now = self.m.js(LAYOUT)
+                # Over a full row of favorites the list moves down on purpose, to make room for one more row.
+                grown = self.m.js("return !!Arcla._favGrow")
+                if grown != getattr(self, "_grown", False):
+                    self._grown = grown
+                    last = {(k, l): top for k, l, top, _ in now}
                 for k, l, top, height in now:
                     if l == label and k != "head":
                         # The dragged row is where the pointer is (Firefox keeps it inside the list, so
@@ -261,6 +266,19 @@ def main():
         s.step("Drag a second tab onto the Favorites zone (over the grid)")
         s.drag("tab", "Foxtrot", ("zone", "#arcla-fav-drop > .tile"), "fav-zone-2")
         s.check(s.kinds().get("Foxtrot") == "favorite", f"Foxtrot is {s.kinds().get('Foxtrot')}, expected favorite")
+
+        s.step("Fill the row of favorites, then drag a fifth onto them: a second row opens")
+        for title in ["Golf", "Hotel", "India"]:
+            s.open(title)
+        s.menu("tab", "Golf", "Add to Favorites")
+        s.menu("tab", "Hotel", "Add to Favorites")
+        s.check(len(s.order("favorite")) == 4, f"favorites are {s.order('favorite')}")
+        s.drag("tab", "India", ("zone", "#arcla-fav-drop > .tile"), "fav-fifth")
+        lay = {l: (top, h) for k, l, top, h in s.layout() if k in ("favorite", "head")}
+        s.check(s.kinds().get("India") == "favorite", f"India is {s.kinds().get('India')}, expected favorite")
+        if "India" in lay:
+            s.check(lay["India"][0] >= lay["Alpha"][0] + 44, f"the fifth favorite is not on a second row: {lay}")
+            s.check(lay["Personal"][0] >= lay["India"][0] + lay["India"][1], f"the space name is drawn over the second row of favorites: {lay}")
 
         s.step("Click a favorite tile")
         s.click("favorite", "Alpha")

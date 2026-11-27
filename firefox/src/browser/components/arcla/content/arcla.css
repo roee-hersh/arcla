@@ -621,6 +621,8 @@
     width: calc(100% - 18px) !important;
     max-width: calc(100% - 18px) !important;
   }
+  /* The free place among the favorites: an empty dashed tile while a tab is dragged, and the
+   * dragged tab's own tile (white, lifted, accent ring) while the pointer is over the favorites. */
   #arcla-fav-drop {
     display: block;
     border: 0;
@@ -628,19 +630,55 @@
     > .tile {
       position: absolute;
       box-sizing: border-box;
-      border: 1.5px dashed var(--arcla-fg-50);
-      border-radius: 12px;
-      background: var(--arcla-glass);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1.5px dashed color-mix(in srgb, var(--arcla-fg) 50%, transparent);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.3);
+      overflow: hidden;
+      > * {
+        display: none;
+        pointer-events: none; /* the tile itself stays what the pointer is over */
+      }
+      > img {
+        width: 20px;
+        height: 20px;
+      }
+      > .letter {
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
+        color: #fff;
+        font: 700 11px/20px system-ui, sans-serif;
+        text-align: center;
+      }
     }
     &[over] {
       border: 0;
       background: none;
       > .tile {
-        border-style: solid;
-        border-color: var(--arcla-accent);
-        background: var(--arcla-glass-hover);
+        border: 1.5px solid var(--arcla-accent);
+        background: var(--arcla-active-bg);
+        box-shadow: 0 8px 22px color-mix(in srgb, var(--arcla-fg) 20%, transparent);
+        > * {
+          display: block;
+        }
       }
     }
+  }
+  /* Over the favorites the dragged tab is the tile above, not a row. */
+  #tabbrowser-tabs[arcla-over-fav] .tabbrowser-tab[dragtarget] {
+    visibility: hidden;
+  }
+  /* ...and the rows that had parted for it go back to their places meanwhile. */
+  #tabbrowser-tabs[arcla-over-fav] #tabbrowser-arrowscrollbox :is(.tabbrowser-tab, .tab-group-label-container):not([dragtarget]) {
+    transform: none !important;
+  }
+  /* In the list the dragged row is lifted off it. */
+  #tabbrowser-arrowscrollbox .tabbrowser-tab[dragtarget] > .tab-stack > .tab-background {
+    background: var(--arcla-active-bg) !important;
+    box-shadow: 0 10px 28px color-mix(in srgb, var(--arcla-fg) 22%, transparent), 0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 10%, transparent) !important;
   }
 
   /* Drop zones shown while a tab is dragged. */

@@ -26,17 +26,23 @@ START = """
 SEND = """
   const [type, x, y] = arguments;
   const d = window._drag;
-  const target = document.elementFromPoint(x, y);
+  let target = document.elementFromPoint(x, y);
   const init = { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y,
                  screenX: window.mozInnerScreenX + x, screenY: window.mozInnerScreenY + y,
                  dataTransfer: d.session.dataTransfer };
   if (target != d.over) {
+    // As the browser does it: each of the two events names the other element.
     if (d.over?.isConnected) {
-      window.windowUtils.dispatchDOMEventViaPresShellForTesting(d.over, new DragEvent("dragleave", init));
+      window.windowUtils.dispatchDOMEventViaPresShellForTesting(d.over, new DragEvent("dragleave", { ...init, relatedTarget: target }));
     }
-    window.windowUtils.dispatchDOMEventViaPresShellForTesting(target, new DragEvent("dragenter", init));
+    // A handler may have hidden what was under the pointer; the function below crashes the browser
+    // when handed an element that is not drawn, so look again.
+    const old = d.over;
+    target = document.elementFromPoint(x, y);
+    window.windowUtils.dispatchDOMEventViaPresShellForTesting(target, new DragEvent("dragenter", { ...init, relatedTarget: old?.isConnected ? old : null }));
     d.over = target;
   }
+  target = document.elementFromPoint(x, y);
   const event = new DragEvent(type, init);
   window.windowUtils.dispatchDOMEventViaPresShellForTesting(target, event);
   d.x = x; d.y = y;
