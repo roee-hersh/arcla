@@ -174,7 +174,18 @@ var Arcla = {
     };
     new MutationObserver(track).observe(sidebar, { attributes: true, attributeFilter: ["hidden"] });
     new MutationObserver(track).observe(main, { attributes: true, attributeFilter: ["expanded"] });
-    customElements.whenDefined("sidebar-main").then(() => main.updateComplete).then(track);
+    customElements
+      .whenDefined("sidebar-main")
+      .then(() => main.updateComplete)
+      .then(() => SidebarController.promiseInitialized)
+      .then(() => {
+        track();
+        // A window opens with its sidebar. Hiding it is for the moment; a window that starts without
+        // one is an empty rectangle with a single small button, whatever the last session ended on.
+        if (root.getAttribute("arcla-sidebar") == "hidden") {
+          this.toggleSidebar();
+        }
+      });
   },
 
   toggleSidebar() {
