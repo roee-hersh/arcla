@@ -37,7 +37,7 @@ All positions are CSS pixels in a 1440 x 900 window, as `[x, y, width, height]`.
 
 As in Arc, the address of a page is edited in the pill itself (a click on it, or Ctrl/Cmd+L): the box opens exactly
 over the pill, 36 high, corners 10, the same 13 px text starting at the same place, the whole address selected. Its
-surface is the sidebar's colour a shade lighter (not white), with a hairline and a soft shadow, and the list of
+surface is the sidebar's colour a shade lighter (not white), with a 1 px line and a shadow in the text colour, and the list of
 results drops from it at the same width; nothing reaches over the page. With the
 sidebar hidden there is no pill, and the command bar below is used instead.
 
@@ -45,8 +45,8 @@ sidebar hidden there is no pill, and the command bar below is used instead.
 
 640 wide and centred on the page, 160 below the page's top, corners 14, input row 52 high with 17 px text. It holds
 a search glass and what is typed, and none of Firefox's chips or page buttons. One box for the input and the list,
-the same size open or closed. Its surface carries a little of the space's colour and a 1.5 px line of that colour
-runs all round it, over a wide soft shadow, so its edge is plain to see over a white page. Results are soft rows; the
+the same size open or closed. Plain white, with a 1 px neutral line dark enough to see over a white page (black at
+22%) and a neutral shadow on every side; no colour from the space. Results are soft rows; the
 chosen one is a light veil of the accent colour. The address pill stays in the sidebar while the bar is open.
 
 ## Dragging a tab
