@@ -36,7 +36,8 @@ This is how most of the interface was written, and it is the fastest loop:
    `python firefox/test/dev.py <binary> out.png --inject --url https://example.com`
    `--inject` loads `arcla.css` and `arcla.js` from the repository into that Firefox and applies Arcla's default
    preferences as user preferences. Edit the two files, rerun, look at the screenshots in `firefox/test/out/`.
-   To use it by hand instead: `python firefox/test/try.py <binary> --profile <empty folder>`.
+   To use it by hand instead: `python firefox/test/preview.py <stock folder> <new folder> --profile <empty folder>`
+   makes a copy of stock Firefox that loads the interface by itself, in every window, with no remote control.
 3. Limits of `--inject`: only the first window gets the interface (the two-window stage is skipped, and the
    popup-window stage proves nothing); branding, locked preferences and the user agent are not Arcla's.
 
@@ -81,6 +82,12 @@ A compiled Arcla keeps the interface inside `browser/omni.ja`; changing it means
 - **Session restore** applies saved tab data after the window opens; `arcla.js` re-reads each tab's space and
   pinned flag on `SSTabRestoring` and `SSWindowRestored`. The active space is per window (session store), with a
   preference as the starting point for new windows.
+- **Firefox's tab drag code assumes its own layout.** It positions a dragged tab against `#tabbrowser-tabs` (which
+  must be a positioned box), takes the box that holds New Tab as the end of the list, shifts rows by Firefox's own
+  tab order, and cleans up only in its own drop handler. Each of these bit: see the comments in `arcla.css` and
+  `arcla.js`, and `firefox/test/e2e.py`, which drags rows and watches every step.
+- **A covered window gets few animation frames.** Anything placed from `requestAnimationFrame` alone is late or
+  never placed in a window behind another one; place it at once and use frames only to follow animations.
 - **Marionette** needs `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` to drive the browser's own window; the test driver
   sets it. Its window screenshot does not include OS-level panels or the window frame; `web.py` uses ImageMagick's
   `import` for one screenshot when it is available.

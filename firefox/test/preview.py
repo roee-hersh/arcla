@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Make a copy of stock Firefox that starts with the Arcla interface, to use by hand.
+
+  preview.py STOCK_DIR DEST_DIR [--profile DIR]
+
+STOCK_DIR holds an unpacked stock Firefox of the pinned version (the folder with firefox.exe or
+firefox). The copy in DEST_DIR gets a Firefox "autoconfig" file that sets Arcla's preferences and
+loads arcla.css and arcla.js from this repository into every browser window, so an edit shows after
+a restart. Nothing drives the copy from outside: unlike the tests' --inject it has no remote-control
+connection (pages cannot tell it from a normal browser), and every window gets the interface.
+
+It is still stock Firefox underneath: the name, icon and the user agent are Firefox's. With
+--profile it also starts the copy on that profile folder (never your everyday Firefox profile).
+"""
+import argparse
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from dev import ARCLA_PREFS, CONTENT  # noqa: E402
+
+AUTOCONFIG = """// Arcla preview: see firefox/test/preview.py
+pref("general.config.filename", "arcla-preview.cfg");
+pref("general.config.obscure_value", 0);
+pref("general.config.sandbox_enabled", false);
+"""
+
+CFG = """// Arcla preview: see firefox/test/preview.py (the first line of this file is skipped)
+try {
+  const prefs = %(prefs)s;
+  for (const [name, value] of Object.entries(prefs)) {
+    lockPref(name, value);
+  }
+  const { Services } = globalThis;
+  Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler)
+    .setSubstitution("arcla-dev", Services.io.newURI(%(content)s));
+  Services.obs.addObserver(window => {
+    try {
+      if (window.document.documentElement.getAttribute("windowtype") != "navigator:browser" || window.Arcla) {
+        return;
+      }
+      window.windowUtils.loadSheet(Services.io.newURI("resource://arcla-dev/arcla.css"), window.windowUtils.AUTHOR_SHEET);
+      Services.scriptloader.loadSubScript("resource://arcla-dev/arcla.js", window);
+    } catch (e) {
+      Cu.reportError(e);
+    }
+  }, "browser-delayed-startup-finished");
+} catch (e) {
+  Cu.reportError(e);
+}
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("stock")
+    ap.add_argument("dest")
+    ap.add_argument("--profile", help="start the copy on this profile folder")
+    args = ap.parse_args()
+
+    exe = "firefox.exe" if sys.platform == "win32" else "firefox"
+    if not os.path.exists(os.path.join(args.stock, exe)):
+        sys.exit(f"no {exe} in {args.stock}")
+    if not os.path.exists(os.path.join(args.dest, exe)):
+        shutil.copytree(args.stock, args.dest, dirs_exist_ok=True)
+    os.makedirs(os.path.join(args.dest, "defaults", "pref"), exist_ok=True)
+    with open(os.path.join(args.dest, "defaults", "pref", "arcla-preview.js"), "w", encoding="utf-8") as f:
+        f.write(AUTOCONFIG)
+    with open(os.path.join(args.dest, "arcla-preview.cfg"), "w", encoding="utf-8") as f:
+        f.write(CFG % {"prefs": json.dumps(ARCLA_PREFS, indent=2),
+                       "content": json.dumps(pathlib.Path(CONTENT).resolve().as_uri() + "/")})
+    binary = os.path.join(args.dest, exe)
+    print(f"Arcla preview ready: {binary}")
+    if args.profile:
+        os.makedirs(args.profile, exist_ok=True)
+        subprocess.Popen([binary, "--no-remote", "--profile", args.profile],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print("started")
+
+
+if __name__ == "__main__":
+    main()

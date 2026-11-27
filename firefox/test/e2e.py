@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""Use Arcla the way a person does: clicks, drags and the right-click menu, never a direct call.
+
+  e2e.py BINARY [--inject] [--out DIR]
+
+smoke.py checks that each feature exists by calling it. This checks that it can be reached and
+feels right: every step is a click or a drag at a point on screen, and during every drag the
+dragged row has to stay under the pointer and the other rows may only move by one row at a time.
+The input is synthesized inside the browser (see drag.py), so the real mouse is not used and the
+window does not have to be in front. A screenshot of every step is written to DIR (default
+test/out), named e2e-NN-*.png.
+"""
+import argparse
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from marionette import launch, close  # noqa: E402
+from dev import ARCLA_PREFS, inject  # noqa: E402
+from drag import Drag  # noqa: E402
+
+ROW = 34  # height of a tab row
+
+# What is drawn in the sidebar, top to bottom: [kind, label, top, height].
+LAYOUT = """
+  const out = [];
+  const add = (kind, label, e) => { const r = e.getBoundingClientRect(); if (r.height > 0) out.push([kind, label, Math.round(r.y), Math.round(r.height)]); };
+  for (const t of gBrowser.tabs) {
+    if (!t.hidden) add(t.pinned ? "favorite" : t.group ? "in-folder" : Arcla.isRowPinned(t) ? "pinned" : "tab", t.label, t);
+  }
+  for (const g of gBrowser.tabGroups) add("folder", g.label, g.querySelector(".tab-group-label-container"));
+  add("head", Arcla.activeSpace.name, Arcla.spaceHead);
+  add("divider", "", Arcla.divider);
+  add("newtab", "", document.getElementById("tabs-newtab-button"));
+  return out.sort((a, b) => a[2] - b[2] || (a[0] > b[0] ? 1 : -1));
+"""
+CENTER = """
+  const [kind, label] = arguments;
+  const e = kind == "folder" ? gBrowser.tabGroups.find(g => g.label == label)?.querySelector(".tab-group-label-container")
+          : kind == "sel" ? document.querySelector(label)
+          : gBrowser.tabs.find(t => t.label == label && !t.hidden);
+  if (!e) return null;
+  const r = e.getBoundingClientRect();
+  return r.height > 0 ? [r.x + r.width / 2, r.y + r.height / 2] : null;
+"""
+CLICK = """
+  const [x, y, button] = arguments;
+  const target = document.elementFromPoint(x, y);
+  for (const type of button == 2 ? ["mousedown", "mouseup", "contextmenu"] : ["mousemove", "mousedown", "mouseup"]) {
+    window.synthesizeMouseEvent(type, x, y, { button, clickCount: 1, buttons: type == "mousedown" ? (button == 2 ? 2 : 1) : 0 }, {});
+  }
+  return target?.id || target?.className || target?.localName;
+"""
+PAGE = "data:text/html,<title>%s</title><body style='font:16px system-ui;margin:60px'><h1>%s</h1>"
+
+
+class Session:
+    def __init__(self, m, out):
+        self.m, self.out, self.n, self.problems = m, out, 0, []
+
+    def step(self, name):
+        self.n += 1
+        self.name = name
+        print(f"step {self.n}. {name}", flush=True)
+
+    def shot(self, tag):
+        self.m.screenshot(os.path.join(self.out, f"e2e-{self.n:02d}-{tag}.png"))
+
+    def problem(self, text):
+        print("   PROBLEM:", text, flush=True)
+        self.problems.append(f"step {self.n} ({self.name}): {text}")
+
+    def check(self, ok, text):
+        if not ok:
+            self.problem(text)
+        return ok
+
+    def layout(self):
+        return self.m.js(LAYOUT)
+
+    def kinds(self):
+        """{label: kind} for the rows on screen."""
+        return {label: kind for kind, label, *_ in self.layout() if kind not in ("head", "divider", "newtab")}
+
+    def order(self, *kinds):
+        return [label for kind, label, *_ in self.layout() if kind in kinds]
+
+    def center(self, kind, label):
+        p = self.m.js(CENTER, kind, label)
+        assert p, f"nothing on screen for {kind} {label!r}"
+        return p
+
+    def click(self, kind, label, button=0, dx=0, dy=0):
+        x, y = self.center(kind, label)
+        hit = self.m.js(CLICK, x + dx, y + dy, button)
+        time.sleep(0.5)
+        return hit
+
+    def open(self, title):
+        """New Tab row, type an address, Enter: the way a tab is opened by hand."""
+        self.click("sel", "#tabs-newtab-button")
+        self.m.js("""
+          gURLBar.focus();
+          gURLBar.value = arguments[0];
+          gURLBar.handleCommand();
+        """, PAGE % (title, title))
+        self.m.wait("return gBrowser.selectedTab.label == arguments[0]", title, what=f"page {title}")
+
+    def drag(self, kind, label, target, tag):
+        """Drag a row to a target: ("above"|"below", kind, label), ("zone", "#id") or ("onto", kind, label).
+
+        Goes in small steps and watches the whole way; returns after the drop."""
+        x, y = self.center(kind, label)
+        before = {(k, l): top for k, l, top, _ in self.layout()}
+        with Drag(self.m, x, y) as d:
+            time.sleep(0.2)
+            if target[0] == "zone":
+                goal = self.m.js(CENTER, "sel", target[1])
+                if not self.check(goal, f"no drop zone {target[1]} appeared while dragging {label!r}"):
+                    return
+            else:
+                tx, ty = self.center(target[1], target[2])
+                goal = [tx, ty + {"above": -ROW * 0.45, "below": ROW * 0.45, "onto": 0}[target[0]]]
+            steps = max(2, round(abs(goal[1] - d.y) / 12))
+            last = dict(before)
+            for i in range(1, steps + 1):
+                d.to(d.x, y + 12 + (goal[1] - y - 12) * i / steps, steps=1, pause=0.02)
+                time.sleep(0.12)
+                now = self.m.js(LAYOUT)
+                for k, l, top, height in now:
+                    if l == label and k != "head":
+                        # The dragged row is where the pointer is (Firefox keeps it inside the list, so
+                        # allow for the ends), not somewhere else on screen.
+                        if abs(top + height / 2 - d.y) > ROW * 1.6 and target[0] != "zone":
+                            self.problem(f"dragging {label!r}: pointer at y={round(d.y)} but the row is drawn at y={top}")
+                            self.shot(tag + "-jump")
+                            break
+                    elif (k, l) in last and abs(top - last[(k, l)]) > ROW + 4 and k in ("divider", "newtab", "head"):
+                        self.problem(f"dragging {label!r}: the {k} jumped from y={last[(k, l)]} to y={top}")
+                last = {(k, l): top for k, l, top, _ in now}
+                # Two rows drawn on top of each other (the dragged one aside) read as a glitch.
+                rows = sorted((top, l) for k, l, top, height in now if k in ("tab", "pinned", "in-folder") and l != label)
+                for (a, la), (b, lb) in zip(rows, rows[1:]):
+                    if b - a < ROW - 6:
+                        self.problem(f"dragging {label!r}: {la!r} (y={a}) and {lb!r} (y={b}) are drawn over each other")
+                        self.shot(tag + "-overlap")
+                        if os.environ.get("ARCLA_E2E_DEBUG"):
+                            print("   DOM", self.m.js("""return [...document.getElementById('tabbrowser-arrowscrollbox').children].map(e => e.localName == 'tab-group' ? '[' + e.label + ': ' + e.tabs.map(t => t.label) + ']' : (e.label || e.id) + (e.hidden ? '(hidden)' : '') + ':' + (e.elementIndex ?? ''))"""), self.m.js("return gBrowser.tabContainer.dragAndDropElements.map(e => (e.label || e.localName) + ':' + e.elementIndex)"))
+                            print("   ", round(d.y), self.m.js("""return gBrowser.tabs.filter(t => !t.hidden && !t.pinned).map(t => [t.label, Math.round(t.getBoundingClientRect().y), t.style.top, t.style.transform, getComputedStyle(t).marginTop, getComputedStyle(t).position, [...t.attributes].map(a => a.name).filter(n => /gap|drag/.test(n)).join()])"""))
+                        break
+                if i == steps // 2:
+                    self.shot(tag + "-mid")
+            if target[0] != "zone":
+                d.to(goal[0] if target[0] == "onto" else d.x, goal[1], steps=2)
+            else:
+                d.to(goal[0], goal[1], steps=3)
+            time.sleep(0.5 if target[0] != "onto" else 1.2)
+            self.shot(tag + "-drop")
+            d.drop()
+        for p in self.m.js("return [...document.querySelectorAll('panel')].filter(p => p.state == 'open').map(p => { p.hidePopup(); return p.id; })"):
+            print("   closed panel", p)
+        time.sleep(0.4)
+        self.shot(tag + "-after")
+
+    def menu(self, kind, label, item):
+        """Right-click a row and choose an entry by its label."""
+        self.click(kind, label, button=2)
+        self.m.wait("return document.getElementById('tabContextMenu').state == 'open'", what="tab menu")
+        labels = self.m.js("""
+          const menu = document.getElementById('tabContextMenu');
+          return [...menu.children].filter(i => i.localName == 'menuitem' && i.getBoundingClientRect().height > 0).map(i => i.label);
+        """)
+        self.shot("menu-" + item.lower().replace(" ", "-"))
+        if not self.check(item in labels, f"right-click on {label!r}: no {item!r} in the menu, only {labels[:6]}"):
+            self.m.js("document.getElementById('tabContextMenu').hidePopup()")
+            return labels
+        self.m.js("""
+          const menu = document.getElementById('tabContextMenu');
+          const item = [...menu.children].find(i => i.label == arguments[0]);
+          menu.activateItem(item);
+        """, item)
+        time.sleep(0.6)
+        for p in self.m.js("return [...document.querySelectorAll('panel')].filter(p => p.state == 'open').map(p => { p.hidePopup(); return p.id; })"):
+            print("   closed panel", p)
+        return labels
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("binary")
+    ap.add_argument("--inject", action="store_true")
+    ap.add_argument("--out", default=os.path.join(HERE, "out"))
+    args = ap.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+
+    proc, m, profile = launch(args.binary, prefs=dict(ARCLA_PREFS) if args.inject else None)
+    try:
+        m.chrome()
+        m.wait("return window.gBrowserInit?.delayedStartupFinished", what="startup")
+        if args.inject:
+            inject(m)
+        m.wait("return window.Arcla?._ready", what="Arcla interface")
+        m.js("document.documentElement.removeAttribute('remotecontrol')")
+        s = Session(m, args.out)
+
+        s.step("Open six pages from the New Tab row")
+        for title in ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"]:
+            s.open(title)
+        tabs = s.order("tab")
+        s.check(tabs[-6:] == ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"] or
+                tabs[:6] == ["Foxtrot", "Echo", "Delta", "Charlie", "Bravo", "Alpha"], f"tabs are {tabs}")
+        lay = s.layout()
+        kinds = [k for k, *_ in lay]
+        s.check(kinds.index("divider") < kinds.index("newtab") < kinds.index("tab"), f"divider, New Tab, tabs out of order: {lay}")
+        s.shot("opened")
+
+        s.step("Click a tab to select it")
+        s.click("tab", "Charlie")
+        s.check(m.js("return gBrowser.selectedTab.label") == "Charlie", "clicking Charlie did not select it")
+
+        s.step("Drag a tab up two rows to reorder")
+        tabs = s.order("tab")
+        i = tabs.index("Echo")
+        s.drag("tab", "Echo", ("above", "tab", tabs[i - 2]), "reorder-up")
+        want = tabs[:i - 2] + ["Echo"] + tabs[i - 2:i] + tabs[i + 1:]
+        s.check(s.order("tab") == want, f"after dragging Echo up two rows: {s.order('tab')}, expected {want}")
+
+        s.step("Drag the first tab below the divider down one row")
+        tabs = s.order("tab")
+        s.drag("tab", tabs[0], ("below", "tab", tabs[1]), "reorder-first")
+        s.check(s.order("tab") == [tabs[1], tabs[0]] + tabs[2:], f"after dragging {tabs[0]} down one: {s.order('tab')}")
+
+        s.step("Drag a tab onto the Pin zone (nothing pinned yet)")
+        s.drag("tab", "Delta", ("zone", "#arcla-pin-drop"), "pin-zone")
+        s.check(s.kinds().get("Delta") == "pinned", f"Delta is {s.kinds().get('Delta')}, expected pinned")
+
+        s.step("Drag a tab up among the pinned rows")
+        s.drag("tab", "Bravo", ("above", "pinned", "Delta"), "pin-by-row")
+        s.check(s.kinds().get("Bravo") == "pinned", f"Bravo is {s.kinds().get('Bravo')}, expected pinned")
+        s.check(s.order("pinned") == ["Bravo", "Delta"], f"pinned rows are {s.order('pinned')}")
+
+        s.step("Drag a pinned row below the divider to unpin it")
+        first = s.order("tab")[0]
+        s.drag("pinned", "Bravo", ("below", "tab", first), "unpin-by-row")
+        s.check(s.kinds().get("Bravo") == "tab", f"Bravo is {s.kinds().get('Bravo')}, expected an ordinary tab")
+
+        s.step("Drag a tab onto the Favorites zone (no favorites yet)")
+        s.drag("tab", "Alpha", ("zone", "#arcla-fav-drop"), "fav-zone")
+        s.check(s.kinds().get("Alpha") == "favorite", f"Alpha is {s.kinds().get('Alpha')}, expected favorite")
+
+        s.step("Drag a second tab onto the Favorites zone (over the grid)")
+        s.drag("tab", "Foxtrot", ("zone", "#arcla-fav-drop"), "fav-zone-2")
+        s.check(s.kinds().get("Foxtrot") == "favorite", f"Foxtrot is {s.kinds().get('Foxtrot')}, expected favorite")
+
+        s.step("Click a favorite tile")
+        s.click("favorite", "Alpha")
+        s.check(m.js("return gBrowser.selectedTab.label") == "Alpha", "clicking the Alpha tile did not select it")
+        s.shot("favorite-selected")
+
+        s.step("Right-click a favorite: Remove from Favorites")
+        s.menu("favorite", "Foxtrot", "Remove from Favorites")
+        s.check(s.kinds().get("Foxtrot") == "tab", f"Foxtrot is {s.kinds().get('Foxtrot')}, expected an ordinary tab")
+
+        s.step("Right-click a tab: Pin, then Unpin")
+        s.menu("tab", "Foxtrot", "Pin")
+        s.check(s.kinds().get("Foxtrot") == "pinned", f"Foxtrot is {s.kinds().get('Foxtrot')}, expected pinned")
+        s.menu("pinned", "Foxtrot", "Unpin")
+        s.check(s.kinds().get("Foxtrot") == "tab", f"Foxtrot is {s.kinds().get('Foxtrot')}, expected an ordinary tab")
+
+        s.step("Right-click a tab: Move to New Folder")
+        s.menu("tab", "Charlie", "Move to New Folder")
+        s.check(s.kinds().get("Charlie") == "in-folder", f"Charlie is {s.kinds().get('Charlie')}, expected in a folder")
+        folders = s.order("folder")
+        s.check(folders == ["New Folder"], f"folders are {folders}")
+        s.shot("folder")
+
+        s.step("Click the folder to close it, click again to open it")
+        s.click("folder", "New Folder")
+        s.check("Charlie" not in s.kinds(), "the closed folder still shows Charlie")
+        s.shot("folder-closed")
+        s.click("folder", "New Folder")
+        s.check(s.kinds().get("Charlie") == "in-folder", "the reopened folder does not show Charlie")
+
+        s.step("Drag a tab into the folder")
+        s.drag("tab", "Echo", ("below", "in-folder", "Charlie"), "into-folder")
+        s.check(s.kinds().get("Echo") == "in-folder", f"Echo is {s.kinds().get('Echo')}, expected in the folder")
+
+        s.step("Drag a tab out of the folder, below the divider")
+        first = s.order("tab")[0]
+        s.drag("in-folder", "Echo", ("below", "tab", first), "out-of-folder")
+        s.check(s.kinds().get("Echo") == "tab", f"Echo is {s.kinds().get('Echo')}, expected an ordinary tab")
+
+        s.step("Close a tab with its close button")
+        s.click("tab", "Foxtrot")
+        x, y = s.center("sel", ".tabbrowser-tab[selected] .tab-close-button")
+        m.js(CLICK, x, y, 0)
+        time.sleep(0.6)
+        s.check("Foxtrot" not in s.kinds(), "Foxtrot is still there after clicking its close button")
+
+        s.step("Add a space with the + at the bottom, then go back with the dots")
+        s.click("sel", "#arcla-add-space")
+        m.js("for (const p of document.querySelectorAll('[popover]')) { try { p.hidePopover(); } catch (e) {} }")
+        s.check(len(m.js("return Arcla.spaces")) == 2, "the + at the bottom did not add a space")
+        s.check(not any(k == "tab" for k in s.kinds().values() if k) or all(l in ("New Tab",) for l, k in s.kinds().items() if k == "tab"),
+                f"the new space shows the first space's tabs: {s.kinds()}")
+        s.check(s.kinds().get("Alpha") == "favorite", "favorites are not shown in the new space")
+        lay = {k: top for k, _, top, _ in s.layout()}
+        s.check("newtab" in lay and "divider" in lay and lay["head"] < lay["divider"] < lay["newtab"] < lay["head"] + 120,
+                f"the empty space does not show the divider and New Tab under its name: {lay}")
+        s.shot("second-space")
+        s.click("sel", "#arcla-space-dots .arcla-space-dot:first-child")
+        s.check(m.js("return Arcla.activeSpace.name") == "Personal", "clicking the first dot did not go back")
+        s.check(s.kinds().get("Delta") == "pinned", "the first space lost its pinned row")
+        s.shot("final")
+
+        errors = m.js("return window._arclaErrors || []")
+        if errors:
+            s.problem(f"script errors: {errors}")
+    finally:
+        close(proc, m, profile)
+
+    if s.problems:
+        print(f"\n{len(s.problems)} problem(s):")
+        for p in s.problems:
+            print(" -", p)
+        sys.exit(1)
+    print(f"e2e passed; screenshots in {args.out}")
+
+
+if __name__ == "__main__":
+    main()

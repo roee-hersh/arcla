@@ -368,6 +368,13 @@ var Arcla = {
       container.addEventListener(type, () => this.scheduleMid());
     }
     window.addEventListener("resize", () => this.scheduleMid());
+    // Any row that appears, goes or changes height moves the end of the list, which the divider and
+    // New Tab are measured from: put them back at once.
+    const list = document.getElementById("tabbrowser-arrowscrollbox");
+    new MutationObserver(() => {
+      this.updateDivider();
+    }).observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "collapsed"] });
+    new ResizeObserver(() => this.placeMid()).observe(list);
     container.addEventListener("TabPinned", () => this.scheduleApply());
     container.addEventListener("TabUnpinned", e => {
       // A favorite dropped back into the list joins the space on screen.
@@ -481,7 +488,14 @@ var Arcla = {
       if (on && !tab.pinned) {
         gBrowser.pinTab(tab);
       } else if (!on && tab.pinned) {
-        gBrowser.unpinTab(tab);
+        // Firefox puts it at the top of the list, among the pinned rows: it is an ordinary tab again.
+        this._ordering = true;
+        try {
+          gBrowser.unpinTab(tab);
+        } finally {
+          this._ordering = false;
+        }
+        this.setPinned(tab, false);
       }
     }
     this.scheduleApply();
@@ -493,6 +507,13 @@ var Arcla = {
   setUpTabDrops() {
     const TAB_TYPE = "application/x-moz-tabbrowser-tab";
     const side = document.getElementById("sidebar-container");
+    // Firefox turns a tab dragged near the top of the list into one of its pinned tabs (a favorite
+    // here) while there are none. In Arcla the top of the list is the pinned rows; favorites are
+    // made on the drop zone.
+    const dnd = gBrowser.tabContainer.tabDragAndDrop;
+    if (dnd?._checkWithinPinnedContainerBounds) {
+      dnd._checkWithinPinnedContainerBounds = () => {};
+    }
     const zone = (id, text, drop) => {
       const z = this.el("div", { id, class: "arcla-drop", text });
       z.hidden = true;
@@ -573,7 +594,51 @@ var Arcla = {
     });
     for (const type of ["dragend", "drop"]) {
       // After the zone's own drop handler, which still needs the dragged tabs.
-      window.addEventListener(type, () => setTimeout(() => this.endTabDrag(), 0), true);
+      window.addEventListener(
+        type,
+        e => {
+          const tabs = type == "drop" && !e.target.closest?.(".arcla-drop") ? this._dragTabs : null;
+          const y = e.clientY;
+          setTimeout(() => {
+            if (tabs) {
+              this.dropAboveFirstRow(tabs, y);
+            }
+            this.endTabDrag();
+          }, 0);
+        },
+        true
+      );
+    }
+  },
+
+  /* Firefox lets a dragged tab travel above the first row (its list starts at the favorites here),
+   * and a tab dropped up there overlaps no row, so Firefox leaves it where it was. Dropped above
+   * the middle of the first row, it becomes the first row. */
+  dropAboveFirstRow(tabs, y) {
+    const list = document.getElementById("tabbrowser-arrowscrollbox");
+    const first = [...list.children].find(e =>
+      e.localName == "tab-group"
+        ? e.tabs.some(t => this.spaceOf(t) == this.activeId)
+        : e.classList.contains("tabbrowser-tab") && !e.hidden && this.spaceOf(e) == this.activeId
+    );
+    const box = first?.localName == "tab-group" ? first.querySelector(".tab-group-label-container") : first;
+    const rect = box?.getBoundingClientRect();
+    const head = this.spaceHead.getBoundingClientRect();
+    if (!rect?.height || y < head.top || y > rect.top + rect.height / 2) {
+      return;
+    }
+    const above = first.localName == "tab-group" || this.isRowPinned(first);
+    for (const tab of tabs.filter(t => t.isConnected && !t.closing && !t.pinned && t != first).reverse()) {
+      if (tab.group) {
+        gBrowser.ungroupTab(tab);
+      }
+      this._ordering = true;
+      try {
+        gBrowser.moveTabBefore(tab, first);
+      } finally {
+        this._ordering = false;
+      }
+      this.setPinned(tab, above);
     }
   },
 
@@ -582,6 +647,13 @@ var Arcla = {
       this._midFrozen = undefined;
       for (const tab of gBrowser.tabs) {
         tab.removeAttribute("arcla-gap-next");
+        // Firefox notes each row's place during a drag and forgets it in its own drop handler,
+        // which does not run for a drop on one of the zones: left behind, the notes make the
+        // next drag shift the wrong rows.
+        delete tab.currentIndex;
+      }
+      for (const label of document.getElementsByClassName("tab-group-label")) {
+        delete label.currentIndex;
       }
       this.scheduleApply();
     }
@@ -709,18 +781,27 @@ var Arcla = {
     }
   },
 
-  /* Pinned rows stay ahead of the other rows of their space, so tab order matches what is drawn. */
+  /* Pinned rows and folders stay ahead of the other rows of their space, so Firefox's tab order
+   * matches what is drawn. It has to: Firefox's drag code makes room for a dragged tab by shifting
+   * the rows that come between in its own order, and shifts the wrong ones when the two differ. */
   orderPinned() {
-    // Tabs in folders stay where Firefox keeps them: moving one would take it out of its folder.
-    const loose = () => this.tabsIn(this.activeId).filter(t => !t.group);
-    const mine = loose();
-    const sorted = [...mine.filter(t => this.isRowPinned(t)), ...mine.filter(t => !this.isRowPinned(t))];
+    const list = document.getElementById("tabbrowser-arrowscrollbox");
+    const isFolder = e => e.localName == "tab-group";
+    const items = () =>
+      [...list.children].filter(e =>
+        isFolder(e)
+          ? e.tabs.some(t => this.spaceOf(t) == this.activeId)
+          : e.classList.contains("tabbrowser-tab") && this.spaceOf(e) == this.activeId
+      );
+    const above = e => isFolder(e) || this.isRowPinned(e);
+    const mine = items();
+    const sorted = [...mine.filter(above), ...mine.filter(e => !above(e))];
     this._ordering = true;
     try {
-      sorted.forEach((tab, i) => {
-        const current = loose();
-        if (current[i] != tab) {
-          gBrowser.moveTabBefore(tab, current[i]);
+      sorted.forEach((item, i) => {
+        const current = items();
+        if (current[i] != item) {
+          gBrowser.moveTabBefore(item, current[i]);
         }
       });
     } finally {
@@ -734,7 +815,7 @@ var Arcla = {
     const side = document.getElementById("sidebar-container");
     side.toggleAttribute("arcla-has-tabs", !!loose.length);
     // The first row below the divider keeps a gap above itself for the divider and New Tab.
-    const first = mine.find(t => !this.isRowPinned(t) && !t.hidden);
+    const first = mine.find(t => !this.isRowPinned(t) && !t.hidden && !t.hasAttribute(this.TAB_PLACEHOLDER));
     for (const tab of gBrowser.tabs) {
       tab.toggleAttribute("arcla-gap", tab == first);
     }

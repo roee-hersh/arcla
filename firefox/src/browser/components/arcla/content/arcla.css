@@ -613,7 +613,7 @@
     justify-content: center;
     border: 1.5px dashed var(--arcla-fg-50);
     border-radius: 10px;
-    background: light-dark(rgba(255, 255, 255, 0.82), rgba(40, 40, 46, 0.86));
+    background: light-dark(#fbf9ff, #2a2a30);
     color: var(--arcla-fg);
     font-size: 12px;
     font-weight: 600;
