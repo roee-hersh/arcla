@@ -218,6 +218,7 @@ def main():
         tabs = s.order("tab")
         s.check(tabs[-6:] == ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"] or
                 tabs[:6] == ["Foxtrot", "Echo", "Delta", "Charlie", "Bravo", "Alpha"], f"tabs are {tabs}")
+        s.check("New Tab" not in tabs, f"an empty New Tab row was left behind: {tabs}")
         lay = s.layout()
         kinds = [k for k, *_ in lay]
         s.check(kinds.index("divider") < kinds.index("newtab") < kinds.index("tab"), f"divider, New Tab, tabs out of order: {lay}")

@@ -120,6 +120,8 @@ the PC was in use.
 - **Favorites drop**: the favorites stay visible and a dashed tile marks the place the dragged tab will take
   (before, one box covered them all). Favorites are four wide tiles to a row.
 - The page thumbnail that popped up beside a hovered tab is switched off.
+- **Empty New Tab rows** no longer pile up: a new tab that never got an address closes when you go to another
+  tab of the same space, as in Arc.
 - **The window first drawn as Firefox** in the preview copy: it loaded the stylesheet only after startup. It
   loads it with the window's document now (not checked by eye). A real build links the stylesheet in the window.
 - The mouse test once clicked into another program that was in front. `window.py` now refuses to press unless

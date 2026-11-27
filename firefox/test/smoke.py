@@ -146,8 +146,8 @@ def main():
         for title in ["Mail", "Calendar", "Notes", "Music", "Design System", "Roadmap", "Pull Requests",
                       "Release Notes", "Weather", "Reading List"]:
             open_page(m, title)
-        # The blank tab the window started with.
-        m.js("gBrowser.removeTab(gBrowser.tabs[0], { animate: false })")
+        # The blank tab the window started with closed itself when the first page was opened from it.
+        assert m.js("return gBrowser.tabs.map(t => t.label)")[0] == "Mail", m.js("return gBrowser.tabs.map(t => t.label)")
         m.js("for (const t of gBrowser.tabs.slice(0, 4)) gBrowser.pinTab(t)")
         m.js("for (const t of gBrowser.tabs.slice(4, 7)) Arcla.setPinned(t, true)")
         m.wait(LOADED, what="pages loaded")

@@ -359,7 +359,12 @@ var Arcla = {
       }
       this.applySpace();
     });
-    container.addEventListener("TabSelect", e => this.onTabSelect(e.target));
+    container.addEventListener("TabSelect", e => {
+      this.onTabSelect(e.target);
+      // A turn later: when the tab is being closed, that is what brought the other one up.
+      const previous = e.detail?.previousTab;
+      setTimeout(() => this.closeIfBlank(previous), 0);
+    });
     container.addEventListener("TabMove", e => {
       this.onTabMove(e.target);
       this.updateDivider();
@@ -893,6 +898,35 @@ var Arcla = {
       this._midLoop = this._dragTabs || performance.now() < this._midUntil ? requestAnimationFrame(tick) : 0;
     };
     this._midLoop = requestAnimationFrame(tick);
+  },
+
+  /* As in Arc, a new tab that never got an address does not stay behind as a "New Tab" row:
+   * it closes when you go to another tab of the same space. */
+  closeIfBlank(tab) {
+    if (
+      !tab?.isConnected ||
+      tab.closing ||
+      tab.pinned ||
+      tab.group ||
+      this._switching ||
+      this.isRowPinned(tab) ||
+      tab.hasAttribute(this.TAB_PLACEHOLDER) ||
+      tab.hasAttribute("busy") ||
+      tab.hasAttribute("pending") ||
+      tab.selected ||
+      this.spaceOf(tab) != this.activeId ||
+      this.spaceOf(gBrowser.selectedTab) != this.activeId
+    ) {
+      return;
+    }
+    const browser = tab.linkedBrowser;
+    let blank = false;
+    try {
+      blank = isBlankPageURL(browser.currentURI.spec) && !browser.canGoBack && !browser.canGoForward;
+    } catch (e) {}
+    if (blank) {
+      gBrowser.removeTab(tab, { animate: false });
+    }
   },
 
   onTabSelect(tab) {
