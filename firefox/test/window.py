@@ -11,6 +11,7 @@ for a built Arcla also the icon embedded in the executable.
 """
 import argparse
 import ctypes
+import ctypes.wintypes
 import os
 import sys
 import tempfile
@@ -50,7 +51,43 @@ class Mouse:
     def move(self, x, y):
         self.u32.SetCursorPos(int(x), int(y))
 
+    def watch(self, pid):
+        """Only press while the pointer is over a window of this process: never click into the user's own windows."""
+        self.pid = pid
+
+    def over_ours(self):
+        pt = ctypes.wintypes.POINT()
+        self.u32.GetCursorPos(ctypes.byref(pt))
+        hwnd = self.u32.GetAncestor(self.u32.WindowFromPoint(pt), 2)  # GA_ROOT
+        pid = ctypes.wintypes.DWORD()
+        self.u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return pid.value == self.pid, hwnd
+
+    def raise_ours(self):
+        """Bring the browser window to the front (Alt tap first: Windows only lets the foreground change after input)."""
+        found = []
+        proto = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.wintypes.HWND, ctypes.wintypes.LPARAM)
+
+        def each(hwnd, _):
+            pid = ctypes.wintypes.DWORD()
+            self.u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == self.pid and self.u32.IsWindowVisible(hwnd) and self.u32.GetWindowTextLengthW(hwnd):
+                found.append(hwnd)
+            return True
+
+        self.u32.EnumWindows(proto(each), 0)
+        for hwnd in found[:1]:
+            self.u32.keybd_event(0x12, 0, 0, 0)
+            self.u32.keybd_event(0x12, 0, 2, 0)
+            self.u32.SetForegroundWindow(hwnd)
+        time.sleep(0.4)
+
     def button(self, flag):
+        if flag == self.DOWN and getattr(self, "pid", None):
+            if not self.over_ours()[0]:
+                self.raise_ours()
+            if not self.over_ours()[0]:
+                raise RuntimeError("another window is in front of the test browser: not clicking into it")
         self.u32.mouse_event(flag, 0, 0, 0, 0)
 
     def click(self, p, double=False):
@@ -126,6 +163,7 @@ def main():
         if args.inject:
             inject(m)
         m.wait("return window.Arcla?._ready", what="Arcla interface")
+        mouse.watch(m.js("return Services.appinfo.processID"))  # not proc.pid: Firefox starts through a launcher process
         m.js("document.documentElement.removeAttribute('remotecontrol'); window.moveTo(100, 100); window.focus()")
         time.sleep(0.8)
         state = lambda: m.js("return { x: screenX, y: screenY, state: windowState }")
@@ -143,8 +181,8 @@ def main():
         buttons = {name: point(f"#nav-bar .titlebar-{name}") for name in ("min", "max", "close")}
         assert all(buttons.values()), buttons
         back = point("#back-button")
-        assert buttons["min"]["x"] < buttons["max"]["x"] < buttons["close"]["x"] < back["x"], (buttons, back)
-        assert abs(buttons["min"]["y"] - back["y"]) < 4, (buttons, back)  # same row as back / forward
+        assert buttons["close"]["x"] < buttons["min"]["x"] < buttons["max"]["x"] < back["x"], (buttons, back)  # close first, as in Arc
+        assert abs(buttons["min"]["y"] - back["y"]) < 12, (buttons, back)  # same row as back / forward
         capture_screen(os.path.join(args.out, "window-desktop.png"))
 
         step("2. Dragging the toolbar strip, and the sidebar's empty parts moves the window")

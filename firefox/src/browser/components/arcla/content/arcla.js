@@ -246,6 +246,7 @@ var Arcla = {
       el("button", { id: "arcla-clear", title: "Close all unpinned tabs", text: "Clear", onclick: () => this.clearTabs() })
     );
     periphery.prepend(this.divider);
+    this.periphery = periphery;
 
     // Space switcher at the bottom.
     this.dots = el("div", { id: "arcla-space-dots" });
@@ -359,7 +360,14 @@ var Arcla = {
       this.applySpace();
     });
     container.addEventListener("TabSelect", e => this.onTabSelect(e.target));
-    container.addEventListener("TabMove", e => this.onTabMove(e.target));
+    container.addEventListener("TabMove", e => {
+      this.onTabMove(e.target);
+      this.updateDivider();
+    });
+    for (const type of ["TabGroupCollapse", "TabGroupExpand"]) {
+      container.addEventListener(type, () => this.scheduleMid());
+    }
+    window.addEventListener("resize", () => this.scheduleMid());
     container.addEventListener("TabPinned", () => this.scheduleApply());
     container.addEventListener("TabUnpinned", e => {
       // A favorite dropped back into the list joins the space on screen.
@@ -538,6 +546,15 @@ var Arcla = {
         return;
       }
       this._dragTabs = tab.multiselected ? gBrowser.selectedTabs : [tab];
+      // Before Firefox measures the rows (on the first dragover): see the gap rules in arcla.css.
+      this._midFrozen = this.divider.getBoundingClientRect().top;
+      if (this._dragTabs.includes(this._gapTab)) {
+        const next = this.tabsIn(this.activeId).find(
+          t => !this.isRowPinned(t) && !t.hidden && !this._dragTabs.includes(t)
+        );
+        next?.setAttribute("arcla-gap-next", "true");
+      }
+      this.scheduleMid();
       // After Firefox has started the drag: changing the document inside dragstart can cancel it.
       setTimeout(() => {
         if (!this._dragTabs) {
@@ -561,6 +578,13 @@ var Arcla = {
   },
 
   endTabDrag() {
+    if (this._dragTabs) {
+      this._midFrozen = undefined;
+      for (const tab of gBrowser.tabs) {
+        tab.removeAttribute("arcla-gap-next");
+      }
+      this.scheduleApply();
+    }
     this._dragTabs = null;
     for (const z of [this.favDrop, this.pinDrop]) {
       z.hidden = true;
@@ -707,7 +731,47 @@ var Arcla = {
   updateDivider() {
     const mine = this.tabsIn(this.activeId);
     const loose = mine.filter(t => !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER));
-    document.getElementById("sidebar-container").toggleAttribute("arcla-has-tabs", !!loose.length);
+    const side = document.getElementById("sidebar-container");
+    side.toggleAttribute("arcla-has-tabs", !!loose.length);
+    // The first row below the divider keeps a gap above itself for the divider and New Tab.
+    const first = mine.find(t => !this.isRowPinned(t) && !t.hidden);
+    for (const tab of gBrowser.tabs) {
+      tab.toggleAttribute("arcla-gap", tab == first);
+    }
+    side.toggleAttribute("arcla-gap", !!first);
+    this._gapTab = first;
+    this.scheduleMid();
+  },
+
+  /* The divider and New Tab are drawn in the gap above the first unpinned row, but stay inside
+   * Firefox's box at the end of the list (see arcla.css): move them up by the distance between. */
+  placeMid() {
+    const gap = this._gapTab;
+    const current = this._midTop || 0;
+    let top = 0;
+    if (gap?.isConnected && gap.hasAttribute("arcla-gap")) {
+      // During a drag the rows move about under the pointer; the divider stays where it was.
+      const target = this._midFrozen ?? gap.getBoundingClientRect().top - 54;
+      top = Math.round((current + target - this.divider.getBoundingClientRect().top) * 100) / 100;
+    }
+    if (top != current) {
+      this._midTop = top;
+      this.periphery.style.setProperty("--arcla-mid-top", top + "px");
+    }
+  },
+
+  /* Rows open, close and move with short animations: follow them for a moment (all through a drag). */
+  scheduleMid(ms = 700) {
+    this._midUntil = Math.max(this._midUntil || 0, performance.now() + ms);
+    this.placeMid(); // now, not a frame later: a window that is covered gets few frames
+    if (this._midLoop) {
+      return;
+    }
+    const tick = () => {
+      this.placeMid();
+      this._midLoop = this._dragTabs || performance.now() < this._midUntil ? requestAnimationFrame(tick) : 0;
+    };
+    this._midLoop = requestAnimationFrame(tick);
   },
 
   onTabSelect(tab) {

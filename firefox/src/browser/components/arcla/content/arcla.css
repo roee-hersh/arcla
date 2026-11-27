@@ -519,18 +519,54 @@
     background-image: url("chrome://global/skin/icons/plus.svg");
   }
 
-  /* Pinned rows, then the divider and New Tab, then today's tabs. */
+  /* Firefox places a dragged tab by its distance from the top of this box. Without this the distance
+   * is taken from the top of the window, and a tab jumps up by the height of the toolbar strip
+   * the moment it is picked up. */
+  #tabbrowser-tabs {
+    position: relative;
+  }
+
+  /* Pinned rows, then the divider and New Tab, then today's tabs.
+   * Firefox's drag code takes the box that holds New Tab (the "periphery") as the end of the list
+   * and will not let a dragged tab pass it, so that box stays last. With tabs below the divider,
+   * the first of them leaves a gap above itself and the divider and New Tab are placed in the gap. */
   #tabbrowser-arrowscrollbox > .tabbrowser-tab[arcla-pinned],
   #tabbrowser-arrowscrollbox > tab-group {
     order: 0;
   }
+  #tabbrowser-arrowscrollbox > .tabbrowser-tab:not([arcla-pinned]) {
+    order: 2;
+  }
   #tabbrowser-arrowscrollbox-periphery {
-    order: 1;
+    order: 3;
     flex-direction: column !important;
     align-items: stretch !important;
   }
-  #tabbrowser-arrowscrollbox > .tabbrowser-tab:not([arcla-pinned]) {
-    order: 2;
+  /* arcla.js sets the distance that lifts them into the gap. */
+  #arcla-divider,
+  #tabbrowser-arrowscrollbox-periphery > #tabs-newtab-button {
+    position: relative;
+    top: var(--arcla-mid-top, 0px);
+    flex: none;
+  }
+  #tabbrowser-arrowscrollbox > .tabbrowser-tab[arcla-gap] {
+    margin-top: 54px !important;
+  }
+  #sidebar-container[arcla-gap] #tabbrowser-arrowscrollbox-periphery {
+    min-height: 0 !important;
+    height: 0;
+  }
+  /* While the tab that holds the gap is itself dragged, Firefox takes it out of the list: the gap
+   * passes to the next row (or to the end of the list), so nothing else moves. */
+  #tabbrowser-arrowscrollbox > .tabbrowser-tab[arcla-gap][dragtarget] {
+    margin-top: 0 !important;
+  }
+  #tabbrowser-tabs:has(.tabbrowser-tab[arcla-gap][dragtarget]) .tabbrowser-tab[arcla-gap-next] {
+    margin-top: 54px !important;
+  }
+  #tabbrowser-tabs:has(.tabbrowser-tab[arcla-gap][dragtarget]):not(:has(.tabbrowser-tab[arcla-gap-next]))
+    #tabbrowser-arrowscrollbox-periphery {
+    margin-top: 54px;
   }
   #arcla-divider {
     display: flex;
@@ -781,6 +817,68 @@
    * Not verified: the test display has no window manager, so Firefox draws none there. */
   #nav-bar > .titlebar-buttonbox-container {
     order: 0;
+    align-self: center;
+  }
+  /* Three small lights at the top left, close first, as in Arc. They sit on the left, where
+   * a close button comes first; Windows' own wide buttons do not fit the row. */
+  #nav-bar .titlebar-buttonbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px 0 8px;
+  }
+  #nav-bar .titlebar-button {
+    appearance: none !important;
+    box-sizing: border-box;
+    width: 12px !important;
+    height: 12px !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0.5px solid rgba(0, 0, 0, 0.14) !important;
+    border-radius: 50% !important;
+    list-style-image: none !important;
+    > *,
+    &::before,
+    &::after {
+      display: none !important;
+    }
+    &:hover {
+      filter: brightness(0.88);
+    }
+  }
+  #nav-bar .titlebar-close {
+    order: 0;
+    background: #ff5f57 !important;
+  }
+  #nav-bar .titlebar-min {
+    order: 1;
+    background: #febc2e !important;
+  }
+  #nav-bar .titlebar-max,
+  #nav-bar .titlebar-restore {
+    order: 2;
+    background: #28c840 !important;
+  }
+  &:-moz-window-inactive #nav-bar .titlebar-button {
+    background: var(--arcla-fg-20) !important;
+  }
+  /* Firefox's flexible spaces would push the menu button onto a second row. */
+  #nav-bar toolbarspring,
+  #nav-bar toolbarspacer {
+    display: none !important;
+  }
+  /* Narrower buttons, so the whole strip fits one row at the default sidebar width. */
+  #nav-bar .toolbarbutton-1 {
+    padding-inline: 1px !important;
+    > .toolbarbutton-icon,
+    > .toolbarbutton-badge-stack {
+      box-sizing: border-box !important;
+      width: 26px !important;
+      height: 26px !important;
+      padding: 5px !important;
+    }
   }
   @media (-moz-platform: macos) {
     /* Room for the traffic lights, which macOS draws itself. */
