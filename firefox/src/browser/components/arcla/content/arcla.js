@@ -326,10 +326,11 @@ var Arcla = {
     } else {
       // The design's lavender is #CFC2F2 with #2A2340 text and #4E4669 for quiet text.
       set("--arcla-bg1", `hsl(${t.h} ${t.s * 0.9}% 85%)`);
-      set("--arcla-bg2", `hsl(${t.h} ${t.s * 0.9}% 85%)`);
+      set("--arcla-bg2", `hsl(${t.h + 28} ${t.s * 0.9}% 84%)`);
       set("--arcla-fg", `hsl(${t.h} 29% 19%)`);
       set("--arcla-muted", `hsl(${t.h} 20% 34%)`);
-      set("--arcla-active-bg", "#fff");
+      // The selected row: the sidebar's colour again, much lighter, not paper white.
+      set("--arcla-active-bg", "rgba(255, 255, 255, 0.7)");
       set("--arcla-accent", `hsl(${t.h} ${Math.max(t.s * 0.8, 8)}% 52%)`);
     }
   },

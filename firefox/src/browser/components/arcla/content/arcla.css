@@ -897,14 +897,17 @@
    * ==================================================================================== */
 
   & {
-    --arcla-glass: light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.08));
-    --arcla-glass-hover: light-dark(rgba(255, 255, 255, 0.66), rgba(255, 255, 255, 0.13));
+    /* As in Arc, the address pill and the favorite tiles are the sidebar's own colour, a shade
+     * lighter: a thin white veil over it, never a white box. */
+    --arcla-glass: light-dark(rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.08));
+    --arcla-glass-hover: light-dark(rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.13));
     --arcla-row-radius: 8px;
     --arcla-gap-block: 51px; /* divider 18 + New Tab 32 + 1: the room above the first unpinned row */
   }
-  /* One flat colour per space: the sidebar has no surface of its own. */
+  /* One colour per space, drifting gently from the top of the window to the bottom, as in Arc.
+   * The sidebar has no surface of its own: it is this. */
   & > body {
-    background: var(--arcla-bg1) !important;
+    background: linear-gradient(172deg, var(--arcla-bg1), var(--arcla-bg2)) !important;
   }
   /* 256 until the user drags the sidebar's edge: Firefox then writes the chosen width on this box,
    * and everything inside follows it (the inner box is told to in arcla.js). */

@@ -136,8 +136,8 @@ def main():
         assert abs(page["y"] - top) < 1 and abs(win["h"] - page["bottom"] - 8) < 1, page
         assert abs(win["w"] - page["right"] - 8) < 1 and page["x"] >= sidebar["right"] - 1, page
         assert m.js("return getComputedStyle(document.getElementById('tabbrowser-tabbox')).borderTopLeftRadius") == "10px"
-        # One flat colour per space behind the sidebar and around the page.
-        assert m.js("const c = getComputedStyle(document.body); return c.backgroundImage == 'none' && c.backgroundColor != 'rgba(0, 0, 0, 0)'")
+        # One colour per space, drifting gently from top to bottom, behind the sidebar and around the page.
+        assert "linear-gradient" in m.js("return getComputedStyle(document.body).backgroundImage")
         assert m.js("return gBrowser.tabContainer.verticalMode"), "vertical tabs are off"
         if not args.inject:
             assert m.js("return Services.prefs.prefIsLocked('sidebar.verticalTabs')"), "vertical tabs can be turned off"
