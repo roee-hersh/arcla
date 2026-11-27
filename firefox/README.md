@@ -15,7 +15,7 @@ Status, measurements and what is not done: [`docs/firefox-status.md`](../docs/fi
 | `patches/` | Changes to Firefox's own files. Three, adding six lines and changing one: register the component, load it in the browser window, set the vendor name and keep `Firefox/NNN` in the user agent. |
 | `src/` | New files, copied over the Firefox tree as is. The interface is `src/browser/components/arcla/content/arcla.css` and `arcla.js`. |
 | `scripts/` | `fetch.sh`, `apply.sh`, `build.sh`, `package.sh`, `run.sh`. |
-| `test/` | `smoke.py` (interface), `web.py` (Google sign-in page, add-on install), `window.py` (window buttons and dragging with the real mouse; Windows only), `dev.py` (screenshot helper), `marionette.py` (driver). |
+| `test/` | `try.py` (open stock Firefox with the interface, to use by hand), `smoke.py` (interface), `web.py` (Google sign-in page, add-on install), `window.py` (window buttons and dragging with the real mouse; Windows only), `dev.py` (screenshot helper), `marionette.py` (driver). |
 
 ## Install
 
@@ -63,6 +63,9 @@ python firefox\test\smoke.py  C:\path\to\arcla.exe
 python firefox\test\web.py    C:\path\to\arcla.exe
 python firefox\test\window.py C:\path\to\arcla.exe   # moves the real mouse for about 30 s
 ```
+
+To try the interface by hand without a build, `python firefox\test\try.py <stock firefox.exe> --profile <empty folder>`
+opens stock Firefox with it loaded in and leaves the window to you; `--profile` keeps tabs and spaces between runs.
 
 Screenshots land in `firefox/test/out/`. Both scripts take `--inject`, which loads the interface files into a
 stock Firefox of the pinned version instead: interface work does not have to wait for a compile.
