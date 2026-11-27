@@ -1,0 +1,21 @@
+name: Delete Windows preview
+
+# Temporary: removes the windows-preview-1 pre-release and its tag at the
+# maintainer's request. Removed again in the next commit.
+on:
+  push:
+    branches: [claude/arc-like-browser-c8f1aa]
+    paths: [.github/workflows/delete-preview.yaml]
+
+permissions:
+  contents: write
+
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete the pre-release and its tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete windows-preview-1 --yes --cleanup-tag --repo "$GITHUB_REPOSITORY"
