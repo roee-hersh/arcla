@@ -953,6 +953,10 @@
       border-radius: 7px !important;
     }
   }
+  /* Firefox draws this button as pressed while the sidebar is open, which it always is here. */
+  #nav-bar #sidebar-button:not(:hover) > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
+    background-color: transparent !important;
+  }
   &[arcla-sidebar="hidden"] #sidebar-button {
     position: fixed !important;
     top: 2px;
