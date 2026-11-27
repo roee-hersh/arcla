@@ -76,6 +76,29 @@ class Mouse:
             self.button(self.UP)  # never leave the user's mouse button held down
         time.sleep(0.6)
 
+    def drag_to(self, p, q):
+        """Press at p, carry to q slowly enough for a drag-and-drop to start and follow, release."""
+        self.move(p["x"], p["y"])
+        time.sleep(0.2)
+        self.button(self.DOWN)
+        try:
+            time.sleep(0.2)
+            for i in range(1, 9):  # past the drag threshold, a little at a time
+                self.move(p["x"] + i * 2, p["y"] + i * 2)
+                time.sleep(0.04)
+            time.sleep(0.5)
+            if callable(q):  # a target that only exists, or only settles, once the drag is under way
+                q = q()
+            for i in range(1, 21):
+                self.move(p["x"] + 16 + (q["x"] - p["x"] - 16) * i / 20, p["y"] + 16 + (q["y"] - p["y"] - 16) * i / 20)
+                time.sleep(0.04)
+            for d in (2, -2, 0):  # a drop target needs to see movement over it
+                self.move(q["x"] + d, q["y"])
+                time.sleep(0.15)
+        finally:
+            self.button(self.UP)
+        time.sleep(1.0)
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -124,12 +147,18 @@ def main():
         assert abs(buttons["min"]["y"] - back["y"]) < 4, (buttons, back)  # same row as back / forward
         capture_screen(os.path.join(args.out, "window-desktop.png"))
 
-        step("2. Dragging the toolbar strip moves the window")
-        for where in [(0.55, 0.45), (0.93, 0.12)]:  # row 2 between the buttons, row 1 past forward
+        step("2. Dragging the toolbar strip, and the sidebar's empty parts moves the window")
+        places = [
+            ("toolbar row 2", lambda: point("#nav-bar", 0.55, 0.45), "nav-bar"),  # between the buttons
+            ("toolbar row 1", lambda: point("#nav-bar", 0.93, 0.12), "nav-bar"),  # past forward
+            ("space name row", lambda: point("#arcla-space-head", 0.62, 0.5), "arcla-space-name"),
+            ("sidebar bottom", lambda: point("#arcla-bottom", 0.5, 0.92), "arcla-bottom"),
+        ]
+        for name, where, want in places:
             m.js("window.moveTo(100, 100)")
             time.sleep(0.4)
-            p = point("#nav-bar", *where)
-            assert p["hit"] == "nav-bar", p  # empty toolbar, not a button
+            p = where()
+            assert p and p["hit"] == want, (name, p)  # empty space, not a button
             mouse.click(p)  # bring the window to the front; the screenshot tool may have taken it
             before = state()
             mouse.drag(p, 150, 60)  # physical pixels
@@ -137,7 +166,39 @@ def main():
             # screenX is in CSS pixels; Windows' drag threshold can swallow a few pixels of the movement.
             dpr = m.js("return devicePixelRatio")
             moved = (after["x"] - before["x"], after["y"] - before["y"])
-            assert abs(moved[0] - 150 / dpr) <= 8 and abs(moved[1] - 60 / dpr) <= 8, (where, dpr, before, after)
+            assert abs(moved[0] - 150 / dpr) <= 8 and abs(moved[1] - 60 / dpr) <= 8, (name, dpr, before, after)
+
+        step("2b. Dragging a tab onto the divider pins it; onto the favorites zone makes it a favorite")
+        m.js("""
+          const sp = Services.scriptSecurityManager.getSystemPrincipal();
+          for (const t of ['Alpha', 'Bravo', 'Charlie'])
+            gBrowser.addTab('data:text/html,<title>' + t + '</title>' + t, { triggeringPrincipal: sp });
+          window.moveTo(100, 100);
+        """)
+        time.sleep(2.5)
+        row = lambda label: m.js("""
+          const t = gBrowser.tabs.find(t => t.label == arguments[0]);
+          const r = t.getBoundingClientRect();
+          return { x: (mozInnerScreenX + r.x + r.width / 2) * devicePixelRatio, y: (mozInnerScreenY + r.y + r.height / 2) * devicePixelRatio };
+        """, label)
+        tab_state = lambda label: m.js("""
+          const t = gBrowser.tabs.find(t => t.label == arguments[0]);
+          return { favorite: t.pinned, pinned: Arcla.isRowPinned(t), windows: [...Services.wm.getEnumerator('navigator:browser')].length,
+                   zones: [Arcla.favDrop.hidden, Arcla.pinDrop.hidden] };
+        """, label)
+        def drag_tab(label, target, want):
+            mouse.click(row(label))  # selecting a tab can show the URL pill and shift the rows: settle first
+            mouse.drag_to(row(label), lambda: point(target))
+            got = tab_state(label)
+            assert got == dict(want, windows=1, zones=[True, True]), (label, target, got)
+
+        drag_tab("Bravo", "#arcla-pin-drop", {"favorite": False, "pinned": True})
+        # No favorites yet: the zone lies over the space name. With some, over the grid.
+        drag_tab("Charlie", "#arcla-fav-drop", {"favorite": True, "pinned": False})
+        drag_tab("Alpha", "#arcla-fav-drop", {"favorite": True, "pinned": False})
+        # A favorite dropped on the divider becomes a pinned row.
+        drag_tab("Alpha", "#arcla-pin-drop", {"favorite": False, "pinned": True})
+        capture_screen(os.path.join(args.out, "window-dragged-tabs.png"))
 
         step("3. Double-clicking the toolbar strip maximises and restores, like a title bar")
         m.js("window.moveTo(100, 100)")

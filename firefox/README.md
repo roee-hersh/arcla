@@ -15,7 +15,7 @@ Status, measurements and what is not done: [`docs/firefox-status.md`](../docs/fi
 | `patches/` | Changes to Firefox's own files. Three, adding six lines and changing one: register the component, load it in the browser window, set the vendor name and keep `Firefox/NNN` in the user agent. |
 | `src/` | New files, copied over the Firefox tree as is. The interface is `src/browser/components/arcla/content/arcla.css` and `arcla.js`. |
 | `scripts/` | `fetch.sh`, `apply.sh`, `build.sh`, `package.sh`, `run.sh`. |
-| `test/` | `try.py` (open stock Firefox with the interface, to use by hand), `smoke.py` (interface), `web.py` (Google sign-in page, add-on install), `window.py` (window buttons and dragging with the real mouse; Windows only), `dev.py` (screenshot helper), `marionette.py` (driver). |
+| `test/` | `try.py` (open stock Firefox with the interface, to use by hand), `smoke.py` (interface), `web.py` (Google sign-in page, add-on install), `window.py` (window buttons, moving the window and dragging tabs with the real mouse; Windows only), `dev.py` (screenshot helper), `marionette.py` (driver). |
 
 ## Install
 
@@ -61,7 +61,7 @@ On Windows (PowerShell, no display wrapper needed):
 ```powershell
 python firefox\test\smoke.py  C:\path\to\arcla.exe
 python firefox\test\web.py    C:\path\to\arcla.exe
-python firefox\test\window.py C:\path\to\arcla.exe   # moves the real mouse for about 30 s
+python firefox\test\window.py C:\path\to\arcla.exe   # moves the real mouse for about a minute
 ```
 
 To try the interface by hand without a build, `python firefox\test\try.py <stock firefox.exe> --profile <empty folder>`
@@ -84,6 +84,7 @@ Firefox supplies the hard parts; Arcla rearranges and extends them.
 | Favorites grid | Firefox's pinned tabs, drawn as tiles. Shared by all spaces. |
 | Pinned tabs | New: a per-tab flag saved with the session; pinned rows are kept above the divider. |
 | Folders | Firefox's tab groups, drawn as folder rows above the divider. Each belongs to the space of its tabs. |
+| Making favorites, pinned rows, folders | New: entries at the top of Firefox's tab right-click menu, and two drop zones shown while a tab is dragged. |
 | Letter icons | New: a page without an icon gets the first letter of its title on a coloured tile. |
 | Spaces | New: each tab is tagged with a space (saved with the session); other spaces' tabs are hidden with Firefox's hidden-tab support. Space list and themes live in the `arcla.spaces` preference. |
 | Space themes | CSS variables set from the space's colour and light/dark mode. |

@@ -45,6 +45,8 @@ var Arcla = {
     this.setUpToolbar();
     this.buildSidebar();
     this.setUpTabs();
+    this.setUpTabMenu();
+    this.setUpTabDrops();
     this.setUpCommandBar();
     this.setUpKeys();
 
@@ -402,8 +404,7 @@ var Arcla = {
   },
 
   /* A folder is a Firefox tab group, started from the tab on screen. */
-  newFolder() {
-    let tab = gBrowser.selectedTab;
+  newFolder(tab = gBrowser.selectedTab) {
     if (tab.pinned || tab.hasAttribute(this.TAB_PLACEHOLDER) || tab.group) {
       tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true });
       this.setSpace(tab, this.activeId);
@@ -418,6 +419,153 @@ var Arcla = {
     });
     this.scheduleApply();
     return group;
+  },
+
+  /* ---------- Right-click menu and drop zones: building the sidebar by hand ---------- */
+
+  /* Arcla's own entries at the top of Firefox's tab menu; Firefox's pin and group entries are hidden. */
+  setUpTabMenu() {
+    const menu = document.getElementById("tabContextMenu");
+    if (!menu) {
+      return;
+    }
+    const item = (id, run) => {
+      const mi = document.createXULElement("menuitem");
+      mi.id = id;
+      mi.addEventListener("command", () => {
+        const tab = TabContextMenu.contextTab;
+        if (tab) {
+          run(tab.multiselected ? gBrowser.selectedTabs : [tab]);
+        }
+      });
+      return mi;
+    };
+    const sep = document.createXULElement("menuseparator");
+    sep.id = "arcla-ctx-sep";
+    menu.prepend(
+      item("arcla-ctx-favorite", tabs => this.setFavorite(tabs, !tabs[0].pinned)),
+      item("arcla-ctx-pin", tabs => tabs.forEach(t => this.setPinned(t, !this.isRowPinned(tabs[0])))),
+      item("arcla-ctx-folder", tabs => this.newFolder(tabs[0])),
+      item("arcla-ctx-unfolder", tabs => tabs.forEach(t => t.group && gBrowser.ungroupTab(t))),
+      sep
+    );
+    menu.addEventListener("popupshowing", e => {
+      if (e.target == menu && TabContextMenu.contextTab) {
+        this.updateTabMenu(TabContextMenu.contextTab);
+      }
+    });
+  },
+
+  updateTabMenu(tab) {
+    const set = (id, label, hidden) => {
+      const mi = document.getElementById(id);
+      mi.setAttribute("label", label);
+      mi.hidden = hidden;
+    };
+    set("arcla-ctx-favorite", tab.pinned ? "Remove from Favorites" : "Add to Favorites", false);
+    set("arcla-ctx-pin", this.isRowPinned(tab) ? "Unpin" : "Pin", tab.pinned || !!tab.group);
+    set("arcla-ctx-folder", "Move to New Folder", tab.pinned || !!tab.group);
+    set("arcla-ctx-unfolder", "Remove from Folder", !tab.group);
+  },
+
+  setFavorite(tabs, on) {
+    for (const tab of tabs) {
+      if (on && !tab.pinned) {
+        gBrowser.pinTab(tab);
+      } else if (!on && tab.pinned) {
+        gBrowser.unpinTab(tab);
+      }
+    }
+    this.scheduleApply();
+  },
+
+  /* While a tab is dragged, two drop zones appear: over the favorites (or, with none yet, over the
+   * space name) and over the divider. They are overlays, so nothing in the list shifts under the
+   * pointer. Dropping on them makes the tab a favorite or a pinned row. */
+  setUpTabDrops() {
+    const TAB_TYPE = "application/x-moz-tabbrowser-tab";
+    const side = document.getElementById("sidebar-container");
+    const zone = (id, text, drop) => {
+      const z = this.el("div", { id, class: "arcla-drop", text });
+      z.hidden = true;
+      z.addEventListener("dragover", e => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        z.setAttribute("over", "true");
+      });
+      z.addEventListener("dragleave", () => z.removeAttribute("over"));
+      z.addEventListener("drop", e => {
+        e.preventDefault();
+        e.stopPropagation();
+        // Without this Firefox takes the drag as dropped outside the tabs and opens a new window.
+        e.dataTransfer.dropEffect = "move";
+        const tabs = this._dragTabs || [];
+        this.endTabDrag();
+        drop(tabs.filter(t => t.isConnected && !t.closing));
+      });
+      side.append(z);
+      return z;
+    };
+    this.favDrop = zone("arcla-fav-drop", "Add to Favorites", tabs => this.setFavorite(tabs, true));
+    this.pinDrop = zone("arcla-pin-drop", "Pin", tabs => {
+      for (const tab of tabs) {
+        if (tab.pinned) {
+          gBrowser.unpinTab(tab);
+          this.setSpace(tab, this.activeId);
+        }
+        if (tab.group) {
+          gBrowser.ungroupTab(tab);
+        }
+        this.setPinned(tab, true);
+      }
+      this.scheduleApply();
+    });
+
+    const place = (z, r) => {
+      const s = side.getBoundingClientRect();
+      Object.assign(z.style, {
+        left: s.x + 8 + "px",
+        width: s.width - 16 + "px",
+        top: r.y + "px",
+        height: r.height + "px",
+      });
+      z.hidden = false;
+    };
+    gBrowser.tabContainer.addEventListener("dragstart", e => {
+      const tab = e.target.closest?.(".tabbrowser-tab");
+      if (!tab || !e.dataTransfer?.types.includes(TAB_TYPE)) {
+        return;
+      }
+      this._dragTabs = tab.multiselected ? gBrowser.selectedTabs : [tab];
+      // After Firefox has started the drag: changing the document inside dragstart can cancel it.
+      setTimeout(() => {
+        if (!this._dragTabs) {
+          return;
+        }
+        if (!tab.pinned) {
+          const grid = document.getElementById("pinned-tabs-container").getBoundingClientRect();
+          const head = this.spaceHead.getBoundingClientRect();
+          place(this.favDrop, grid.height > 8 ? grid : head);
+        }
+        if (tab.pinned || !this.isRowPinned(tab)) {
+          const d = this.divider.getBoundingClientRect();
+          place(this.pinDrop, { y: d.y + d.height / 2 - 15, height: 30 });
+        }
+      }, 0);
+    });
+    for (const type of ["dragend", "drop"]) {
+      // After the zone's own drop handler, which still needs the dragged tabs.
+      window.addEventListener(type, () => setTimeout(() => this.endTabDrag(), 0), true);
+    }
+  },
+
+  endTabDrag() {
+    this._dragTabs = null;
+    for (const z of [this.favDrop, this.pinDrop]) {
+      z.hidden = true;
+      z.removeAttribute("over");
+    }
   },
 
   /* Give a tab its space and pinned state, from the saved session when it has one. */

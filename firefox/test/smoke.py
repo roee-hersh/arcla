@@ -247,6 +247,51 @@ def main():
         assert m.js("return gBrowser.tabGroups[0]?.tabs.map(t => t.label)") == ["Tickets"]
         shot(m, "folder")
 
+        step("6c. The tab's right-click menu makes favorites, pinned rows and folders")
+        open_page(m, "Menu")
+        menu = m.js("""
+          const tab = gBrowser.tabs.find(t => t.label == 'Menu');
+          TabContextMenu.contextTab = tab;
+          const item = id => document.getElementById(id);
+          const labels = () => { Arcla.updateTabMenu(tab);
+            return ['favorite', 'pin', 'folder', 'unfolder'].map(k => item('arcla-ctx-' + k)).filter(i => !i.hidden).map(i => i.getAttribute('label')); };
+          const out = { first: item('tabContextMenu').firstElementChild.id, plain: labels() };
+          item('arcla-ctx-pin').doCommand();
+          out.pinned = [Arcla.isRowPinned(tab), labels()];
+          item('arcla-ctx-pin').doCommand();
+          out.unpinned = Arcla.isRowPinned(tab);
+          item('arcla-ctx-favorite').doCommand();
+          out.favorite = [tab.pinned, labels()];
+          item('arcla-ctx-favorite').doCommand();
+          out.unfavorite = [tab.pinned, Arcla.spaceOf(tab) == Arcla.activeId];
+          item('arcla-ctx-folder').doCommand();
+          for (const p of document.querySelectorAll('panel')) { if (p.state == 'open') p.hidePopup(); }
+          out.folder = [tab.group?.label, labels()];
+          item('arcla-ctx-unfolder').doCommand();
+          out.unfolder = !!tab.group;
+          gBrowser.removeTab(tab, { animate: false });
+          return out;
+        """)
+        assert menu == {
+            "first": "arcla-ctx-favorite", "plain": ["Add to Favorites", "Pin", "Move to New Folder"],
+            "pinned": [True, ["Add to Favorites", "Unpin", "Move to New Folder"]], "unpinned": False,
+            "favorite": [True, ["Remove from Favorites"]], "unfavorite": [False, True],
+            "folder": ["New Folder", ["Add to Favorites", "Remove from Folder"]], "unfolder": False,
+        }, menu
+        assert m.js("return gBrowser.tabGroups.map(g => g.tabs.map(t => t.label))") == [["Tickets"]]  # the emptied folder is gone
+        # Open the real menu: Arcla's entries show, Firefox's own pin and group entries do not.
+        shown = m.js("""
+          const menu = document.getElementById('tabContextMenu');
+          const opened = new Promise(r => menu.addEventListener('popupshown', r, { once: true }));
+          menu.openPopup(gBrowser.selectedTab, 'after_start', 0, 0, true, false);
+          return opened.then(() => {
+            const visible = [...menu.children].filter(i => i.localName == 'menuitem' && i.getBoundingClientRect().height > 0).map(i => i.id);
+            menu.hidePopup();
+            return visible;
+          });
+        """)
+        assert shown[0] == "arcla-ctx-favorite" and not any(i in shown for i in ("context_pinTab", "context_moveTabToNewGroup")), shown
+
         step("7. Switching back restores the first space's tabs and theme")
         m.js("Arcla.stepSpace(-1)")
         s = m.js(SIDEBAR)

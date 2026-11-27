@@ -75,6 +75,28 @@
     background: none !important;
   }
 
+  /* Window dragging, as in Arc: the sidebar's empty parts (space name row, bottom row) move the window,
+   * not only the toolbar strip. The gap around the page is too thin: it is the window's resize edge. Everything that takes a click or a tab drag opts out. */
+  #browser,
+  #sidebar-container {
+    -moz-window-dragging: drag;
+  }
+  #tabbrowser-tabbox,
+  #sidebar-launcher-splitter,
+  #sidebar-box,
+  #tabbrowser-arrowscrollbox,
+  #pinned-tabs-container,
+  .tabbrowser-tab,
+  .tab-group-label-container,
+  #urlbar-container,
+  #arcla-editor,
+  #arcla-space-dots,
+  toolbarbutton,
+  button,
+  input {
+    -moz-window-dragging: no-drag;
+  }
+
   /* ---------- Sidebar ---------- */
 
   #sidebar-container {
@@ -543,6 +565,44 @@
   #tabs-newtab-button {
     color: var(--arcla-fg-50) !important;
     --toolbarbutton-icon-fill: var(--arcla-fg-50) !important;
+  }
+
+  /* Drop zones shown while a tab is dragged. */
+  .arcla-drop {
+    position: fixed;
+    z-index: 5;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1.5px dashed var(--arcla-fg-50);
+    border-radius: 10px;
+    background: light-dark(rgba(255, 255, 255, 0.82), rgba(40, 40, 46, 0.86));
+    color: var(--arcla-fg);
+    font-size: 12px;
+    font-weight: 600;
+    &[hidden] {
+      display: none;
+    }
+    &[over] {
+      border-style: solid;
+      border-color: var(--arcla-accent);
+      background: light-dark(#fff, rgba(70, 70, 80, 0.95));
+    }
+  }
+  /* Firefox's own drop target for pinning opens above the list and pushes everything down. */
+  #pinned-drop-indicator {
+    display: none !important;
+  }
+  /* Arcla's entries replace these in the tab menu. */
+  #context_pinTab,
+  #context_unpinTab,
+  #context_pinSelectedTabs,
+  #context_unpinSelectedTabs,
+  #context_moveTabToNewGroup,
+  #context_moveTabToGroup,
+  #context_ungroupTab {
+    display: none !important;
   }
 
   /* Space switcher */

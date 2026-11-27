@@ -78,6 +78,23 @@ including the new stages 2 (letters) and 6b (folders, kept across a restart in s
   instead of a grey tint; the gradient has two soft highlights; tab and folder rows are 34 px apart (were 43);
   favourite tiles are rounder; the space name is larger.
 
+Building the sidebar by hand (2026-11-27), after the maintainer tried it and could not. Run with `--inject`
+only: `window.py` with the real mouse (stages 2 and 2b) and `smoke.py` (stage 6c), both passing.
+
+- **Dragging a tab** shows two drop zones while the drag lasts: "Add to Favorites" over the favorites grid (over
+  the space name while there are none yet) and "Pin" over the divider. Dropping there makes the tab a favorite
+  or a pinned row; a favorite dropped on "Pin" becomes a pinned row. Tested with real mouse drags. Before this
+  there was nothing to drop on while the pinned area was empty, and Firefox's own pin target opened above the
+  list and pushed every row down; that target is now hidden.
+- **Right-click on a tab** starts with Arcla's entries: Add to / Remove from Favorites, Pin / Unpin, Move to New
+  Folder, Remove from Folder. Firefox's own pin and group entries are hidden.
+- **Moving the window**: the space name row and the bottom row of the sidebar drag the window too, not only the
+  toolbar strip. The 8 px gap around the page cannot: it is the window's resize edge.
+- `firefox/test/try.py` opens stock Firefox with the interface loaded and leaves the window open, to use by hand.
+- Seen and not fixed: when a drag starts, the rows below the pinned area move down by one row; dropping a tab
+  near the top of the list outside the zones still makes it a favorite (Firefox's own rule); a tab cannot be
+  dragged into a folder's row from here in any tested way (untested, not known broken).
+
 Not a browser problem: this PC's DNS does not resolve `example.com` (curl fails the same way), so pages using it
 show Firefox's error page here.
 
@@ -119,8 +136,8 @@ Artifact mode was not tried: the full compile works on this machine.
 - **Window controls** (close / minimise / maximise) on Linux and macOS. On Windows they work (see above, with
   `--inject`); the Linux test display has no window manager, and the macOS traffic-light spacing is a guess.
 - **The compiled Arcla on Windows** (installer, icon, branding, second window) and **anything on macOS**: not run yet.
-- **Drag and drop** between favorites / pinned / tabs is Firefox's own plus a rule that pins a row dragged above
-  the divider; only the keyboard path (`Ctrl+D`) is tested.
+- **Drag and drop**: onto the two drop zones is tested with the real mouse on Windows (`--inject`). Reordering
+  inside the favorites, inside the pinned rows, and dragging into or out of a folder are Firefox's own and untested.
 - **Remaining Firefox wording and images.** The brand strings are Arcla, but some of Firefox's interface text
   names Firefox products directly (Sync, "Firefox View", Relay), and the Windows installer bitmaps, Windows
   Store tiles and macOS disk-image background still come from Firefox's trademark-free "unofficial" set
