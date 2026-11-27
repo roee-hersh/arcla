@@ -9,7 +9,8 @@ loads arcla.css and arcla.js from this repository into every browser window, so 
 a restart. Nothing drives the copy from outside: unlike the tests' --inject it has no remote-control
 connection (pages cannot tell it from a normal browser), and every window gets the interface.
 
-It is still stock Firefox underneath: the name, icon and the user agent are Firefox's. With
+It is still stock Firefox underneath: the name and the user agent are Firefox's. The window's icon
+and the icon of Firefox's own pages (settings, a new tab) are Arcla's, as in a real build. With
 --profile it also starts the copy on that profile folder (never your everyday Firefox profile).
 """
 import argparse
@@ -21,7 +22,14 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from dev import ARCLA_PREFS, CONTENT  # noqa: E402
+from dev import ARCLA_PREFS, CONTENT, LAYER  # noqa: E402
+
+BRANDING = os.path.join(LAYER, "branding", "arcla")
+# Firefox's own pages take their tab icon from these; a real build has Arcla's files under the names.
+BRAND_ICONS = {"icon16.png": "default16.png", "icon32.png": "default32.png", "icon48.png": "default48.png",
+               "icon64.png": "default64.png", "icon128.png": "default128.png",
+               "about-logo.png": "content/about-logo.png", "about-logo@2x.png": "content/about-logo@2x.png",
+               "about-logo.svg": "content/about-logo.svg"}
 
 AUTOCONFIG = """// Arcla preview: see firefox/test/preview.py
 pref("general.config.filename", "arcla-preview.cfg");
@@ -38,6 +46,13 @@ try {
   const { Services } = globalThis;
   Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler)
     .setSubstitution("arcla-dev", Services.io.newURI(%(content)s));
+  try {
+    const manifest = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+    manifest.initWithPath(%(manifest)s);
+    Components.manager.QueryInterface(Ci.nsIComponentRegistrar).autoRegister(manifest);
+  } catch (e) {
+    Cu.reportError(e);
+  }
   // The stylesheet as soon as the window's document exists, so the window is not drawn as Firefox
   // first; the script once the window has finished starting, which is when it expects to run.
   Services.obs.addObserver(doc => {
@@ -81,9 +96,20 @@ def main():
     os.makedirs(os.path.join(args.dest, "defaults", "pref"), exist_ok=True)
     with open(os.path.join(args.dest, "defaults", "pref", "arcla-preview.js"), "w", encoding="utf-8") as f:
         f.write(AUTOCONFIG)
+    manifest = os.path.join(args.dest, "arcla-preview.manifest")
+    with open(manifest, "w", encoding="utf-8") as f:
+        for name, source in BRAND_ICONS.items():
+            uri = pathlib.Path(os.path.join(BRANDING, source)).resolve().as_uri()
+            f.write(f"override chrome://branding/content/{name} {uri}\n")
+    if sys.platform == "win32":
+        # Firefox uses this file, when it is there, as the icon of its windows (and the taskbar).
+        icons = os.path.join(args.dest, "browser", "chrome", "icons", "default")
+        os.makedirs(icons, exist_ok=True)
+        shutil.copyfile(os.path.join(BRANDING, "firefox.ico"), os.path.join(icons, "main-window.ico"))
     with open(os.path.join(args.dest, "arcla-preview.cfg"), "w", encoding="utf-8") as f:
         f.write(CFG % {"prefs": json.dumps(ARCLA_PREFS, indent=2),
-                       "content": json.dumps(pathlib.Path(CONTENT).resolve().as_uri() + "/")})
+                       "content": json.dumps(pathlib.Path(CONTENT).resolve().as_uri() + "/"),
+                       "manifest": json.dumps(os.path.abspath(manifest))})
     binary = os.path.join(args.dest, exe)
     print(f"Arcla preview ready: {binary}")
     if args.profile:

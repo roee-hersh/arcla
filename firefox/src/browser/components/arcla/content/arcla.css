@@ -1059,13 +1059,14 @@
     }
   }
 
-  /* Favorites: four tiles to a row, 54 x 44, 8 apart, corners 10; 10 under the pill. */
+  /* Favorites: up to four tiles to a row, filling it (54 x 44 with four), 8 apart, corners 10;
+   * 10 under the pill. */
   #pinned-tabs-container[orient="vertical"] {
     --tab-min-height: 44px;
     margin: 10px 8px 0 !important;
     padding: 0 !important;
     &::part(items-wrapper) {
-      grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+      grid-template-columns: repeat(var(--arcla-fav-cols, 4), minmax(0, 1fr)) !important;
       grid-auto-rows: 44px !important;
       gap: 8px !important;
       padding: 0 !important;
@@ -1334,6 +1335,7 @@
     .urlbarView-background {
       inset-inline: 0 !important;
       width: auto !important;
+      background-color: var(--arcla-bar-surface) !important; /* one surface, not two tones */
     }
     /* Firefox lets the box grow 8 on three sides when the list opens; it keeps its size here. */
     > .urlbar-background {
@@ -1375,17 +1377,20 @@
   /* Command bar on a blank tab: 640 wide, centred on the page, 160 below the page's top, corners 14,
    * input row 52 high, one soft shadow and no border line. */
   #urlbar[focused] {
+    --arcla-bar-surface: light-dark(color-mix(in srgb, var(--arcla-bg1), white 86%), #2a2a30);
     --urlbar-background-border-focused: 0;
     /* An even, soft lift: a hairline all round, a wide soft shadow and a tight one. A single offset
      * shadow read as a dark line under the box and nothing above it. */
-    --urlbar-background-box-shadow-open: 0 0 0 1px rgba(20, 20, 35, 0.07), 0 10px 36px rgba(20, 20, 35, 0.16), 0 2px 6px rgba(20, 20, 35, 0.07);
+    /* Over a white page a white box with a faint shadow had no edge to speak of: the line round
+     * it is the space's own colour and clearly there, and the surface carries a little of it too. */
+    --urlbar-background-box-shadow-open: 0 0 0 1.5px color-mix(in srgb, var(--arcla-accent) 38%, rgba(20, 20, 35, 0.18)), 0 14px 44px rgba(20, 20, 35, 0.22), 0 3px 8px rgba(20, 20, 35, 0.1);
     --urlbar-background-border-radius: 14px;
     --urlbar-border-radius: 14px;
     > .urlbar-background {
       border: 0 !important;
       outline: 0 !important;
       border-radius: 14px !important;
-      background-color: light-dark(#fff, #2a2a30) !important;
+      background-color: var(--arcla-bar-surface) !important;
     }
   }
   /* The same bar whether the tab is blank or you clicked the address of a page to edit it, as in
@@ -1409,6 +1414,46 @@
   @media (-moz-platform: macos) {
     & {
       --arcla-page-top: 8px;
+    }
+  }
+
+  /* Editing the address of a page happens in the pill, as in Arc: the bar opens exactly over it,
+   * the same height and text, in the sidebar's own colour a shade lighter, and the list drops
+   * from it at the same width. Only a new tab (and a
+   * hidden sidebar, which has no pill) gets the bar over the page. */
+  &[arcla-cmd="anchored"]:not([arcla-sidebar="hidden"]) #urlbar[focused] {
+    top: var(--arcla-pill-top, 38px) !important;
+    inset-inline-start: var(--arcla-pill-left, 8px);
+    width: var(--arcla-pill-width, 240px) !important;
+    --urlbar-height: 36px;
+    --urlbar-background-border-radius: 10px;
+    --urlbar-border-radius: 10px;
+    --urlbar-background-box-shadow-open: 0 0 0 1px rgba(20, 20, 35, 0.06), 0 8px 28px rgba(20, 20, 35, 0.14), 0 1px 4px rgba(20, 20, 35, 0.06);
+    font-size: 13px;
+    color: var(--arcla-fg);
+    #urlbar-input {
+      font-size: 13px;
+    }
+    .urlbar-input-container {
+      padding-inline: 9px !important;
+    }
+    .urlbar-input-container::before {
+      display: none;
+    }
+    > .urlbar-background {
+      border-radius: 10px !important;
+      background-color: var(--arcla-bar-surface) !important;
+    }
+    --arcla-bar-surface: light-dark(
+      color-mix(in srgb, var(--arcla-bg1), white 74%),
+      color-mix(in srgb, var(--arcla-bg1), white 14%)
+    );
+    .urlbarView {
+      padding-inline: 5px !important;
+      font-size: 13px;
+    }
+    .urlbarView-row > .urlbarView-row-inner {
+      border-radius: 7px !important;
     }
   }
 

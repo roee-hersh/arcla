@@ -426,6 +426,11 @@ var Arcla = {
     }).observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "collapsed"] });
     new ResizeObserver(() => this.placeMid()).observe(list);
     container.addEventListener("TabPinned", () => this.scheduleApply());
+    for (const type of ["TabPinned", "TabUnpinned", "TabOpen", "TabClose", "TabShow", "TabHide", "SSTabRestored"]) {
+      // After the event: a closing tab is still counted while its own event runs.
+      container.addEventListener(type, () => setTimeout(() => this.updateFavCols(), 0));
+    }
+    this.updateFavCols();
     container.addEventListener("TabUnpinned", e => {
       // A favorite dropped back into the list joins the space on screen.
       this.setSpace(e.target, this.activeId);
@@ -706,7 +711,10 @@ var Arcla = {
     const strip = document.getElementById("tabbrowser-tabs").getBoundingClientRect();
     const favs = gBrowser.tabs.filter(t => t.pinned && !t.hidden);
     const n = favs.length;
-    const width = (side.width - 16 - 24) / 4;
+    // Favorites fill their row; while a tab is dragged they move up to leave the next place free.
+    this._favRoom = true;
+    const cols = this.updateFavCols();
+    const width = (side.width - 16 - 8 * (cols - 1)) / cols;
     const left = side.x + 8;
     const top = n ? favs[0].getBoundingClientRect().top : strip.top + 10;
     const rows = Math.ceil(n / 4);
@@ -735,6 +743,15 @@ var Arcla = {
     });
     this.favTile.hidden = !tile.height;
     this.favDrop.hidden = false;
+  },
+
+  /* Favorites fill their row, as in Arc: one is a wide tile, two are halves, four or more are
+   * quarters. While a tab is dragged towards them, one more place is kept free for it. */
+  updateFavCols() {
+    const n = gBrowser.tabs.filter(t => t.pinned && !t.hidden && !t.closing).length;
+    const cols = Math.max(1, Math.min(4, n + (this._favRoom ? 1 : 0)));
+    document.getElementById("pinned-tabs-container")?.style.setProperty("--arcla-fav-cols", cols);
+    return cols;
   },
 
   /* The pointer came over the favorites with a tab (or left again): the dragged row turns into
@@ -819,6 +836,8 @@ var Arcla = {
       this.scheduleApply();
     }
     this._dragTabs = null;
+    this._favRoom = false;
+    this.updateFavCols();
     for (const z of [this.favDrop, this.pinDrop]) {
       z.hidden = true;
       z.removeAttribute("over");
@@ -1290,13 +1309,20 @@ var Arcla = {
 
   /* ---------- Command bar ---------- */
 
-  /* Firefox's address bar is the command bar. It opens in the middle of the window for a
-   * new tab and next to the URL pill when editing the address of a page. */
+  /* Firefox's address bar is the command bar. It opens in the middle of the page for a new tab,
+   * and in the address pill itself when editing the address of a page, as in Arc. */
   setUpCommandBar() {
     const root = document.documentElement;
     const place = () => {
       const blank = isBlankPageURL(gBrowser.selectedBrowser.currentURI.spec);
       root.setAttribute("arcla-cmd", blank ? "center" : "anchored");
+      // Editing a page's address happens in the pill itself: the bar opens exactly over it.
+      const pill = document.getElementById("urlbar-container").getBoundingClientRect();
+      if (pill.width) {
+        root.style.setProperty("--arcla-pill-top", pill.top + "px");
+        root.style.setProperty("--arcla-pill-left", pill.left + "px");
+        root.style.setProperty("--arcla-pill-width", pill.width + "px");
+      }
       this.updatePill();
     };
     gBrowser.tabContainer.addEventListener("TabAttrModified", e => {

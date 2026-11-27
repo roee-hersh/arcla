@@ -219,12 +219,16 @@ def main():
         pill = m.js(RECT, "#urlbar")
         assert pill["right"] <= sidebar["right"] + 1, pill  # back in the sidebar as the URL pill
 
-        step("5. Editing the address of a page opens the same centred bar, with the address in it")
+        step("5. Editing the address of a page happens in the pill, with the whole address in it")
         m.js("document.getElementById('Browser:OpenLocation').doCommand()")
         m.wait("return gURLBar.focused && document.documentElement.getAttribute('arcla-cmd') == 'anchored'", what="bar for a page")
         bar = m.js(RECT, "#urlbar")
-        # As in Arc: over the page, not a box hanging out of the sidebar.
-        assert bar["x"] >= page["x"] and abs((bar["x"] + bar["w"] / 2) - (page["x"] + page["w"] / 2)) < 2 and abs(bar["w"] - 640) < 1, (bar, page)
+        spot = m.js(RECT, "#urlbar-container")
+        # As in Arc: in place, at the pill's own corner and height, not a bar over the page.
+        assert abs(bar["x"] - spot["x"]) < 1 and abs(bar["y"] - spot["y"]) < 1 and abs(bar["h"] - 36) < 1, (bar, spot)
+        assert abs(bar["w"] - spot["w"]) < 1, (bar, spot)
+        text = m.js("const r = gURLBar.inputField.getBoundingClientRect(); return { x: r.x + parseFloat(getComputedStyle(gURLBar.inputField).paddingLeft), size: getComputedStyle(gURLBar.inputField).fontSize }")
+        assert abs(text["x"] - (spot["x"] + 12)) <= 2 and text["size"] == "13px", text  # the text does not jump
         assert m.js("return gURLBar.value").endswith("/Fresh")
         shot(m, "edit-url")
         m.js("gURLBar.handleRevert(); gBrowser.selectedBrowser.focus()")

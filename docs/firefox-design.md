@@ -24,8 +24,8 @@ All positions are CSS pixels in a 1440 x 900 window, as `[x, y, width, height]`.
 |---|---|
 | Back, forward, reload | 28 x 28 each at `[8, 4]`, `[36, 4]`, `[64, 4]` (on macOS at the right end of the row, after the lights). |
 | Sidebar button | 28 x 28 at `[220, 4]`, the end of the top row. With the sidebar hidden: at the top left of the window, `[8, 4]`. |
-| Address pill | `[8, 38, 240, 36]`, corners 10, white at 22%. Shows the site's name only, 12 in (no scheme, `www.`, path or icon); `Not secure · name` for a page without https; the title for a page with no site. Clicking it shows the whole address to edit. Not shown for a blank tab; its place stays empty. |
-| Favorites | Four tiles to a row, each 54 x 44, 8 apart, corners 10, white at 22%; first row at y 84. Icon 20 x 20, centred. |
+| Address pill | `[8, 38, 240, 36]`, corners 10, white at 22%. Shows the site's name only, 12 in (no scheme, `www.`, path or icon); `Not secure · name` for a page without https; the title for a page with no site. Clicking it edits the whole address in place (see below). On a blank tab it holds a quiet "Search or enter address". |
+| Favorites | Up to four tiles to a row, 44 high, 8 apart, corners 10, white at 22%; first row at y 84. They fill the row, as in Arc: one is 240 wide, two are 116 each, three 74.7, four or more 54. Icon 20 x 20, centred. |
 | Space name | Row `[8, 140, 240, 28]`; icon box 16 x 16 at x 18; name starts at x 42. |
 | Rows (pinned, folders, tabs) | 240 x 32, 2 apart, corners 8, first at y 170. Icon 16 x 16 at x 18; title at x 42. Rows in a folder: icon at x 34, title at x 58. |
 | Selected row | White at 70%, shadow `0 1px 2px` at 12% plus a 0.5 px ring at 6% of the text colour. Close button 20 x 20, 6 from the row's end. |
@@ -33,21 +33,28 @@ All positions are CSS pixels in a 1440 x 900 window, as `[x, y, width, height]`.
 | New Tab | Row 240 x 32 right under the divider, quiet text; then today's tabs, 2 below. |
 | Bottom row | 32 high, 8 from the bottom: menu `[8, 862, 28, 28]`, extensions `[36, 862, 28, 28]`, space dots centred (current 8 px, others 6 px), new space `[220, 862, 28, 28]`. |
 
-## Command bar (new tab, and editing an address)
+## Editing an address
 
-Clicking the address pill opens this same bar with the page's address selected; it never opens as a box next to the pill.
+As in Arc, the address of a page is edited in the pill itself (a click on it, or Ctrl/Cmd+L): the box opens exactly
+over the pill, 36 high, corners 10, the same 13 px text starting at the same place, the whole address selected. Its
+surface is the sidebar's colour a shade lighter (not white), with a hairline and a soft shadow, and the list of
+results drops from it at the same width; nothing reaches over the page. With the
+sidebar hidden there is no pill, and the command bar below is used instead.
+
+## Command bar (new tab)
 
 640 wide and centred on the page, 160 below the page's top, corners 14, input row 52 high with 17 px text. It holds
 a search glass and what is typed, and none of Firefox's chips or page buttons. One box for the input and the list,
-the same size open or closed: a hairline all round, a wide soft shadow and a tight one. Results are soft rows; the
+the same size open or closed. Its surface carries a little of the space's colour and a 1.5 px line of that colour
+runs all round it, over a wide soft shadow, so its edge is plain to see over a white page. Results are soft rows; the
 chosen one is a light veil of the accent colour. The address pill stays in the sidebar while the bar is open.
 
 ## Dragging a tab
 
 - In the list the dragged tab stays a row, lifted with a shadow; the other rows part to show the open place it will
   land in. Dropped above the divider it is pinned, below it is not.
-- Over the favorites the dragged tab turns into its tile, sitting in the next free place; the favorites stay as they
-  are. While any tab is dragged, that free place shows as an empty dashed tile.
+- Over the favorites the dragged tab turns into its tile, sitting in the next free place. While any tab is dragged,
+  fewer than four favorites move up to leave that place free, and it shows as an empty dashed tile.
 - When the row of favorites is full (or there are none yet), the next place is the first of a new row: it appears,
   and the list moves down to make room for it, once the pointer is over the favorites.
 - With nothing pinned yet there is no row to drop between: the divider shows a quiet "Pin" slot instead, in the

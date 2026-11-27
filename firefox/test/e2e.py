@@ -266,6 +266,9 @@ def main():
         s.step("Drag a second tab onto the Favorites zone (over the grid)")
         s.drag("tab", "Foxtrot", ("zone", "#arcla-fav-drop"), "fav-zone-2")
         s.check(s.kinds().get("Foxtrot") == "favorite", f"Foxtrot is {s.kinds().get('Foxtrot')}, expected favorite")
+        # Favorites fill their row, as in Arc: two are two halves of the sidebar's 240, 8 apart.
+        tiles = m.js("return gBrowser.tabs.filter(t => t.pinned && !t.hidden).map(t => { const r = t.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.width)]; })")
+        s.check(tiles == [[8, 116], [132, 116]], f"two favorites do not fill the row: {tiles}")
 
         s.step("Fill the row of favorites, then drag a fifth onto them: a second row opens")
         for title in ["Golf", "Hotel", "India"]:

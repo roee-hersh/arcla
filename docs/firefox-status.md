@@ -19,6 +19,27 @@ Electron prototype in `src/` is untouched. How the layer is organised and how to
 
 ## Windows 11, on a real PC
 
+### 2026-11-27, later: address edited in place, favorites fill their row, Arcla's icon in the preview
+
+The maintainer asked for three things after looking at the preview: edit the address in the pill as Arc does
+(the centred bar is for a new tab only), let favorites fill their row, and lose the Firefox logo.
+
+- `arcla.css` / `arcla.js`: with a page open, the focused address bar sits exactly over the pill (same height, text
+  size and text position, sidebar-tinted surface, results below at the same width). A blank tab and a hidden sidebar
+  keep the centred bar. Favorites use `--arcla-fav-cols` (1 to 4); while a tab is dragged, fewer than four leave one
+  place free for it.
+- `test/preview.py`: the preview copy now uses Arcla's icon for the window and for Firefox's own pages (a chrome
+  override manifest and `main-window.ico`). Checked that `chrome://branding/content/icon32.png` resolves to Arcla's
+  file; the taskbar icon was not looked at.
+- Run on the preview copy (`C:rcla-testrcla-previewirefox.exe`, no `--inject`): `smoke.py` passed,
+  `design.py` passed (53 within 1 px), `tour.py` 22 screenshots. `e2e.py` passed 3 runs of 6; the others stopped
+  at "timed out waiting for: tab menu", "nothing on screen for tab 'Charlie'" and once rows drawn over each other
+  while dragging (step 7), while the PC was in use. Not
+  explained yet.
+- `design.py` with `--inject` on stock Firefox reports the sidebar button missing, with or without these changes;
+  on the preview copy it is there. Not looked into.
+- Not done: code review and security review of these changes; nothing tried with a real mouse.
+
 Run on 2026-11-24 on Windows 11 Pro (build 26300), 2560x1440 at 100 % scaling, Python 3.14.
 
 **The compiled Arcla for Windows has not been run yet.** Its installer
