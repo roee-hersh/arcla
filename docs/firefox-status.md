@@ -39,6 +39,17 @@ The maintainer asked for three things after looking at the preview: edit the add
 - `design.py` with `--inject` on stock Firefox reports the sidebar button missing, with or without these changes;
   on the preview copy it is there. Not looked into.
 - Not done: code review and security review of these changes; nothing tried with a real mouse.
+- Later the same day: the window icon was still Firefox's (the `main-window.ico` file was not picked up). The
+  preview now sets each window's icon with `WM_SETICON` and replaces the name at the end of the window title;
+  read back from a test window: the icon is Arcla's and the title ends in "Arcla". The taskbar was not looked at.
+- A review of these changes (read only) found: the in-place address box keeps a stale place if the sidebar or
+  window changes size while it is focused, and is on the wrong side in a right-to-left interface; icon handles
+  are loaded once per window in the preview. Not fixed yet. No security finding.
+- `e2e.py` then passed 3 runs in a row. On a copy of the maintainer's own profile, `tour.py` showed the tab list
+  in a drag-like state after a folder was closed (a dashed tile left among the favorites, a gap above New Tab);
+  a second script doing the same steps did not show it. Not explained.
+- The maintainer rejected the tinted search box with a coloured line and asked, again, for design first. Options
+  for the search box and for editing the address are drawn on the design canvas; the build waits for a choice.
 
 Run on 2026-11-24 on Windows 11 Pro (build 26300), 2560x1440 at 100 % scaling, Python 3.14.
 

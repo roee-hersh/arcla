@@ -9,8 +9,9 @@ loads arcla.css and arcla.js from this repository into every browser window, so 
 a restart. Nothing drives the copy from outside: unlike the tests' --inject it has no remote-control
 connection (pages cannot tell it from a normal browser), and every window gets the interface.
 
-It is still stock Firefox underneath: the name and the user agent are Firefox's. The window's icon
-and the icon of Firefox's own pages (settings, a new tab) are Arcla's, as in a real build. With
+It is still stock Firefox underneath: the program file and the user agent are Firefox's. Each window
+is given Arcla's icon (Windows) and name once it is open, and Firefox's own pages (settings, a new
+tab) show Arcla's icon, as in a real build. With
 --profile it also starts the copy on that profile folder (never your everyday Firefox profile).
 """
 import argparse
@@ -53,6 +54,44 @@ try {
   } catch (e) {
     Cu.reportError(e);
   }
+  // A real build is called Arcla and has Arcla's icon in its program file. This copy is Firefox's
+  // program, so each window is given the icon and the name once it is open.
+  const icon = %(icon)s;
+  const brand = window => {
+    try {
+      // The window's title ends with the program's name, which Firefox keeps where it cannot be set.
+      const tabs = window.gBrowser;
+      tabs.updateTitlebar = function () {
+        this.document.title = this.getWindowTitleForBrowser(this.selectedBrowser).replace(/Mozilla Firefox(?= Private Browsing$|$)/, "Arcla");
+      };
+      tabs.updateTitlebar();
+    } catch (e) {
+      Cu.reportError(e);
+    }
+    try {
+      if (!icon) {
+        return;
+      }
+      const { ctypes } = ChromeUtils.importESModule("resource://gre/modules/ctypes.sys.mjs");
+      const user32 = ctypes.open("user32.dll");
+      const LoadImageW = user32.declare("LoadImageW", ctypes.winapi_abi, ctypes.voidptr_t, ctypes.voidptr_t,
+        ctypes.char16_t.ptr, ctypes.uint32_t, ctypes.int, ctypes.int, ctypes.uint32_t);
+      const SendMessageW = user32.declare("SendMessageW", ctypes.winapi_abi, ctypes.intptr_t, ctypes.voidptr_t,
+        ctypes.uint32_t, ctypes.uintptr_t, ctypes.voidptr_t);
+      const handle = window.docShell.treeOwner.QueryInterface(Ci.nsIInterfaceRequestor)
+        .getInterface(Ci.nsIBaseWindow).nativeHandle;
+      const hwnd = ctypes.voidptr_t(ctypes.UInt64(handle.startsWith("0x") ? handle : "0x" + handle));
+      // WM_SETICON with ICON_SMALL (title bar, 16) and ICON_BIG (taskbar and Alt+Tab, 48).
+      for (const [which, size] of [[0, 16], [1, 48]]) {
+        const image = LoadImageW(null, icon, 1 /* IMAGE_ICON */, size, size, 0x10 /* LR_LOADFROMFILE */);
+        if (!image.isNull()) {
+          SendMessageW(hwnd, 0x80, which, image);
+        }
+      }
+    } catch (e) {
+      Cu.reportError(e);
+    }
+  };
   // The stylesheet as soon as the window's document exists, so the window is not drawn as Firefox
   // first; the script once the window has finished starting, which is when it expects to run.
   Services.obs.addObserver(doc => {
@@ -74,6 +113,7 @@ try {
     } catch (e) {
       Cu.reportError(e);
     }
+    brand(window);
   }, "browser-delayed-startup-finished");
 } catch (e) {
   Cu.reportError(e);
@@ -101,15 +141,11 @@ def main():
         for name, source in BRAND_ICONS.items():
             uri = pathlib.Path(os.path.join(BRANDING, source)).resolve().as_uri()
             f.write(f"override chrome://branding/content/{name} {uri}\n")
-    if sys.platform == "win32":
-        # Firefox uses this file, when it is there, as the icon of its windows (and the taskbar).
-        icons = os.path.join(args.dest, "browser", "chrome", "icons", "default")
-        os.makedirs(icons, exist_ok=True)
-        shutil.copyfile(os.path.join(BRANDING, "firefox.ico"), os.path.join(icons, "main-window.ico"))
     with open(os.path.join(args.dest, "arcla-preview.cfg"), "w", encoding="utf-8") as f:
         f.write(CFG % {"prefs": json.dumps(ARCLA_PREFS, indent=2),
                        "content": json.dumps(pathlib.Path(CONTENT).resolve().as_uri() + "/"),
-                       "manifest": json.dumps(os.path.abspath(manifest))})
+                       "manifest": json.dumps(os.path.abspath(manifest)),
+                       "icon": json.dumps(os.path.join(os.path.abspath(BRANDING), "firefox.ico") if sys.platform == "win32" else "")})
     binary = os.path.join(args.dest, exe)
     print(f"Arcla preview ready: {binary}")
     if args.profile:
