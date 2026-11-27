@@ -267,7 +267,10 @@ var Arcla = {
     const main = document.querySelector("sidebar-main");
     customElements.whenDefined("sidebar-main").then(() => {
       const sheet = new CSSStyleSheet();
-      sheet.replaceSync(".buttons-wrapper, #sidebar-tools-and-extensions-splitter { display: none !important; }");
+      // Firefox fixes the width of its inner box; the sidebar is as wide as arcla.css makes it (256 by design).
+      sheet.replaceSync(
+        ".buttons-wrapper, #sidebar-tools-and-extensions-splitter { display: none !important; } .wrapper { width: 100% !important; }"
+      );
       main.shadowRoot.adoptedStyleSheets = [...main.shadowRoot.adoptedStyleSheets, sheet];
     });
   },
@@ -306,12 +309,15 @@ var Arcla = {
       set("--arcla-bg1", `hsl(${t.h} ${t.s * 0.42}% 19%)`);
       set("--arcla-bg2", `hsl(${t.h + 26} ${t.s * 0.46}% 13%)`);
       set("--arcla-fg", `hsl(${t.h} 35% 96%)`);
+      set("--arcla-muted", `hsl(${t.h} 25% 78%)`);
       set("--arcla-active-bg", `hsl(${t.h} 30% 96% / 0.2)`);
       set("--arcla-accent", `hsl(${t.h} ${Math.max(t.s * 0.8, 8)}% 56%)`);
     } else {
-      set("--arcla-bg1", `hsl(${t.h} ${t.s}% 90%)`);
-      set("--arcla-bg2", `hsl(${t.h + 26} ${t.s}% 86%)`);
-      set("--arcla-fg", `hsl(${t.h} 32% 15%)`);
+      // The design's lavender is #CFC2F2 with #2A2340 text and #4E4669 for quiet text.
+      set("--arcla-bg1", `hsl(${t.h} ${t.s * 0.9}% 85%)`);
+      set("--arcla-bg2", `hsl(${t.h} ${t.s * 0.9}% 85%)`);
+      set("--arcla-fg", `hsl(${t.h} 29% 19%)`);
+      set("--arcla-muted", `hsl(${t.h} 20% 34%)`);
       set("--arcla-active-bg", "#fff");
       set("--arcla-accent", `hsl(${t.h} ${Math.max(t.s * 0.8, 8)}% 52%)`);
     }
@@ -877,7 +883,7 @@ var Arcla = {
     let top = 0;
     if (gap?.isConnected && gap.hasAttribute("arcla-gap")) {
       // During a drag the rows move about under the pointer; the divider stays where it was.
-      const target = this._midFrozen ?? gap.getBoundingClientRect().top - 54;
+      const target = this._midFrozen ?? gap.getBoundingClientRect().top - 51;
       top = Math.round((current + target - this.divider.getBoundingClientRect().top) * 100) / 100;
     }
     if (top != current) {

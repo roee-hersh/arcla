@@ -131,10 +131,13 @@ def main():
         assert sidebar["x"] == 0 and 180 < sidebar["w"] < 400, sidebar
         assert abs(sidebar["h"] - win["h"]) < 1, (sidebar, win)
         assert abs(toolbox["w"] - sidebar["w"]) < 2 and toolbox["y"] == 0, (toolbox, sidebar)
-        assert abs(page["y"] - 8) < 1 and abs(win["h"] - page["bottom"] - 8) < 1, page
+        # Windows and Linux leave a 32 px strip above the page for the window buttons; macOS has its lights in the sidebar.
+        top = 8 if sys.platform == "darwin" else 32
+        assert abs(page["y"] - top) < 1 and abs(win["h"] - page["bottom"] - 8) < 1, page
         assert abs(win["w"] - page["right"] - 8) < 1 and page["x"] >= sidebar["right"] - 1, page
         assert m.js("return getComputedStyle(document.getElementById('tabbrowser-tabbox')).borderTopLeftRadius") == "10px"
-        assert "gradient" in m.js("return getComputedStyle(document.body).backgroundImage")
+        # One flat colour per space behind the sidebar and around the page.
+        assert m.js("const c = getComputedStyle(document.body); return c.backgroundImage == 'none' && c.backgroundColor != 'rgba(0, 0, 0, 0)'")
         assert m.js("return gBrowser.tabContainer.verticalMode"), "vertical tabs are off"
         if not args.inject:
             assert m.js("return Services.prefs.prefIsLocked('sidebar.verticalTabs')"), "vertical tabs can be turned off"
@@ -188,8 +191,9 @@ def main():
         m.js("document.getElementById('cmd_newNavigatorTab').doCommand()")
         m.wait("return gURLBar.focused && document.documentElement.getAttribute('arcla-cmd') == 'center'", what="command bar")
         bar = m.js(RECT, "#urlbar")
-        assert abs((bar["x"] + bar["w"] / 2) - win["w"] / 2) < 2, bar
-        assert bar["w"] >= 600 and bar["y"] > 100, bar
+        # The design: 640 x 52, centred on the page (not the window), 160 below the page's top.
+        assert abs((bar["x"] + bar["w"] / 2) - (page["x"] + page["w"] / 2)) < 2, (bar, page)
+        assert abs(bar["w"] - 640) < 1 and abs(bar["h"] - 52) < 1 and abs(bar["y"] - (page["y"] + 160)) < 2, (bar, page)
         m.js("gURLBar.value = arguments[0]; gURLBar.startQuery({ allowAutofill: false })", f"{base}/Fresh")
         m.wait("return gURLBar.view.isOpen", what="results")
         shot(m, "command-bar")

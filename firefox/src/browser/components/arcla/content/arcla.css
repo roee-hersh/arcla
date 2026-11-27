@@ -21,6 +21,7 @@
     --arcla-fg-20: color-mix(in srgb, var(--arcla-fg) 20%, transparent);
     --arcla-fg-50: color-mix(in srgb, var(--arcla-fg) 50%, transparent);
     --arcla-fg-70: color-mix(in srgb, var(--arcla-fg) 70%, transparent);
+    --arcla-muted: var(--arcla-fg-70); /* set per space by arcla.js */
     /* Light, see-through surfaces over the window gradient: hover, tiles, the URL pill. */
     --arcla-glass: light-dark(rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.07));
     --arcla-glass-hover: light-dark(rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.12));
@@ -336,7 +337,7 @@
       width: 16px;
       height: 16px;
       border-radius: 4px;
-      background: hsl(var(--arcla-letter-hue) 62% 54%);
+      background: hsl(var(--arcla-letter-hue) 60% 40%); /* dark enough for the white letter */
       color: #fff;
       font: 700 10px/16px system-ui, sans-serif;
       text-align: center;
@@ -852,82 +853,325 @@
     color-scheme: light;
   }
 
-  /* Window controls, when the window draws its own, lead the toolbar strip.
-   * Not verified: the test display has no window manager, so Firefox draws none there. */
-  #nav-bar > .titlebar-buttonbox-container {
-    order: 0;
-    align-self: center;
+  /* ====================================================================================
+   * The design (docs/firefox-design.md, checked by test/design.py). Every number below is
+   * the design's: change them there first. Window 1440 x 900, sidebar 256 wide with 8 padding.
+   * ==================================================================================== */
+
+  & {
+    --arcla-glass: light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.08));
+    --arcla-glass-hover: light-dark(rgba(255, 255, 255, 0.66), rgba(255, 255, 255, 0.13));
+    --arcla-row-radius: 8px;
+    --arcla-gap-block: 51px; /* divider 18 + New Tab 32 + 1: the room above the first unpinned row */
   }
-  /* Three small lights at the top left, close first, as in Arc. They sit on the left, where
-   * a close button comes first; Windows' own wide buttons do not fit the row. */
-  #nav-bar .titlebar-buttonbox {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 10px 0 8px;
+  /* One flat colour per space: the sidebar has no surface of its own. */
+  & > body {
+    background: var(--arcla-bg1) !important;
   }
-  #nav-bar .titlebar-button {
-    appearance: none !important;
-    box-sizing: border-box;
-    width: 12px !important;
-    height: 12px !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
+  sidebar-main {
+    width: 256px;
+  }
+  /* Firefox spaces the parts of the tab strip 6 apart; the design gives each its own distance. */
+  #tabbrowser-tabs {
+    gap: 0 !important;
+  }
+
+  /* Top row, 28 high, 8 from the top: back / forward / reload, each 28 x 28. */
+  #navigator-toolbox {
+    padding: 8px 8px 0;
+  }
+  #nav-bar .toolbarbutton-1 {
     padding: 0 !important;
     margin: 0 !important;
-    border: 0.5px solid rgba(0, 0, 0, 0.14) !important;
-    border-radius: 50% !important;
-    list-style-image: none !important;
-    > *,
-    &::before,
-    &::after {
-      display: none !important;
-    }
-    &:hover {
-      filter: brightness(0.88);
-    }
-  }
-  #nav-bar .titlebar-close {
-    order: 0;
-    background: #ff5f57 !important;
-  }
-  #nav-bar .titlebar-min {
-    order: 1;
-    background: #febc2e !important;
-  }
-  #nav-bar .titlebar-max,
-  #nav-bar .titlebar-restore {
-    order: 2;
-    background: #28c840 !important;
-  }
-  &:-moz-window-inactive #nav-bar .titlebar-button {
-    background: var(--arcla-fg-20) !important;
-  }
-  /* Firefox's flexible spaces would push the menu button onto a second row. */
-  #nav-bar toolbarspring,
-  #nav-bar toolbarspacer {
-    display: none !important;
-  }
-  /* Narrower buttons, so the whole strip fits one row at the default sidebar width. */
-  #nav-bar .toolbarbutton-1 {
-    padding-inline: 1px !important;
     > .toolbarbutton-icon,
     > .toolbarbutton-badge-stack {
-      box-sizing: border-box !important;
-      width: 26px !important;
-      height: 26px !important;
-      padding: 5px !important;
+      width: 28px !important;
+      height: 28px !important;
+      padding: 6px !important;
+      border-radius: 7px !important;
+    }
+  }
+  #urlbar-container {
+    margin: 6px 0 0 !important;
+  }
+  #sidebar-button {
+    display: none !important; /* the keyboard shortcut and the menu still hide the sidebar */
+  }
+
+  /* Window buttons. Windows and Linux: the system's own three, in their usual order, at the top
+   * right of the window; the page starts 32 down, and the strip above it moves the window.
+   * macOS: the system draws its lights at the top left, and the row's buttons go to the right. */
+  @media not (-moz-platform: macos) {
+    #nav-bar > .titlebar-buttonbox-container {
+      position: fixed !important;
+      top: 2px;
+      inset-inline-end: 8px;
+      z-index: 4;
+    }
+    #nav-bar .titlebar-buttonbox {
+      display: flex;
+      gap: 0;
+    }
+    #nav-bar .titlebar-button {
+      appearance: none !important;
+      box-sizing: border-box;
+      width: 40px !important;
+      height: 28px !important;
+      min-width: 0 !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      border: 0 !important;
+      border-radius: 6px !important;
+      background: none !important;
+      color: var(--arcla-fg) !important;
+      -moz-context-properties: fill, stroke;
+      fill: currentColor;
+      stroke: currentColor;
+      &:hover {
+        background: var(--arcla-fg-12) !important;
+      }
+    }
+    #nav-bar .titlebar-close:hover {
+      background: #c42b1c !important;
+      color: #fff !important;
+    }
+    #back-button {
+      margin-inline-start: 0 !important;
+    }
+    #tabbrowser-tabbox {
+      margin-top: 32px;
+    }
+    &[inDOMFullscreen] #tabbrowser-tabbox {
+      margin-top: 0;
     }
   }
   @media (-moz-platform: macos) {
-    /* Room for the traffic lights, which macOS draws itself. */
     &[customtitlebar]:not([inFullscreen]) #nav-bar {
       padding-inline-start: 70px !important;
     }
   }
-  #sidebar-button {
-    order: 0;
+
+  /* Address pill: 240 x 36, corners 10. */
+  #urlbar:not([focused]) > .urlbar-background {
+    background-color: var(--arcla-glass) !important;
   }
+
+  /* Favorites: four tiles to a row, 54 x 44, 8 apart, corners 10; 10 under the pill. */
+  #pinned-tabs-container[orient="vertical"] {
+    --tab-min-height: 44px;
+    margin: 10px 8px 0 !important;
+    padding: 0 !important;
+    &::part(items-wrapper) {
+      grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+      grid-auto-rows: 44px !important;
+      gap: 8px !important;
+      padding: 0 !important;
+    }
+    .tabbrowser-tab {
+      min-height: 44px;
+      height: 44px;
+      padding: 0 !important;
+      margin: 0 !important;
+    }
+    .tab-stack {
+      min-height: 44px !important;
+      height: 44px;
+    }
+    .tab-background {
+      margin: 0 !important;
+      border-radius: 10px !important;
+    }
+    .tab-content {
+      padding: 0 !important;
+      justify-content: center;
+    }
+    .tab-icon-stack,
+    .tab-icon-image {
+      margin: 0 !important;
+    }
+    .tab-icon-stack::after {
+      place-self: center !important;
+    }
+  }
+  #pinned-tabs-container .tabbrowser-tab[arcla-letter]:not([image], [busy], [pending]) .tab-icon-stack::after {
+    border-radius: 5px;
+    font-size: 11px;
+  }
+
+  /* Space name: 28 high, 12 under the favorites; icon box 16 at 10 in, name 8 after it. */
+  #arcla-space-head {
+    height: 28px;
+    margin: 12px 8px 1px;
+    padding: 0 10px;
+    gap: 8px;
+    color: var(--arcla-muted);
+  }
+  #arcla-space-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #arcla-space-icon .dot {
+    width: 8px;
+    height: 8px;
+    background: var(--arcla-muted);
+  }
+  #arcla-space-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--arcla-muted);
+  }
+
+  /* Rows: 240 x 32, 2 apart, corners 8; icon 16 at 10 in, title 8 after it; close button 20 x 20, 6 from the end. */
+  #tabbrowser-arrowscrollbox .tabbrowser-tab:not([pinned]) {
+    margin-inline: 0 !important;
+    padding-inline: 0 !important;
+    .tab-background {
+      margin-inline: 8px !important;
+      border-radius: var(--arcla-row-radius) !important;
+    }
+    .tab-content {
+      padding-inline: 18px 14px !important;
+    }
+    .tab-icon-stack {
+      width: 24px;
+    }
+    .tab-icon-image {
+      margin-inline-end: 8px !important;
+    }
+    .tab-close-button {
+      margin-inline-end: 0 !important;
+    }
+  }
+  /* Rows in a folder: the same box, icon and title 16 further in. */
+  #tabbrowser-arrowscrollbox tab-group > .tabbrowser-tab:not([pinned]) .tab-content {
+    padding-inline-start: 34px !important;
+  }
+  .tabbrowser-tab[selected] > .tab-stack > .tab-background {
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--arcla-fg) 12%, transparent), 0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 6%, transparent) !important;
+  }
+  tab-group > .tab-group-label-container {
+    margin: 1px 8px !important;
+    min-height: 32px;
+    height: 32px;
+  }
+  tab-group .tab-group-label {
+    height: 32px;
+    min-height: 32px !important;
+    padding: 0 10px !important;
+    border-radius: var(--arcla-row-radius) !important;
+  }
+  tab-group .tab-group-label-hover-highlight {
+    border-radius: var(--arcla-row-radius) !important;
+  }
+
+  /* Divider 18 high with a 220 line; New Tab row 240 x 32 right under it. */
+  #arcla-divider {
+    margin: 0 8px;
+    padding: 0 10px;
+  }
+  #arcla-divider .line {
+    background: color-mix(in srgb, var(--arcla-fg) 14%, transparent);
+  }
+  #tabs-newtab-button {
+    margin: 0 8px 1px !important;
+    padding: 0 10px !important;
+    width: calc(100% - 16px) !important;
+    max-width: calc(100% - 16px) !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    border-radius: var(--arcla-row-radius) !important;
+    color: var(--arcla-muted) !important;
+    --toolbarbutton-icon-fill: var(--arcla-muted) !important;
+    > .toolbarbutton-text {
+      padding-inline-start: 8px !important;
+    }
+  }
+  #tabbrowser-arrowscrollbox > .tabbrowser-tab[arcla-gap] {
+    margin-top: var(--arcla-gap-block) !important;
+  }
+  #tabbrowser-tabs:has(.tabbrowser-tab[arcla-gap][dragtarget]) .tabbrowser-tab[arcla-gap-next] {
+    margin-top: var(--arcla-gap-block) !important;
+  }
+  #tabbrowser-tabs:has(.tabbrowser-tab[arcla-gap][dragtarget]):not(:has(.tabbrowser-tab[arcla-gap-next]))
+    #tabbrowser-arrowscrollbox-periphery {
+    margin-top: var(--arcla-gap-block);
+  }
+
+  /* Bottom row, 32 high, 8 from the bottom: menu and extensions left, spaces centred, new space right. */
+  #arcla-bottom {
+    height: 40px;
+    padding: 0 8px 8px;
+    box-sizing: border-box;
+  }
+  #arcla-bottom::before {
+    width: 56px;
+  }
+  #arcla-add-space {
+    margin-inline-start: 28px;
+  }
+  #PanelUI-button,
+  #unified-extensions-button {
+    bottom: 10px;
+  }
+  #PanelUI-button { inset-inline-start: 8px; }
+  #unified-extensions-button { inset-inline-start: 36px; }
+  .arcla-space-dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    opacity: 1;
+    filter: none;
+  }
+  .arcla-space-dot .dot {
+    width: 6px;
+    height: 6px;
+    background: color-mix(in srgb, var(--arcla-fg) 50%, transparent);
+  }
+  .arcla-space-dot.active .dot {
+    width: 8px;
+    height: 8px;
+    background: var(--arcla-fg);
+  }
+
+  /* Page: 8 from the right and bottom edges, corners 10. */
+  #tabbrowser-tabbox {
+    box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 14%, transparent), 0 2px 10px color-mix(in srgb, var(--arcla-fg) 10%, transparent);
+  }
+
+  /* Command bar on a blank tab: 640 wide, centred on the page, 160 below the page's top, corners 14,
+   * input row 52 high, one soft shadow and no border line. */
+  #urlbar[focused] {
+    --urlbar-background-border-focused: 0;
+    --urlbar-background-box-shadow-open: 0 18px 50px rgba(31, 42, 60, 0.22), 0 0 0 0.5px rgba(31, 42, 60, 0.16);
+    --urlbar-background-border-radius: 14px;
+    --urlbar-border-radius: 14px;
+    > .urlbar-background {
+      border: 0 !important;
+      outline: 0 !important;
+      border-radius: 14px !important;
+      background-color: light-dark(#fff, #2a2a30) !important;
+    }
+  }
+  &[arcla-cmd="center"] #urlbar[focused] {
+    top: calc(var(--arcla-page-top, 32px) + 160px);
+    inset-inline-start: calc(var(--arcla-sb-w) + (100vw - var(--arcla-sb-w) - 8px - min(640px, 100vw - var(--arcla-sb-w) - 56px)) / 2);
+    width: min(640px, calc(100vw - var(--arcla-sb-w) - 56px)) !important;
+    --urlbar-height: 52px;
+    font-size: 17px;
+    #urlbar-input {
+      font-size: 17px;
+    }
+  }
+  @media (-moz-platform: macos) {
+    & {
+      --arcla-page-top: 8px;
+    }
+  }
+
 
   /* ---------- Hidden sidebar ---------- */
 
