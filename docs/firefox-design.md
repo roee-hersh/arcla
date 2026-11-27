@@ -24,7 +24,7 @@ All positions are CSS pixels in a 1440 x 900 window, as `[x, y, width, height]`.
 |---|---|
 | Back, forward, reload | 28 x 28 each at `[8, 8]`, `[36, 8]`, `[64, 8]` (on macOS at the right end of the row, after the lights). |
 | Sidebar button | 28 x 28 at `[220, 8]`, the end of the top row. With the sidebar hidden: at the top left of the window, `[8, 2]`. |
-| Address pill | `[8, 42, 240, 36]`, corners 10, white at 22%. Not shown for a blank tab; its place stays empty. |
+| Address pill | `[8, 42, 240, 36]`, corners 10, white at 22%. Shows the site's name only, 12 in (no scheme, `www.`, path or icon); `Not secure · name` for a page without https; the title for a page with no site. Clicking it shows the whole address to edit. Not shown for a blank tab; its place stays empty. |
 | Favorites | Four tiles to a row, each 54 x 44, 8 apart, corners 10, white at 22%; first row at y 88. Icon 20 x 20, centred. |
 | Space name | Row `[8, 144, 240, 28]`; icon box 16 x 16 at x 18; name starts at x 42. |
 | Rows (pinned, folders, tabs) | 240 x 32, 2 apart, corners 8, first at y 174. Icon 16 x 16 at x 18; title at x 42. Rows in a folder: icon at x 34, title at x 58. |

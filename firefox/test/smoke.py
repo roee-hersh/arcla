@@ -186,6 +186,21 @@ def main():
         s = m.js(SIDEBAR)
         assert s["pinned"] == ["Design System", "Roadmap", "Pull Requests"] and s["tabs"][0] == "Weather", s
 
+        step("3b. The address pill shows the site's name only, and says so when the page is not secure")
+        m.js("gURLBar.blur(); gBrowser.selectedBrowser.focus()")
+        pill = m.js("""
+          const bar = document.getElementById('urlbar'), box = bar.querySelector('.urlbar-input-container');
+          const drawn = e => e && e.getBoundingClientRect().width > 0;
+          return { text: getComputedStyle(box, '::before').content, raw: getComputedStyle(gURLBar.inputField).opacity,
+                   icons: ['identity-box', 'tracking-protection-icon-container', 'trust-icon-container'].filter(id => drawn(document.getElementById(id))),
+                   title: gBrowser.selectedTab.label };
+        """)
+        # The sample pages come from a local http server: a host without https.
+        assert pill["text"] == '"Not secure · localhost"' and pill["raw"] == "0" and pill["icons"] == [], pill
+        m.js("gURLBar.focus()")
+        m.wait("return getComputedStyle(gURLBar.inputField).opacity == '1' && gURLBar.value.includes('localhost')", what="the whole address while editing")
+        m.js("gURLBar.handleRevert(); gURLBar.blur(); gBrowser.selectedBrowser.focus()")
+
         step("4. Command bar: new tab opens it centred; a URL loads in that tab")
         before = m.js("return gBrowser.tabs.length")
         m.js("document.getElementById('cmd_newNavigatorTab').doCommand()")

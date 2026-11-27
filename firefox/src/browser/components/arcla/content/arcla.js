@@ -1233,7 +1233,13 @@ var Arcla = {
     const place = () => {
       const blank = isBlankPageURL(gBrowser.selectedBrowser.currentURI.spec);
       root.setAttribute("arcla-cmd", blank ? "center" : "anchored");
+      this.updatePill();
     };
+    gBrowser.tabContainer.addEventListener("TabAttrModified", e => {
+      if (e.target.selected && e.detail.changed.includes("label")) {
+        this.updatePill();
+      }
+    });
     gURLBar.inputField.addEventListener("focus", place, true);
     // Firefox keeps the bar focused across a tab switch, so focus alone is not enough.
     gBrowser.tabContainer.addEventListener("TabSelect", place);
@@ -1246,6 +1252,31 @@ var Arcla = {
       QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
     });
     place();
+  },
+
+  /* What the address pill says while it is not being edited: as in Arc, the site's name and nothing
+   * else (no scheme, no "www.", no path, no icon). A page that is not served over https says so in
+   * words, since the icon that used to say it is gone; a page with no site (a file, an internal
+   * page) shows its title. Clicking the pill shows the whole address to edit, as before. */
+  updatePill() {
+    const uri = gBrowser.selectedBrowser.currentURI;
+    let text = "";
+    let host = "";
+    try {
+      host = uri.displayHost.replace(/^www\./, "");
+    } catch (e) {}
+    if (isBlankPageURL(uri.spec)) {
+      text = "";
+    } else if (uri.schemeIs("https") && host) {
+      text = host;
+    } else if (uri.schemeIs("http") && host) {
+      text = "Not secure · " + host;
+    } else {
+      text = gBrowser.selectedTab.label || uri.scheme + ":";
+    }
+    const bar = document.getElementById("urlbar");
+    bar.style.setProperty("--arcla-pill-text", JSON.stringify(text));
+    bar.setAttribute("arcla-pill", text);
   },
 
   /* ---------- Keys ---------- */

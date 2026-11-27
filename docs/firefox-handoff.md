@@ -108,8 +108,9 @@ A compiled Arcla keeps the interface inside `browser/omni.ja`; changing it means
 
 - Signing certificates (Windows code signing, Apple Developer ID and notarisation), an update server, and a
   Google Safe Browsing API key: none exist, and all matter before a build is given to users.
-- Whether the URL pill should show security wording, and whether an address should stay visible when the sidebar
-  is hidden.
+- The URL pill shows only the site's name and no security icon (as in Arc); a page without https gets the words
+  "Not secure" instead. Whether that is enough is the maintainer's call, as is whether an address should stay
+  visible when the sidebar is hidden.
 - Window controls sit at the top left of the sidebar on every system. That is where macOS has them; on Windows
   programs normally have them top right. They work there; moving them is a layout choice, not a fix.
 - `--version` prints "Arcla Arcla 160.0.1" because vendor and app name are the same word.
