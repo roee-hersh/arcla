@@ -219,11 +219,12 @@ def main():
         pill = m.js(RECT, "#urlbar")
         assert pill["right"] <= sidebar["right"] + 1, pill  # back in the sidebar as the URL pill
 
-        step("5. Editing the address of a page opens the bar next to the pill")
+        step("5. Editing the address of a page opens the same centred bar, with the address in it")
         m.js("document.getElementById('Browser:OpenLocation').doCommand()")
-        m.wait("return gURLBar.focused && document.documentElement.getAttribute('arcla-cmd') == 'anchored'", what="anchored bar")
+        m.wait("return gURLBar.focused && document.documentElement.getAttribute('arcla-cmd') == 'anchored'", what="bar for a page")
         bar = m.js(RECT, "#urlbar")
-        assert bar["x"] < 20 and bar["w"] > sidebar["w"], bar
+        # As in Arc: over the page, not a box hanging out of the sidebar.
+        assert bar["x"] >= page["x"] and abs((bar["x"] + bar["w"] / 2) - (page["x"] + page["w"] / 2)) < 2 and abs(bar["w"] - 640) < 1, (bar, page)
         assert m.js("return gURLBar.value").endswith("/Fresh")
         shot(m, "edit-url")
         m.js("gURLBar.handleRevert(); gBrowser.selectedBrowser.focus()")

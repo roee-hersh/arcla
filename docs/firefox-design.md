@@ -33,7 +33,9 @@ All positions are CSS pixels in a 1440 x 900 window, as `[x, y, width, height]`.
 | New Tab | Row 240 x 32 right under the divider, quiet text; then today's tabs, 2 below. |
 | Bottom row | 32 high, 8 from the bottom: menu `[8, 862, 28, 28]`, extensions `[36, 862, 28, 28]`, space dots centred (current 8 px, others 6 px), new space `[220, 862, 28, 28]`. |
 
-## Command bar (new tab)
+## Command bar (new tab, and editing an address)
+
+Clicking the address pill opens this same bar with the page's address selected; it never opens as a box next to the pill.
 
 640 wide and centred on the page, 160 below the page's top, corners 14, input row 52 high with 17 px text, results in
 40 px rows. One shadow (`0 18px 50px` at 22% plus a 0.5 px ring), no border line.

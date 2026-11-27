@@ -251,23 +251,6 @@
     --urlbar-background-color-focus: light-dark(rgba(255, 255, 255, 0.96), rgba(40, 40, 46, 0.96));
     color: light-dark(#1d1d1f, #f2f2f4);
   }
-  /* Editing the address of a page: opens over the pill, wider than the sidebar. */
-  &[arcla-cmd="anchored"] #urlbar[focused] {
-    top: 38px;
-    inset-inline-start: var(--arcla-gap);
-    width: min(520px, calc(100vw - 16px)) !important;
-  }
-  /* New tab: centred, large. */
-  &[arcla-cmd="center"] #urlbar[focused] {
-    top: 18vh;
-    inset-inline-start: calc(50vw - min(680px, 100vw - 48px) / 2);
-    width: min(680px, calc(100vw - 48px)) !important;
-    --urlbar-height: 56px;
-    font-size: 18px;
-    #urlbar-input {
-      font-size: 18px;
-    }
-  }
   /* Firefox paints the open bar's surface in two halves (input and results) and clips each
    * shadow at a margin; widen the margin to fit a larger shadow. */
   & {
@@ -1268,10 +1251,18 @@
       background-color: light-dark(#fff, #2a2a30) !important;
     }
   }
-  &[arcla-cmd="center"] #urlbar[focused] {
+  /* The same bar whether the tab is blank or you clicked the address of a page to edit it, as in
+   * Arc: it never opens as a box hanging out of the sidebar. */
+  & {
+    --arcla-page-left: var(--arcla-sb-w);
+  }
+  &[arcla-sidebar="hidden"] {
+    --arcla-page-left: 8px;
+  }
+  #urlbar[focused] {
     top: calc(var(--arcla-page-top, 32px) + 160px);
-    inset-inline-start: calc(var(--arcla-sb-w) + (100vw - var(--arcla-sb-w) - 8px - min(640px, 100vw - var(--arcla-sb-w) - 56px)) / 2);
-    width: min(640px, calc(100vw - var(--arcla-sb-w) - 56px)) !important;
+    inset-inline-start: calc(var(--arcla-page-left) + (100vw - var(--arcla-page-left) - 8px - min(640px, 100vw - var(--arcla-page-left) - 56px)) / 2);
+    width: min(640px, calc(100vw - var(--arcla-page-left) - 56px)) !important;
     --urlbar-height: 52px;
     font-size: 17px;
     #urlbar-input {

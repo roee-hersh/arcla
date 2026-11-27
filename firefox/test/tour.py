@@ -165,10 +165,19 @@ def main():
         shot("command-bar-results")
         m.js("gURLBar.handleRevert(); gURLBar.blur()")
         click("tab:Hacker")
-        m.js("document.getElementById('Browser:OpenLocation').doCommand()")
+        shot("a-real-site-selected")
+        click("#urlbar")  # the way a person edits the address: a click on the pill
         time.sleep(0.6)
         shot("editing-the-address")
         m.js("gURLBar.handleRevert(); gURLBar.blur(); gBrowser.selectedBrowser.focus()")
+        p = m.js(CENTER, "tab:Mozilla")
+        if p:
+            m.js(HOVER, *p)
+            shot("hover-another-row")
+        p = m.js(CENTER, "#tabs-newtab-button")
+        if p:
+            m.js(HOVER, *p)
+            shot("hover-new-tab")
 
         m.js("""
           const find = l => gBrowser.tabs.find(t => t.label.startsWith(l));
@@ -179,6 +188,13 @@ def main():
         """)
         close_panels()
         shot("favorites-pinned-folder")
+        p = m.js(CENTER, "#pinned-tabs-container .tabbrowser-tab")
+        if p:
+            m.js(HOVER, *p)
+            shot("hover-a-favorite")
+        click("#pinned-tabs-container .tabbrowser-tab")
+        shot("a-favorite-selected")
+        click("tab:Hacker")
         click("tab-group .tab-group-label-container")
         shot("folder-closed")
         click("tab-group .tab-group-label-container")
