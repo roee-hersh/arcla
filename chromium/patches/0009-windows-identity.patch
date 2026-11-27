@@ -1,5 +1,5 @@
 diff --git a/chrome/install_static/chromium_install_modes.h b/chrome/install_static/chromium_install_modes.h
-index a6d969df56..a80274092f 100644
+index a6d969df56..bb1835cccf 100644
 --- a/chrome/install_static/chromium_install_modes.h
 +++ b/chrome/install_static/chromium_install_modes.h
 @@ -21,7 +21,7 @@ inline constexpr wchar_t kCompanyPathName[] = L"";
@@ -48,3 +48,14 @@ index a6d969df56..a80274092f 100644
          .elevator_clsid = {0xD133B120,
                             0x6DB4,
                             0x4D6B,
+@@ -98,7 +98,9 @@ inline constexpr auto kInstallModes = std::to_array<InstallConstants>({
+         .default_channel_name =
+             L"",  // Empty default channel name since no update integration.
+         .channel_strategy = ChannelStrategy::UNSUPPORTED,
+-        .supports_system_level = true,  // Supports system-level installs.
++        // Per-user installs only: the elevation and tracing services a
++        // system-level install registers still carry Chromium's COM ids.
++        .supports_system_level = false,
+         .supports_set_as_default_browser =
+             true,  // Supports in-product set as default browser UX.
+         .app_icon_resource_index =
