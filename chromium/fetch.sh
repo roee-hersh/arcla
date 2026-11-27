@@ -15,13 +15,6 @@ git -C depot_tools fetch --quiet origin
 git -C depot_tools checkout --quiet "$depot_rev"
 (cd depot_tools && ./ensure_bootstrap)
 
-# Keep the Windows dependencies if win-toolchain.sh has added them.
-targets='"linux"'
-if grep -qs '^target_os = .*"win"' .gclient; then
-  targets='"linux", "win"'
-  export DEPOT_TOOLS_WIN_TOOLCHAIN=0
-fi
-
 cat > .gclient <<EOF
 solutions = [
   {
@@ -32,7 +25,7 @@ solutions = [
     "custom_vars": {"checkout_nacl": False, "checkout_pgo_profiles": False},
   },
 ]
-target_os = [$targets]
+target_os = ["linux"]
 EOF
 
 # gclient leaves an existing unmanaged checkout where it is, so move it to
