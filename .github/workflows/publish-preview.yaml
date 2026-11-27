@@ -1,0 +1,33 @@
+name: Publish Windows preview
+
+# Temporary: joins the installer parts pushed to this branch and attaches the
+# installer to a pre-release, because the build machine has no other way to
+# hand over a 171 MB file. Removed again once the release exists.
+on:
+  push:
+    branches: [claude/arc-like-browser-c8f1aa]
+    paths: [release-parts/**]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Join and check the installer
+        run: |
+          cat release-parts/ArclaSetup.exe.part* > ArclaSetup.exe
+          echo "33d005c72c1589ec2dd0ba2443013f6da9df402c31e99d2bb7f1bbe54b14372d  ArclaSetup.exe" | sha256sum --check
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create windows-preview-1 ArclaSetup.exe \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Arcla for Windows, preview 1" \
+            --notes "First Windows build of Arcla (64-bit). Unsigned: Windows shows \"Windows protected your PC\"; choose More info, then Run anyway. Not yet tested on a real Windows PC."
