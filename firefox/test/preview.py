@@ -38,12 +38,23 @@ try {
   const { Services } = globalThis;
   Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler)
     .setSubstitution("arcla-dev", Services.io.newURI(%(content)s));
+  // The stylesheet as soon as the window's document exists, so the window is not drawn as Firefox
+  // first; the script once the window has finished starting, which is when it expects to run.
+  Services.obs.addObserver(doc => {
+    try {
+      if (doc.documentURI == "chrome://browser/content/browser.xhtml") {
+        const utils = doc.defaultView.windowUtils;
+        utils.loadSheet(Services.io.newURI("resource://arcla-dev/arcla.css"), utils.AUTHOR_SHEET);
+      }
+    } catch (e) {
+      Cu.reportError(e);
+    }
+  }, "chrome-document-loaded");
   Services.obs.addObserver(window => {
     try {
       if (window.document.documentElement.getAttribute("windowtype") != "navigator:browser" || window.Arcla) {
         return;
       }
-      window.windowUtils.loadSheet(Services.io.newURI("resource://arcla-dev/arcla.css"), window.windowUtils.AUTHOR_SHEET);
       Services.scriptloader.loadSubScript("resource://arcla-dev/arcla.js", window);
     } catch (e) {
       Cu.reportError(e);

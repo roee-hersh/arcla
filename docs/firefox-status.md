@@ -90,10 +90,34 @@ only: `window.py` with the real mouse (stages 2 and 2b) and `smoke.py` (stage 6c
   Folder, Remove from Folder. Firefox's own pin and group entries are hidden.
 - **Moving the window**: the space name row and the bottom row of the sidebar drag the window too, not only the
   toolbar strip. The 8 px gap around the page cannot: it is the window's resize edge.
-- `firefox/test/try.py` opens stock Firefox with the interface loaded and leaves the window open, to use by hand.
-- Seen and not fixed: when a drag starts, the rows below the pinned area move down by one row; dropping a tab
-  near the top of the list outside the zones still makes it a favorite (Firefox's own rule); a tab cannot be
-  dragged into a folder's row from here in any tested way (untested, not known broken).
+- `firefox/test/preview.py` makes a copy of stock Firefox that loads the interface by itself, to use by hand.
+
+Later the same day the maintainer used it and reported that a dragged tab jumped about 100 px, that nothing
+could be pinned by dragging, that Google asked for a captcha on every visit, and that the window buttons were the
+wrong way round. Fixed; `e2e.py` (18 steps, new) and `smoke.py` pass, on stock Firefox with `--inject` and on the
+preview copy (where the two-window stage 8d runs too). Not re-run: `window.py`, which needs the real mouse, and
+the PC was in use.
+
+- **The jump.** Firefox places a dragged tab by its distance from the top of `#tabbrowser-tabs`; that box was not
+  positioned here, so the distance was taken from the top of the window: 112 px off, the height of the toolbar
+  strip. Fixed with one rule. `e2e.py` fails if a dragged row is not under the pointer.
+- **Divider and New Tab** were drawn in the middle of the list by reordering Firefox's end-of-list box, which
+  Firefox's drag code uses as the lower limit for a dragged tab. The box stays last now; the first unpinned row
+  leaves a 54 px gap above itself and the divider and New Tab are lifted into it.
+- **Wrong rows moving during a drag** after an earlier drop on a zone: Firefox's per-row notes were left behind.
+  Cleared now. Folders are also kept ahead of unpinned tabs in Firefox's own order.
+- **A tab dropped above the first row** becomes the first row (Firefox left it where it was).
+- **Dropping a tab on another tab** no longer makes an unnamed folder of the two (preference switched off), and a
+  tab dragged near the top is no longer turned into a favorite by Firefox.
+- **Removing a favorite** from the menu left it as a pinned row; it is an ordinary tab again.
+- **Captcha.** `try.py` kept a remote-control connection open, which pages can see. `preview.py` replaces it.
+  Not checked against Google itself.
+- **Window buttons** are three small lights at the top left, close first, and the toolbar strip is one row.
+- **The window first drawn as Firefox** in the preview copy: it loaded the stylesheet only after startup. It
+  loads it with the window's document now (not checked by eye). A real build links the stylesheet in the window.
+- The mouse test once clicked into another program that was in front. `window.py` now refuses to press unless
+  the test browser is under the pointer, and drag tests no longer use the real mouse.
+- Dragging a tab into a folder and out of it is tested now (`e2e.py` steps 15 and 16).
 
 Not a browser problem: this PC's DNS does not resolve `example.com` (curl fails the same way), so pages using it
 show Firefox's error page here.
