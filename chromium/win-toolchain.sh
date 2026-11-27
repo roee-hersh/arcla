@@ -12,21 +12,24 @@
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 
-# Pinned downloads. vsdownload.py is msvc-wine's downloader for the Visual
-# Studio packages; the two NuGet packages are Microsoft's debugger DLLs.
-vsdownload_url=https://raw.githubusercontent.com/mstorsjo/msvc-wine/master/vsdownload.py
-vsdownload_sha=7b64ac2557a51df6ef8c7670d9cc92abe97509c8d689f3e0e8bb535fcc10e300
+# The two NuGet packages are Microsoft's debugger DLLs, which the Windows SDK
+# that comes with Visual Studio leaves out. The Visual Studio packages are
+# downloaded by win/vsdownload.py, a copy of the downloader from msvc-wine
+# (https://github.com/mstorsjo/msvc-wine, ISC licence, see the file's header);
+# it checks every file against the checksums in Microsoft's manifest. The
+# compiler libraries are whatever the current Visual Studio 2026 release
+# ships; the SDK version is the one build/vs_toolchain.py asks for.
 dbg_version=20260319.1511.0
 dbgeng_sha=875678516f9ceed4a1c8b9b106d165106fcaa38723ad7c584c47b95b231600de
 symsrv_sha=8d24440267581038de0101b36c0d75daf7f063d86f3d6adca61038c236df7ce7
-sdk_version=10.0.28000
 
-for tool in python3 curl msiextract cabextract ciopfs; do
+arcla_require_checkout
+for tool in python3 curl msiextract cabextract ciopfs fusermount; do
   command -v "$tool" >/dev/null || { echo "missing $tool" >&2; exit 1; }
 done
 
 work="$ARCLA_CHROMIUM_DIR/wintc"
-mkdir -p "$work/tools" "$work/dbg"
+mkdir -p "$work/dbg"
 
 fetch() {  # fetch <url> <file> <sha256>
   [ -f "$2" ] && echo "$3  $2" | sha256sum --check --status && return
@@ -41,8 +44,9 @@ fetch() {  # fetch <url> <file> <sha256>
 arcla_win_mount
 toolchain="$ARCLA_WIN_FILES/arcla_vs2026"
 
+assemble="$ARCLA_REPO/chromium/win/assemble.py"
 if [ ! -f "$toolchain/VS_VERSION" ]; then
-  fetch "$vsdownload_url" "$work/tools/vsdownload.py" "$vsdownload_sha"
+  sdk_version="$(python3 -I "$assemble" sdk-version "$ARCLA_CHROMIUM_DIR/src")"
   for package in dbgeng symsrv; do
     sha_var="${package}_sha"
     name="microsoft.debugging.platform.$package"
@@ -52,15 +56,22 @@ if [ ! -f "$toolchain/VS_VERSION" ]; then
     python3 -I -m zipfile -e "$work/dbg/$package.nupkg" "$work/dbg/$package"
   done
 
-  python3 -I "$work/tools/vsdownload.py" --accept-license \
+  # --sdk-version takes the version without its last ".0".
+  python3 -I "$ARCLA_REPO/chromium/win/vsdownload.py" --accept-license \
     --dest "$work/msvc" --cache "$work/cache" \
     --architecture x64 x86 --host-arch x64 --with-mfc \
-    --sdk-version "$sdk_version"
+    --sdk-version "${sdk_version%.0}"
   rm -rf "$work/cache"
 
-  python3 -I "$ARCLA_REPO/chromium/win/assemble.py" \
+  # Start from an empty directory, in case an earlier run stopped half way.
+  rm -rf "$toolchain"
+  python3 -I "$assemble" assemble \
     "$work/msvc" "$work/dbg" "$toolchain" "$ARCLA_CHROMIUM_DIR/src"
   rm -rf "$work/msvc"
+else
+  # The description lives in the checkout; write it again in case the
+  # checkout was replaced or the build directory moved.
+  python3 -I "$assemble" describe "$toolchain" "$ARCLA_CHROMIUM_DIR/src"
 fi
 
 # Add the Windows-only dependencies to the checkout. With the variable set to

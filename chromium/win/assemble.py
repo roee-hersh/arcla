@@ -4,20 +4,62 @@ way Chromium's packaged Windows toolchain is arranged, and describe it in
 build/win_toolchain.json. Mirrors depot_tools/win_toolchain/
 package_from_installed.py, which only runs on Windows.
 
-usage: assemble.py <download dir> <debuggers dir> <target dir> <chromium src>
+usage: assemble.py assemble <download dir> <debuggers dir> <target dir> <chromium src>
+       assemble.py describe <target dir> <chromium src>
+
+"describe" only rewrites build/win_toolchain.json, which lives in the
+Chromium checkout and so can be lost while the toolchain itself is kept.
 """
 import collections
 import glob
 import json
 import os
+import re
 import shutil
 import sys
 
-src, dbg, dst, chromium_src = sys.argv[1:5]
-vc_ver = sorted(os.listdir(os.path.join(src, 'VC/Tools/MSVC')))[-1]
-sdk_ver = '10.0.28000.0'
-vc_tools = 'VC/Tools/MSVC/' + vc_ver
 kits = 'Windows Kits/10'
+
+
+def sdk_version(chromium_src):
+    """The Windows SDK version this Chromium asks for."""
+    with open(os.path.join(chromium_src, 'build', 'vs_toolchain.py')) as f:
+        match = re.search(r"^SDK_VERSION = '([0-9.]+)'$", f.read(), re.M)
+    if not match:
+        sys.exit('no SDK_VERSION in build/vs_toolchain.py')
+    return match.group(1)
+
+
+def describe(dst, chromium_src):
+    data = {'path': dst, 'version': '2026',
+            'win_sdk': os.path.join(dst, 'Windows Kits', '10'),
+            'wdk': os.path.join(dst, 'wdk'),
+            'runtime_dirs': [os.path.join(dst, d)
+                             for d in ('sys64', 'sys32', 'sysarm64')]}
+    with open(os.path.join(chromium_src, 'build', 'win_toolchain.json'),
+              'w') as f:
+        json.dump(data, f, indent=2)
+
+
+if sys.argv[1] == 'sdk-version':
+    print(sdk_version(sys.argv[2]))
+    sys.exit(0)
+if sys.argv[1] == 'describe':
+    dst, chromium_src = sys.argv[2:4]
+    if not os.path.exists(os.path.join(
+            dst, kits, 'Include', sdk_version(chromium_src))):
+        sys.exit('the toolchain in %s has no Windows SDK %s; delete it and '
+                 'run win-toolchain.sh again' % (dst, sdk_version(chromium_src)))
+    describe(dst, chromium_src)
+    sys.exit(0)
+if sys.argv[1] != 'assemble':
+    sys.exit(__doc__)
+
+src, dbg, dst, chromium_src = sys.argv[2:6]
+sdk_ver = sdk_version(chromium_src)
+vc_ver = max(os.listdir(os.path.join(src, 'VC/Tools/MSVC')),
+             key=lambda v: [int(n) for n in v.split('.')])
+vc_tools = 'VC/Tools/MSVC/' + vc_ver
 
 
 def find(root, rel):
@@ -80,9 +122,6 @@ for cpu, sysdir in (('x64', 'sys64'), ('x86', 'sys32')):
     if not count:
         sys.exit('no runtime DLLs found for ' + cpu)
 
-with open(os.path.join(dst, 'VS_VERSION'), 'w') as f:
-    f.write('2026\n')
-
 # SetEnv.<cpu>.json, the same content GenerateSetEnvCmd() writes.
 vt = vc_tools.split('/')
 env = collections.OrderedDict([
@@ -115,11 +154,8 @@ for cpu in ('x86', 'x64'):
         json.dump({'env': collections.OrderedDict(
             list(env.items()) + list(per_cpu(cpu).items()))}, f)
 
-data = {'path': dst, 'version': '2026',
-        'win_sdk': os.path.join(dst, 'Windows Kits', '10'),
-        'wdk': os.path.join(dst, 'wdk'),
-        'runtime_dirs': [os.path.join(dst, d)
-                         for d in ('sys64', 'sys32', 'sysarm64')]}
-with open(os.path.join(chromium_src, 'build', 'win_toolchain.json'), 'w') as f:
-    json.dump(data, f, indent=2)
+describe(dst, chromium_src)
+# Written last: win-toolchain.sh takes this file to mean the toolchain is whole.
+with open(os.path.join(dst, 'VS_VERSION'), 'w') as f:
+    f.write('2026\n')
 print('Windows toolchain ready: MSVC %s, SDK %s' % (vc_ver, sdk_ver))

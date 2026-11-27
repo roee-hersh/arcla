@@ -35,9 +35,9 @@ chromium/build-win.sh       # build; the result is src/out/ArclaWin/mini_install
 ```
 
 - `win-toolchain.sh` needs `msitools`, `cabextract`, `ciopfs` and `fuse`. Running it accepts Microsoft's Visual Studio licence terms. The files it downloads are Microsoft's and must not be redistributed, so they stay in the build directory and never go into this repository or a release.
-- The toolchain sits in a case-insensitive mount (`ciopfs`), because Windows headers are named without regard to case. The mount is gone after a restart; the scripts put it back.
+- The toolchain sits in a case-insensitive mount (`ciopfs`) at `wintc/vs_files` in the build directory, because Windows headers are named without regard to case. The mount is gone after a restart; the scripts put it back. The downloader, `chromium/win/vsdownload.py`, is a copy of the one from [msvc-wine](https://github.com/mstorsjo/msvc-wine); the Windows SDK version is read from the Chromium checkout, and the compiler libraries are the current Visual Studio 2026 release's.
 - `chromium/args.win.gn` holds the Windows build settings (64-bit, one self-contained build). The first Windows build compiles everything again: about 8 hours on 4 cores, and about 13 GB more disk.
-- `mini_installer.exe` installs Arcla for the person who runs it, without administrator rights. It is not signed, so Windows warns about an unknown publisher. Arcla installs under its own name, with its own icon, profile folder (`%LOCALAPPDATA%\Arcla`) and file associations, so it does not touch an installed Chromium or Chrome.
+- `mini_installer.exe` installs Arcla for the person who runs it, without administrator rights. It is not signed, so Windows warns about an unknown publisher. Arcla installs under its own name, with its own icons, profile folder (`%LOCALAPPDATA%\Arcla`) and file associations, so it keeps its files and settings apart from an installed Chromium or Chrome. One thing is still shared: the program file is named `chrome.exe`, so Windows' "App Paths" entry for `chrome.exe` (what Win+R `chrome` opens) points at Arcla after installing, and uninstalling Arcla removes that entry. Installing for all users (`--system-level`) is switched off, because the services such an install registers still carry Chromium's ids.
 - On Windows the window keeps the system's own minimise, maximise and close buttons; the three dots are Linux only for now.
 - Tested so far: the build completes, and under Wine `chrome.exe` starts and runs into browser start-up before stopping on a Windows function Wine 9 lacks. It has not been run on Windows itself.
 
@@ -91,5 +91,5 @@ State lives in `state.json` in the app's user-data directory.
 
 ## Not built yet
 
-- **Chromium build:** the rest of the Arc-style sidebar (a separate tier of pinned tabs under the favorites, per-space pinned tabs, swiping between spaces, per-space gradient themes, open tabs and commands in the command bar, the window-button dots on Windows), translated strings, a signed Windows installer tested on Windows, a macOS build, Linux packages, auto-update, a persistent build machine and CI for the Chromium build.
+- **Chromium build:** the rest of the Arc-style sidebar (a separate tier of pinned tabs under the favorites, per-space pinned tabs, swiping between spaces, per-space gradient themes, open tabs and commands in the command bar, the window-button dots on Windows), translated strings, a signed Windows installer tested on Windows, a Windows program file of its own instead of `chrome.exe`, installing for all users on Windows, a macOS build, Linux packages, auto-update, a persistent build machine and CI for the Chromium build.
 - **Electron prototype:** folders, split view, profiles, tab auto-archiving, extensions, sync, password manager.
