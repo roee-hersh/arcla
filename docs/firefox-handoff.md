@@ -37,6 +37,7 @@ This is how most of the interface was written, and it is the fastest loop:
    `--inject` loads `arcla.css` and `arcla.js` from the repository into that Firefox and applies Arcla's default
    preferences as user preferences. Edit the two files, rerun, look at the screenshots in `firefox/test/out/`.
    To use it by hand instead: `python firefox/test/preview.py <stock folder> <new folder> --profile <empty folder>`
+   (on a Mac: `bash firefox/test/preview-mac.sh`, see `firefox/README.md`; never run on a Mac yet)
    makes a copy of stock Firefox that loads the interface by itself, in every window, with no remote control.
 3. Limits of `--inject`: only the first window gets the interface (the two-window stage is skipped, and the
    popup-window stage proves nothing); branding, locked preferences and the user agent are not Arcla's.

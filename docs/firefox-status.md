@@ -17,6 +17,64 @@ Electron prototype in `src/` is untouched. How the layer is organised and how to
 | uBlock Origin installs from addons.mozilla.org through the site's own button and Firefox's prompt | `firefox/test/web.py`; `08`, `09` screenshots |
 | Linux package: `arcla-160.0.1.en-US.linux-x86_64.tar.xz`, 82 MB; unpacked into a clean folder it passes the smoke test | `firefox/scripts/package.sh linux` |
 
+## 2026-11-28: the preview on macOS, and preview copies no longer update themselves
+
+**The macOS path has never been run on a Mac.** No Mac is available to this project's sessions; the
+maintainer will be the first to run it. What was checked, on Windows 11:
+
+- `test/preview.py` now takes a macOS `Firefox.app` (or the folder holding it, such as a mounted `.dmg`) and
+  makes `DEST/Arcla Preview.app` with `ditto`. In the bundle the autoconfig goes where Firefox reads it, in
+  its own folder `Contents/Resources/`: `defaults/pref/arcla-preview.js`, `arcla-preview.cfg`, the chrome
+  manifest and `distribution/policies.json`. Then it puts `branding/arcla/firefox.icns` in place of the
+  bundle's icon file, drops `CFBundleIconName` (an icon in an asset catalog would win over the `.icns`), sets
+  `CFBundleName`/`CFBundleDisplayName` to "Arcla Preview" in `Info.plist` and in any `*.lproj/InfoPlist.strings`,
+  and runs `xattr -cr`, `codesign --force --deep --sign -`, `codesign --verify --deep --strict`, `touch`. The
+  bundle identifier stays `org.mozilla.firefox`: changing it is not needed to launch and was left alone. The
+  Windows-only window-icon code stays off (the icon path is empty off Windows). It refuses a destination that
+  overlaps stock Firefox and a `--profile` inside the everyday Firefox profiles folder.
+- `test/preview-mac.sh` is the one command: it opens `~/Downloads/Firefox 160.0.1.dmg` (or a given `.app` or
+  `.dmg`), compares the version in `application.ini` with `upstream.conf` and warns, remakes the copy if its
+  Firefox version changed, runs `preview.py`, writes `~/arcla-preview/Start Arcla Preview.command` for later
+  starts, and starts the copy with `open -n -a … --args --no-remote --profile ~/arcla-preview/profile`.
+  `bash -n` passes; shellcheck is not installed here. The steps for the maintainer are in
+  [`firefox/README.md`](../firefox/README.md#preview-on-a-mac-without-a-build).
+- `test/test_preview.py` (12 tests, pass) builds a fake bundle on disk and checks every file's place, that
+  stock is untouched, the name and icon changes, that every file is written before signing, and the exact
+  commands; also the Windows and Linux layouts and merging into an existing `policies.json`.
+- Every preview copy, on every platform, gets `distribution/policies.json` with `DisableAppUpdate`. Checked on
+  a new Windows copy (`C:\arcla-test\preview-mac-preview`, from `C:\arcla-test\firefox-stock`, 160.0.1): with a
+  temp profile, `Services.policies` is active with `DisableAppUpdate: true`, `canCheckForUpdates` is false,
+  `about:policies` lists it, the interface loads and the title is "Arcla"; `smoke.py` passed on it, no `--inject`.
+
+Most likely to go wrong on the Mac, in order:
+1. **Signing.** `codesign --deep` on a re-signed Firefox drops Mozilla's entitlements; with an ad hoc signature
+   and no hardened runtime they should not be needed, but a crash at start or a content process that will
+   not start would point here (`codesign --verify` output, Console.app crash report).
+2. **Gatekeeper.** If the quarantine mark survives (for example an unusual copy of the repository), macOS
+   blocks the app; README step 4 has the way past it.
+3. **The autoconfig location.** If the window opens as plain Firefox, `Contents/Resources/defaults/pref/` or
+   the `.cfg` beside it was not read: the Browser Console would be empty of Arcla errors and
+   `about:config` would show `general.config.filename` unset.
+4. **The `resource://arcla-dev/` path.** It is the repository's `file://` URL; a repository in Documents,
+   Desktop or Downloads may be blocked by macOS privacy rules, so the README says to clone into the home folder.
+5. **Title and icon.** The window title rename was written for Windows titles; the Dock icon may stay
+   Firefox's until macOS refreshes its icon cache; the menu bar's "About Firefox" and similar come from
+   Firefox's own files and stay "Firefox".
+6. **Opening the app by itself** (not through the `.command` file) starts it without `--profile`, and Firefox
+   then makes a new profile beside the everyday Firefox's. Not prevented, only documented.
+
+If it fails, the maintainer should send what `preview-mac.sh` printed and the Browser Console (Cmd+Shift+J)
+errors.
+
+**The maintainer's Windows copy** (`C:\arcla-test\arcla-preview`) had no such policy and updated itself to
+Firefox 161.0; its profile `C:\arcla-test\try-profile` has been used by 161 and now raises Firefox's "you've
+launched an older version" dialog when a 160.0.1 copy opens it. Not touched. Re-creating it would mean:
+quit it, delete or rename the folder, run `preview.py C:\arcla-test\firefox-stock C:\arcla-test\arcla-preview`
+(160.0.1, now with the policy), and then either start on a new profile, or keep the old one and start once with
+Firefox's `--allow-downgrade` flag on a backup copy of it first, since a profile written by a newer Firefox is
+not guaranteed to work in an older one. The other sessions' copies (`C:\arcla-test\preview-*`) were made
+without the policy too and were all still 160.0.1 when looked at; running `preview.py` over each again adds it.
+
 ## Windows 11, on a real PC
 
 ### 2026-11-28: the search box's corners, looked at on real screen pixels
