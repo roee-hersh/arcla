@@ -1338,9 +1338,11 @@
       /* Firefox draws the open box as two halves cut at the joint: the list's half gets the same
        * surface and the same border as the input's half, so the line runs unbroken round both. */
       box-sizing: border-box !important;
-      border: 1px solid var(--arcla-bar-line) !important;
+      border: 2px solid var(--arcla-bar-line) !important;
       background-color: var(--arcla-bar-surface) !important;
-      background-clip: padding-box !important;
+      /* The surface runs under the border. Clipped to the inside of it, the page behind showed
+       * through as a thin seam between line and surface round each corner. */
+      background-clip: border-box !important;
     }
     /* Firefox lets the box grow 8 on three sides when the list opens; it keeps its size here. */
     > .urlbar-background {
@@ -1380,26 +1382,31 @@
   }
 
   /* Command bar on a blank tab: 640 wide, centred on the page, 160 below the page's top, corners 14,
-   * input row 52 high, one soft shadow and no border line. */
+   * input row 52 high, a 2 px neutral border and one soft shadow. */
   #urlbar[focused] {
     --arcla-bar-surface: light-dark(#fff, #2a2a30);
     --urlbar-background-border-focused: 0;
     /* An even, soft lift: a hairline all round, a wide soft shadow and a tight one. A single offset
      * shadow read as a dark line under the box and nothing above it. */
-    /* A white box over a white page needs an edge that is plainly there: a real 1 px border in a
-     * solid neutral grey (as a see-through shadow ring it came out heavier in the corners than
-     * along the sides), and a soft neutral shadow under it. No colour. */
-    --arcla-bar-line: light-dark(#c4c4cb, #5a5a62);
+    /* A white box over a white page needs an edge that is plainly there: a real border in a solid
+     * neutral grey (as a see-through shadow ring it came out heavier in the corners than along the
+     * sides), and a soft neutral shadow under it. No colour.
+     * The border is 2 px, not 1: on the screen a 1 px line is one full pixel along the straight
+     * sides but two paler half-covered pixels round each corner, so the corners read lighter and
+     * beaded. At 2 px every corner keeps an unbroken run of pixels in the line's full colour, the
+     * same as the sides; the colour is lighter to keep the weight. (Border widths snap to whole
+     * pixels, so there is nothing between 1 and 2.) */
+    --arcla-bar-line: light-dark(#cfcfd6, #4c4c55);
     --urlbar-background-box-shadow-open: 0 2px 6px rgba(0, 0, 0, 0.06), 0 12px 32px rgba(0, 0, 0, 0.12);
     --urlbar-background-border-radius: 14px;
     --urlbar-border-radius: 14px;
     > .urlbar-background {
       box-sizing: border-box !important;
-      border: 1px solid var(--arcla-bar-line) !important;
+      border: 2px solid var(--arcla-bar-line) !important;
       outline: 0 !important;
       border-radius: 14px !important;
       background-color: var(--arcla-bar-surface) !important;
-      background-clip: padding-box !important;
+      background-clip: border-box !important;
     }
   }
   /* The same bar whether the tab is blank or you clicked the address of a page to edit it, as in
@@ -1411,9 +1418,11 @@
     --arcla-page-left: 8px;
   }
   #urlbar[focused] {
-    top: calc(var(--arcla-page-top, 36px) + 160px) !important;
-    inset-inline-start: calc(var(--arcla-page-left) + (100vw - var(--arcla-page-left) - 8px - min(640px, 100vw - var(--arcla-page-left) - 56px)) / 2);
-    width: min(640px, calc(100vw - var(--arcla-page-left) - 56px)) !important;
+    /* On whole pixels: centred on a page of odd width the box sat on a half pixel, and its side
+     * lines were smeared over two pixels while the top and bottom stayed sharp. */
+    top: round(calc(var(--arcla-page-top, 36px) + 160px), 1px) !important;
+    inset-inline-start: round(down, calc(var(--arcla-page-left) + (100vw - var(--arcla-page-left) - 8px - min(640px, 100vw - var(--arcla-page-left) - 56px)) / 2), 1px);
+    width: round(down, min(640px, calc(100vw - var(--arcla-page-left) - 56px)), 1px) !important;
     --urlbar-height: 52px;
     font-size: 17px;
     #urlbar-input {
@@ -1437,7 +1446,7 @@
     --urlbar-height: 36px;
     --urlbar-background-border-radius: 10px;
     --urlbar-border-radius: 10px;
-    --arcla-bar-line: color-mix(in srgb, var(--arcla-fg) 26%, var(--arcla-bar-surface));
+    --arcla-bar-line: color-mix(in srgb, var(--arcla-fg) 20%, var(--arcla-bar-surface));
     --urlbar-background-box-shadow-open: 0 2px 6px color-mix(in srgb, var(--arcla-fg) 8%, transparent), 0 12px 28px color-mix(in srgb, var(--arcla-fg) 16%, transparent);
     --urlbarView-highlight-background: color-mix(in srgb, var(--arcla-fg) 9%, transparent);
     --urlbarView-highlight-color: var(--arcla-fg);

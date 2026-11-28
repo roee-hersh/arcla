@@ -19,6 +19,41 @@ Electron prototype in `src/` is untouched. How the layer is organised and how to
 
 ## Windows 11, on a real PC
 
+### 2026-11-28: the search box's corners, looked at on real screen pixels
+
+The maintainer kept reporting the corners of the new-tab search box as wrong after each change to its border.
+Every earlier check had used Marionette screenshots, which are drawn off screen. This time the window itself was
+captured with Win32 `PrintWindow` (flag 2, the image the compositor presents), on a copy of the try profile with
+Firefox's default theme, at 1457 x 902 with a 348 sidebar and at 1301 x 800 with a 333 sidebar, and each corner was
+enlarged 12 times without smoothing and its pixel values printed.
+
+- What was wrong: with the 1 px `#C4C4CB` border the straight sides were one pixel of exactly `#C4C4CB`, but round
+  each corner the line was pairs of paler pixels (`#D2D2D7` beside `#D5D5DA`, `#CDCDD3` beside `#F1F1F1`), with a
+  full-colour pixel only now and then. So the arcs read lighter than the sides and beaded, most of all at the
+  bottom corners where the shadow outside is darkest. Same at both sizes and in the address box in the pill. It was
+  not a half-pixel position (the box was already on whole pixels), not the shadow showing through and not the two
+  halves failing to meet: the joint was clean.
+- A second fault, seen on a dark box over a light page: between the border and the surface, round the corners, a
+  thread of pixels lighter than both (`#727277` between `#4C4C55` and `#2A2A30`). The surface was clipped to the
+  inside of the border and the page showed through where the two edges met.
+- `arcla.css`: the border is 2 px in `#CFCFD6` (dark: `#4C4C55`; address box: text colour 20% into the surface, was
+  26%), on both halves, and the surface runs under the border. Ten ways of drawing the edge were compared side by
+  side in the same renderer first (1 px lighter and darker, 1.5 px which snaps to 1, two-tone, shadow rings, 2 px in
+  four greys); only the 2 px borders kept their colour round the arc. The whole-pixel placement from the same day
+  (`round()` on the box's place and width, rounded `--arcla-pill-*` in `arcla.js`) is kept.
+- After, on `PrintWindow` captures: closed and with the list open, new tab and address box, both sizes, light and
+  dark: both pixels of the line are the full colour along every side, every row and column through each of the four
+  corners has a pixel of the full colour, the joint between the halves shows no break, and the seam inside the dark
+  box's corners is gone.
+- `test/edges.py` now also opens the list, checks the border's full width on each side, and checks every row and
+  column through each corner for a pixel of the line's colour; `--screen` runs the same checks on a `PrintWindow`
+  capture instead of a Marionette screenshot (Windows only). Run on the 1 px capture it reports gaps in all four
+  corners; on the preview copy with `--screen` it passed, 20 boxes at 5 sizes.
+- Run on the preview copy after the change: `smoke.py` passed, `design.py` passed (53 within 1 px), `e2e.py` passed
+  (one run), `edges.py` passed with and without `--screen`.
+- Not looked at: a scaled display (this PC is 100%), macOS and Linux. Seen in passing and not changed: with a dark
+  Firefox theme add-on active, a light space still gets a dark page and a dark search box.
+
 ### 2026-11-27, later: address edited in place, favorites fill their row, Arcla's icon in the preview
 
 The maintainer asked for three things after looking at the preview: edit the address in the pill as Arc does

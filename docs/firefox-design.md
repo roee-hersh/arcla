@@ -37,7 +37,8 @@ All positions are CSS pixels in a 1440 x 900 window, as `[x, y, width, height]`.
 
 As in Arc, the address of a page is edited in the pill itself (a click on it, or Ctrl/Cmd+L): the box opens exactly
 over the pill, 36 high, corners 10, the same 13 px text starting at the same place, the whole address selected. Its
-surface is the sidebar's colour a shade lighter (not white), with a 1 px line and a shadow in the text colour, and the list of
+surface is the sidebar's colour a shade lighter (not white), with a 2 px line (the text colour, 20% into the surface)
+and a shadow in the text colour, and the list of
 results drops from it at the same width; nothing reaches over the page. With the
 sidebar hidden there is no pill, and the command bar below is used instead.
 
@@ -45,9 +46,16 @@ sidebar hidden there is no pill, and the command bar below is used instead.
 
 640 wide and centred on the page, 160 below the page's top, corners 14, input row 52 high with 17 px text. It holds
 a search glass and what is typed, and none of Firefox's chips or page buttons. One box for the input and the list,
-the same size open or closed. Plain white, with a real 1 px border in a solid neutral grey (`#C4C4CB`) running
-unbroken round the input and the list, and a soft neutral shadow under it; no colour from the space. (Drawn as a
-see-through shadow ring the line came out heavier in the corners.) Results are soft rows; the
+the same size open or closed. Plain white, with a real 2 px border in a solid neutral grey (`#CFCFD6`; `#4C4C55` on
+the dark surface) running unbroken round the input and the list, and a soft neutral shadow under it; no colour from
+the space. The line is 2 px because of the corners: at 1 px the straight sides are one pixel of the full colour but
+each corner is drawn as pairs of half-covered, paler pixels, so the corners look lighter and beaded next to the
+sides. At 2 px every pixel row and column through a corner keeps a pixel of the full colour. Border widths snap to
+whole pixels, so there is nothing between 1 and 2; the colour is lighter than the old 1 px line to keep the weight
+down. The surface runs under the border (`background-clip: border-box`): clipped to the inside of it, the page
+behind showed as a thin seam between line and surface round the corners, plain on a dark box over a light page.
+The box sits on whole pixels. (Drawn as a see-through shadow ring the line came out heavier in the corners.)
+`test/edges.py` checks sides and corners; with `--screen` it checks the window as presented on screen. Results are soft rows; the
 chosen one is a light veil of the accent colour. The address pill stays in the sidebar while the bar is open.
 
 ## Dragging a tab

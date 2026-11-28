@@ -1319,9 +1319,10 @@ var Arcla = {
       // Editing a page's address happens in the pill itself: the bar opens exactly over it.
       const pill = document.getElementById("urlbar-container").getBoundingClientRect();
       if (pill.width) {
-        root.style.setProperty("--arcla-pill-top", pill.top + "px");
-        root.style.setProperty("--arcla-pill-left", pill.left + "px");
-        root.style.setProperty("--arcla-pill-width", pill.width + "px");
+        // Whole pixels, so the box's lines are sharp on every side.
+        root.style.setProperty("--arcla-pill-top", Math.round(pill.top) + "px");
+        root.style.setProperty("--arcla-pill-left", Math.round(pill.left) + "px");
+        root.style.setProperty("--arcla-pill-width", Math.round(pill.width) + "px");
       }
       this.updatePill();
     };
