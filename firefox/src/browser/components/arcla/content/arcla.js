@@ -50,8 +50,7 @@ var Arcla = {
     this.setUpCommandBar();
     this.setUpKeys();
 
-    this.darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
-    this.darkQuery.addEventListener("change", () => this.applyTheme());
+    this.setUpAppearance();
 
     this.restoreActiveSpace();
     this.render();
@@ -309,10 +308,127 @@ var Arcla = {
     this.applyTheme();
   },
 
+  /* ---------- Light or dark ----------
+   * The space on screen decides light or dark for its whole window: Arcla's sidebar and popovers,
+   * Firefox's menus and panels (the window's own colour scheme), and the pages in its tabs
+   * (each tab's colour scheme, which is what prefers-color-scheme reports). Auto follows Firefox:
+   * Settings' "Website appearance" when that is Light or Dark, otherwise Firefox's theme (or the
+   * system's, for the default theme). Nothing here writes a global preference, so two windows on
+   * spaces with different Appearance do not fight. */
+
+  CONTENT_OVERRIDE: "layout.css.prefers-color-scheme.content-override",
+  THEME_PREFS: ["browser.theme.toolbar-theme", "browser.theme.content-theme"],
+
+  setUpAppearance() {
+    this.darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    this.readFirefoxDark();
+    const changed = () => {
+      // Firefox applies its own change first; read the result a turn later.
+      setTimeout(() => {
+        if (!window.closed) {
+          this.readFirefoxDark();
+          this.applyTheme();
+        }
+      }, 0);
+    };
+    const prefs = [this.CONTENT_OVERRIDE, ...this.THEME_PREFS];
+    for (const p of prefs) {
+      Services.prefs.addObserver(p, changed);
+    }
+    Services.obs.addObserver(changed, "look-and-feel-changed");
+    window.addEventListener(
+      "unload",
+      () => {
+        for (const p of prefs) {
+          Services.prefs.removeObserver(p, changed);
+        }
+        Services.obs.removeObserver(changed, "look-and-feel-changed");
+      },
+      { once: true }
+    );
+
+    // A tab gets its colour scheme when it opens, comes back from the saved session, or moves to a
+    // new browsing context (a page in another process, Firefox's own pages): the scheme of a
+    // browsing context is not carried over to the one that replaces it.
+    const container = gBrowser.tabContainer;
+    for (const type of ["TabOpen", "SSTabRestoring", "TabPinned", "TabUnpinned"]) {
+      container.addEventListener(type, e => this.paintTab(e.target));
+    }
+    window.addEventListener(
+      "XULFrameLoaderCreated",
+      e => {
+        const tab = e.target.localName == "browser" && gBrowser.getTabForBrowser(e.target);
+        if (tab) {
+          this.paintTab(tab);
+        }
+      },
+      true
+    );
+    gBrowser.addTabsProgressListener({
+      onLocationChange: (browser, webProgress) => {
+        const tab = webProgress.isTopLevel && gBrowser.getTabForBrowser(browser);
+        if (tab) {
+          this.paintTab(tab);
+        }
+      },
+    });
+  },
+
+  /* What Firefox itself shows, with no space deciding. */
+  readFirefoxDark() {
+    const site = Services.prefs.getIntPref(this.CONTENT_OVERRIDE, 2);
+    if (site == 0 || site == 1) {
+      this.firefoxDark = site == 0;
+      return;
+    }
+    // The window's own preference is overridden by the space; look underneath it for a moment.
+    const bc = window.browsingContext;
+    const set = bc.prefersColorSchemeOverride;
+    if (set != "none") {
+      bc.prefersColorSchemeOverride = "none";
+    }
+    this.firefoxDark = this.darkQuery.matches;
+    if (set != "none") {
+      bc.prefersColorSchemeOverride = set;
+    }
+  },
+
+  /* The one answer to "is this space dark?". */
+  isDark(sp = this.activeSpace) {
+    if (sp.mode == "dark" || sp.mode == "light") {
+      return sp.mode == "dark";
+    }
+    return this.firefoxDark;
+  },
+
+  /* A tab follows its own space; favorites, which are in every space, follow the space on screen. */
+  paintTab(tab) {
+    const browser = tab?.linkedBrowser;
+    if (!browser || tab.closing) {
+      return;
+    }
+    const sp = (!tab.pinned && this.spaces.find(s => s.id == this.spaceOf(tab))) || this.activeSpace;
+    const scheme = this.isDark(sp) ? "dark" : "light";
+    if (browser.style.colorScheme != scheme) {
+      browser.style.colorScheme = scheme;
+    }
+    const bc = browser.browsingContext;
+    if (bc && !bc.isDiscarded && bc.prefersColorSchemeOverride != scheme) {
+      bc.prefersColorSchemeOverride = scheme;
+    }
+  },
+
   applyTheme() {
     const sp = this.activeSpace;
     const t = this.THEMES.find(x => x.id == sp.color) || this.THEMES[0];
-    const dark = sp.mode == "dark" || (sp.mode != "light" && this.darkQuery.matches);
+    const dark = this.isDark(sp);
+    // Firefox's own menus, context menus and panels in this window.
+    if (window.browsingContext.prefersColorSchemeOverride != (dark ? "dark" : "light")) {
+      window.browsingContext.prefersColorSchemeOverride = dark ? "dark" : "light";
+    }
+    for (const tab of gBrowser.tabs) {
+      this.paintTab(tab);
+    }
     const root = document.documentElement;
     const set = (k, v) => root.style.setProperty(k, v);
     root.setAttribute("arcla-mode", dark ? "dark" : "light");
@@ -1309,6 +1425,7 @@ var Arcla = {
         tab.setAttribute(this.TAB_PLACEHOLDER, "true");
       }
     }
+    this.paintTab(tab);
   },
 
   spaceOf(tab) {
@@ -1318,6 +1435,7 @@ var Arcla = {
   setSpace(tab, id) {
     tab.setAttribute(this.TAB_SPACE, id);
     SessionStore.setCustomTabValue(tab, this.TAB_SPACE, id);
+    this.paintTab(tab);
   },
 
   /* Above the divider: pinned rows and the tabs inside folders. */

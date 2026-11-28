@@ -256,6 +256,59 @@ the first unpinned row ("Reddit", selected), with a closed folder above the divi
 - Found on the way: while the dragged page was still loading its tile showed an empty coloured square; it now
   shows the page's icon. `e2e.py` has a step for this case (first unpinned row, selected, onto full rows of
   favorites, a folder above the divider).
+### 2026-11-28: a space's Appearance decides light or dark for the whole window
+
+The maintainer set a space to Dark and found only the sidebar dark: the page area stayed light, and Firefox's
+own pages and menus did not follow. Choosing a dark theme in Add-ons flipped Auto spaces, and Settings had its own
+"Website appearance". So three places claimed light or dark.
+
+- What was wrong: Arcla set `color-scheme` only on the window's root. Firefox's menus and context menus take
+  light or dark from the window's `prefers-color-scheme` (the theme), not from the root, and pages take it from
+  Website appearance and the theme. `applyTheme` read Auto from the window's own media query.
+- What Firefox 160 allows, tried in the preview: per window, `window.browsingContext.prefersColorSchemeOverride`
+  makes the window's own `prefers-color-scheme` light or dark, and Firefox's menus follow it. Per tab, the
+  browsing context's override wins over Website appearance, but it is lost when the tab moves to a new browsing
+  context (a page in another process, about:preferences): it was "none" again after each such load. `color-scheme`
+  on the tab's `<browser>` element is kept across loads and is what pages see while Website appearance is
+  Automatic. The global preferences (`layout.css.prefers-color-scheme.content-override`,
+  `browser.theme.content-theme` / `toolbar-theme`) were not used: two windows would fight over them.
+- `arcla.js`: `isDark(space)` is the one answer; Auto reads Website appearance, else the window's
+  `prefers-color-scheme` with the override taken off for a moment (the theme or the system). The window's override,
+  each `<browser>`'s `color-scheme` and each tab's override are set from it (a tab from its own space; favorites
+  from the space on screen), again when a tab opens, is restored, gets a new frame loader or a new location, and
+  when Website appearance, the theme or the system's look changes. Rule and mechanisms: `firefox-design.md`, "Light
+  and dark".
+- Checked with `firefox/test/appearance.py` (new) on a preview copy at 1457 x 902, sidebar 348, Firefox set to the
+  opposite of the space each time (Website appearance and the built-in light or dark theme). Dark space over a
+  light Firefox: sidebar `hsl(258 30% 19%)` with text `rgb(193, 185, 213)`, space menu `rgba(40, 40, 46, 0.96)`,
+  address box dark, command bar `rgb(42, 42, 48)`, tab context menu text `rgb(251, 251, 254)` on
+  `rgba(0, 0, 0, 0.6)`, Settings page `rgb(18, 17, 20)` and reporting dark, test page "CS-dark". Light space over a
+  dark Firefox: all light (space menu `rgba(255, 255, 255, 0.96)`, menu text `rgb(21, 20, 26)`, Settings
+  `rgb(252, 251, 255)`, "CS-light"). Switching between them flips all of it; a hidden Dark space's tab stays dark.
+  An Auto space follows Website appearance, the theme and the system (`ui.systemUsesDarkTheme`). A new tab, a New
+  Tab after a page in another process, a reopened tab and tabs restored after a restart in a Dark space report dark.
+  Two windows, one on the Dark and one on the Light space, stay dark and light at once. Screenshots of each state
+  were looked at (Settings dark and light, the space menu, both search boxes, with Marionette's stripes taken off
+  the address bar); menus are not in Marionette screenshots, so those were read as computed colours.
+- Then the maintainer found the address box in the pill unreadable in a Dark space: a pale surface with light
+  text and light result rows. The box's surface uses `light-dark()`, and Firefox's `urlbar.css` gives the address
+  bar the colour scheme of the Firefox theme's text fields (`:root[lwt-toolbar-field="light"] .urlbar`), while its
+  text is the space's. On this branch's Firefox 160 preview, with the default theme and with the built-in light and
+  dark themes, the bar already came out dark, so the report could not be reproduced here; the maintainer's own
+  preview copy has updated itself to Firefox 161. `arcla.css` now pins `#urlbar`'s colour scheme to the space
+  (`[arcla-mode] #urlbar`, `!important`), whatever Firefox's theme says. The new contrast check found one more
+  thing: in a Dark space the addresses under result titles in the pill were Firefox's link purple
+  `rgb(184, 156, 255)` on `rgb(72, 65, 90)`, 4.2:1; they are now the space's quiet text (5.1:1; 6.4:1 in Light).
+  `appearance.py` opens both boxes with results (history entries, "Search with Google", "Manage settings") in a Dark
+  space over a light system and over Firefox's light theme, and in a Light space over a dark system and over the
+  dark theme, and fails if any of the 16 or 17 pieces of text in each is under 4.5:1 against what is under it
+  (lowest now 5.0:1, the "Manage settings" chip in the dark pill). Screenshots of all four looked at: readable.
+- Not checked: the Add-ons page on its own (it uses the same per-tab mechanism as Settings), extension popups and
+  sidebars, and a real change of the Windows colour mode (the test stands in `ui.systemUsesDarkTheme`). In a Light
+  or Dark space, changing Website appearance has no visible effect, by design.
+- Other tests on this branch: `smoke.py` and `edges.py` pass. `design.py` fails on one measurement (the sidebar
+  button is "not on screen"), `e2e.py` stops at the same button and `tour.py` reports it missing; `design.py` and
+  `e2e.py` fail the same way on the commit this starts from (9f3b32a), so it is not this change.
 
 ### 2026-11-28: the search box's corners, looked at on real screen pixels
 
