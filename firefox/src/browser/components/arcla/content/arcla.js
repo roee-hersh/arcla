@@ -992,7 +992,7 @@ var Arcla = {
     // first row's place is as high as a dragged row goes.
     if (dnd?._animateTabMove) {
       const animate = dnd._animateTabMove.bind(dnd);
-      dnd._animateTabMove = e => animate(this.keepBelowFirstRow(e));
+      dnd._animateTabMove = e => animate(this.keepBelowFirstRow(this.holdOverFolder(e)));
     }
     const zone = (id, text, drop) => {
       const z = this.el("div", { id, class: "arcla-drop", text });
@@ -1487,9 +1487,23 @@ var Arcla = {
       const r = e.getBoundingClientRect();
       return r.height ? r : null;
     };
+    // A folder's name row is taken where it is laid out, not where Firefox has moved it to make way
+    // for the dragged row: a folder that is the first row moves down as a row is carried up to it,
+    // and would move out from under the pointer (while it is the target it stays: holdOverFolder).
+    const laidOut = e => {
+      const r = drawn(e);
+      if (!r) {
+        return null;
+      }
+      let dy = 0;
+      try {
+        dy = new DOMMatrixReadOnly(getComputedStyle(e).transform == "none" ? undefined : getComputedStyle(e).transform).m42;
+      } catch (ex) {}
+      return { top: r.top - dy, bottom: r.bottom - dy };
+    };
     const groups = (gBrowser.tabGroups || []).filter(g => !g.hasAttribute("arcla-elsewhere"));
     for (const group of groups) {
-      const label = drawn(group.querySelector(".tab-group-label-container"));
+      const label = laidOut(group.querySelector(".tab-group-label-container"));
       if (!label || y < label.top) {
         continue;
       }
@@ -1501,7 +1515,7 @@ var Arcla = {
             .filter(([, r]) => r);
       if (y <= label.bottom) {
         const first = group.collapsed ? group.tabs.find(t => !dragged.includes(t)) : rows[0]?.[0];
-        return { group, before: first || null, top: label.bottom };
+        return { group, before: first || null, top: label.bottom, onLabel: true };
       }
       if (group.collapsed) {
         continue;
@@ -1532,6 +1546,7 @@ var Arcla = {
       tab.toggleAttribute("arcla-into-folder", !!group && !!this._dragTabs?.includes(tab));
     }
     this._folderTop = group ? target.top : null;
+    this._folderOnLabel = !!target?.onLabel;
     cancelAnimationFrame(this._folderFrame);
     if (!group) {
       for (const tab of this._dragTabs || gBrowser.tabs) {
@@ -1551,6 +1566,29 @@ var Arcla = {
         t.style.setProperty("translate", `0 ${Math.round(by)}px`);
       }
     });
+  },
+
+  /* The dragover event Firefox moves a dragged row by, while the pointer is over a folder's name row:
+   * as if the pointer were where the row is drawn (right under the name, setFolderDrop), so that
+   * Firefox makes way there, inside the folder, and does not move the name row out of the way. */
+  holdOverFolder(event) {
+    const dragged = event.dataTransfer?.mozGetDataAt("application/x-moz-tabbrowser-tab", 0);
+    const data = dragged?._dragData;
+    if (this._folderTop == null || !this._folderOnLabel || !data || dragged.pinned) {
+      return event;
+    }
+    // Firefox draws the row at its laid-out place moved by how far the pointer has moved.
+    const laidTop = dragged.screenY - window.mozInnerScreenY;
+    const screenY = data.screenY + (this._folderTop + 1 - laidTop);
+    return {
+      dataTransfer: event.dataTransfer,
+      target: event.target,
+      originalTarget: event.originalTarget,
+      clientX: event.clientX,
+      clientY: event.clientY + screenY - event.screenY,
+      screenX: event.screenX,
+      screenY,
+    };
   },
 
   /* Firefox puts a tab into a closed folder once it has been dragged over the folder's name for a
