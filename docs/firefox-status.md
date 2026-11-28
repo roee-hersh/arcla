@@ -56,8 +56,9 @@ own pages and menus did not follow. Choosing a dark theme in Add-ons flipped Aut
 - Not checked: the Add-ons page on its own (it uses the same per-tab mechanism as Settings), extension popups and
   sidebars, and a real change of the Windows colour mode (the test stands in `ui.systemUsesDarkTheme`). In a Light
   or Dark space, changing Website appearance has no visible effect, by design.
-- `design.py` reports the sidebar button "not on screen" on this branch and on the commit it starts from
-  (9f3b32a); not caused by this change.
+- Other tests on this branch: `smoke.py` and `edges.py` pass. `design.py` fails on one measurement (the sidebar
+  button is "not on screen"), `e2e.py` stops at the same button and `tour.py` reports it missing; `design.py` and
+  `e2e.py` fail the same way on the commit this starts from (9f3b32a), so it is not this change.
 
 ### 2026-11-28: the search box's corners, looked at on real screen pixels
 
