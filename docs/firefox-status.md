@@ -114,6 +114,76 @@ each time a new tab was opened, and on their profile after a restart a "New Tab"
   fresh profile the sidebar button is not in the toolbar.
 - Not changed, seen in passing: after a restart whose selected tab was a blank one, the page is plain white with no
   search box over it until you open one.
+### 2026-11-28: pinning a tab next to a folder that is the only pinned item
+
+Reported with a screenshot: four favorites, a folder as the only thing above the divider, the first tab below
+the divider dragged up above the folder; it showed there, and on release went back down among the tabs.
+
+- Reproduced with synthesized drags at 1457 x 900 with a 348 sidebar, for a closed folder, an open one with one
+  row and one that looks empty (it holds only a blank tab), dropping above the folder's name row and between the
+  folder and the divider, grabbing by the title and by the icon (12 drags). Before: 11 of 12 ended unpinned below
+  the divider, or inside the closed folder; only "above an empty-looking folder" worked.
+- Why: nothing set the tab pinned. Firefox moved it next to the folder, but `onTabMove` decides by the pinned tabs
+  next to it and does not count a folder, `dropAboveFirstRow` skipped the tab once Firefox had already made it the
+  first item, and `orderPinned` then sorted the unpinned tab back under the divider. The Pin slot was not
+  involved: it is not shown once a folder exists. Over a closed folder, Firefox also puts the tab into the folder
+  when it has been dragged over the folder's name for a moment, even if it is let go elsewhere.
+- After a restart a row pinned above a folder came back below it: `orderPinned` ran while the window was being
+  restored, before `adoptTab` had put each tab's saved pinned state on it.
+- Changed in `arcla.js`: a tab let go in the sidebar is pinned when it is let go above the divider and unpinned
+  below it (`pinByDivider`, measured as it is let go); a tab Firefox put into a closed folder it was not let go over
+  comes back out, on the side of the folder it was let go (`leaveClosedFolders`); `orderPinned` also reads the
+  pinned state saved in the session. A folder now takes a dragged tab over its name row and its rows only: under
+  its last row the tab is pinned after it (there was no place left to do that before).
+- Looked at, mid-drag and after: all 12 drags end pinned at the place shown (above or below the folder), still
+  so after `applySpace` and after a restart on the same profile. Also fixed by the same change: a tab let go on the
+  lower half of the last pinned row, above the divider, used to end unpinned.
+- `e2e.py` step 20: unpin the only pinned row so the folder is the only pinned item, then drag that tab to just
+  above the folder's name; it must end pinned and drawn above the folder.
+- Still seen: Firefox's own gap can open under the folder's name while the tab is held above it, which suggests the
+  wrong place for a moment (the drop goes where the dragged row is drawn). Rows parting is being reworked separately.
+
+### 2026-11-28: dragging a tab into a folder
+
+The maintainer could not drag tabs into a folder just made with Move to New Folder: nothing showed the tab going
+in. Reproduced with synthesized drags (`drag.py`) on the preview copy at 1457 x 900 with a 348 sidebar, on new tabs
+and on a copy of the try profile's session (tabs, places and icons only, in a temporary folder).
+
+- What happened before: dropped on the folder's name row, open or closed, the tab came out pinned above the folder
+  (new folder with one tab, folder with three, the same for a pinned row). Dropped among its rows or just under the
+  last one it did go in, by title or by icon. While dragging, the dragged row was drawn over the folder's name or
+  over the folder's rows, with nothing lit and no indent, so nothing said "into the folder".
+- Why: Move to New Folder puts the folder first in the list, and Arcla's `dropAboveFirstRow` takes any drop above
+  the middle of the first item as "make it the first pinned row": Firefox had put the tab in the folder, and Arcla
+  took it out again. Over a closed folder Firefox's drag code decides by the dragged row's edge, not the pointer,
+  and did not take the folder as the target at all. The locked `createGroup` pref, the Pin slot (not shown once a
+  folder exists) and `orderPinned` were not involved.
+- Changed in `arcla.js`: Arcla decides by the pointer whether a dragged tab is over a folder (`folderDropAt`: the
+  name row or its rows; see the section above for under the last row) and,
+  on the drop, puts it in the folder at the place shown (`dropIntoFolder`) instead of running `dropAboveFirstRow`.
+  On the name row the tab becomes the first row. A closed folder opens when a tab is dropped on it (the dragged tab
+  is the selected one, and Firefox keeps a selected tab in sight under a closed folder with a "+1" count, so the
+  folder would be left half open).
+- The cue (`setFolderDrop`, `arcla.css`): the folder's name row is lit in the sidebar's glass with a faint ring, a
+  closed folder's icon shows open and makes a row of room under its name, and the dragged row takes the folder's
+  indent and is drawn where it will land, right under the name or under the folder's row above the pointer.
+- Looked at, mid-drag and after, each case: new folder with one tab (on the name, under the last row by title and
+  by icon), folder with three (between two rows, under the last), closed folder with one and with three, a pinned
+  row onto the name and under the row, and on the try profile's tabs a new folder made under an existing closed
+  one (onto the name, under the last row by the icon, between rows, onto it closed). Every drop ended in the folder
+  at the place shown, read from the tab's group after the drop. Controls: the lower half of a pinned row after the
+  folder, and a folder row dragged below the divider, both stayed out of the folder.
+- `e2e.py` has three new steps: onto a new folder's name (checks the cue: name lit, indent, row under the name),
+  under the last row (checks the order), and onto a closed folder (cue, folder opens, tab first).
+- Still seen: Firefox opens its own gap among the rows by the dragged row's edge, so over a closed folder an empty
+  row can show above the folder (when another folder comes before it) or below the room under its name (when a
+  pinned row follows it), while the lit folder and the row under its name show the real place. Rows parting is
+  being reworked separately.
+- Run on the preview copy: `e2e.py` steps 1 to 21 pass, including the new ones (step 20 added in the section above); it stops at step 22 because
+  `#sidebar-button` is not on screen in a fresh profile, and `design.py` reports the same button missing (52 of 53
+  within 1 px). Both happen on the unchanged code too (checked with `design.py --inject` on a checkout of the base
+  commit), so they are not from this change. `smoke.py` and `edges.py` passed; `tour.py` took its 22 screenshots (with
+  nothing to click for the sidebar button).
 
 ### 2026-11-28: the search box's corners, looked at on real screen pixels
 
