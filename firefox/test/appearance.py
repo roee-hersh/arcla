@@ -321,6 +321,26 @@ def main():
         m.js("Services.prefs.clearUserPref('ui.systemUsesDarkTheme')")
         m.js("Services.prefs.setIntPref('layout.css.prefers-color-scheme.content-override', 1)")
 
+        # A space on a Firefox theme is light or dark by the theme, whatever its Appearance says and
+        # whatever Firefox is set to: the Dark space on Firefox's Light theme is light, the Light space
+        # on the Dark theme is dark (Firefox itself on the default theme, opposite each time).
+        m.js_async("""const done = arguments[0];
+          AddonManager.getAddonByID('default-theme@mozilla.org').then(a => a.enable()).then(() => setTimeout(done, 800));""")
+        m.wait("return Arcla.installedThemes?.some(t => t.id == 'firefox-compact-dark@mozilla.org')", what="the theme list")
+        for sp, theme, dark in (("sdark", "firefox-compact-light@mozilla.org", False),
+                                ("slight", "firefox-compact-dark@mozilla.org", True)):
+            m.js("Services.prefs.setIntPref('ui.systemUsesDarkTheme', arguments[0])", 1 if not dark else 0)
+            m.js("Services.prefs.setIntPref('layout.css.prefers-color-scheme.content-override', arguments[0])", 0 if not dark else 1)
+            m.js("""const [sp, id] = arguments; Arcla.switchSpace(sp);
+                    Arcla.setSpaceTheme(Arcla.activeSpace, Arcla.installedThemes.find(t => t.id == id))""", sp, theme)
+            time.sleep(1)
+            settle(m)
+            expect(f"{'Dark' if sp == 'sdark' else 'Light'} space on Firefox's {'Light' if not dark else 'Dark'} theme",
+                   m.js(READ, 0), dark, sp)
+            m.js("Arcla.setSpaceTheme(Arcla.activeSpace, null)")
+        m.js("Services.prefs.clearUserPref('ui.systemUsesDarkTheme')")
+        m.js("Services.prefs.setIntPref('layout.css.prefers-color-scheme.content-override', 1)")
+
         # A new tab in the Dark space, and a closed tab reopened.
         m.js("Arcla.switchSpace('sdark')")
         time.sleep(0.6)

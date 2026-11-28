@@ -322,16 +322,21 @@ var Arcla = {
   THEME_PREFS: ["browser.theme.toolbar-theme", "browser.theme.content-theme"],
 
   setUpAppearance() {
-    this.darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
     this.readFirefoxDark();
+    // Firefox applies its own change first and reaches the window's prefers-color-scheme only at a
+    // later refresh: read a turn later, again after the next frame, and once more a moment after.
+    // Always repaint: switching Firefox's theme also resets the window's colour-scheme override,
+    // which applyTheme sets again.
+    const read = () => {
+      if (!window.closed) {
+        this.readFirefoxDark();
+        this.applyTheme();
+      }
+    };
     const changed = () => {
-      // Firefox applies its own change first; read the result a turn later.
-      setTimeout(() => {
-        if (!window.closed) {
-          this.readFirefoxDark();
-          this.applyTheme();
-        }
-      }, 0);
+      setTimeout(read, 0);
+      window.requestAnimationFrame(() => setTimeout(read, 0));
+      setTimeout(read, 500);
     };
     const prefs = [this.CONTENT_OVERRIDE, ...this.THEME_PREFS];
     for (const p of prefs) {
@@ -389,7 +394,8 @@ var Arcla = {
     if (set != "none") {
       bc.prefersColorSchemeOverride = "none";
     }
-    this.firefoxDark = this.darkQuery.matches;
+    // A fresh query: in Firefox 161 a kept MediaQueryList still answers for the override.
+    this.firefoxDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
     if (set != "none") {
       bc.prefersColorSchemeOverride = set;
     }

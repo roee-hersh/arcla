@@ -993,6 +993,15 @@
   &[arcla-mode="light"] #urlbar {
     color-scheme: light !important;
   }
+  /* Firefox's menus, context menus and panels: the window's colour-scheme override (applyTheme)
+   * is enough in Firefox 160, but Firefox 161 ignores it while a Firefox theme is enabled and
+   * draws them in the theme's light or dark. */
+  &[arcla-mode="dark"] :is(menupopup, panel) {
+    color-scheme: dark !important;
+  }
+  &[arcla-mode="light"] :is(menupopup, panel) {
+    color-scheme: light !important;
+  }
 
   /* ====================================================================================
    * The design (docs/firefox-design.md, checked by test/design.py). Every number below is

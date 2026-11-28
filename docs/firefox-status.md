@@ -309,6 +309,23 @@ own pages and menus did not follow. Choosing a dark theme in Add-ons flipped Aut
 - Other tests on this branch: `smoke.py` and `edges.py` pass. `design.py` fails on one measurement (the sidebar
   button is "not on screen"), `e2e.py` stops at the same button and `tour.py` reports it missing; `design.py` and
   `e2e.py` fail the same way on the commit this starts from (9f3b32a), so it is not this change.
+- On the combined branch (all six merged, fcd4a56) and Firefox 161 (the maintainer's preview copy updated
+  itself), `appearance.py` failed 12 checks while 160 passed them all. None came from the merge or from this PC
+  (Windows here is set to light, `AppsUseLightTheme` 1); both are Firefox 161 behaving differently:
+  - Context menus in a Dark space over Firefox's Light theme (and the reverse) kept the Firefox theme's light or
+    dark. With a Firefox theme enabled, 161 ignores the window's `prefersColorSchemeOverride` in its own document
+    (the override reads "dark", `prefers-color-scheme: dark` stays false); 160 honours it. `arcla.css` now also
+    gives `menupopup` and `panel` the space's `color-scheme`, which 161 follows.
+  - An Auto space stayed dark after the system went back to light (`ui.systemUsesDarkTheme` 1 then 0). In 161 the
+    `MediaQueryList` Arcla kept from startup still answered "dark" when the override was taken off for a moment,
+    where a fresh `matchMedia` answered "light" at the same instant. `readFirefoxDark` uses a fresh query now,
+    reads again after the next frame and half a second later, and always repaints afterwards, because switching
+    Firefox's theme also resets the window's override to "none" (seen on 160 while fixing this).
+  - `appearance.py` gained a stage for space-look's Firefox-theme spaces: the Dark space on Firefox's Light theme is
+    light everywhere and the Light space on the Dark theme is dark everywhere, with Firefox set the other way.
+  - Result: `appearance.py` and `look.py` pass on 161 (a copy of the maintainer's preview folder) and on 160.0.1.
+    Screenshots looked at on 161: the Dark space's menu under Firefox's light theme, and the address box with
+    results in the Dark space.
 ### 2026-11-28: a space's Look is a colour or a Firefox theme
 
 - What was wrong: the space menu chose one of Arcla's colours while Firefox's Themes page chose a theme, and Arcla
