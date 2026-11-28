@@ -57,7 +57,6 @@ MEASURE = """
     'sidebar button': r(q('#sidebar-button')),
     'address pill': r(q('#urlbar-container')),
     'space name row': r(q('#arcla-space-head')),
-    'space icon': r(q('#arcla-space-icon')),
     'space name text': text(q('#arcla-space-name')),
     'folder row': r(group.querySelector('.tab-group-label-container')),
     'folder name text': text(group.querySelector('.tab-group-label')),
@@ -112,7 +111,6 @@ def design():
         "sidebar button": [220, 4, 28, 28],
         "address pill": [8, 38, 240, 36],
         "space name row": [8, 140, 240, 28],
-        "space icon": [18, 146, 16, 16],
         "page": [256, 36, 1176, 856],
         "menu button": [8, 862, 28, 28],
         "extensions button": [36, 862, 28, 28],
@@ -146,7 +144,7 @@ def design():
 
 # Text: only where it starts (x) is fixed by the design; its box depends on the font.
 # The divider's line starts at 18 and runs to the quiet "Clear" at its right end (which ends at 238).
-TEXT_X = {"divider line": 18, "space name text": 42, "folder name text": 42, "new tab text": 42, "Inbox title": 42, "Design System title": 58,
+TEXT_X = {"divider line": 18, "space name text": 18, "folder name text": 42, "new tab text": 42, "Inbox title": 42, "Design System title": 58,
           "Roadmap title": 58, "Docs title": 42, "Meeting notes title": 42, "Weekly report title": 42, "Release checklist title": 42}
 
 

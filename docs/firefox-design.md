@@ -26,7 +26,7 @@ All positions are CSS pixels in a 1440 x 900 window, as `[x, y, width, height]`.
 | Sidebar button | 28 x 28 at `[220, 4]`, the end of the top row. With the sidebar hidden: at the top left of the window, `[8, 4]`. |
 | Address pill | `[8, 38, 240, 36]`, corners 10, white at 22%. Shows the site's name only, 12 in (no scheme, `www.`, path or icon); `Not secure · name` for a page without https; the title for a page with no site. Clicking it edits the whole address in place (see below). On a blank tab it holds a quiet "Search or enter address". |
 | Favorites | Up to four tiles to a row, 44 high, 8 apart, corners 10, white at 22%; first row at y 84. They fill the row, as in Arc: one is 240 wide, two are 116 each, three 74.7, four or more 54. Icon 20 x 20, centred. |
-| Space name | Row `[8, 140, 240, 28]`; icon box 16 x 16 at x 18; name starts at x 42. |
+| Space name | Row `[8, 140, 240, 28]`; the name starts at x 18, with nothing before it (no dot, as in Arc). A space the user gave an icon shows it in a 16 x 16 box at x 18, and the name then starts at x 42. |
 | Rows (pinned, folders, tabs) | 240 x 32, 2 apart, corners 8, first at y 170. Icon 16 x 16 at x 18; title at x 42. Rows in a folder: icon at x 34, title at x 58. |
 | Selected row | White at 70%, shadow `0 1px 2px` at 12% plus a 0.5 px ring at 6% of the text colour. Close button 20 x 20, 6 from the row's end. |
 | Divider | 18 high, right under the last pinned row; line 1 px from x 18 to a quiet "Clear" at its right end, 14% of the text colour. |

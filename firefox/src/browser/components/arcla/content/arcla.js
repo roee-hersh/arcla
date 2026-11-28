@@ -289,7 +289,8 @@ var Arcla = {
   render() {
     const el = this.el.bind(this);
     const sp = this.activeSpace;
-    this.spaceIcon.replaceChildren(sp.icon ? document.createTextNode(sp.icon) : el("span", { class: "dot" }));
+    // No dot before the name, as in Arc: only an icon the user chose for the space is shown there.
+    this.spaceIcon.replaceChildren(...(sp.icon ? [document.createTextNode(sp.icon)] : []));
     this.spaceName.textContent = sp.name;
     this.dots.replaceChildren(
       ...this.spaces.map(s =>

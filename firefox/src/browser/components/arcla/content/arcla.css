@@ -1118,10 +1118,8 @@
     align-items: center;
     justify-content: center;
   }
-  #arcla-space-icon .dot {
-    width: 8px;
-    height: 8px;
-    background: var(--arcla-muted);
+  #arcla-space-icon:empty {
+    display: none; /* a space with no icon of its own has nothing before its name */
   }
   #arcla-space-name {
     font-size: 12px;
