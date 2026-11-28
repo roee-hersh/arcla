@@ -19,6 +19,46 @@ Electron prototype in `src/` is untouched. How the layer is organised and how to
 
 ## Windows 11, on a real PC
 
+### 2026-11-28: a space's Appearance decides light or dark for the whole window
+
+The maintainer set a space to Dark and found only the sidebar dark: the page area stayed light, and Firefox's
+own pages and menus did not follow. Choosing a dark theme in Add-ons flipped Auto spaces, and Settings had its own
+"Website appearance". So three places claimed light or dark.
+
+- What was wrong: Arcla set `color-scheme` only on the window's root. Firefox's menus and context menus take
+  light or dark from the window's `prefers-color-scheme` (the theme), not from the root, and pages take it from
+  Website appearance and the theme. `applyTheme` read Auto from the window's own media query.
+- What Firefox 160 allows, tried in the preview: per window, `window.browsingContext.prefersColorSchemeOverride`
+  makes the window's own `prefers-color-scheme` light or dark, and Firefox's menus follow it. Per tab, the
+  browsing context's override wins over Website appearance, but it is lost when the tab moves to a new browsing
+  context (a page in another process, about:preferences): it was "none" again after each such load. `color-scheme`
+  on the tab's `<browser>` element is kept across loads and is what pages see while Website appearance is
+  Automatic. The global preferences (`layout.css.prefers-color-scheme.content-override`,
+  `browser.theme.content-theme` / `toolbar-theme`) were not used: two windows would fight over them.
+- `arcla.js`: `isDark(space)` is the one answer; Auto reads Website appearance, else the window's
+  `prefers-color-scheme` with the override taken off for a moment (the theme or the system). The window's override,
+  each `<browser>`'s `color-scheme` and each tab's override are set from it (a tab from its own space; favorites
+  from the space on screen), again when a tab opens, is restored, gets a new frame loader or a new location, and
+  when Website appearance, the theme or the system's look changes. Rule and mechanisms: `firefox-design.md`, "Light
+  and dark".
+- Checked with `firefox/test/appearance.py` (new) on a preview copy at 1457 x 902, sidebar 348, Firefox set to the
+  opposite of the space each time (Website appearance and the built-in light or dark theme). Dark space over a
+  light Firefox: sidebar `hsl(258 30% 19%)` with text `rgb(193, 185, 213)`, space menu `rgba(40, 40, 46, 0.96)`,
+  address box dark, command bar `rgb(42, 42, 48)`, tab context menu text `rgb(251, 251, 254)` on
+  `rgba(0, 0, 0, 0.6)`, Settings page `rgb(18, 17, 20)` and reporting dark, test page "CS-dark". Light space over a
+  dark Firefox: all light (space menu `rgba(255, 255, 255, 0.96)`, menu text `rgb(21, 20, 26)`, Settings
+  `rgb(252, 251, 255)`, "CS-light"). Switching between them flips all of it; a hidden Dark space's tab stays dark.
+  An Auto space follows Website appearance, the theme and the system (`ui.systemUsesDarkTheme`). A new tab, a New
+  Tab after a page in another process, a reopened tab and tabs restored after a restart in a Dark space report dark.
+  Two windows, one on the Dark and one on the Light space, stay dark and light at once. Screenshots of each state
+  were looked at (Settings dark and light, the space menu, both search boxes, with Marionette's stripes taken off
+  the address bar); menus are not in Marionette screenshots, so those were read as computed colours.
+- Not checked: the Add-ons page on its own (it uses the same per-tab mechanism as Settings), extension popups and
+  sidebars, and a real change of the Windows colour mode (the test stands in `ui.systemUsesDarkTheme`). In a Light
+  or Dark space, changing Website appearance has no visible effect, by design.
+- `design.py` reports the sidebar button "not on screen" on this branch and on the commit it starts from
+  (9f3b32a); not caused by this change.
+
 ### 2026-11-28: the search box's corners, looked at on real screen pixels
 
 The maintainer kept reporting the corners of the new-tab search box as wrong after each change to its border.

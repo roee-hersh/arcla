@@ -18,6 +18,33 @@ All positions are CSS pixels in a 1440 x 900 window, as `[x, y, width, height]`.
 | Window buttons | Windows and Linux: the system's three in their usual order at the top right, each 40 x 28, 4 from the top (the same line as the sidebar's top row), 8 from the right; the strip above the page moves the window. macOS: the system's lights at the top left of the sidebar. |
 | Font | The system's interface font, 13 px; space name 12 px semibold. |
 
+## Light and dark
+
+One rule: while a space is on screen in a window, that space's Appearance decides light or dark for everything in
+that window. That is Arcla's sidebar and popovers (the space menu, the address box in the pill, the command bar),
+Firefox's own menus, context menus and panels, Firefox's own pages opened as tabs (Settings, Add-ons), and what
+pages see through `prefers-color-scheme` (and the default colours of pages that allow both). Switching to a space
+with another Appearance switches all of it. Each tab keeps its own space's setting, so the tabs of a space are
+already right when it comes on screen; favorites, which are in every space, follow the space on screen.
+
+- **Light** and **Dark** mean that, whatever Firefox is set to.
+- **Auto** follows Firefox: Settings > Website appearance when that is Light or Dark, otherwise Firefox's theme
+  (the default theme follows the system; a light or dark theme from Add-ons is light or dark).
+- So Firefox's two controls keep a meaning but no longer compete with the space: Website appearance and the
+  Firefox theme decide what Auto follows, and nothing else. A space set to Light or Dark ignores both.
+
+How (Firefox 160; nothing global is written, so two windows on spaces with different Appearance do not fight):
+
+| Part | Mechanism |
+|---|---|
+| Arcla's sidebar and popovers | `color-scheme` on the window's root and the `--arcla-*` colours (`applyTheme`); everything of Arcla's uses `light-dark()`. |
+| Firefox's menus and panels | The window's browsing context: `window.browsingContext.prefersColorSchemeOverride`, which is what `prefers-color-scheme` means in the window's own (chrome) document. Per window. |
+| Pages, Settings, Add-ons | Each tab: its browsing context's `prefersColorSchemeOverride` (wins over Website appearance) and `color-scheme` on its `<browser>` element (which also gives a page the right colours before it loads). A browsing context's setting is not carried over to the one that replaces it (a page in another process, Firefox's own pages), so it is set again when a tab opens, comes back from the session, gets a new frame loader or a new top-level location. Per tab. |
+| What Auto follows | The `layout.css.prefers-color-scheme.content-override` preference (Website appearance: 0 dark, 1 light, 2 automatic); when automatic, the window's own `prefers-color-scheme` read with the override taken off for a moment. Read again when that preference, `browser.theme.toolbar-theme` / `content-theme` (the theme) or the system's look changes. |
+
+`isDark(space)` in `arcla.js` is the one place that answers "is this space dark?"; everything above asks it.
+`firefox/test/appearance.py` checks all of it, with Firefox set to the opposite of the space.
+
 ## Sidebar, top to bottom
 
 | Part | Position and size |
@@ -80,5 +107,5 @@ chosen one is a light veil of the accent colour. The address pill stays in the s
 
 ## Not in the design yet
 
-Dark spaces, the space editor, hover states and the hidden-sidebar state keep what they had; they follow the same
-sizes but were not drawn.
+The colours of dark spaces, the space editor, hover states and the hidden-sidebar state keep what they had; they
+follow the same sizes but were not drawn. (Which parts go dark, and when, is decided: see "Light and dark".)
