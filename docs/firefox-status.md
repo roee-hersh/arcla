@@ -309,6 +309,43 @@ own pages and menus did not follow. Choosing a dark theme in Add-ons flipped Aut
 - Other tests on this branch: `smoke.py` and `edges.py` pass. `design.py` fails on one measurement (the sidebar
   button is "not on screen"), `e2e.py` stops at the same button and `tour.py` reports it missing; `design.py` and
   `e2e.py` fail the same way on the commit this starts from (9f3b32a), so it is not this change.
+### 2026-11-28: a space's Look is a colour or a Firefox theme
+
+- What was wrong: the space menu chose one of Arcla's colours while Firefox's Themes page chose a theme, and Arcla
+  used nothing of the theme but light or dark, so picking a theme such as "Sun" seemed to do nothing.
+- What changed (`arcla.js`, `arcla.css`, drawing `docs/firefox/16-space-menu-look-switch.png`, numbers in
+  `firefox-design.md` under "Space menu: Look"): the menu's Theme row is now Look, with a Colour | Theme switch. Colour
+  is the eight dots and Appearance as before; Theme lists the installed Firefox themes (swatch, name, tick) and "Get
+  more themes", and hides Appearance. A chosen theme's colours are turned into the space's own colours and stored
+  with the space; the theme is never turned on for Firefox, so two spaces (and two windows) show two themes. An
+  uninstalled theme puts the space back on its colour, quietly. `Arcla.isDark()` is now the one answer to "is this
+  space dark?".
+- What the installed themes give (the try profile's, read with `AddonManager` and each manifest):
+  - Gradient themes, Sun, Spark, Flame and Flare (Mozilla's "Nova" set), give a gradient's two ends, for example Sun
+    `#F9F5E6` to `#FBCC77` with text `#270F00`. Each also has a `dark_theme` variant, which Firefox shows when the
+    system is dark (this PC is), and that is why Sun looked dark brown, not yellow, in Firefox here. Arcla shows the
+    theme as its swatch does, not the variant.
+  - Flat colour themes: Blue, Cyan.
+  - Picture themes: Twilight Cityscape, Moonshine Wood and Sunset Ambience (animated). They come out as their frame
+    colour only (dark navy, near-black, dark grey); the picture is not drawn.
+  - Built-in: Light and Dark carry no colours in their manifests (Firefox draws them from its style sheets), so
+    Arcla uses Firefox's own values. Alpenglow has colours (pink `#FF6BBA` to peach `#FFC999`, text `#20123B`). The
+    "System theme – auto" is not listed. Firefox 160's built-in themes are only Default, Light, Dark and Alpenglow: no
+    colourways, and none was installed. Its Themes page now offers the Nova set (Sun, Spark, Flame, Flare, Lavender...)
+    to install.
+- Contrast, measured by `look.py` (text on the worse end of the gradient / quiet text): Sun 12.1 / 5.2,
+  Blue 8.5 / 3.9, Alpenglow 6.7 / 3.6, Light 16.1 / 6.3, Dark 13.7 / 7.3, Twilight Cityscape 13.1 / 6.8, a test
+  "Poppy" mid red whose own text is a faint pink 4.7 / 3.5 (white text, the red deepened a little).
+- What was looked at: `look.py` screenshots at 1457 x 900 with a 348 sidebar: the menu on Colour and on Theme (Sun
+  ticked), the window painted from Sun, Blue, Twilight Cityscape, Alpenglow, Light, Dark and the test Poppy, the
+  Themes page "Get more themes" opens, and Space 2 back on sky after its theme was uninstalled.
+- Tests: new `firefox/test/look.py` (switch, choose a theme, two spaces in two windows, colour dot back, Get more
+  themes, restart keeps a built-in theme, fallback when the theme is gone at start and when it is uninstalled).
+  smoke, edges and tour pass. design.py reports one miss and e2e stops at its sidebar step, both because
+  `#sidebar-button` is not on screen; an unchanged copy of the branch fails both the same way.
+- Not done: the menu still opens at the ⋯ button's left edge, so with a 348 sidebar it hangs over the page (as before).
+  tour.py widens the sidebar by setting `sidebar-main`'s width, which no longer changes it; the width is on
+  `#sidebar-container`.
 
 ### 2026-11-28: the search box's corners, looked at on real screen pixels
 
