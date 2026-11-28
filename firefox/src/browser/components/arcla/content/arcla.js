@@ -999,7 +999,8 @@ var Arcla = {
   fillFavTile(tab) {
     const image = tab.getAttribute("image");
     let icon;
-    if (image && !tab.hasAttribute("busy")) {
+    // (A page still loading has its icon already, but not always a letter: an empty square showed.)
+    if (image && (!tab.hasAttribute("busy") || !tab.getAttribute("arcla-letter"))) {
       icon = document.createElementNS("http://www.w3.org/1999/xhtml", "img");
       icon.src = image;
     } else {

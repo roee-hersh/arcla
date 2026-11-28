@@ -459,6 +459,21 @@ def main():
         time.sleep(0.6)
         s.check("Foxtrot" not in s.kinds(), "Foxtrot is still there after clicking its close button")
 
+        s.step("With a folder above the divider and full rows of favorites, drag the first unpinned row onto them")
+        # The first row below the divider holds the gap the divider and New Tab are drawn in, and a
+        # full row of favorites means the place is the first of a new row, which opens under the pointer.
+        while len(s.favorites()) % 4:
+            s.menu("favorite", s.favorites()[-1], "Remove from Favorites")
+        s.check(s.order("folder"), "no folder above the divider")
+        first = s.order("tab")[0]
+        s.click("tab", first)
+        s.check(m.js("return gBrowser.selectedTab.label") == first and
+                m.js("return gBrowser.tabs.find(t => t.label == arguments[0]).hasAttribute('arcla-gap')", first),
+                f"{first} is not the selected first unpinned row")
+        favs = s.favorites()
+        s.drag("tab", first, ("zone", "#arcla-fav-drop", 0.1, 0.9), "fav-gap-row")
+        s.check(s.favorites() == favs + [first], f"favorites are {s.favorites()}, expected {first} at the end, on a new row")
+
         s.step("Hide the sidebar with its button, and bring it back with the same button")
         s.click("sel", "#sidebar-button")
         m.wait("return document.documentElement.getAttribute('arcla-sidebar') == 'hidden'", what="sidebar hidden")

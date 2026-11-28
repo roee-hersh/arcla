@@ -71,6 +71,27 @@ dragged row. They want the place to open under the pointer, so that letting go c
   after the last pinned row). Every before/after comparison in e2e passed.
 - Not looked at: a real mouse drag, a scaled display, several tabs dragged at once among the favorites.
 
+Then the maintainer reported that a tab could not be made a favorite by dragging it onto a full row of favorites:
+the first unpinned row ("Reddit", selected), with a closed folder above the divider. Not reproduced, on any build:
+
+- The same drag, synthesized, on a copy of the maintainer's own tabs (their try profile, copied to a temporary
+  folder) in Firefox 161 (their preview copy has updated itself from 160.0.1): Reddit became a favorite, in the
+  place shown during the drag, with this branch and with the code it started from.
+- On made-up tabs, Firefox 161, this branch: 3, 4 and 8 favorites x no folder, an open folder, a closed folder x
+  the first unpinned row (holding the divider's gap) and the third row x grabbed by its title and by its icon x
+  dropped on the second tile and below the last row: 60 of 72 drags pinned the tab in the place shown
+  (`tab.pinned`, its place among the favorites, and its tile within 1 px of the tile shown just before the drop).
+  The other 12 are all "3 favorites, below the last row": with a row not yet full no new row opens, so that point
+  is the space name, outside the favorites, and the tab rightly stayed in the list. The base code on 160
+  (4 favorites, closed folder, both rows, title and icon) pinned it every time too. The drags with 4 favorites and
+  a closed folder were repeated with Firefox's own order of `dragenter` and `dragleave` and with no
+  `relatedTarget`: same result.
+- So what stops it happens only in a real drag (the operating system's drag loop), which these tests cannot make.
+  It needs trying by hand on this branch.
+- Found on the way: while the dragged page was still loading its tile showed an empty coloured square; it now
+  shows the page's icon. `e2e.py` has a step for this case (first unpinned row, selected, onto full rows of
+  favorites, a folder above the divider).
+
 ### 2026-11-28: the search box's corners, looked at on real screen pixels
 
 The maintainer kept reporting the corners of the new-tab search box as wrong after each change to its border.
