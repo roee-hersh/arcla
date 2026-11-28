@@ -53,6 +53,19 @@ own pages and menus did not follow. Choosing a dark theme in Add-ons flipped Aut
   Two windows, one on the Dark and one on the Light space, stay dark and light at once. Screenshots of each state
   were looked at (Settings dark and light, the space menu, both search boxes, with Marionette's stripes taken off
   the address bar); menus are not in Marionette screenshots, so those were read as computed colours.
+- Then the maintainer found the address box in the pill unreadable in a Dark space: a pale surface with light
+  text and light result rows. The box's surface uses `light-dark()`, and Firefox's `urlbar.css` gives the address
+  bar the colour scheme of the Firefox theme's text fields (`:root[lwt-toolbar-field="light"] .urlbar`), while its
+  text is the space's. On this branch's Firefox 160 preview, with the default theme and with the built-in light and
+  dark themes, the bar already came out dark, so the report could not be reproduced here; the maintainer's own
+  preview copy has updated itself to Firefox 161. `arcla.css` now pins `#urlbar`'s colour scheme to the space
+  (`[arcla-mode] #urlbar`, `!important`), whatever Firefox's theme says. The new contrast check found one more
+  thing: in a Dark space the addresses under result titles in the pill were Firefox's link purple
+  `rgb(184, 156, 255)` on `rgb(72, 65, 90)`, 4.2:1; they are now the space's quiet text (5.1:1; 6.4:1 in Light).
+  `appearance.py` opens both boxes with results (history entries, "Search with Google", "Manage settings") in a Dark
+  space over a light system and over Firefox's light theme, and in a Light space over a dark system and over the
+  dark theme, and fails if any of the 16 or 17 pieces of text in each is under 4.5:1 against what is under it
+  (lowest now 5.0:1, the "Manage settings" chip in the dark pill). Screenshots of all four looked at: readable.
 - Not checked: the Add-ons page on its own (it uses the same per-tab mechanism as Settings), extension popups and
   sidebars, and a real change of the Windows colour mode (the test stands in `ui.systemUsesDarkTheme`). In a Light
   or Dark space, changing Website appearance has no visible effect, by design.

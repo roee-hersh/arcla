@@ -875,6 +875,15 @@
   &[arcla-mode="light"] {
     color-scheme: light;
   }
+  /* Firefox gives the address bar the colour scheme of the Firefox theme's text fields
+   * (:root[lwt-toolbar-field] / [lwt-toolbar-field-focus] in urlbar.css); in Arcla it is the space's,
+   * like the rest of the window, or a light box got the dark space's light text. */
+  &[arcla-mode="dark"] #urlbar {
+    color-scheme: dark !important;
+  }
+  &[arcla-mode="light"] #urlbar {
+    color-scheme: light !important;
+  }
 
   /* ====================================================================================
    * The design (docs/firefox-design.md, checked by test/design.py). Every number below is
@@ -1475,6 +1484,11 @@
     }
     .urlbarView-row > .urlbarView-row-inner {
       border-radius: 7px !important;
+    }
+    /* Addresses under the titles in the space's quiet text: Firefox's link colour was too faint on
+     * a dark space's surface (4.2:1). */
+    .urlbarView-url {
+      color: var(--arcla-muted) !important;
     }
   }
 

@@ -105,6 +105,58 @@ SEARCH = """
 """
 
 
+# The box and its results, open: every piece of text that shows, with its colour and the surface under it.
+BOX_TEXT = """
+  const rgba = c => {
+    const v = c.match(/[0-9.]+/g).map(Number);
+    return c.startsWith('color(') ? [v[0] * 255, v[1] * 255, v[2] * 255, v.length > 3 ? v[3] : 1] : [v[0], v[1], v[2], v.length > 3 ? v[3] : 1];
+  };
+  const over = (top, under) => top.slice(0, 3).map((x, i) => x * top[3] + under[i] * (1 - top[3])).concat(1);
+  const urlbar = document.getElementById('urlbar');
+  const bg = document.querySelector('#urlbar > .urlbar-background');
+  const surface = rgba(getComputedStyle(bg).backgroundColor);
+  // Opacity on the way up multiplies into the text's own alpha.
+  const alpha = e => { let a = 1; for (let n = e; n && n != urlbar; n = n.parentElement) a *= Number(getComputedStyle(n).opacity); return a; };
+  const shown = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility == 'visible' && e.textContent.trim(); };
+  const out = [];
+  const add = (what, e, under) => {
+    const c = rgba(getComputedStyle(e).color);
+    c[3] *= alpha(e);
+    out.push({ what, text: (e.value ?? e.textContent).trim().slice(0, 40), color: over(c, under).map(Math.round), surface: under.map(Math.round) });
+  };
+  add('input', document.getElementById('urlbar-input'), surface);
+  // Every element in a row with text of its own (titles, addresses, "Search with Google", labels,
+  // buttons), against the backgrounds stacked under it from the row down.
+  const ownText = e => [...e.childNodes].some(n => n.nodeType == 3 && n.textContent.trim());
+  for (const row of document.querySelectorAll('.urlbarView-row')) {
+    if (!shown(row)) continue;
+    const sel = row.hasAttribute('selected') || row.querySelector('[selected]');
+    for (const part of [row, ...row.querySelectorAll('*')]) {
+      if (!ownText(part) || !shown(part)) continue;
+      const chain = [];
+      for (let n = part; n && n != urlbar; n = n.parentElement) chain.unshift(n);
+      let under = surface;
+      for (const n of chain.slice(chain.indexOf(row))) under = over(rgba(getComputedStyle(n).backgroundColor), under);
+      add((sel ? 'selected ' : '') + (part.className || part.localName).toString().replace(/urlbarView-/g, ''), part, under);
+    }
+  }
+  const root = document.documentElement;
+  return { scheme: getComputedStyle(urlbar).colorScheme, surface: surface.map(Math.round), parts: out,
+           field: [root.getAttribute('lwt-toolbar-field'), root.getAttribute('lwt-toolbar-field-focus')] };
+"""
+
+
+def contrast(a, b):
+    def rel(c):
+        out = []
+        for v in c[:3]:
+            v /= 255
+            out.append(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2]
+    hi, lo = sorted((rel(a), rel(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 def lum(c):
     import re
     v = [float(x) for x in re.findall(r"[0-9.]+", c)]
@@ -231,6 +283,41 @@ def main():
             m.js("Services.prefs.setIntPref('ui.systemUsesDarkTheme', arguments[0])", system)
             time.sleep(1)
             expect(f"Auto space, system {'dark' if dark else 'light'}", m.js(READ, 0), dark, "sauto")
+        # The address box in the pill and the search box on a new tab, results open, readable, with Firefox
+        # set to the opposite of the space: the default theme over the system, then a light or dark theme
+        # (which gives Firefox's text fields its own colour scheme, :root[lwt-toolbar-field]).
+        m.js_async("""const done = arguments[0];
+          PlacesUtils.history.insertMany(['one', 'two', 'three'].map((n, i) => ({ url: `https://example.com/settings-${n}`,
+            title: `Settings page ${n}`, visits: [{ date: new Date(Date.now() - i * 1000) }] }))).then(() => done(), () => done());""")
+        for theme, sp, dark in (("default", "sdark", True), ("default", "slight", False),
+                                ("light", "sdark", True), ("dark", "slight", False)):
+            m.js("Services.prefs.setIntPref('ui.systemUsesDarkTheme', arguments[0])", 0 if dark else 1)
+            m.js_async("""const [id, done] = arguments;
+              AddonManager.getAddonByID(id).then(a => a.enable()).then(() => setTimeout(done, 800));""",
+                       {"default": "default-theme@mozilla.org", "light": "firefox-compact-light@mozilla.org",
+                        "dark": "firefox-compact-dark@mozilla.org"}[theme])
+            m.js("Arcla.switchSpace(arguments[0])", sp)
+            time.sleep(1)
+            for new_tab, what in ((False, "address"), (True, "search")):
+                m.js("gBrowser.selectedTab = gBrowser.tabs.find(t => t.getAttribute('arcla-test') == arguments[0] + '-page')", sp)
+                time.sleep(0.4)
+                m.js(SEARCH, new_tab)
+                m.js("gURLBar.search('settings')")
+                m.wait("return gURLBar.view.isOpen && document.querySelectorAll('.urlbarView-row:not([hidden])').length > 1", what="results")
+                time.sleep(0.8)
+                r = m.js(BOX_TEXT)
+                over = f"a {'light' if dark else 'dark'} system" if theme == "default" else f"Firefox's {theme} theme"
+                name = f"{'Dark' if dark else 'Light'} space over {over}, {what} box with results"
+                m.screenshot(os.path.join(args.out, f"appearance-{sp}-{theme}-{what}-results.png"))
+                m.js("gURLBar.handleRevert(); gURLBar.view.close(); gURLBar.blur(); gBrowser.selectedBrowser.focus()")
+                if new_tab:
+                    m.js("gBrowser.removeTab(gBrowser.selectedTab, { animate: false })")
+                print(f"{name}: scheme {r['scheme']}, surface {r['surface']}, theme's field {r['field']}", flush=True)
+                check((lum("rgb(%d, %d, %d)" % tuple(r["surface"][:3])) < 100) == dark, f"{name}: the surface is {r['surface']}")
+                check(len(r["parts"]) > 3, f"{name}: {len(r['parts'])} pieces of text found")
+                for part in r["parts"]:
+                    ratio = contrast(part["color"], part["surface"])
+                    check(ratio >= 4.5, f"{name}: {part['what']} {part['text']!r} {part['color'][:3]} on {part['surface'][:3]}: {ratio:.1f}:1")
         m.js("Services.prefs.clearUserPref('ui.systemUsesDarkTheme')")
         m.js("Services.prefs.setIntPref('layout.css.prefers-color-scheme.content-override', 1)")
 
