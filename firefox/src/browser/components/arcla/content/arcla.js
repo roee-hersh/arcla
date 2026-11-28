@@ -52,6 +52,7 @@ var Arcla = {
 
     this.darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
     this.darkQuery.addEventListener("change", () => this.applyTheme());
+    this.watchThemes();
 
     this.restoreActiveSpace();
     this.render();
@@ -86,6 +87,7 @@ var Arcla = {
         icon: typeof s.icon == "string" ? s.icon.slice(0, 8) : "",
         color: this.THEMES.some(t => t.id == s.color) ? s.color : "lavender",
         mode: ["auto", "light", "dark"].includes(s.mode) ? s.mode : "auto",
+        theme: this.validTheme(s.theme),
       }));
     if (!this.spaces.length) {
       this.spaces = [this.newSpace("Personal", "lavender")];
@@ -137,7 +139,7 @@ var Arcla = {
   },
 
   newSpace(name, color) {
-    return { id: "s" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), name, icon: "", color, mode: "auto" };
+    return { id: "s" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), name, icon: "", color, mode: "auto", theme: null };
   },
 
   get activeSpace() {
@@ -308,15 +310,34 @@ var Arcla = {
     this.applyTheme();
   },
 
+  /* The one place that says whether a space is drawn dark: a Firefox theme decides by its own
+   * colours, a colour space by its Appearance (Auto follows the system). */
+  isDark(sp = this.activeSpace) {
+    const p = this.themePaletteOf(sp);
+    if (p) {
+      return p.dark;
+    }
+    return sp.mode == "dark" || (sp.mode != "light" && this.darkQuery.matches);
+  },
+
   applyTheme() {
     const sp = this.activeSpace;
     const t = this.THEMES.find(x => x.id == sp.color) || this.THEMES[0];
-    const dark = sp.mode == "dark" || (sp.mode != "light" && this.darkQuery.matches);
+    const dark = this.isDark(sp);
     const root = document.documentElement;
     const set = (k, v) => root.style.setProperty(k, v);
     root.setAttribute("arcla-mode", dark ? "dark" : "light");
-    root.setAttribute("arcla-theme", t.id);
-    if (dark) {
+    const p = this.themePaletteOf(sp);
+    root.setAttribute("arcla-look", p ? "theme" : "colour");
+    root.setAttribute("arcla-theme", p ? "firefox-theme" : t.id);
+    if (p) {
+      set("--arcla-bg1", p.bg1);
+      set("--arcla-bg2", p.bg2);
+      set("--arcla-fg", p.fg);
+      set("--arcla-muted", p.muted);
+      set("--arcla-active-bg", p.active);
+      set("--arcla-accent", p.accent);
+    } else if (dark) {
       set("--arcla-bg1", `hsl(${t.h} ${t.s * 0.42}% 19%)`);
       set("--arcla-bg2", `hsl(${t.h + 26} ${t.s * 0.46}% 13%)`);
       set("--arcla-fg", `hsl(${t.h} 35% 96%)`);
@@ -337,6 +358,247 @@ var Arcla = {
 
   swatchColor(t) {
     return `linear-gradient(140deg, hsl(${t.h} ${t.s}% 80%), hsl(${t.h + 26} ${t.s}% 70%))`;
+  },
+
+  /* ---------- Firefox themes as a space's look ----------
+   *
+   * A space either uses one of the colours above or an installed Firefox theme. The theme is never
+   * enabled browser-wide: its manifest colours are turned into Arcla's own variables and stored in
+   * the space, so two spaces can use two themes and a restart paints at once. */
+
+  // Firefox draws its built-in Light and Dark from its own style sheets; their manifests carry no colours.
+  BUILTIN_THEME_COLORS: {
+    "firefox-compact-light@mozilla.org": { frame: "#f0f0f4", toolbar: "#f9f9fb", tab_background_text: "#15141a", tab_line: "#0061e0" },
+    "firefox-compact-dark@mozilla.org": { frame: "#1c1b22", toolbar: "#2b2a33", tab_background_text: "#fbfbfe", tab_line: "#00ddff" },
+  },
+  // "System theme - auto" is what a colour space with Appearance Auto already is.
+  SKIP_THEMES: ["default-theme@mozilla.org"],
+  PALETTE_COLOR: /^rgba?\(\d{1,3}, \d{1,3}, \d{1,3}(, (0|1|0?\.\d{1,3}))?\)$/,
+
+  installedThemes: null, // [{ id, name, palette }] once read
+
+  themePaletteOf(sp) {
+    return sp?.theme?.palette || null;
+  },
+
+  validTheme(t) {
+    if (!t || typeof t != "object" || typeof t.id != "string" || !t.id || t.id.length > 200) {
+      return null;
+    }
+    const palette = this.validPalette(t.palette);
+    if (!palette) {
+      return null;
+    }
+    return { id: t.id, name: typeof t.name == "string" ? t.name.slice(0, 60) : "Theme", palette };
+  },
+
+  validPalette(p) {
+    if (!p || typeof p != "object") {
+      return null;
+    }
+    const out = {};
+    for (const k of ["bg1", "bg2", "fg", "muted", "accent", "active"]) {
+      if (typeof p[k] != "string" || !this.PALETTE_COLOR.test(p[k])) {
+        return null;
+      }
+      out[k] = p[k];
+    }
+    out.dark = !!p.dark;
+    return out;
+  },
+
+  /* Arcla's variables from a theme manifest's `theme` (or `dark_theme`) section. Themes that are
+   * mostly a picture give their frame colour only; Nova themes and others with a CSS gradient
+   * background give the gradient's two ends. Text is kept readable whatever the theme says. */
+  themePalette(theme) {
+    const c = theme?.colors || {};
+    const rgba = v => {
+      if (Array.isArray(v) && v.length >= 3) {
+        return { r: +v[0] || 0, g: +v[1] || 0, b: +v[2] || 0, a: v.length > 3 ? +v[3] : 1 };
+      }
+      if (typeof v == "string" && v.length < 100) {
+        return InspectorUtils.colorToRGBA(v);
+      }
+      return null;
+    };
+    const mix = (x, y, t) => ({ r: x.r + (y.r - x.r) * t, g: x.g + (y.g - x.g) * t, b: x.b + (y.b - x.b) * t, a: 1 });
+    const over = (x, under) => (x.a >= 1 ? { ...x, a: 1 } : mix(under, { ...x, a: 1 }, x.a));
+    const lum = x => {
+      const ch = v => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * ch(x.r) + 0.7152 * ch(x.g) + 0.0722 * ch(x.b);
+    };
+    const contrast = (x, y) => {
+      const [a, b] = [lum(x), lum(y)].sort((p, q) => q - p);
+      return (a + 0.05) / (b + 0.05);
+    };
+    const fmt = (x, a) => {
+      const n = v => Math.max(0, Math.min(255, Math.round(v)));
+      return a == null ? `rgb(${n(x.r)}, ${n(x.g)}, ${n(x.b)})` : `rgba(${n(x.r)}, ${n(x.g)}, ${n(x.b)}, ${a})`;
+    };
+    const WHITE = { r: 255, g: 255, b: 255, a: 1 };
+    const BLACK = { r: 0, g: 0, b: 0, a: 1 };
+
+    let frame = rgba(c.frame || c.accentcolor);
+    const gradient = (theme?.images?.additional_backgrounds || []).find(b => b && typeof b == "object" && typeof b["linear-gradient"] == "string");
+    const stops = gradient
+      ? (gradient["linear-gradient"].match(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)/gi) || []).map(rgba).filter(Boolean)
+      : [];
+    if (!frame && !stops.length) {
+      return null;
+    }
+    frame = over(frame || stops[0], WHITE);
+    let bg1 = frame;
+    let bg2;
+    if (stops.length >= 2) {
+      bg1 = over(stops[0], frame);
+      bg2 = over(stops[stops.length - 1], frame);
+    } else {
+      const toolbar = rgba(c.toolbar);
+      bg2 = toolbar && over(toolbar, frame);
+      if (!bg2 || Math.abs(lum(bg2) - lum(bg1)) < 0.01) {
+        bg2 = mix(frame, lum(frame) < 0.18 ? WHITE : BLACK, 0.06);
+      }
+    }
+    let bg = mix(bg1, bg2, 0.5);
+    const LIGHT_TEXT = { r: 251, g: 251, b: 254, a: 1 };
+    const DARK_TEXT = { r: 21, g: 20, b: 26, a: 1 };
+    const worst = x => Math.min(contrast(x, bg1), contrast(x, bg2));
+    // The theme's text colour, moved toward white or black (whichever needs the smaller move) until it reads.
+    const nudge = (x, min, targets) => {
+      let best = null;
+      for (const target of targets) {
+        for (let t = 0; t <= 1.001; t += 0.05) {
+          const y = mix(x, target, t);
+          if (worst(y) >= min) {
+            if (!best || t < best.t) {
+              best = { t, y };
+            }
+            break;
+          }
+        }
+      }
+      return best ? best.y : targets.reduce((p, q) => (worst(q) > worst(p) ? q : p));
+    };
+    const text = rgba(c.tab_background_text || c.textcolor || c.toolbar_text);
+    let fg = nudge(text ? over(text, bg) : lum(bg) < 0.18 ? LIGHT_TEXT : DARK_TEXT, 4.5, [DARK_TEXT, LIGHT_TEXT]);
+    if (worst(fg) < 4.5) {
+      // A mid-tone colour (a strong red, say) that no text reads on everywhere: keep the text on the
+      // theme's own side, light or dark, and deepen or lighten the background just enough.
+      const lightText = text ? lum(over(text, bg)) > lum(bg) : lum(bg) < 0.18;
+      fg = lightText ? LIGHT_TEXT : DARK_TEXT;
+      const away = lightText ? BLACK : WHITE;
+      const fix = x => {
+        for (let t = 0; t <= 1.001; t += 0.05) {
+          const y = mix(x, away, t);
+          if (contrast(fg, y) >= 4.5) {
+            return y;
+          }
+        }
+        return away;
+      };
+      bg1 = fix(bg1);
+      bg2 = fix(bg2);
+      bg = mix(bg1, bg2, 0.5);
+    }
+    // Light text means a dark space: Firefox's own parts (menus, scroll bars) are drawn dark to match.
+    const dark = lum(fg) > lum(bg);
+    const muted = nudge(mix(fg, bg, 0.3), 3.5, [dark ? LIGHT_TEXT : DARK_TEXT]);
+    const accent =
+      [c.tab_line, c.popup_highlight, c.icons_attention, c.toolbar_field_border_focus, c.icons]
+        .map(rgba)
+        .find(x => x && x.a > 0.5 && contrast(x, bg) >= 2) || fg;
+    return {
+      bg1: fmt(bg1),
+      bg2: fmt(bg2),
+      fg: fmt(fg),
+      muted: fmt(muted),
+      accent: fmt({ ...accent, a: 1 }),
+      active: dark ? fmt(fg, 0.16) : "rgba(255, 255, 255, 0.7)",
+      dark,
+    };
+  },
+
+  async readTheme(addon, ExtensionData) {
+    if (this.SKIP_THEMES.includes(addon.id)) {
+      return null;
+    }
+    let manifest = { theme: { colors: this.BUILTIN_THEME_COLORS[addon.id] } };
+    if (!this.BUILTIN_THEME_COLORS[addon.id]) {
+      const data = new ExtensionData(addon.getResourceURI());
+      await data.loadManifest();
+      manifest = data.manifest;
+    }
+    // A theme's own look, as its swatch shows it. Its `dark_theme` variant (used by Firefox when the
+    // system is dark) is not: a space on a theme is already light or dark, and has no Appearance.
+    const palette = this.themePalette(manifest?.theme);
+    return palette && this.validTheme({ id: addon.id, name: addon.name, palette });
+  },
+
+  /* Read the installed themes, keep the spaces' stored colours current, and quietly give a space
+   * whose theme was uninstalled its colour back. */
+  async refreshThemes() {
+    const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+    const { ExtensionData } = ChromeUtils.importESModule("resource://gre/modules/Extension.sys.mjs");
+    const list = [];
+    for (const addon of await AddonManager.getAddonsByTypes(["theme"])) {
+      try {
+        const t = await this.readTheme(addon, ExtensionData);
+        if (t) {
+          list.push(t);
+        }
+      } catch (e) {
+        console.warn("Arcla: could not read the colours of theme", addon.id, e);
+      }
+    }
+    if (window.closed) {
+      return;
+    }
+    this.installedThemes = list;
+    let changed = false;
+    for (const sp of this.spaces) {
+      if (!sp.theme) {
+        continue;
+      }
+      const now = list.find(t => t.id == sp.theme.id);
+      if (now) {
+        if (JSON.stringify(now) != JSON.stringify(sp.theme)) {
+          sp.theme = now;
+          changed = true;
+        }
+      } else if (!(await AddonManager.getAddonByID(sp.theme.id))) {
+        sp.theme = null;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.saveState();
+      this.render();
+    }
+    this._editorThemes?.();
+  },
+
+  watchThemes() {
+    const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+    const refresh = addon => {
+      if (addon.type == "theme") {
+        this.refreshThemes().catch(e => console.error("Arcla: could not read the installed themes", e));
+      }
+    };
+    const listener = { onInstalled: refresh, onUninstalled: refresh };
+    AddonManager.addAddonListener(listener);
+    window.addEventListener("unload", () => AddonManager.removeAddonListener(listener), { once: true });
+    refresh({ type: "theme" });
+  },
+
+  setSpaceTheme(sp, theme) {
+    sp.theme = theme ? this.validTheme(theme) : null;
+    this.saveState();
+    this.render();
+  },
+
+  openThemesPage() {
+    this.editor.hidePopover();
+    BrowserAddonUI.openAddonsMgr("addons://list/theme");
   },
 
   /* ---------- Tabs: spaces and pinned rows ---------- */
@@ -1228,14 +1490,23 @@ var Arcla = {
   openEditor(anchor) {
     const el = this.el.bind(this);
     const sp = this.activeSpace;
+    // Which half of the Look switch is showing. Choosing Theme alone changes nothing until a theme is picked.
+    let look = sp.theme ? "theme" : "colour";
     const update = () => {
       this.saveState();
       this.render();
+      this.editor.setAttribute("look", look);
       for (const b of this.editor.querySelectorAll("[data-color]")) {
-        b.classList.toggle("sel", b.dataset.color == sp.color);
+        b.classList.toggle("sel", !sp.theme && b.dataset.color == sp.color);
       }
       for (const b of this.editor.querySelectorAll("[data-mode]")) {
         b.classList.toggle("sel", b.dataset.mode == sp.mode);
+      }
+      for (const b of this.editor.querySelectorAll("[data-look]")) {
+        b.classList.toggle("sel", b.dataset.look == look);
+      }
+      for (const b of this.editor.querySelectorAll("[data-theme]")) {
+        b.classList.toggle("sel", b.dataset.theme == sp.theme?.id);
       }
     };
     const icon = el("input", { id: "arcla-sp-icon", type: "text", maxlength: "8", placeholder: "●", value: sp.icon });
@@ -1261,10 +1532,61 @@ var Arcla = {
         style: `background:${this.swatchColor(t)}`,
         onclick: () => {
           sp.color = t.id;
+          sp.theme = null;
+          look = "colour";
           update();
         },
       })
     );
+    const lookSwitch = [
+      ["colour", "Colour"],
+      ["theme", "Theme"],
+    ].map(([l, label]) =>
+      el("button", {
+        "data-look": l,
+        text: label,
+        onclick: () => {
+          look = l;
+          // Back on Colour the space takes the colour it kept all along; Theme waits for a theme to be picked.
+          if (l == "colour") {
+            sp.theme = null;
+          }
+          update();
+        },
+      })
+    );
+    const themeList = el("div", { class: "themes" });
+    const fillThemes = () => {
+      const chip = p => `background:linear-gradient(135deg, ${p.bg1}, ${p.bg2})`;
+      const themes = this.installedThemes || [];
+      themeList.replaceChildren(
+        ...themes.map(t =>
+          el(
+            "button",
+            {
+              class: "theme",
+              "data-theme": t.id,
+              title: t.name,
+              onclick: () => {
+                sp.theme = t;
+                update();
+              },
+            },
+            el("span", { class: "chip", style: chip(this.themePaletteOf({ theme: t })) }),
+            el("span", { class: "name", text: t.name }),
+            el("span", { class: "tick" })
+          )
+        ),
+        ...(this.installedThemes && !themes.length ? [el("div", { class: "none", text: "No themes with colours installed" })] : [])
+      );
+      update();
+    };
+    this._editorThemes = () => {
+      if (this.editor.matches(":popover-open")) {
+        fillThemes();
+      }
+    };
+    const getMore = el("button", { class: "more", text: "Get more themes", onclick: () => this.openThemesPage() });
     const modes = [
       ["auto", "Auto"],
       ["light", "Light"],
@@ -1282,11 +1604,18 @@ var Arcla = {
     this.editor.replaceChildren(
       el("label", { text: "Space" }),
       el("div", { class: "pop-row" }, icon, name),
-      el("label", { text: "Theme" }),
-      el("div", { class: "swatches" }, ...swatches),
-      el("label", { text: "Appearance" }),
-      el("div", { class: "seg" }, ...modes)
+      el("label", { text: "Look" }),
+      el("div", { class: "seg look" }, ...lookSwitch),
+      el(
+        "div",
+        { class: "look-colour" },
+        el("div", { class: "swatches" }, ...swatches),
+        el("label", { text: "Appearance" }),
+        el("div", { class: "seg" }, ...modes)
+      ),
+      el("div", { class: "look-theme" }, themeList, getMore)
     );
+    fillThemes();
     if (this.spaces.length > 1) {
       this.editor.append(
         el("button", {

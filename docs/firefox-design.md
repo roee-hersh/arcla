@@ -78,7 +78,41 @@ chosen one is a light veil of the accent colour. The address pill stays in the s
 - With more tabs than fit, the list fades at whichever end has more; no scrollbar is drawn; the selected row is
   brought into view.
 
+## Space menu: Look (drawing: `docs/firefox/16-space-menu-look-switch.png`)
+
+A space uses one of Arcla's eight colours **or** an installed Firefox theme, never both.
+
+| | |
+|---|---|
+| Rows | Space (icon, name); Look: a two-part switch "Colour \| Theme" drawn like the Appearance control, then what that half holds. |
+| Colour half | The eight dots, then Appearance (Auto, Light, Dark), as before. Choosing Colour, or a dot, puts the space on its colour at once (the colour it had before a theme is kept all along). |
+| Theme half | The installed Firefox themes, one 32 high row each: a 28 x 18 swatch (radius 5) of the colours the space will get, the name, a tick on the chosen one; at most 264 high, then the list scrolls. Below it "Get more themes" opens the Themes page of the add-ons manager. No Appearance: a theme is already light or dark. Opening this half alone changes nothing until a theme is picked. |
+| Not listed | Firefox's "System theme – auto" (a colour space with Appearance Auto is that). |
+| Browser-wide | Choosing a theme for a space never turns it on for Firefox. Two spaces (and two windows) can show two themes; switching spaces repaints only the window it happens in. |
+| Uninstalled | A space whose theme is uninstalled (or gone at start, a temporary add-on for example) quietly goes back to its colour. |
+
+How a theme becomes a space's colours (`themePalette` in `arcla.js`), from its manifest's `theme` section:
+
+- Window gradient: the two ends of the theme's CSS gradient background when it has one (the Nova themes Sun,
+  Spark, Flame, Flare), otherwise `frame` to `toolbar` laid over `frame`; when those are the same, `frame` and a
+  touch darker (or lighter). Themes that are a picture (Twilight Cityscape, Moonshine Wood, Sunset Ambience) give
+  their frame colour only; the picture is not drawn.
+- Text: `tab_background_text` (or `textcolor`, `toolbar_text`), moved toward near-black `#15141A` or near-white
+  `#FBFBFE`, whichever needs the smaller move, until it is at least 4.5:1 on both ends of the gradient. When no text
+  colour reaches that (a mid-tone red), the text keeps the theme's side and the background is deepened or lightened
+  just enough. Quiet text: the text 30% toward the background, at least 3.5:1.
+- Dark or light: light text means a dark space (Firefox's own menus and scroll bars follow). `Arcla.isDark()` is the
+  one place that answers it, for theme and colour spaces alike.
+- Accent: the first of `tab_line`, `popup_highlight`, `icons_attention`, `toolbar_field_border_focus`, `icons` with at
+  least 2:1 on the background; else the text colour. Selected row: white at 70% (light), the text colour at 16% (dark).
+- A theme's `dark_theme` variant (Firefox uses it when the system is dark) is not used: the space shows the theme
+  as its swatch does.
+- Firefox's built-in Light and Dark carry no colours in their manifests; Arcla uses Firefox's own values
+  (Light: `#F0F0F4` / `#F9F9FB`, text `#15141A`; Dark: `#1C1B22` / `#2B2A33`, text `#FBFBFE`).
+- The result is stored with the space (`arcla.spaces`), so a restart paints at once; it is read again from the
+  installed theme after start and on every theme install or uninstall.
+
 ## Not in the design yet
 
-Dark spaces, the space editor, hover states and the hidden-sidebar state keep what they had; they follow the same
-sizes but were not drawn.
+Dark spaces, hover states and the hidden-sidebar state keep what they had; they follow the same sizes but were not
+drawn. The space menu is drawn only for its Look row (above).

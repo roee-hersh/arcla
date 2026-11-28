@@ -852,6 +852,85 @@
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
     font-weight: 600;
   }
+  /* Look: Colour shows the dots and Appearance; Theme shows the installed Firefox themes. */
+  #arcla-editor .seg.look {
+    margin-bottom: 8px;
+  }
+  #arcla-editor:not([look="theme"]) .look-theme,
+  #arcla-editor[look="theme"] .look-colour {
+    display: none;
+  }
+  #arcla-editor .themes {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 264px;
+    overflow-y: auto;
+  }
+  #arcla-editor .theme {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    height: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+  }
+  #arcla-editor .theme:hover {
+    background: var(--panel-line);
+  }
+  #arcla-editor .theme.sel {
+    background: var(--panel-line);
+  }
+  #arcla-editor .theme .chip {
+    flex: none;
+    width: 28px;
+    height: 18px;
+    border-radius: 5px;
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+  }
+  #arcla-editor .theme .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #arcla-editor .theme .tick {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  #arcla-editor .theme.sel .tick {
+    background: currentColor;
+    mask: url("chrome://global/skin/icons/check.svg") center / 14px no-repeat;
+  }
+  #arcla-editor .themes .none {
+    padding: 6px 8px;
+    color: var(--panel-dim);
+  }
+  #arcla-editor .more {
+    appearance: none;
+    display: block;
+    margin-top: 4px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: light-dark(#5b3fd0, #b7a6ff);
+    font: inherit;
+    text-align: start;
+  }
+  #arcla-editor .more:hover {
+    background: var(--panel-line);
+  }
+
   #arcla-editor .pop-danger {
     appearance: none;
     width: 100%;
