@@ -53,7 +53,9 @@ SEND = """
 END = """
   const d = window._drag;
   d.session.endDragSession(true, 0);
-  window.synthesizeMouseEvent("mouseup", d.x, d.y, { button: 0, clickCount: 1, buttons: 0 }, {});
+  // Releases the button the drag began with. Away from where the drag began: there it would make a
+  // click, which a real drag does not (on a folder's name it closed the folder again).
+  window.synthesizeMouseEvent("mouseup", window.innerWidth - 2, window.innerHeight - 2, { button: 0, clickCount: 1, buttons: 0 }, {});
   delete window._drag;
 """
 

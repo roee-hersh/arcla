@@ -357,12 +357,16 @@
       grid-auto-rows: 48px !important;
       padding-inline: 4px !important;
     }
-    .tabbrowser-tab {
-      min-height: 48px;
-      height: 48px;
+    /* (Not the dragged tile: Firefox takes it out of the grid and gives it its own width; left to
+     * size itself it shrank to a sliver.) */
+    .tabbrowser-tab:not([dragtarget]) {
       width: auto !important;
       min-width: 0 !important;
       max-width: none !important;
+    }
+    .tabbrowser-tab {
+      min-height: 48px;
+      height: 48px;
     }
     .tab-background {
       margin-inline: 4px !important;
@@ -653,11 +657,21 @@
   #tabbrowser-tabs[arcla-over-fav] .tabbrowser-tab[dragtarget] {
     visibility: hidden;
   }
-  /* ...and the rows that had parted for it go back to their places meanwhile. */
+  /* ...and the list closes up where it was, as it will be once it is a favorite: the rows that had
+   * parted for it go back, and the ones Firefox held below its old place (with `top`) move up. */
   #tabbrowser-tabs[arcla-over-fav] #tabbrowser-arrowscrollbox :is(.tabbrowser-tab, .tab-group-label-container):not([dragtarget]) {
     transform: none !important;
+    top: 0 !important;
   }
-  /* In the list the dragged row is lifted off it. */
+  #tabbrowser-tabs[arcla-over-fav] #tabbrowser-arrowscrollbox-periphery {
+    top: 0 !important;
+  }
+  /* Firefox clips a tab 4 px outside its box, which cut the lifted shadow off in a hard square. */
+  :is(#pinned-tabs-container, #tabbrowser-arrowscrollbox) .tabbrowser-tab[dragtarget] {
+    overflow: visible !important;
+  }
+  /* In the list the dragged row is lifted off it, and a dragged favorite off the grid. */
+  #pinned-tabs-container .tabbrowser-tab[dragtarget] > .tab-stack > .tab-background,
   #tabbrowser-arrowscrollbox .tabbrowser-tab[dragtarget] > .tab-stack > .tab-background {
     /* Solid: the rows it passes over must not show through it. */
     background: color-mix(in srgb, var(--arcla-bg1), white 72%) !important;

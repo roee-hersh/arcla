@@ -542,10 +542,16 @@ var Arcla = {
     set("arcla-ctx-unfolder", "Remove from Folder", !tab.group);
   },
 
-  setFavorite(tabs, on) {
+  /* With `at`, new favorites take that place among the favorites (as shown while dragging). */
+  setFavorite(tabs, on, at) {
+    const favs = gBrowser.tabs.filter(t => t.pinned && !t.hidden && !t.closing && !tabs.includes(t));
+    const before = on && at != null ? favs[at] : null;
     for (const tab of tabs) {
       if (on && !tab.pinned) {
         gBrowser.pinTab(tab);
+        if (before) {
+          gBrowser.moveTabBefore(tab, before);
+        }
       } else if (!on && tab.pinned) {
         // Firefox puts it at the top of the list, among the pinned rows: it is an ordinary tab again.
         this._ordering = true;
@@ -573,6 +579,21 @@ var Arcla = {
     if (dnd?._checkWithinPinnedContainerBounds) {
       dnd._checkWithinPinnedContainerBounds = () => {};
     }
+    // Firefox's own shuffle of the favorites grid moves tiles by their width alone, without the
+    // gaps between them, and wraps them by a row's height without its gap: tiles landed on top of
+    // each other. Arcla moves them itself, from the places they were drawn in (moveFavTile).
+    if (dnd?._animateExpandedPinnedTabMove) {
+      dnd._animateExpandedPinnedTabMove = e => this.moveFavTile(e);
+    }
+    // Firefox finds the place for a dragged row from the row its top edge is over, and keeps the
+    // last place while that edge is over nothing. Its list box starts at the favorites here, so a row
+    // could be carried above the first row, where it is over nothing: the first row never made way,
+    // and the row was only put first after it was let go. Like the start of Firefox's own strip, the
+    // first row's place is as high as a dragged row goes.
+    if (dnd?._animateTabMove) {
+      const animate = dnd._animateTabMove.bind(dnd);
+      dnd._animateTabMove = e => animate(this.keepBelowFirstRow(e));
+    }
     const zone = (id, text, drop) => {
       const z = this.el("div", { id, class: "arcla-drop", text });
       z.hidden = true;
@@ -595,21 +616,57 @@ var Arcla = {
         // Without this Firefox takes the drag as dropped outside the tabs and opens a new window.
         e.dataTransfer.dropEffect = "move";
         const tabs = this._dragTabs || [];
+        const at = this._favAt;
         this.endTabDrag();
-        drop(tabs.filter(t => t.isConnected && !t.closing));
+        drop(
+          tabs.filter(t => t.isConnected && !t.closing),
+          at
+        );
       });
       side.append(z);
       return z;
     };
-    // The favorites stay as they are; a dashed tile shows the place the dragged tab would take.
-    this.favDrop = zone("arcla-fav-drop", "", tabs => this.setFavorite(tabs, true));
+    // A dashed tile among the favorites shows the place the dragged tab would take (placeFavDrop).
+    this.favDrop = zone("arcla-fav-drop", "", (tabs, at) => this.setFavorite(tabs, true, at));
     this.favTile = this.el("div", { class: "tile" });
     this.favDrop.append(this.favTile);
     this.favDrop.onover = () => this.setFavGrow(true);
     this.favDrop.onout = () => this.setFavGrow(false);
-    // What follows the pointer is the row itself (or its tile), not a thumbnail of the page.
+    // The favorites part where the pointer is, to show the place the tab will take.
+    this.favDrop.addEventListener("dragover", e => this.placeFavDrop(this.favIndexAt(e.clientX, e.clientY)));
+    // What follows the pointer is the row itself (or its tile), not a thumbnail of the page. Firefox
+    // sets a drag image of its own in its dragstart handler (a picture of the page, a white box until
+    // the picture is ready, or the folder's label) and then, on Windows and macOS, swaps in the page
+    // picture with updateDragImage once it has been taken, which overrode anything set after it. So
+    // before Firefox's handler runs, this drag's own setDragImage is made to set an empty image and
+    // its updateDragImage to do nothing. What Firefox asked for is kept in _dragImages for the tests.
     this.noDragImage = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
     this.noDragImage.width = this.noDragImage.height = 1;
+    window.addEventListener(
+      "dragstart",
+      e => {
+        const dt = e.dataTransfer;
+        if (!dt || !(e.target instanceof Node) || !gBrowser.tabContainer.contains(e.target)) {
+          return;
+        }
+        const name = el => (el ? `${el.localName}${el.id ? "#" + el.id : ""} ${el.width ?? ""}x${el.height ?? ""}` : String(el));
+        const log = (this._dragImages = []);
+        const set = dt.setDragImage.bind(dt);
+        Object.defineProperty(dt, "setDragImage", {
+          configurable: true,
+          value: el => {
+            log.push(["set", name(el), "empty"]);
+            set(this.noDragImage, 0, 0);
+          },
+        });
+        Object.defineProperty(dt, "updateDragImage", {
+          configurable: true,
+          value: el => log.push(["update", name(el), "ignored"]),
+        });
+        set(this.noDragImage, 0, 0);
+      },
+      true
+    );
     this.pinDrop = zone("arcla-pin-drop", "Pin", tabs => {
       for (const tab of tabs) {
         if (tab.pinned) {
@@ -642,8 +699,23 @@ var Arcla = {
         return;
       }
       this._dragTabs = tab.multiselected ? gBrowser.selectedTabs : [tab];
-      e.dataTransfer.setDragImage(this.noDragImage, 0, 0);
       this.fillFavTile(tab);
+      // A favorite: note where every tile is drawn, before Firefox takes the dragged one out of the
+      // grid (on the first dragover). These places are the slots the tiles move between.
+      this._favDrag = null;
+      if (tab.pinned) {
+        const tiles = gBrowser.tabs.filter(t => t.pinned && !t.hidden && !t.closing);
+        const r = tab.getBoundingClientRect();
+        this._favDrag = {
+          tab,
+          tiles,
+          slots: tiles.map(t => t.getBoundingClientRect()),
+          from: tiles.indexOf(tab),
+          at: tiles.indexOf(tab),
+          grabX: e.clientX - r.x,
+          grabY: e.clientY - r.y,
+        };
+      }
       // Before Firefox measures the rows (on the first dragover): see the gap rules in arcla.css.
       this._midFrozen = this.divider.getBoundingClientRect().top;
       if (this._dragTabs.includes(this._gapTab)) {
@@ -685,11 +757,17 @@ var Arcla = {
           // The tab was showing as a favorite tile when it was let go, but the drop itself went to
           // something else (the list had just moved to make room): it still becomes a favorite.
           const asFavorite = !!this._favGrow;
+          const at = this._favAt;
+          // A dragged favorite followed the pointer without delay; from here it slides into its place.
+          if (this._favDrag) {
+            this._favDrag.tab.style.transition = "";
+          }
           setTimeout(() => {
             if (tabs && asFavorite) {
               this.setFavorite(
                 tabs.filter(t => t.isConnected && !t.closing),
-                true
+                true,
+                at
               );
             } else if (tabs) {
               this.dropAboveFirstRow(tabs, y);
@@ -702,33 +780,41 @@ var Arcla = {
     }
   },
 
-  /* The next free place among the favorites (four to a row, 8 apart), and around it and the grid
-   * the area that takes the drop. When the row is full, or there are no favorites yet, the next
-   * place is the first of a new row: it shows as a short stub under the grid, and the list moves
-   * down to make room for the row while the pointer is over the favorites (setFavGrow). */
-  placeFavDrop() {
+  /* The place among the favorites (four to a row, 8 apart) that a tab dragged from the list would
+   * take, and around it and the grid the area that takes the drop. The place is `at` (where the
+   * pointer is over the favorites; the end of them until then): the favorites from there on move
+   * one place on to leave it open. When the row is full, or there are no favorites yet, one more
+   * place means a new row: the list moves down to make room for it while the pointer is over the
+   * favorites (setFavGrow), and until then the place is the end and is not drawn. */
+  placeFavDrop(at) {
     const side = document.getElementById("sidebar-container").getBoundingClientRect();
     const strip = document.getElementById("tabbrowser-tabs").getBoundingClientRect();
-    const favs = gBrowser.tabs.filter(t => t.pinned && !t.hidden);
+    const favs = gBrowser.tabs.filter(t => t.pinned && !t.hidden && !t.closing);
     const n = favs.length;
     // Favorites fill their row; while a tab is dragged they move up to leave the next place free.
     this._favRoom = true;
     const cols = this.updateFavCols();
     const width = (side.width - 16 - 8 * (cols - 1)) / cols;
     const left = side.x + 8;
-    const top = n ? favs[0].getBoundingClientRect().top : strip.top + 10;
+    const top = n ? document.getElementById("pinned-tabs-container").getBoundingClientRect().top : strip.top + 10;
     const rows = Math.ceil(n / 4);
     const newRow = n % 4 == 0;
     this._favGrowBy = !newRow ? 0 : n ? 52 : 54;
     const grown = newRow && this._favGrow;
+    at = Math.max(0, Math.min(n, at ?? this._favAt ?? n));
+    if (newRow && !grown) {
+      at = n;
+    }
+    this._favAt = at;
+    const slot = i => ({ x: left + (i % cols) * (width + 8), y: top + Math.floor(i / cols) * 52 });
+    this.shiftTiles(favs.map((t, i) => [t, slot(i), slot(i < at ? i : i + 1)]));
     // A new row shows its tile only once the pointer is over the favorites and the list has made
     // room: there is nowhere to draw it before that (a squashed stub read as a glitch).
-    const tile = newRow
-      ? { x: left, y: top + rows * 52, height: grown ? 44 : 0 }
-      : { x: left + (n % 4) * (width + 8), y: top + (rows - 1) * 52, height: 44 };
+    const tile = { ...slot(at), height: newRow && !grown ? 0 : 44 };
     const zoneTop = top - 4;
     // Collapsed, the drop area reaches half way down the space name so that it is easy to enter.
-    const zoneBottom = newRow && !grown ? this.spaceHead.getBoundingClientRect().top + 14 : tile.y + tile.height + 4;
+    const zoneBottom = newRow && !grown ? this.spaceHead.getBoundingClientRect().top + 14 : slot(n).y + 44 + 4;
+    this._favSlots = { n: newRow && !grown ? n : n + 1, slot, width };
     Object.assign(this.favDrop.style, {
       left: left + "px",
       width: side.width - 16 + "px",
@@ -743,6 +829,138 @@ var Arcla = {
     });
     this.favTile.hidden = !tile.height;
     this.favDrop.hidden = false;
+  },
+
+  /* The dragover event Firefox moves a dragged row by, with the pointer held low enough that the
+   * row's top edge is no higher than the first row's place (where the first row is laid out, not
+   * where it has moved to make way). Higher up, a row is over the favorites' drop area anyway. */
+  keepBelowFirstRow(event) {
+    const dragged = event.dataTransfer?.mozGetDataAt("application/x-moz-tabbrowser-tab", 0);
+    const data = dragged?._dragData;
+    if (!data || dragged.pinned) {
+      return event;
+    }
+    const moving = new Set(data.movingTabs);
+    const box = e => (e.classList.contains("tab-group-label") ? e.closest(".tab-group-label-container") : e);
+    const first = gBrowser.tabContainer.dragAndDropElements
+      .filter(e => !moving.has(e) && !e.pinned)
+      .map(box)
+      .find(e => e?.getBoundingClientRect().height > 0);
+    if (!first) {
+      return event;
+    }
+    // (screenY, as Firefox uses it here, leaves out the moves made with transforms; the dragged row
+    // itself is held at its old place, which is the first row's when it was the first row.)
+    const lowest = data.screenY + Math.min(first.screenY, dragged.screenY) - dragged.screenY;
+    if (event.screenY >= lowest) {
+      return event;
+    }
+    return {
+      dataTransfer: event.dataTransfer,
+      target: event.target,
+      originalTarget: event.originalTarget,
+      clientX: event.clientX,
+      clientY: event.clientY + lowest - event.screenY,
+      screenX: event.screenX,
+      screenY: lowest,
+    };
+  },
+
+  /* Which place among the favorites (as laid out by placeFavDrop) is nearest the pointer. */
+  favIndexAt(x, y) {
+    const s = this._favSlots;
+    if (!s) {
+      return undefined;
+    }
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < s.n; i++) {
+      const p = s.slot(i);
+      const d = (x - p.x - s.width / 2) ** 2 + (y - p.y - 22) ** 2;
+      if (d < bestD) {
+        best = i;
+        bestD = d;
+      }
+    }
+    return best;
+  },
+
+  /* Move tiles from where they are laid out (`base`) to where they are to be shown (`to`), as
+   * [tile, base, to]. They slide along their row; when one has to go to another row, all of them
+   * move at once instead, since sliding there it would pass over the others. */
+  shiftTiles(moves) {
+    const shift = (this._tileShift ||= new Map());
+    const next = moves.map(([el, base, to]) => [el, to.x - base.x, to.y - base.y]);
+    const old = el => shift.get(el) || [0, 0];
+    const changed = next.filter(([el, dx, dy]) => Math.abs(old(el)[0] - dx) > 0.5 || Math.abs(old(el)[1] - dy) > 0.5);
+    if (!changed.length) {
+      return;
+    }
+    const jump = changed.some(([el, , dy]) => Math.abs(old(el)[1] - dy) > 0.5);
+    for (const [el, dx, dy] of jump ? next : changed) {
+      if (jump) {
+        el.style.transition = "none";
+      }
+      el.style.transform = Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 ? `translate(${dx}px, ${dy}px)` : "";
+      shift.set(el, [dx, dy]);
+    }
+    if (jump) {
+      next[0][0].getBoundingClientRect();
+      for (const [el] of next) {
+        el.style.transition = "";
+      }
+    }
+  },
+
+  /* A favorite dragged within the grid (Firefox calls this on every dragover): the tile follows the
+   * pointer, and the others move to the places they will have when it is dropped where the pointer
+   * is. The places are where the tiles were drawn when the drag started; Firefox keeps the tiles
+   * that stay laid out there while the dragged one is out of the grid. Below the grid, on its way
+   * to the list, the others stay where they were. */
+  moveFavTile(event) {
+    const d = this._favDrag;
+    const dragged = event.dataTransfer?.mozGetDataAt("application/x-moz-tabbrowser-tab", 0);
+    if (!d || dragged != d.tab || !dragged._dragData) {
+      return;
+    }
+    const side = document.getElementById("sidebar-container").getBoundingClientRect();
+    const own = d.slots[d.from];
+    const x = Math.min(Math.max(event.clientX - d.grabX, side.x + 8), side.right - 8 - own.width);
+    const y = Math.min(Math.max(event.clientY - d.grabY, d.slots[0].y), side.bottom - own.height);
+    dragged.style.transition = "none";
+    const now = dragged.getBoundingClientRect();
+    const m = new DOMMatrix(getComputedStyle(dragged).transform);
+    const dx = x - (now.x - m.m41);
+    const dy = y - (now.y - m.m42);
+    dragged.style.transform = `translate(${dx}px, ${dy}px)`;
+
+    const px = event.clientX;
+    const py = event.clientY;
+    const box = {
+      left: Math.min(...d.slots.map(r => r.left)) - 4,
+      right: Math.max(...d.slots.map(r => r.right)) + 4,
+      top: Math.min(...d.slots.map(r => r.top)) - 4,
+      bottom: Math.max(...d.slots.map(r => r.bottom)) + 4,
+    };
+    let at = d.from;
+    if (px >= box.left && px <= box.right && py >= box.top && py <= box.bottom) {
+      let bestD = Infinity;
+      d.slots.forEach((r, i) => {
+        const dist = (px - r.x - r.width / 2) ** 2 + (py - r.y - r.height / 2) ** 2;
+        if (dist < bestD) {
+          at = i;
+          bestD = dist;
+        }
+      });
+    }
+    d.at = at;
+    const rest = d.tiles.filter(t => t != dragged);
+    this.shiftTiles(rest.map((t, j) => [t, d.slots[d.tiles.indexOf(t)], d.slots[j < at ? j : j + 1]]));
+    // What Firefox's drop handler reads to put the tile in its new place.
+    const data = dragged._dragData;
+    data.animDropElementIndex = at;
+    data.dropElement = rest.length ? rest[Math.min(at, rest.length - 1)] : undefined;
+    data.dropBefore = rest.length ? at < rest.length : undefined;
   },
 
   /* Favorites fill their row, as in Arc: one is a wide tile, two are halves, four or more are
@@ -761,6 +979,9 @@ var Arcla = {
       return;
     }
     this._favGrow = on;
+    if (!on) {
+      this._favAt = undefined; // away from the favorites: the open place goes back to their end
+    }
     const by = this._favGrowBy || 0;
     this.spaceHead.style.marginTop = on && by ? 12 + by + "px" : "";
     if (by && this._midFrozen != null) {
@@ -821,6 +1042,21 @@ var Arcla = {
 
   endTabDrag() {
     this.setFavGrow(false);
+    // Tiles moved aside for a tab from the list go back (Firefox puts back the ones it moved itself:
+    // those of a dragged favorite, which it slides from there to their new places).
+    for (const [el] of this._tileShift || []) {
+      el.style.transition = "";
+      if (!this._favDrag) {
+        el.style.transform = "";
+      }
+    }
+    this._tileShift = null;
+    if (this._favDrag) {
+      this._favDrag.tab.style.transition = "";
+    }
+    this._favDrag = null;
+    this._favAt = undefined;
+    this._favSlots = null;
     if (this._dragTabs) {
       this._midFrozen = undefined;
       for (const tab of gBrowser.tabs) {

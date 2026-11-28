@@ -61,6 +61,29 @@ CLICK = """
   return target?.id || target?.className || target?.localName;
 """
 PAGE = "data:text/html,<title>%s</title><body style='font:16px system-ui;margin:60px'><h1>%s</h1>"
+# Where everything in the sidebar is drawn, as {key: [x, y, width, height]}; the tile that shows
+# the place a tab from the list will take among the favorites is "fav-place".
+RECTS = """
+  const out = {};
+  const add = (key, e) => { const r = e?.getBoundingClientRect(); if (r?.height > 0 && r.width > 0) out[key] = [r.x, r.y, r.width, r.height].map(v => Math.round(v * 10) / 10); };
+  for (const t of gBrowser.tabs) if (!t.hidden) add((t.pinned ? "favorite " : "row ") + t.label, t);
+  for (const g of gBrowser.tabGroups) add("folder " + g.label, g.querySelector(".tab-group-label-container"));
+  add("head", Arcla.spaceHead);
+  add("divider", Arcla.divider);
+  add("newtab", document.getElementById("tabs-newtab-button"));
+  if (Arcla.favDrop.hasAttribute("over") && !Arcla.favTile.hidden) add("fav-place", Arcla.favTile);
+  return out;
+"""
+
+
+def overlapping(rects):
+    """Pairs of [label, x, y, w, h] that cover each other by more than a pixel each way."""
+    out = []
+    for i, (a, ax, ay, aw, ah) in enumerate(rects):
+        for b, bx, by, bw, bh in rects[i + 1:]:
+            if min(ax + aw, bx + bw) - max(ax, bx) > 1 and min(ay + ah, by + bh) - max(ay, by) > 1:
+                out.append((a, b))
+    return out
 
 
 class Session:
@@ -115,10 +138,16 @@ class Session:
         """, PAGE % (title, title))
         self.m.wait("return gBrowser.selectedTab.label == arguments[0]", title, what=f"page {title}")
 
-    def drag(self, kind, label, target, tag):
-        """Drag a row to a target: ("above"|"below", kind, label), ("zone", "#id") or ("onto", kind, label).
+    def drag(self, kind, label, target, tag, landed=True):
+        """Drag a row or tile to a target: ("above"|"below", kind, label), ("zone", "#id"),
+        ("zone", "#id", fx, fy) (that point of the zone, as fractions of its size), ("onto", kind,
+        label) or ("tile", "favorite", label) (the middle of that favorite tile, as it is drawn once
+        the drag has started).
 
-        Goes in small steps and watches the whole way; returns after the drop."""
+        Goes in small steps and watches the whole way: the dragged item stays under the pointer,
+        nothing is drawn over anything else (rows, favorite tiles and the place a tab will take among
+        them), and the drag image Firefox was handed is empty. With `landed`, everything has to be
+        where it was drawn just before the drop once the drop is done. Returns after the drop."""
         x, y = self.m.js(CENTER, kind, label, True)
         before = {(k, l): top for k, l, top, _ in self.layout()}
         with Drag(self.m, x, y) as d:
@@ -127,14 +156,24 @@ class Session:
                 goal = self.m.js(CENTER, "sel", target[1])
                 if not self.check(goal, f"no drop zone {target[1]} appeared while dragging {label!r}"):
                     return
+                if len(target) > 2:
+                    goal = self.m.js("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.x + r.width * arguments[1], r.y + r.height * arguments[2]];", *target[1:])
             else:
                 tx, ty = self.center(target[1], target[2])
-                goal = [tx, ty + {"above": -ROW * 0.45, "below": ROW * 0.45, "onto": 0}[target[0]]]
-            steps = max(2, round(abs(goal[1] - d.y) / 12))
+                goal = [tx, ty + {"above": -ROW * 0.45, "below": ROW * 0.45, "onto": 0, "tile": 0}[target[0]]]
+            free = target[0] == "tile"  # the pointer goes across as well as up or down
+            x0, y0 = d.x, d.y
+            steps = max(2, round(max(abs(goal[1] - y0), abs(goal[0] - x0) if free else 0) / 12))
             last = dict(before)
             for i in range(1, steps + 1):
-                d.to(d.x, y + 12 + (goal[1] - y - 12) * i / steps, steps=1, pause=0.02)
+                d.to(x0 + (goal[0] - x0) * i / steps if free else d.x, y0 + (goal[1] - y0) * i / steps, steps=1, pause=0.02)
                 time.sleep(0.12)
+                rects = self.m.js(RECTS)
+                tiles = [[k, *r] for k, r in rects.items() if (k.startswith("favorite ") and k != "favorite " + label) or k == "fav-place"]
+                for a, b in overlapping(tiles):
+                    self.problem(f"dragging {label!r}: {a!r} and {b!r} are drawn over each other")
+                    self.shot(tag + "-tiles-overlap")
+                    break
                 now = self.m.js(LAYOUT)
                 # Over a full row of favorites the list moves down on purpose, to make room for one more row.
                 grown = self.m.js("return !!Arcla._favGrow")
@@ -144,8 +183,9 @@ class Session:
                 for k, l, top, height in now:
                     if l == label and k != "head":
                         # The dragged row is where the pointer is (Firefox keeps it inside the list, so
-                        # allow for the ends), not somewhere else on screen.
-                        if abs(top + height / 2 - d.y) > ROW * 1.6 and target[0] != "zone":
+                        # allow for the ends), not somewhere else on screen. Over the favorites it is
+                        # not drawn: its tile is, in the place it would take.
+                        if abs(top + height / 2 - d.y) > ROW * 1.6 and target[0] != "zone" and not grown:
                             self.problem(f"dragging {label!r}: pointer at y={round(d.y)} but the row is drawn at y={top}")
                             self.shot(tag + "-jump")
                             break
@@ -164,17 +204,62 @@ class Session:
                         break
                 if i == steps // 2:
                     self.shot(tag + "-mid")
-            if target[0] != "zone":
+            if target[0] not in ("zone", "tile"):
                 d.to(goal[0] if target[0] == "onto" else d.x, goal[1], steps=2)
             else:
                 d.to(goal[0], goal[1], steps=3)
             time.sleep(0.5 if target[0] != "onto" else 1.2)
             self.shot(tag + "-drop")
+            shown = self.m.js(RECTS)
+            images = self.m.js("return Arcla._dragImages || []")
+            given = {how for _, _, how in images}
+            print("   drag image calls:", images, flush=True)
+            self.check(images and given <= {"empty", "ignored"},
+                       f"dragging {label!r}: Firefox's drag image was not replaced by an empty one: {images}")
             d.drop()
         for p in self.m.js("return [...document.querySelectorAll('panel')].filter(p => p.state == 'open').map(p => { p.hidePopup(); return p.id; })"):
             print("   closed panel", p)
         time.sleep(0.4)
         self.shot(tag + "-after")
+        if landed:
+            self.compare(label, shown, self.m.js(RECTS))
+
+    def compare(self, label, shown, after):
+        """Everything is where it was drawn just before the drop: the dragged tab in the place that
+        was open for it (as a favorite, the tile that showed it), the rest where they had moved to."""
+        moved = []
+        for key, r in after.items():
+            name = key.split(" ", 1)[-1]
+            if name == label and key != "head":
+                if key.startswith("favorite ") and "fav-place" in shown:
+                    want = shown["fav-place"]
+                elif key in shown and key.startswith("favorite "):
+                    want = None  # it slides from under the pointer into the place left open for it
+                else:
+                    continue
+            else:
+                want = shown.get(key)
+            if want and max(abs(a - b) for a, b in zip(r, want)) > 1:
+                moved.append(f"{key} {want} -> {r}")
+        if label in [k.split(" ", 1)[-1] for k in after if k.startswith("favorite ")] and "fav-place" not in shown:
+            # A favorite moved within the grid lands in the one place no other tile took.
+            others = [r for k, r in shown.items() if k.startswith("favorite ") and k != "favorite " + label]
+            mine = after.get("favorite " + label)
+            if mine and any(abs(mine[0] - o[0]) < 2 and abs(mine[1] - o[1]) < 2 for o in others):
+                moved.append(f"favorite {label} landed on a place another tile was shown in: {mine}")
+        self.check(not moved, f"dropping {label!r} moved things from where they were shown: {moved}")
+
+    def favorites(self):
+        return self.m.js("return gBrowser.tabs.filter(t => t.pinned && !t.hidden).map(t => t.label)")
+
+    def move_favorite(self, label, onto, tag):
+        """Drag a favorite tile onto another one's place: it takes that place, the others close up."""
+        favs = self.favorites()
+        rest = [f for f in favs if f != label]
+        at = favs.index(onto)
+        self.drag("favorite", label, ("tile", "favorite", onto), tag)
+        want = rest[:at] + [label] + rest[at:]
+        self.check(self.favorites() == want, f"after dragging {label} onto {onto}'s place the favorites are {self.favorites()}, expected {want}")
 
     def menu(self, kind, label, item):
         """Right-click a row and choose an entry by its label."""
@@ -204,10 +289,12 @@ def main():
     ap.add_argument("binary")
     ap.add_argument("--inject", action="store_true")
     ap.add_argument("--out", default=os.path.join(HERE, "out"))
+    ap.add_argument("--width", type=int, default=1440, help="window width (the maintainer's is about 1457)")
+    ap.add_argument("--sidebar", type=int, help="sidebar width, as if its edge had been dragged (the maintainer's is about 348)")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
 
-    proc, m, profile = launch(args.binary, prefs=dict(ARCLA_PREFS) if args.inject else None)
+    proc, m, profile = launch(args.binary, prefs=dict(ARCLA_PREFS) if args.inject else None, width=args.width)
     try:
         m.chrome()
         m.wait("return window.gBrowserInit?.delayedStartupFinished", what="startup")
@@ -215,6 +302,10 @@ def main():
             inject(m)
         m.wait("return window.Arcla?._ready", what="Arcla interface")
         m.js("document.documentElement.removeAttribute('remotecontrol')")
+        if args.sidebar:
+            m.js("document.getElementById('sidebar-container').style.width = arguments[0] + 'px'", args.sidebar)
+            time.sleep(0.3)
+        sidebar = round(m.js("return document.getElementById('sidebar-container').getBoundingClientRect().width"))
         s = Session(m, args.out)
 
         s.step("Open six pages from the New Tab row")
@@ -263,25 +354,58 @@ def main():
         s.drag("tab", "Alpha", ("zone", "#arcla-fav-drop"), "fav-zone")
         s.check(s.kinds().get("Alpha") == "favorite", f"Alpha is {s.kinds().get('Alpha')}, expected favorite")
 
-        s.step("Drag a second tab onto the Favorites zone (over the grid)")
-        s.drag("tab", "Foxtrot", ("zone", "#arcla-fav-drop"), "fav-zone-2")
+        s.step("Drag a second tab onto the Favorites zone, after the first tile")
+        s.drag("tab", "Foxtrot", ("zone", "#arcla-fav-drop", 0.85, 0.5), "fav-zone-2")
         s.check(s.kinds().get("Foxtrot") == "favorite", f"Foxtrot is {s.kinds().get('Foxtrot')}, expected favorite")
-        # Favorites fill their row, as in Arc: two are two halves of the sidebar's 240, 8 apart.
+        s.check(s.favorites() == ["Alpha", "Foxtrot"], f"favorites are {s.favorites()}, expected Foxtrot after Alpha")
+        # Favorites fill their row, as in Arc: two are two halves of the sidebar's width, 8 apart.
         tiles = m.js("return gBrowser.tabs.filter(t => t.pinned && !t.hidden).map(t => { const r = t.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.width)]; })")
-        s.check(tiles == [[8, 116], [132, 116]], f"two favorites do not fill the row: {tiles}")
+        half = round((sidebar - 16 - 8) / 2)
+        s.check(tiles == [[8, half], [16 + half, half]], f"two favorites do not fill the row: {tiles}")
 
-        s.step("Fill the row of favorites, then drag a fifth onto them: a second row opens")
+        s.step("Two favorites: drag the second onto the first's place")
+        s.move_favorite("Foxtrot", "Alpha", "fav-swap-2")
+
+        s.step("Three favorites: drag the first to the end")
         for title in ["Golf", "Hotel", "India"]:
             s.open(title)
         s.menu("tab", "Golf", "Add to Favorites")
+        s.move_favorite("Foxtrot", "Golf", "fav-move-3")
+
+        s.step("Four favorites: drag the last onto the second's place")
         s.menu("tab", "Hotel", "Add to Favorites")
         s.check(len(s.order("favorite")) == 4, f"favorites are {s.order('favorite')}")
-        s.drag("tab", "India", ("zone", "#arcla-fav-drop"), "fav-fifth")
+        s.move_favorite("Hotel", s.favorites()[1], "fav-move-4")
+
+        s.step("Drag a fifth tab onto the favorites, below them: a second row opens")
+        s.drag("tab", "India", ("zone", "#arcla-fav-drop", 0.1, 0.9), "fav-fifth")
         lay = {l: (top, h) for k, l, top, h in s.layout() if k in ("favorite", "head")}
         s.check(s.kinds().get("India") == "favorite", f"India is {s.kinds().get('India')}, expected favorite")
         if "India" in lay:
             s.check(lay["India"][0] >= lay["Alpha"][0] + 44, f"the fifth favorite is not on a second row: {lay}")
             s.check(lay["Personal"][0] >= lay["India"][0] + lay["India"][1], f"the space name is drawn over the second row of favorites: {lay}")
+
+        s.step("Five favorites: drag the first tile across rows to the end, and back")
+        favs = s.favorites()
+        s.move_favorite(favs[0], favs[-1], "fav-move-5")
+        favs = s.favorites()
+        s.move_favorite(favs[-1], favs[0], "fav-move-5-back")
+
+        s.step("Drop a tab from the list among the favorites, onto the second tile's place")
+        favs = s.favorites()
+        s.drag("tab", "Bravo", ("tile", "favorite", favs[1]), "fav-among")
+        s.check(s.favorites() == favs[:1] + ["Bravo"] + favs[1:], f"favorites are {s.favorites()}, expected Bravo second")
+
+        s.step("Eight favorites: drag a tile from the second row to the first, and one down again")
+        for title in ["Juliet", "Kilo"]:
+            s.open(title)
+            s.menu("tab", title, "Add to Favorites")
+        favs = s.favorites()
+        s.check(len(favs) == 8, f"favorites are {favs}")
+        s.move_favorite(favs[6], favs[1], "fav-move-8-up")
+        favs = s.favorites()
+        s.move_favorite(favs[2], favs[5], "fav-move-8-down")
+        s.shot("eight-favorites")
 
         s.step("Click a favorite tile")
         s.click("favorite", "Alpha")
@@ -311,6 +435,13 @@ def main():
         s.shot("folder-closed")
         s.click("folder", "New Folder")
         s.check(s.kinds().get("Charlie") == "in-folder", "the reopened folder does not show Charlie")
+
+        s.step("Lift the folder by its name and put it back where it was")
+        # Firefox closes a folder while it is dragged and opens it again on the drop, so its rows come
+        # back then: the before/after comparison does not apply.
+        s.drag("folder", "New Folder", ("onto", "folder", "New Folder"), "folder-lift", landed=False)
+        s.check(s.order("folder") == ["New Folder"] and s.kinds().get("Charlie") == "in-folder",
+                f"after lifting the folder: folders {s.order('folder')}, Charlie is {s.kinds().get('Charlie')}")
 
         s.step("Drag a tab into the folder")
         s.drag("tab", "Echo", ("below", "in-folder", "Charlie"), "into-folder")

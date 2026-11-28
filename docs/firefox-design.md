@@ -60,16 +60,28 @@ chosen one is a light veil of the accent colour. The address pill stays in the s
 
 ## Dragging a tab
 
+Everything moves aside live, as the pointer moves: the place the dragged tab will land in is always open under it,
+and letting go changes nothing more on screen (only the dragged tab settles into that open place).
+
 - In the list the dragged tab stays a row, lifted with a shadow; the other rows part to show the open place it will
-  land in. Dropped above the divider it is pinned, below it is not.
-- Over the favorites the dragged tab turns into its tile, sitting in the next free place. While any tab is dragged,
-  fewer than four favorites move up to leave that place free, and it shows as an empty dashed tile.
+  land in, across the divider and in and out of folders too. Dropped above the divider it is pinned, below it is
+  not. A row goes no higher than the first row's place: carried up there, the first row moves down for it.
+- A favorite tile dragged within the grid is lifted and follows the pointer; the other tiles slide to the places
+  they will have if it is dropped where the pointer is (nearest place to the pointer), across rows too. A tile that
+  has to change rows does not slide there (it would pass over the others): that step moves all tiles at once.
+  Below the grid the tiles go back to their places.
+- Over the favorites a tab from the list turns into its tile, in the place nearest the pointer, and the favorites
+  from there on move one place on to leave it open. Away from the favorites the free place is after the last one.
+  While any tab is dragged, fewer than four favorites move up to leave a place free, shown as an empty dashed tile.
+  While the tab is over the favorites the list closes up where its row was, as it will once it is a favorite.
 - When the row of favorites is full (or there are none yet), the next place is the first of a new row: it appears,
   and the list moves down to make room for it, once the pointer is over the favorites.
 - With nothing pinned yet there is no row to drop between: the divider shows a quiet "Pin" slot instead, in the
   sidebar's own colour.
 - The divider and New Tab stay right above the first unpinned row while rows part for a dragged tab.
-- No page thumbnail follows the pointer.
+- No page thumbnail or other picture follows the pointer, for rows, pinned rows, folder rows and favorites: the drag
+  image is an empty 1 x 1 canvas, and Firefox's own attempts to set one (and to swap in the page picture once it is
+  taken) are turned into that.
 
 ## Rows and titles
 

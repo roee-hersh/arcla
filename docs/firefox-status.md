@@ -19,6 +19,58 @@ Electron prototype in `src/` is untouched. How the layer is organised and how to
 
 ## Windows 11, on a real PC
 
+### 2026-11-28: tabs and favorites move aside live while one is dragged
+
+The maintainer, from real mouse drags: a dragged favorite left two tiles drawn on top of each other and a gap
+elsewhere; a picture of the page followed the pointer, for a favorite and for a row; rows did not clearly part round a
+dragged row. They want the place to open under the pointer, so that letting go changes nothing more.
+
+- Page picture: Firefox's `startTabDrag` sets a 160 x 90 canvas as the drag image and, on Windows and macOS, calls
+  `updateDragImage` with the page's picture once `PageThumbs` has taken it. Arcla set its empty image after the first
+  call, and the second, a moment later, replaced it. Now a capture-phase `dragstart` listener, which runs before
+  Firefox's, gives this drag's own `dataTransfer` a `setDragImage` that always sets an empty 1 x 1 canvas and an
+  `updateDragImage` that does nothing; what Firefox asked for is kept in `Arcla._dragImages`. On a synthesized drag
+  of a row, a pinned row, a row in a folder, a folder's name and a favorite, Firefox's calls were `set canvas 160x90`
+  (or the folder's label) turned into the empty image and `update canvas 160x90` ignored; nothing else set an image.
+  A synthesized drag cannot show the operating system's drag image, so this has not been seen with a real mouse.
+- Favorites: Arcla's CSS gives every tile `width: auto !important`, so the tile Firefox lifts out of the grid shrank to
+  2 px; and Firefox's grid shuffle moves tiles by their width without the 8 px gaps and wraps rows by 44 instead of
+  52, which put tiles on top of each other. Firefox's `_animateExpandedPinnedTabMove` is replaced by Arcla's
+  `moveFavTile`: the tile follows the pointer, and the others move to the places (where the tiles were drawn when the
+  drag started) they will have if it is dropped at the place nearest the pointer, with Firefox's own drop doing the
+  move. A step in which a tile changes rows is not animated, so nothing slides over anything.
+- A tab from the list over the favorites: the open place is the one nearest the pointer, not the end
+  (`placeFavDrop(at)`, `favIndexAt`, `shiftTiles`), and `setFavorite(tabs, true, at)` puts it there. While it is over
+  the favorites the list closes up where its row was (the rows Firefox held below its old place with `top`).
+- Rows: a row carried above the first row was over nothing in Firefox's sums (its list box starts at the favorites
+  here), so the first row never moved down and `dropAboveFirstRow` put the row first only after the drop. Now the
+  dragover Firefox moves rows by is held so a row goes no higher than the first row's place (`keepBelowFirstRow`); the
+  first row then makes way while dragging.
+- The lifted row or tile draws its whole shadow (Firefox clips tabs 4 px outside their box, a hard square round a
+  lifted tile).
+- `test/e2e.py`: during every drag, favorite tiles and the place shown for a new one must not cover each other; the
+  drag image Firefox was handed must have been made empty; after every drop each item must be within 1 px of where
+  it was drawn just before it (the dragged tab in the place that was open for it). New steps reorder 2, 3, 4, 5
+  (across rows, and back) and 8 favorites (second row to first, first to second), drop a tab from the list onto the
+  second favorite's place and onto the place after the first, drop a fifth into a new row, and lift a folder by its
+  name (Firefox closes a folder while it is dragged and opens it on the drop, so that step has no before/after
+  comparison). `--width` and `--sidebar` run it at the maintainer's size. `test/drag.py` now releases the button
+  away from where the drag began: released on the spot it made a click, which a real drag does not, and on a
+  folder's name that click closed the folder again after the drop.
+- Run on the preview copy: `e2e.py` at 1457 / 348 and at the default size, every drag step without a problem; the
+  log shows, for all 18 tab and favorite drags, Firefox's `set canvas 160x90` made empty and its later
+  `update canvas 160x90` ignored, and for the folder `set label` made empty. `smoke.py`, `tour.py` and `edges.py`
+  passed. `e2e.py` then stops at "Hide the sidebar with its button" and `design.py` reports the sidebar button "not
+  on screen"; both happen the same way on a copy built from the commit this work started from, so they are not
+  from this change and are left for whoever owns the top row.
+- Looked at, at 1457 x 900 with a 348 sidebar, mid-drag and at the moment of release: a favorite dragged across rows
+  among five and among eight (the rest closed up in order, no two tiles overlapping, the lifted tile with its full
+  shadow); a list tab over the favorites (the tiles from the place under the pointer moved one on, the white tile in
+  the open place, the list closed up); a tab carried up above the only pinned row (it sits in the first row's place,
+  Delta moved down, no gap); a pinned row onto the Pin slot; a row out of a folder across the divider (the open place
+  after the last pinned row). Every before/after comparison in e2e passed.
+- Not looked at: a real mouse drag, a scaled display, several tabs dragged at once among the favorites.
+
 ### 2026-11-28: the search box's corners, looked at on real screen pixels
 
 The maintainer kept reporting the corners of the new-tab search box as wrong after each change to its border.
