@@ -128,7 +128,8 @@ class Session:
         self.m.wait("return gBrowser.selectedTab.label == arguments[0]", title, what=f"page {title}")
 
     def drag(self, kind, label, target, tag, during=None):
-        """Drag a row to a target: ("above"|"below", kind, label), ("zone", "#id") or ("onto", kind, label).
+        """Drag a row to a target: ("above"|"below", kind, label), ("zone", "#id"), ("onto", kind, label) or
+        ("point", script returning [x, y], measured again as rows move).
 
         Goes in small steps and watches the whole way; during() runs just before the drop. Returns
         after the drop."""
@@ -140,6 +141,8 @@ class Session:
                 goal = self.m.js(CENTER, "sel", target[1])
                 if not self.check(goal, f"no drop zone {target[1]} appeared while dragging {label!r}"):
                     return
+            elif target[0] == "point":
+                goal = self.m.js(target[1])
             else:
                 tx, ty = self.center(target[1], target[2])
                 goal = [tx, ty + {"above": -ROW * 0.45, "below": ROW * 0.45, "onto": 0}[target[0]]]
@@ -177,11 +180,11 @@ class Session:
                         break
                 if i == steps // 2:
                     self.shot(tag + "-mid")
-            if target[0] == "onto":
+            if target[0] in ("onto", "point"):
                 # Rows part for the dragged one: follow the target to where it is drawn now.
                 for _ in range(3):
-                    tx, ty = self.center(target[1], target[2])
-                    d.to(tx, ty, steps=2)
+                    tx, ty = self.center(target[1], target[2]) if target[0] == "onto" else self.m.js(target[1])
+                    d.to(d.x if target[0] == "point" else tx, ty, steps=2)
             elif target[0] != "zone":
                 d.to(d.x, goal[1], steps=2)
             else:
@@ -361,6 +364,21 @@ def main():
         s.drag("tab", "Echo", ("onto", "folder", "New Folder"), "onto-closed-folder", during=cue("Echo"))
         s.check(s.kinds().get("Echo") == "in-folder", f"Echo is {s.kinds().get('Echo')}, expected in the folder")
         s.check(s.order("in-folder") == ["Echo", "Bravo", "Charlie"], f"the folder holds {s.order('in-folder')}, expected Echo first and the folder open")
+
+        s.step("Pin a tab by dropping it above a folder that is the only pinned item")
+        s.menu("pinned", "Delta", "Unpin")
+        s.check(s.kinds().get("Delta") == "tab" and not s.order("pinned"), f"the folder is not the only pinned item: {s.kinds()}")
+        # Right under the space name, above the folder's name row (rows part to make the place).
+        above_folder = """
+          const name = gBrowser.tabGroups.find(g => g.label == 'New Folder').querySelector('.tab-group-label-container').getBoundingClientRect();
+          return [name.x + 60, name.top - 8];
+        """
+        s.drag("tab", "Delta", ("point", above_folder), "pin-above-folder")
+        time.sleep(0.5)
+        lay = {(k, l): top for k, l, top, _ in s.layout()}
+        s.check(s.kinds().get("Delta") == "pinned", f"Delta is {s.kinds().get('Delta')}, expected pinned above the folder")
+        s.check(lay.get(("pinned", "Delta"), 9999) < lay.get(("folder", "New Folder"), 0),
+                f"Delta is not drawn above the folder: {lay}")
 
         s.step("Close a tab with its close button")
         s.click("tab", "Foxtrot")

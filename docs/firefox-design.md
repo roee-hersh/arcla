@@ -69,8 +69,10 @@ chosen one is a light veil of the accent colour. The address pill stays in the s
 - With nothing pinned yet there is no row to drop between: the divider shows a quiet "Pin" slot instead, in the
   sidebar's own colour.
 - The divider and New Tab stay right above the first unpinned row while rows part for a dragged tab.
-- Over a folder (its name row, its rows, or up to a row's height under the last of them, never past the middle of
-  what follows) the tab goes into the folder, and it shows: the folder's name row is lit in the sidebar's glass with
+- Where the tab is let go decides whether it is pinned: above the divider it is, below it it is not, whatever is
+  next to it (a folder, a pinned row, or nothing), and it stays at the place it was shown, also after a restart.
+- Over a folder (its name row, or its rows and the gaps between them) the tab goes into the folder; under the
+  folder's last row it is pinned after the folder. Over a folder it shows: the folder's name row is lit in the sidebar's glass with
   a faint ring, a closed folder's icon shows open, and the dragged row takes the folder's indent and is drawn where
   it will land, right under the name or under the folder's row above the pointer, covering neither. Over the name
   row the tab becomes the folder's first row. A closed folder opens when a tab is dropped on it: the dragged tab is
