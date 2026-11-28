@@ -77,6 +77,44 @@ without the policy too and were all still 160.0.1 when looked at; running `previ
 
 ## Windows 11, on a real PC
 
+### 2026-11-28: a new tab is never a "New Tab" row, not for one frame
+
+The maintainer saw a selected "New Tab" row with Arcla's icon appear at the bottom of the list for about 200 ms
+each time a new tab was opened, and on their profile after a restart a "New Tab" row that stayed.
+
+- Measured first, on a fresh profile and on a copy of the try profile, opening by a synthesized click on the New
+  Tab row and by `cmd_newNavigatorTab`: a `MutationObserver` plus a `requestAnimationFrame` loop logged the new
+  tab's row height every frame for the first second. The blank tab's row was 34 px high from its first frame to
+  about 300 ms (45 to 127 logged moments per open), and Marionette screenshots at 49 ms show it.
+- Cause: the tab was only classified on a 0 ms timer after `TabOpen`, and then its `about:newtab` load (which
+  counts as loading but never sets `busy`) counted as "a page on the way" until the 300 ms re-check. After a
+  restart, a blank tab waiting to be restored is `pending`, and every pending tab counted as a page, so it stayed
+  a row until selected.
+- `arcla.js`: `TabOpen` hides a tab with a blank address and no opener at once (Firefox inserts the row and fires
+  `TabOpen` in the same task, before it starts the load), and settles it at the end of that task, before any
+  paint: a tab opened on an address has it as `userTypedValue` by then and is shown again. A tab opened blank
+  stays hidden until it is `busy` or has a page; its own blank load no longer counts. A tab a page opens is a
+  row from its first frame (before, it vanished for one frame before its load showed as busy). A pending tab is
+  blank when its saved state's page is blank (`SessionStore.getTabState`); such a tab, restored or reopened, is
+  treated as opened blank: hidden, and it closes when left. A tab being restored (Ctrl+Shift+T, Duplicate Tab,
+  the selected tab at startup) is judged by its saved state too, so it is a row from its first frame. That check reads the saved state and leaves restored
+  tabs lazy; the old check read `webProgress` on them, which made Firefox create every restored tab's browser at
+  startup.
+- `test/blank.py` (new): New Tab both ways, logged per frame; a page loaded into a new tab; tabs opened on an
+  address, by a page, reopened and duplicated, each a row in every frame; then blank tabs left in the session
+  (one opened in the background by something other than the New Tab row), a normal quit and a restart. On the old
+  `arcla.js` it fails six ways (rows for about 290 ms both ways, the page-opened tab's missing frame, the "New Tab"
+  row after the restart that does not close); on the new one it passes.
+- After, the same per-frame log on both profiles, both ways, four opens each: the blank tab's row is 0 px in every
+  frame (about 200 frames per open). Screenshots looked at, 1457 wide with a 348 sidebar: at 46 and 51 ms after
+  opening the list ends at New Tab (before: a selected "New Tab" row under it, and "Clear" by the divider); a page
+  typed into the new tab is a normal selected row; after the restart no "New Tab" row (before: one at the bottom).
+- Run on the preview copy: `blank.py`, `smoke.py`, `edges.py` and `tour.py` passed. `design.py` (sidebar button
+  not on screen) and `e2e.py` (stops at step 19, no `#sidebar-button`) fail the same way on the unchanged code: on a
+  fresh profile the sidebar button is not in the toolbar.
+- Not changed, seen in passing: after a restart whose selected tab was a blank one, the page is plain white with no
+  search box over it until you open one.
+
 ### 2026-11-28: the search box's corners, looked at on real screen pixels
 
 The maintainer kept reporting the corners of the new-tab search box as wrong after each change to its border.

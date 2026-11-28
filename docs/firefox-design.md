@@ -73,7 +73,10 @@ chosen one is a light veil of the accent colour. The address pill stays in the s
 
 ## Rows and titles
 
-- A new tab with no page in it is not a row in the list; the bar over the page is it.
+- A new tab with no page in it is not a row in the list, not even for the first frame; the bar over the page is it.
+  It becomes a row as soon as a page starts loading in it. A tab opened on an address or by a page is a row from
+  the first frame. A blank tab restored from the last session is not a row either, and like a new one it closes
+  when you leave it.
 - Titles start beside their icon whatever their language, and fade out at the right.
 - With more tabs than fit, the list fades at whichever end has more; no scrollbar is drawn; the selected row is
   brought into view.

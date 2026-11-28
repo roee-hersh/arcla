@@ -348,8 +348,9 @@ var Arcla = {
       this.adoptTab(tab, true);
       // The blank tab a window starts with counts as opened blank too (see closeIfBlank).
       try {
-        const blank =
-          isBlankPageURL(tab.linkedBrowser.currentURI.spec) && !tab.hasAttribute("busy") && !tab.hasAttribute("pending");
+        const blank = this.restoring(tab)
+          ? this.restoresBlank(tab)
+          : isBlankPageURL(tab.linkedBrowser.currentURI.spec) && !tab.hasAttribute("busy") && !this.addressOnTheWay(tab.linkedBrowser);
         tab.toggleAttribute("arcla-opened-blank", blank);
       } catch (ex) {}
       this.markBlank(tab);
@@ -358,15 +359,36 @@ var Arcla = {
       // Only a tab opened without an address (New Tab) may close itself when left: see closeIfBlank.
       // One opened on a link is blank too at this point, but already has its load under way.
       const opened = e.target;
-      setTimeout(() => {
+      // The row is already in the list but not drawn yet, and Firefox only starts the tab's load
+      // after this event. Hide a tab with no page now, so it is never drawn for a frame, and settle
+      // it once the task that opened it is done (still before the next paint): by then a tab
+      // opened on an address has it as its typed value, one opened from a page has an opener, and
+      // one reopened or duplicated is being restored.
+      try {
+        if (!opened.pinned && !opened.openerTab && isBlankPageURL(opened.linkedBrowser.currentURI.spec)) {
+          opened.toggleAttribute("arcla-blank", true);
+        }
+      } catch (ex) {}
+      // A page that opens a tab loads into it from its own process, and Firefox hears of the load
+      // a moment later: until the first look below, that tab is a row.
+      if (opened.openerTab) {
+        opened.setAttribute("arcla-opening", "");
+        setTimeout(() => opened.removeAttribute("arcla-opening"), 300);
+      }
+      Promise.resolve().then(() => {
         const browser = opened.linkedBrowser;
         let blank = false;
         try {
-          blank = isBlankPageURL(browser.currentURI.spec) && !browser.webProgress?.isLoadingDocument && !opened.hasAttribute("busy") && !opened.hasAttribute("pending");
+          blank = this.restoring(opened)
+            ? this.restoresBlank(opened)
+            : isBlankPageURL(browser.currentURI.spec) &&
+              !this.addressOnTheWay(browser) &&
+              !opened.openerTab &&
+              !opened.hasAttribute("busy");
         } catch (ex) {}
         opened.toggleAttribute("arcla-opened-blank", blank);
         this.markBlank(opened);
-      }, 0);
+      });
       // A blank page loads too, briefly, and reports nothing when it is done: look again shortly.
       for (const ms of [300, 1500]) {
         setTimeout(() => opened.isConnected && this.markBlank(opened), ms);
@@ -392,6 +414,10 @@ var Arcla = {
       },
     });
     container.addEventListener("SSTabRestoring", e => {
+      // A tab restored from the session (or reopened) whose page is a blank one is a New Tab left
+      // behind: not a row, and it closes itself when left, like one just opened.
+      e.target.toggleAttribute("arcla-opened-blank", this.restoresBlank(e.target));
+      this.markBlank(e.target);
       this.adoptTab(e.target, true);
       this.scheduleApply();
     });
@@ -1054,16 +1080,52 @@ var Arcla = {
     let blank = false;
     try {
       const browser = tab.linkedBrowser;
+      // A tab opened (or restored) blank loads its blank page too, which counts as loading but
+      // never as busy: only busy, or a page, makes it a row. Any other tab with a document on the
+      // way, or an address Firefox is about to load into it, is a row already.
+      const openedBlank = tab.hasAttribute("arcla-opened-blank");
       blank =
         !tab.pinned &&
         isBlankPageURL(browser.currentURI.spec) &&
-        !browser.webProgress?.isLoadingDocument &&
         !tab.hasAttribute("busy") &&
-        !tab.hasAttribute("pending");
+        !tab.hasAttribute("arcla-opening") &&
+        (this.restoring(tab)
+          ? this.restoresBlank(tab)
+          : openedBlank || (!browser.webProgress?.isLoadingDocument && !this.addressOnTheWay(browser)));
     } catch (e) {}
     if (tab.hasAttribute("arcla-blank") != blank) {
       tab.toggleAttribute("arcla-blank", blank);
       this.updateDivider();
+    }
+  },
+
+  /* Firefox gives a tab opened on an address that address as its typed value before it starts the
+   * load, and keeps it until the page is there. (Typing in the search box sets it too, which is why
+   * a tab opened blank does not ask this.) */
+  addressOnTheWay(browser) {
+    const typed = browser.userTypedValue;
+    return !!typed && !isBlankPageURL(typed);
+  },
+
+  /* A tab waiting to be restored from the session, or being restored (reopened, duplicated, or the
+   * selected one at startup), shows about:blank whatever its page: whether it is blank is in its saved
+   * state. */
+  restoring(tab) {
+    try {
+      return tab.hasAttribute("pending") || SessionStore.isTabRestoring(tab);
+    } catch (e) {
+      return tab.hasAttribute("pending");
+    }
+  },
+
+  restoresBlank(tab) {
+    try {
+      const state = JSON.parse(SessionStore.getTabState(tab));
+      const entries = state.entries || [];
+      const entry = entries[(state.index || entries.length) - 1];
+      return !state.userTypedValue && (!entry || isBlankPageURL(entry.url));
+    } catch (e) {
+      return false;
     }
   },
 
