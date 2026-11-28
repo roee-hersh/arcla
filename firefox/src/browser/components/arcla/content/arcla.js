@@ -675,6 +675,18 @@ var Arcla = {
         }
       }, 0);
     });
+    // Over a folder the tab goes into it. Firefox's drag code decides by the dragged row's edge and
+    // not the pointer, so it misses a closed folder and the folder's name row: Arcla decides here, by
+    // the pointer, and shows it (see setFolderDrop).
+    window.addEventListener(
+      "dragover",
+      e => {
+        if (this._dragTabs) {
+          this.setFolderDrop(e.target.closest?.(".arcla-drop") ? null : this.folderDropAt(e.clientX, e.clientY));
+        }
+      },
+      true
+    );
     for (const type of ["dragend", "drop"]) {
       // After the zone's own drop handler, which still needs the dragged tabs.
       window.addEventListener(
@@ -682,6 +694,9 @@ var Arcla = {
         e => {
           const tabs = type == "drop" && !e.target.closest?.(".arcla-drop") ? this._dragTabs : null;
           const y = e.clientY;
+          const folder = type == "drop" && this.folderDropAt(e.clientX, y);
+          // Before Firefox measures the dragged row for its drop animation.
+          this.setFolderDrop(null);
           // The tab was showing as a favorite tile when it was let go, but the drop itself went to
           // something else (the list had just moved to make room): it still becomes a favorite.
           const asFavorite = !!this._favGrow;
@@ -691,6 +706,8 @@ var Arcla = {
                 tabs.filter(t => t.isConnected && !t.closing),
                 true
               );
+            } else if (tabs && folder) {
+              this.dropIntoFolder(tabs, folder);
             } else if (tabs) {
               this.dropAboveFirstRow(tabs, y);
             }
@@ -819,7 +836,130 @@ var Arcla = {
     }
   },
 
+  /* The folder a tab dragged to this point would go into, and the row it would go before (none: at
+   * the end). A folder takes the tab over its name row, over its rows and up to a row's height under
+   * the last of them (not past the middle of whatever follows: a pinned row, another folder, the
+   * divider). A closed folder takes it over its name row, as its first row. Rows are measured where they
+   * are drawn, so with rows parted for the dragged one the place is the open one. */
+  folderDropAt(x, y) {
+    const dragged = this._dragTabs;
+    const side = document.getElementById("sidebar-container").getBoundingClientRect();
+    if (!dragged?.length || dragged.some(t => t.pinned) || x < side.left || x > side.right) {
+      return null;
+    }
+    const drawn = e => {
+      const r = e.getBoundingClientRect();
+      return r.height ? r : null;
+    };
+    const groups = (gBrowser.tabGroups || []).filter(g => !g.hasAttribute("arcla-elsewhere"));
+    for (const group of groups) {
+      const label = drawn(group.querySelector(".tab-group-label-container"));
+      if (!label || y < label.top) {
+        continue;
+      }
+      const rows = group.collapsed
+        ? []
+        : group.tabs
+            .filter(t => !t.hidden && !dragged.includes(t))
+            .map(t => [t, drawn(t)])
+            .filter(([, r]) => r);
+      if (y <= label.bottom) {
+        const first = group.collapsed ? group.tabs.find(t => !dragged.includes(t)) : rows[0]?.[0];
+        return { group, before: first || null, top: label.bottom };
+      }
+      if (group.collapsed) {
+        continue;
+      }
+      const last = Math.max(label.bottom, ...rows.map(([, r]) => r.bottom));
+      // Whatever is drawn after the folder: the middle of it is as far as the folder reaches.
+      const after = [this.divider, ...gBrowser.tabs.filter(t => !t.hidden && !t.pinned && t.group != group && !dragged.includes(t))];
+      for (const g of groups) {
+        if (g != group) {
+          after.push(g.querySelector(".tab-group-label-container"));
+        }
+      }
+      let limit = last + 34;
+      for (const e of after) {
+        const r = drawn(e);
+        if (r && r.top >= last - 2) {
+          limit = Math.min(limit, r.top + r.height / 2);
+        }
+      }
+      if (y <= limit) {
+        const above = rows.filter(([, r]) => r.top + r.height / 2 <= y);
+        return {
+          group,
+          before: rows.find(([, r]) => r.top + r.height / 2 > y)?.[0] || null,
+          top: Math.max(label.bottom, ...above.map(([, r]) => r.bottom)),
+        };
+      }
+    }
+    return null;
+  },
+
+  /* While a dragged tab is over a folder, the folder's name row is lit, a closed folder shows open,
+   * and the dragged row takes the indent of the rows in the folder and is drawn where it will land:
+   * right under the name row or the folder's row above the pointer, so that neither is covered. */
+  setFolderDrop(target) {
+    const group = target?.group || null;
+    for (const g of gBrowser.tabGroups || []) {
+      g.toggleAttribute("arcla-drop-into", g == group);
+    }
+    for (const tab of gBrowser.tabs) {
+      tab.toggleAttribute("arcla-into-folder", !!group && !!this._dragTabs?.includes(tab));
+    }
+    this._folderTop = group ? target.top : null;
+    cancelAnimationFrame(this._folderFrame);
+    if (!group) {
+      for (const tab of this._dragTabs || gBrowser.tabs) {
+        tab.style.removeProperty("translate");
+      }
+      return;
+    }
+    // After Firefox has placed the dragged row for this move (its handler runs after this one).
+    this._folderFrame = requestAnimationFrame(() => {
+      const tab = this._dragTabs?.[0];
+      if (this._folderTop == null || !tab) {
+        return;
+      }
+      const now = parseFloat(tab.style.getPropertyValue("translate").split(" ")[1]) || 0;
+      const by = this._folderTop + 1 - (tab.getBoundingClientRect().top - now);
+      for (const t of this._dragTabs) {
+        t.style.setProperty("translate", `0 ${Math.round(by)}px`);
+      }
+    });
+  },
+
+  /* Put dropped tabs into a folder, before a row of it or at its end. A closed folder opens: the
+   * dragged tab is the one on screen (pressing on a row selects it), and Firefox keeps that one in
+   * sight under a closed folder anyway, leaving it half open. */
+  dropIntoFolder(tabs, { group, before }) {
+    tabs = tabs.filter(t => t.isConnected && !t.closing && !t.pinned && t != before);
+    if (!group.isConnected || !tabs.length) {
+      return;
+    }
+    group.collapsed = false;
+    this._ordering = true;
+    try {
+      const outside = tabs.filter(t => t.group != group);
+      if (outside.length) {
+        group.addTabs(outside);
+      }
+      for (const tab of tabs) {
+        if (before?.group == group) {
+          gBrowser.moveTabBefore(tab, before);
+        } else if (group.tabs.at(-1) != tab) {
+          gBrowser.moveTabAfter(tab, group.tabs.at(-1));
+        }
+      }
+    } finally {
+      this._ordering = false;
+    }
+    this.scheduleApply();
+  },
+
   endTabDrag() {
+    this.setFolderDrop(null);
     this.setFavGrow(false);
     if (this._dragTabs) {
       this._midFrozen = undefined;

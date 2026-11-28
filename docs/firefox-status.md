@@ -19,6 +19,48 @@ Electron prototype in `src/` is untouched. How the layer is organised and how to
 
 ## Windows 11, on a real PC
 
+### 2026-11-28: dragging a tab into a folder
+
+The maintainer could not drag tabs into a folder just made with Move to New Folder: nothing showed the tab going
+in. Reproduced with synthesized drags (`drag.py`) on the preview copy at 1457 x 900 with a 348 sidebar, on new tabs
+and on a copy of the try profile's session (tabs, places and icons only, in a temporary folder).
+
+- What happened before: dropped on the folder's name row, open or closed, the tab came out pinned above the folder
+  (new folder with one tab, folder with three, the same for a pinned row). Dropped among its rows or just under the
+  last one it did go in, by title or by icon. While dragging, the dragged row was drawn over the folder's name or
+  over the folder's rows, with nothing lit and no indent, so nothing said "into the folder".
+- Why: Move to New Folder puts the folder first in the list, and Arcla's `dropAboveFirstRow` takes any drop above
+  the middle of the first item as "make it the first pinned row": Firefox had put the tab in the folder, and Arcla
+  took it out again. Over a closed folder Firefox's drag code decides by the dragged row's edge, not the pointer,
+  and did not take the folder as the target at all. The locked `createGroup` pref, the Pin slot (not shown once a
+  folder exists) and `orderPinned` were not involved.
+- Changed in `arcla.js`: Arcla decides by the pointer whether a dragged tab is over a folder (`folderDropAt`: the
+  name row, its rows, or up to a row's height under the last one but never past the middle of what follows) and,
+  on the drop, puts it in the folder at the place shown (`dropIntoFolder`) instead of running `dropAboveFirstRow`.
+  On the name row the tab becomes the first row. A closed folder opens when a tab is dropped on it (the dragged tab
+  is the selected one, and Firefox keeps a selected tab in sight under a closed folder with a "+1" count, so the
+  folder would be left half open).
+- The cue (`setFolderDrop`, `arcla.css`): the folder's name row is lit in the sidebar's glass with a faint ring, a
+  closed folder's icon shows open and makes a row of room under its name, and the dragged row takes the folder's
+  indent and is drawn where it will land, right under the name or under the folder's row above the pointer.
+- Looked at, mid-drag and after, each case: new folder with one tab (on the name, under the last row by title and
+  by icon), folder with three (between two rows, under the last), closed folder with one and with three, a pinned
+  row onto the name and under the row, and on the try profile's tabs a new folder made under an existing closed
+  one (onto the name, under the last row by the icon, between rows, onto it closed). Every drop ended in the folder
+  at the place shown, read from the tab's group after the drop. Controls: the lower half of a pinned row after the
+  folder, and a folder row dragged below the divider, both stayed out of the folder.
+- `e2e.py` has three new steps: onto a new folder's name (checks the cue: name lit, indent, row under the name),
+  under the last row (checks the order), and onto a closed folder (cue, folder opens, tab first).
+- Still seen: Firefox opens its own gap among the rows by the dragged row's edge, so over a closed folder an empty
+  row can show above the folder (when another folder comes before it) or below the room under its name (when a
+  pinned row follows it), while the lit folder and the row under its name show the real place. Rows parting is
+  being reworked separately.
+- Run on the preview copy: `e2e.py` steps 1 to 20 pass, including the new ones; it stops at step 21 because
+  `#sidebar-button` is not on screen in a fresh profile, and `design.py` reports the same button missing (52 of 53
+  within 1 px). Both happen on the unchanged code too (checked with `design.py --inject` on a checkout of the base
+  commit), so they are not from this change. `smoke.py` and `edges.py` passed; `tour.py` took its 22 screenshots (with
+  nothing to click for the sidebar button).
+
 ### 2026-11-28: the search box's corners, looked at on real screen pixels
 
 The maintainer kept reporting the corners of the new-tab search box as wrong after each change to its border.

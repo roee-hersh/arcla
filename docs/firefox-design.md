@@ -69,6 +69,12 @@ chosen one is a light veil of the accent colour. The address pill stays in the s
 - With nothing pinned yet there is no row to drop between: the divider shows a quiet "Pin" slot instead, in the
   sidebar's own colour.
 - The divider and New Tab stay right above the first unpinned row while rows part for a dragged tab.
+- Over a folder (its name row, its rows, or up to a row's height under the last of them, never past the middle of
+  what follows) the tab goes into the folder, and it shows: the folder's name row is lit in the sidebar's glass with
+  a faint ring, a closed folder's icon shows open, and the dragged row takes the folder's indent and is drawn where
+  it will land, right under the name or under the folder's row above the pointer, covering neither. Over the name
+  row the tab becomes the folder's first row. A closed folder opens when a tab is dropped on it: the dragged tab is
+  the one on screen, and Firefox would keep it in sight under the closed folder anyway, half open.
 - No page thumbnail follows the pointer.
 
 ## Rows and titles

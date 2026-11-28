@@ -60,6 +60,18 @@ CLICK = """
   }
   return target?.id || target?.className || target?.localName;
 """
+# While a tab is dragged over a folder: what shows that it will go in (see setFolderDrop in arcla.js).
+CUE = """
+  const [label, folder] = arguments;
+  const tab = gBrowser.tabs.find(t => t.label == label && !t.hidden);
+  const group = gBrowser.tabGroups.find(g => g.label == folder);
+  const name = group.querySelector('.tab-group-label-container').getBoundingClientRect();
+  const row = tab.getBoundingClientRect();
+  const lit = getComputedStyle(group.querySelector('.tab-group-label-hover-highlight')).backgroundColor;
+  return { lit: group.hasAttribute('arcla-drop-into') && lit != 'rgba(0, 0, 0, 0)',
+           indent: parseFloat(getComputedStyle(tab.querySelector('.tab-content')).paddingInlineStart),
+           under: Math.round(row.top - name.bottom) };
+"""
 PAGE = "data:text/html,<title>%s</title><body style='font:16px system-ui;margin:60px'><h1>%s</h1>"
 
 
@@ -115,10 +127,11 @@ class Session:
         """, PAGE % (title, title))
         self.m.wait("return gBrowser.selectedTab.label == arguments[0]", title, what=f"page {title}")
 
-    def drag(self, kind, label, target, tag):
+    def drag(self, kind, label, target, tag, during=None):
         """Drag a row to a target: ("above"|"below", kind, label), ("zone", "#id") or ("onto", kind, label).
 
-        Goes in small steps and watches the whole way; returns after the drop."""
+        Goes in small steps and watches the whole way; during() runs just before the drop. Returns
+        after the drop."""
         x, y = self.m.js(CENTER, kind, label, True)
         before = {(k, l): top for k, l, top, _ in self.layout()}
         with Drag(self.m, x, y) as d:
@@ -164,12 +177,19 @@ class Session:
                         break
                 if i == steps // 2:
                     self.shot(tag + "-mid")
-            if target[0] != "zone":
-                d.to(goal[0] if target[0] == "onto" else d.x, goal[1], steps=2)
+            if target[0] == "onto":
+                # Rows part for the dragged one: follow the target to where it is drawn now.
+                for _ in range(3):
+                    tx, ty = self.center(target[1], target[2])
+                    d.to(tx, ty, steps=2)
+            elif target[0] != "zone":
+                d.to(d.x, goal[1], steps=2)
             else:
                 d.to(goal[0], goal[1], steps=3)
             time.sleep(0.5 if target[0] != "onto" else 1.2)
             self.shot(tag + "-drop")
+            if during:
+                during(d)
             d.drop()
         for p in self.m.js("return [...document.querySelectorAll('panel')].filter(p => p.state == 'open').map(p => { p.hidePopup(); return p.id; })"):
             print("   closed panel", p)
@@ -312,14 +332,35 @@ def main():
         s.click("folder", "New Folder")
         s.check(s.kinds().get("Charlie") == "in-folder", "the reopened folder does not show Charlie")
 
+        def cue(label, folder="New Folder"):
+            def look(d):
+                c = m.js(CUE, label, folder)
+                s.check(c["lit"], f"dragging {label!r} over the folder: its name row is not lit ({c})")
+                s.check(c["indent"] >= 30, f"dragging {label!r} over the folder: the row does not take the folder's indent ({c})")
+                s.check(0 <= c["under"] <= 4, f"dragging {label!r} over the folder's name: the row is not drawn right under the name ({c})")
+            return look
+
+        s.step("Drag a tab onto the name of the new folder: it shows it will go in, and goes in first")
+        s.drag("tab", "Bravo", ("onto", "folder", "New Folder"), "onto-new-folder", during=cue("Bravo"))
+        s.check(s.kinds().get("Bravo") == "in-folder", f"Bravo is {s.kinds().get('Bravo')}, expected in the folder")
+        s.check(s.order("in-folder")[:2] == ["Bravo", "Charlie"], f"the folder holds {s.order('in-folder')}, expected Bravo first")
+
         s.step("Drag a tab into the folder")
         s.drag("tab", "Echo", ("below", "in-folder", "Charlie"), "into-folder")
         s.check(s.kinds().get("Echo") == "in-folder", f"Echo is {s.kinds().get('Echo')}, expected in the folder")
+        s.check(s.order("in-folder") == ["Bravo", "Charlie", "Echo"], f"the folder holds {s.order('in-folder')}, expected Echo last")
 
         s.step("Drag a tab out of the folder, below the divider")
         first = s.order("tab")[0]
         s.drag("in-folder", "Echo", ("below", "tab", first), "out-of-folder")
         s.check(s.kinds().get("Echo") == "tab", f"Echo is {s.kinds().get('Echo')}, expected an ordinary tab")
+
+        s.step("Drag a tab onto a closed folder: it goes in, and the folder opens")
+        s.click("folder", "New Folder")
+        s.check("Charlie" not in s.kinds(), "the folder did not close")
+        s.drag("tab", "Echo", ("onto", "folder", "New Folder"), "onto-closed-folder", during=cue("Echo"))
+        s.check(s.kinds().get("Echo") == "in-folder", f"Echo is {s.kinds().get('Echo')}, expected in the folder")
+        s.check(s.order("in-folder") == ["Echo", "Bravo", "Charlie"], f"the folder holds {s.order('in-folder')}, expected Echo first and the folder open")
 
         s.step("Close a tab with its close button")
         s.click("tab", "Foxtrot")
