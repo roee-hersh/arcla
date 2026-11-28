@@ -45,8 +45,9 @@ sidebar hidden there is no pill, and the command bar below is used instead.
 
 640 wide and centred on the page, 160 below the page's top, corners 14, input row 52 high with 17 px text. It holds
 a search glass and what is typed, and none of Firefox's chips or page buttons. One box for the input and the list,
-the same size open or closed. Plain white, with a 1 px neutral line dark enough to see over a white page (black at
-22%) and a neutral shadow on every side; no colour from the space. Results are soft rows; the
+the same size open or closed. Plain white, with a real 1 px border in a solid neutral grey (`#C4C4CB`) running
+unbroken round the input and the list, and a soft neutral shadow under it; no colour from the space. (Drawn as a
+see-through shadow ring the line came out heavier in the corners.) Results are soft rows; the
 chosen one is a light veil of the accent colour. The address pill stays in the sidebar while the bar is open.
 
 ## Dragging a tab
