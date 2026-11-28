@@ -15,7 +15,7 @@ Status, measurements and what is not done: [`docs/firefox-status.md`](../docs/fi
 | `patches/` | Changes to Firefox's own files. Three, adding six lines and changing one: register the component, load it in the browser window, set the vendor name and keep `Firefox/NNN` in the user agent. |
 | `src/` | New files, copied over the Firefox tree as is. The interface is `src/browser/components/arcla/content/arcla.css` and `arcla.js`. |
 | `scripts/` | `fetch.sh`, `apply.sh`, `build.sh`, `package.sh`, `run.sh`. |
-| `test/` | `preview.py` (a copy of stock Firefox with the interface, to use by hand), `smoke.py` (each feature, by calling it), `e2e.py` (the same by clicks, drags and the right-click menu, watching every drag; uses `drag.py`), `design.py` (measures the window against [the design](../docs/firefox-design.md)), `tour.py` (full-window screenshots of 18 states, from a copy of a used profile with `--profile`, to be looked at), `web.py` (Google sign-in page, add-on install), `window.py` (window buttons, moving the window and dragging tabs with the real mouse; Windows only), `dev.py` (screenshot helper), `marionette.py` (driver). |
+| `test/` | `preview.py` (a copy of stock Firefox with the interface, to use by hand; `preview-mac.sh` does it in one command on a Mac, `test_preview.py` checks where its files go), `smoke.py` (each feature, by calling it), `e2e.py` (the same by clicks, drags and the right-click menu, watching every drag; uses `drag.py`), `design.py` (measures the window against [the design](../docs/firefox-design.md)), `tour.py` (full-window screenshots of 18 states, from a copy of a used profile with `--profile`, to be looked at), `web.py` (Google sign-in page, add-on install), `window.py` (window buttons, moving the window and dragging tabs with the real mouse; Windows only), `dev.py` (screenshot helper), `marionette.py` (driver). |
 
 ## Install
 
@@ -26,6 +26,50 @@ Nothing is published yet; the packages come out of the build below, in `$ARCLA_W
 | Linux x86_64 | `arcla-<version>.en-US.linux-x86_64.tar.xz` (82 MB) | Unpack anywhere, run `arcla/arcla`. | Yes: smoke test and web check pass. |
 | Windows x86_64 | `arcla-<version>.en-US.win64.installer.exe` (86 MB), or the `.zip` | Run the installer. It is unsigned: on the SmartScreen warning choose "More info", then "Run anyway". | The build itself not yet. Its interface files pass the tests on Windows 11 with `--inject` on stock Firefox. |
 | macOS, Apple Silicon | `arcla-<version>.en-US.mac.dmg` (103 MB) | Copy `Arcla.app` to Applications, then run `xattr -cr /Applications/Arcla.app && codesign --force --deep --sign - /Applications/Arcla.app` once, because it is unsigned. | Not on a Mac. |
+
+### Preview on a Mac, without a build
+
+Today's interface on stock Firefox, made by one command. It has never been run on a Mac yet: if a step
+fails, send back what the Terminal printed and the Browser Console errors (step 6).
+
+1. **Firefox 160.0.1**, the version Arcla is pinned to (`FIREFOX_VERSION` in [`upstream.conf`](upstream.conf)),
+   from Mozilla's archive, not from firefox.com (which gives the newest). Open this link in Safari:
+   <https://archive.mozilla.org/pub/firefox/releases/160.0.1/mac/en-US/Firefox%20160.0.1.dmg>
+   (the pattern is `releases/<version>/mac/en-US/Firefox%20<version>.dmg`). Leave `Firefox 160.0.1.dmg` in
+   Downloads; do not install it. Your own Firefox, if you have one, is not changed.
+2. **This repository, in your home folder** as `~/arcla` (not in Documents, Desktop or Downloads, which macOS
+   guards). Open Terminal and run:
+   ```sh
+   git clone -b claude/firefox-base https://github.com/roee-hersh/arcla.git ~/arcla
+   ```
+   If macOS says the `git` command needs the command line developer tools, click **Install**, agree, wait
+   for it to finish (several minutes), and run the line again. Without git: on GitHub pick the branch
+   `claude/firefox-base`, **Code → Download ZIP**, unzip it and rename the folder to `arcla` in your home folder.
+3. **The one command**, in Terminal:
+   ```sh
+   bash ~/arcla/firefox/test/preview-mac.sh
+   ```
+   It opens the disk image, warns if the Firefox is not 160.0.1, copies it to `~/arcla-preview/Arcla Preview.app`
+   with Arcla's name, icon and interface, signs the copy again for this Mac (changing an app breaks Apple's
+   signature), clears the "downloaded from the internet" mark, and starts it on its own profile,
+   `~/arcla-preview/profile`. Your Firefox and its profile are never opened.
+4. **What macOS may ask the first time**:
+   - "“Terminal” would like to access files in your Downloads folder": **Allow** (it reads the disk image).
+   - Should macOS still refuse the app ("“Arcla Preview” Not Opened", "Apple could not verify…"): click
+     **Done**, open **System Settings → Privacy & Security**, scroll to "“Arcla Preview” was blocked…", click
+     **Open Anyway** and confirm with your password. This should not happen, since the script clears the mark.
+   - Firefox asking to become your default browser: **Not now**.
+   - "Allow “Arcla Preview” to find devices on your local network?": either answer is fine.
+5. **Next time** double-click `~/arcla-preview/Start Arcla Preview.command` in Finder (or drag it to the Dock).
+   Do not open `Arcla Preview.app` itself: on its own it would not use its profile. After updating the
+   repository (`git -C ~/arcla pull`), quit the preview and run the command in step 3 again.
+6. **If it goes wrong**, send: everything step 3 printed in Terminal; and, if the window opens without the
+   Arcla sidebar, the errors from **Tools → Browser Tools → Browser Console** (Cmd+Shift+J) in the preview.
+   To remove everything, delete the folder `~/arcla-preview`.
+
+### Preview on Windows and Linux
+
+`python firefox/test/preview.py <stock Firefox folder> <new folder> --profile <empty folder>`, see [Test](#test).
 
 ## Build
 
@@ -70,6 +114,10 @@ python firefox\test\window.py C:\path\to\arcla.exe   # moves the real mouse for 
 To try the interface by hand without a build, `python firefox\test\preview.py <stock Firefox folder> <new folder> --profile <empty folder>`
 makes a copy of stock Firefox that loads the interface from this repository in every window, and starts it. The copy
 is not remote-controlled, so sites treat it as a normal browser; the tests also run against it without `--inject`.
+Every copy gets `distribution/policies.json` with the `DisableAppUpdate` policy (in `Contents/Resources/` on macOS),
+so it stays on the pinned Firefox; Firefox's settings page therefore says the browser is managed by an organization.
+`python firefox/test/test_preview.py` checks where each file goes, for a macOS bundle, Windows and Linux, without
+starting Firefox.
 
 Screenshots land in `firefox/test/out/`. Both scripts take `--inject`, which loads the interface files into a
 stock Firefox of the pinned version instead: interface work does not have to wait for a compile.
