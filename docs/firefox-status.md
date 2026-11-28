@@ -77,6 +77,27 @@ without the policy too and were all still 160.0.1 when looked at; running `previ
 
 ## Windows 11, on a real PC
 
+### 2026-11-28: six branches merged
+
+Six sessions worked in their own worktrees and were merged here by the lead session: a Mac path for the preview and
+no self-updating, a blank tab never being a row, drops into and next to folders, rows and tiles making room during
+a drag with no page picture, a space's Appearance deciding light or dark for the whole window, and the space menu's
+Colour | Theme switch. Conflicts were in the two docs, in `test/e2e.py` (`drag()` now takes `during=` and `landed=`)
+and in `arcla.js` (`isDark()` is the one answer: a theme space by its theme, else Appearance, else Firefox).
+
+- First run on the combined code: folder drops and `appearance.py` failed; both were fixed by their sessions on top
+  of the merge (the dark-mode failures were Firefox 161 differing from 160).
+- Final run, on the preview copy that had updated itself to Firefox 161: `smoke.py`, `design.py` (52), `edges.py`
+  (20 boxes), `blank.py`, `appearance.py`, `look.py`, `e2e.py`, `test_preview.py` all passed; `tour.py` on a copy of
+  the maintainer's profile flagged nothing. Screenshots looked at: dark and light spaces with Firefox set the other
+  way (address box, space menu, search box), the Theme list and two theme spaces, three mid-drag frames.
+- Not run on the combined code: Firefox 160.0.1 (the pinned version), where sessions report `e2e.py` and `design.py`
+  stopping at a missing sidebar button, with or without these changes. Not looked into yet.
+- Not verified: the Mac path (never run on a Mac); anything with a real mouse, including the reported failure to
+  drop the first unpinned row onto a full row of favorites, which no session could reproduce with synthesized drags.
+- No code review or security review of the merged changes.
+
+
 ### 2026-11-28: a new tab is never a "New Tab" row, not for one frame
 
 The maintainer saw a selected "New Tab" row with Arcla's icon appear at the bottom of the list for about 200 ms
