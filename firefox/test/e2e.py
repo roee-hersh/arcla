@@ -458,6 +458,15 @@ def main():
         s.click("folder", "New Folder")
         s.check(s.kinds().get("Charlie") == "in-folder", "the reopened folder does not show Charlie")
 
+        # While the folder still holds one row, as this step was written for: Firefox closes it while it
+        # is lifted, and the divider moves up by the folder's rows.
+        s.step("Lift the folder by its name and put it back where it was")
+        # Firefox closes a folder while it is dragged and opens it again on the drop, so its rows come
+        # back then: the before/after comparison does not apply.
+        s.drag("folder", "New Folder", ("onto", "folder", "New Folder"), "folder-lift", landed=False)
+        s.check(s.order("folder") == ["New Folder"] and s.kinds().get("Charlie") == "in-folder",
+                f"after lifting the folder: folders {s.order('folder')}, Charlie is {s.kinds().get('Charlie')}")
+
         def cue(label, folder="New Folder"):
             def look(d):
                 c = m.js(CUE, label, folder)
@@ -466,41 +475,46 @@ def main():
                 s.check(0 <= c["under"] <= 4, f"dragging {label!r} over the folder's name: the row is not drawn right under the name ({c})")
             return look
 
+        # Tabs in the list to put in the folder (most of the earlier ones are favorites by now).
+        for title in ["Lima", "Mike"]:
+            s.open(title)
+
         s.step("Drag a tab onto the name of the new folder: it shows it will go in, and goes in first")
-        s.drag("tab", "Bravo", ("onto", "folder", "New Folder"), "onto-new-folder", during=cue("Bravo"))
-        s.check(s.kinds().get("Bravo") == "in-folder", f"Bravo is {s.kinds().get('Bravo')}, expected in the folder")
-        s.check(s.order("in-folder")[:2] == ["Bravo", "Charlie"], f"the folder holds {s.order('in-folder')}, expected Bravo first")
-        s.step("Lift the folder by its name and put it back where it was")
-        # Firefox closes a folder while it is dragged and opens it again on the drop, so its rows come
-        # back then: the before/after comparison does not apply.
-        s.drag("folder", "New Folder", ("onto", "folder", "New Folder"), "folder-lift", landed=False)
-        s.check(s.order("folder") == ["New Folder"] and s.kinds().get("Charlie") == "in-folder",
-                f"after lifting the folder: folders {s.order('folder')}, Charlie is {s.kinds().get('Charlie')}")
+        s.drag("tab", "Echo", ("onto", "folder", "New Folder"), "onto-new-folder", during=cue("Echo"))
+        s.check(s.kinds().get("Echo") == "in-folder", f"Echo is {s.kinds().get('Echo')}, expected in the folder")
+        s.check(s.order("in-folder")[:2] == ["Echo", "Charlie"], f"the folder holds {s.order('in-folder')}, expected Echo first")
 
         s.step("Drag a tab into the folder")
-        s.drag("tab", "Echo", ("below", "in-folder", "Charlie"), "into-folder")
-        s.check(s.kinds().get("Echo") == "in-folder", f"Echo is {s.kinds().get('Echo')}, expected in the folder")
-        s.check(s.order("in-folder") == ["Bravo", "Charlie", "Echo"], f"the folder holds {s.order('in-folder')}, expected Echo last")
+        s.drag("tab", "Lima", ("below", "in-folder", "Charlie"), "into-folder")
+        s.check(s.kinds().get("Lima") == "in-folder", f"Lima is {s.kinds().get('Lima')}, expected in the folder")
+        s.check(s.order("in-folder") == ["Echo", "Charlie", "Lima"], f"the folder holds {s.order('in-folder')}, expected Lima last")
 
         s.step("Drag a tab out of the folder, below the divider")
         first = s.order("tab")[0]
-        s.drag("in-folder", "Echo", ("below", "tab", first), "out-of-folder")
-        s.check(s.kinds().get("Echo") == "tab", f"Echo is {s.kinds().get('Echo')}, expected an ordinary tab")
+        s.drag("in-folder", "Lima", ("below", "tab", first), "out-of-folder")
+        s.check(s.kinds().get("Lima") == "tab", f"Lima is {s.kinds().get('Lima')}, expected an ordinary tab")
 
         s.step("Drag a tab onto a closed folder: it goes in, and the folder opens")
         s.click("folder", "New Folder")
         s.check("Charlie" not in s.kinds(), "the folder did not close")
-        s.drag("tab", "Echo", ("onto", "folder", "New Folder"), "onto-closed-folder", during=cue("Echo"))
-        s.check(s.kinds().get("Echo") == "in-folder", f"Echo is {s.kinds().get('Echo')}, expected in the folder")
-        s.check(s.order("in-folder") == ["Echo", "Bravo", "Charlie"], f"the folder holds {s.order('in-folder')}, expected Echo first and the folder open")
+        # landed=False: a closed folder opens when a tab is dropped on it (see dropIntoFolder), so its
+        # rows appear and everything under it moves down; nothing can stay where it was drawn.
+        s.drag("tab", "Lima", ("onto", "folder", "New Folder"), "onto-closed-folder", during=cue("Lima"), landed=False)
+        s.check(s.kinds().get("Lima") == "in-folder", f"Lima is {s.kinds().get('Lima')}, expected in the folder")
+        s.check(s.order("in-folder") == ["Lima", "Echo", "Charlie"], f"the folder holds {s.order('in-folder')}, expected Lima first and the folder open")
 
         s.step("Pin a tab by dropping it above a folder that is the only pinned item")
         s.menu("pinned", "Delta", "Unpin")
         s.check(s.kinds().get("Delta") == "tab" and not s.order("pinned"), f"the folder is not the only pinned item: {s.kinds()}")
         # Right under the space name, above the folder's name row (rows part to make the place).
         above_folder = """
-          const name = gBrowser.tabGroups.find(g => g.label == 'New Folder').querySelector('.tab-group-label-container').getBoundingClientRect();
-          return [name.x + 60, name.top - 8];
+          // Where the folder's name row is laid out: when the pointer leaves it upwards the folder
+          // makes way (moves down a row), and a person keeps aiming at the same spot, not at it.
+          const box = gBrowser.tabGroups.find(g => g.label == 'New Folder').querySelector('.tab-group-label-container');
+          const name = box.getBoundingClientRect();
+          const t = getComputedStyle(box).transform;
+          const lift = new DOMMatrixReadOnly(t == 'none' ? undefined : t).m42;
+          return [name.x + 60, name.top - lift - 6];
         """
         s.drag("tab", "Delta", ("point", above_folder), "pin-above-folder")
         time.sleep(0.5)

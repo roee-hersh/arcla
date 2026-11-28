@@ -114,6 +114,30 @@ each time a new tab was opened, and on their profile after a restart a "New Tab"
   fresh profile the sidebar button is not in the toolbar.
 - Not changed, seen in passing: after a restart whose selected tab was a blank one, the page is plain white with no
   search box over it until you open one.
+### 2026-11-28: dragging into folders again, on the combined branch
+
+After all six branches were merged, `e2e.py` failed in the folder steps. Two causes:
+
+- Since "tabs make room while dragging", a row carried above the first row is held at the first row's place, so
+  the first row makes way (moves down a row). A folder made with Move to New Folder is the first row: as the
+  dragged row reached its name, the name moved down out from under the pointer, nothing was lit, and the tab was
+  pinned above the folder. Over a closed folder the dragged row was also drawn a row too low. Fixed in `arcla.js`:
+  while the pointer is over a folder's name, `holdOverFolder` gives Firefox's drag code the place the row is drawn
+  (right under the name), so Firefox makes way inside the folder and the name stays; and `folderDropAt` takes the
+  name row where it is laid out, not where it was moved to, so it cannot move away from the pointer.
+- The merged test: Bravo became a favorite in drag-room's "drop a tab among the favorites" step, so the folder
+  step was dragging a favorite tile. The folder steps now use two pages opened just before them (Lima, Mike) and
+  Echo. drag-room's "lift the folder" step runs before them, while the folder still holds one row as it was
+  written for (Firefox closes a folder while it is lifted, and with two rows the divider moved up two). The
+  closed-folder step passes `landed=False`: the folder opens on the drop, so its rows appear and everything under
+  it moves down. The "pin above the folder" step aims above where the folder is laid out: when the pointer
+  leaves the name upwards the folder makes way, and a person keeps aiming at the same spot.
+- Run on the combined code, on copies loading this worktree: `e2e.py` passes from start to end on Firefox 161.0;
+  on 160.0.1 every step through 29 passes and it stops at step 30 on the known missing sidebar button. `smoke.py`
+  passed on 161. The folder repro (11 cases) and the 12 "pin next to the only folder" drags were run again on 161
+  and end where shown, pinned state kept after a restart. Looked at the mid-drag screenshots of the four folder
+  steps (onto the name, under the last row, onto the closed folder, above the folder).
+
 ### 2026-11-28: pinning a tab next to a folder that is the only pinned item
 
 Reported with a screenshot: four favorites, a folder as the only thing above the divider, the first tab below
