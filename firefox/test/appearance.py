@@ -389,7 +389,10 @@ def main():
     # Restored tabs: start again on the same profile.
     proc, m, _ = start(profile)
     try:
-        m.wait("return gBrowser.tabs.some(t => t.getAttribute('arcla-space') == 'sdark')", what="restored tabs")
+        # Firefox brings the tabs back one by one: wait for the whole window, not only the first tab.
+        m.js_async("const done = arguments[0]; SessionStore.promiseAllWindowsRestored.then(() => setTimeout(done, 500));")
+        m.wait("return gBrowser.tabs.filter(t => t.getAttribute('arcla-space') == 'sdark' && !t.selected && !t.pinned).length >= 2",
+               what="the Dark space's restored tabs")
         m.js("Arcla.switchSpace('sdark')")
         time.sleep(0.6)
         m.js("""const t = gBrowser.tabs.find(t => t.getAttribute('arcla-space') == 'sdark' && !t.selected && !t.pinned);

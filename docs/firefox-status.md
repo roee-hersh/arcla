@@ -156,6 +156,19 @@ built (design: "Folders" and "A GitHub folder" in [`firefox-design.md`](firefox-
 - Found along the way, not from this change: a restored tab that has not loaded yet shows Firefox's globe, not its
   letter tile (the letter rule leaves out `[pending]` tabs).
 
+### 2026-11-29: empty folders, the GitHub folder and the drag clean-up merged
+
+Two more branches merged: new folders start empty (a hidden placeholder tab keeps them), the GitHub folder (as in
+`docs/firefox/17-github-folder.png`, with status-coloured pull request icons), and the drag state cleaned up on every
+way out with the Pin slot on the divider. On the combined code on Firefox 161: `smoke.py`, `design.py`, `edges.py`,
+`blank.py`, `look.py`, `github.py`, `e2e.py`, `test_preview.py` passed. `appearance.py` failed at its restart step,
+every time: it looked for the Dark space's restored tabs as soon as the first one was back, and Firefox restores tabs
+one by one; the new start-up work made that window longer. Listing every tab after the restart showed none lost. The
+test now waits for the whole window to be restored, and passed twice. Screenshots looked at: the GitHub folder
+empty, signed out, signed in, with changed PRs, draft and open PRs, and its menu.
+- Not verified: the GitHub folder against the real github.com (only a local fake server; it needs a GitHub sign-in in
+  the browser), and anything with a real mouse.
+
 ### 2026-11-28: six branches merged
 
 Six sessions worked in their own worktrees and were merged here by the lead session: a Mac path for the preview and
