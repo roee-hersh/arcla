@@ -528,6 +528,143 @@
   #tabbrowser-arrowscrollbox .tabbrowser-tab[dragtarget][arcla-into-folder]:not([pinned]) .tab-content {
     padding-inline-start: 34px !important;
   }
+
+  /* A folder's name being typed (arcla.js, editFolderName): a text box over the name, in its place. */
+  /* (Only then: Firefox places a dragged folder's name row itself.) */
+  tab-group[arcla-editing] > .tab-group-label-container {
+    position: relative;
+  }
+  tab-group[arcla-editing] .tab-group-label {
+    color: transparent !important;
+  }
+  .arcla-folder-name {
+    position: absolute;
+    inset-block: 4px;
+    inset-inline: 34px 6px;
+    margin: 0;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--arcla-glass);
+    box-shadow: inset 0 0 0 1.5px var(--arcla-accent);
+    color: var(--arcla-fg);
+    font: inherit;
+    font-size: 13px;
+    outline: 0;
+  }
+  /* The hidden tab that keeps an empty folder (arcla.js, TAB_HOLDER) is never drawn. */
+  .tabbrowser-tab[arcla-folder-holder] {
+    display: none !important;
+  }
+
+  /* ---------- GitHub folders (arcla.js, "GitHub folders") ---------- */
+
+  /* The folder and its rows have the pull-request icon, in the text colour. */
+  tab-group[arcla-github] .tab-group-label::before,
+  tab-group[arcla-github][collapsed] .tab-group-label::before,
+  tab-group[arcla-github][collapsed][arcla-drop-into] .tab-group-label::before {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='4' cy='3.6' r='1.6'/%3E%3Ccircle cx='4' cy='12.4' r='1.6'/%3E%3Cpath d='M4 5.2v5.6'/%3E%3Ccircle cx='12' cy='12.4' r='1.6'/%3E%3Cpath d='M12 10.8V6.6c0-1.1-.9-2-2-2H7.4'/%3E%3Cpath d='M8.9 3.1 7.4 4.6l1.5 1.5'/%3E%3C/svg%3E");
+  }
+  .tabbrowser-tab:is([arcla-gh], [arcla-gh-signin]) {
+    .tab-icon-image,
+    .tab-throbber,
+    .tab-icon-pending,
+    .tab-icon-overlay {
+      display: none !important;
+    }
+    .tab-icon-stack {
+      display: grid !important;
+      visibility: visible !important;
+    }
+    .tab-icon-stack::after {
+      content: "";
+      grid-area: 1 / 1;
+      place-self: center start;
+      width: 16px;
+      height: 16px;
+      background-color: var(--arcla-fg);
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='4' cy='3.6' r='1.6'/%3E%3Ccircle cx='4' cy='12.4' r='1.6'/%3E%3Cpath d='M4 5.2v5.6'/%3E%3Ccircle cx='12' cy='12.4' r='1.6'/%3E%3Cpath d='M12 10.8V6.6c0-1.1-.9-2-2-2H7.4'/%3E%3Cpath d='M8.9 3.1 7.4 4.6l1.5 1.5'/%3E%3C/svg%3E") center / 16px no-repeat;
+    }
+  }
+  /* A pull request's icon shows its state in GitHub's shapes and colours (open, draft, merged,
+   * closed), darkened or lightened where needed to keep 3:1 against the sidebar; the folder's own
+   * icon stays in the text colour. */
+  & {
+    --arcla-gh-open: #116329;
+    --arcla-gh-draft: #57606a;
+    --arcla-gh-merged: #6639ba;
+    --arcla-gh-closed: #cf222e;
+  }
+  &[arcla-mode="dark"] {
+    --arcla-gh-open: #3fb950;
+    --arcla-gh-draft: #8b949e;
+    --arcla-gh-merged: #a371f7;
+    --arcla-gh-closed: #f85149;
+  }
+  .tabbrowser-tab[arcla-gh][arcla-gh-state] .tab-icon-stack::after {
+    background-color: var(--arcla-gh-open);
+  }
+  .tabbrowser-tab[arcla-gh][arcla-gh-state="draft"] .tab-icon-stack::after {
+    background-color: var(--arcla-gh-draft);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='4' cy='3.6' r='1.6'/%3E%3Ccircle cx='4' cy='12.4' r='1.6'/%3E%3Cpath d='M4 5.2v5.6'/%3E%3Ccircle cx='12' cy='12.4' r='1.6'/%3E%3Cpath d='M12 4.2v.1M12 7.3v.1'/%3E%3C/svg%3E");
+  }
+  .tabbrowser-tab[arcla-gh][arcla-gh-state="merged"] .tab-icon-stack::after {
+    background-color: var(--arcla-gh-merged);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='4' cy='3.6' r='1.6'/%3E%3Ccircle cx='4' cy='12.4' r='1.6'/%3E%3Cpath d='M4 5.2v5.6'/%3E%3Ccircle cx='12' cy='9.2' r='1.6'/%3E%3Cpath d='M4 5.2c0 2.3 1.8 4 4 4h2.4'/%3E%3C/svg%3E");
+  }
+  .tabbrowser-tab[arcla-gh][arcla-gh-state="closed"] .tab-icon-stack::after {
+    background-color: var(--arcla-gh-closed);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='4' cy='3.6' r='1.6'/%3E%3Ccircle cx='4' cy='12.4' r='1.6'/%3E%3Cpath d='M4 5.2v5.6'/%3E%3Ccircle cx='12' cy='12.4' r='1.6'/%3E%3Cpath d='M12 10.8V8.4'/%3E%3Cpath d='M10.2 2.6l3.6 3.6M13.8 2.6l-3.6 3.6'/%3E%3C/svg%3E");
+  }
+  /* A folder of issues has the issue icon. */
+  tab-group[arcla-github="issues"] .tab-group-label::before,
+  tab-group[arcla-github="issues"][collapsed] .tab-group-label::before,
+  tab-group[arcla-github="issues"] .tabbrowser-tab[arcla-gh] .tab-icon-stack::after {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Ccircle cx='8' cy='8' r='1.3' fill='black' stroke='none'/%3E%3C/svg%3E") !important;
+  }
+  /* Not signed in: one row in the accent colour that opens the sign-in page. */
+  .tabbrowser-tab[arcla-gh-signin] {
+    .tab-content,
+    .tab-label {
+      color: var(--arcla-accent) !important;
+    }
+    .tab-icon-stack::after {
+      background-color: var(--arcla-accent);
+      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.6 2.6h2.6c.7 0 1.2.5 1.2 1.2v8.4c0 .7-.5 1.2-1.2 1.2H9.6'/%3E%3Cpath d='M2.6 8h7.6'/%3E%3Cpath d='M7.6 5.4 10.2 8l-2.6 2.6'/%3E%3C/svg%3E");
+    }
+    .tab-close-button {
+      display: none !important;
+    }
+  }
+  /* A pull request that changed since it was last opened: a dot at the end of its row (the close
+   * button takes its place on hover and on the row on screen). */
+  .tabbrowser-tab[arcla-gh-new]:not(:hover, [selected]) .tab-content::after {
+    content: "";
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin-inline: 6px 5px;
+    border-radius: 50%;
+    background: var(--arcla-accent);
+  }
+  /* And the folder says how many. */
+  tab-group .tab-group-label[arcla-count]::after {
+    content: attr(arcla-count);
+    margin-inline-start: auto;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 8px;
+    background: var(--arcla-accent);
+    color: #fff;
+    font: 600 10px/16px system-ui, sans-serif;
+    text-align: center;
+  }
+  /* Lit while its menu is open. */
+  tab-group[arcla-menu-open] .tab-group-label-hover-highlight {
+    background: var(--arcla-glass) !important;
+  }
   #arcla-add-space {
     background-image: url("chrome://global/skin/icons/plus.svg");
   }
