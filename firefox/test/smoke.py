@@ -302,7 +302,13 @@ def main():
             "favorite": [True, ["Remove from Favorites"]], "unfavorite": [False, True],
             "folder": ["New Folder", ["Add to Favorites", "Remove from Folder"]], "unfolder": False,
         }, menu
-        assert m.js("return gBrowser.tabGroups.map(g => g.tabs.map(t => t.label))") == [["Tickets"]]  # the emptied folder is gone
+        # The emptied folder stays, as in Arc, with only its hidden holder tab; then it is deleted.
+        folders = m.js("return gBrowser.tabGroups.map(g => g.tabs.filter(t => !t.hasAttribute('arcla-folder-holder')).map(t => t.label))")
+        assert sorted(folders) == [[], ["Tickets"]], folders
+        m.js("gBrowser.removeTabGroup(gBrowser.tabGroups.find(g => !g.tabs.some(t => t.label == 'Tickets')))")
+        m.wait("return gBrowser.tabGroups.length == 1", what="the emptied folder deleted")
+        assert m.js("return gBrowser.tabGroups.map(g => g.tabs.map(t => t.label))") == [["Tickets"]]
+        assert not m.js("return gBrowser.tabs.some(t => t.hasAttribute('arcla-folder-holder'))"), "a holder outlived its folder"
         # Open the real menu: Arcla's entries show, Firefox's own pin and group entries do not.
         shown = m.js("""
           const menu = document.getElementById('tabContextMenu');

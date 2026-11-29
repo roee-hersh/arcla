@@ -26,6 +26,9 @@ var Arcla = {
   TAB_SPACE: "arcla-space",
   TAB_PINNED: "arcla-pinned",
   TAB_PLACEHOLDER: "arcla-placeholder",
+  // A hidden blank tab that keeps an empty folder in place (Firefox removes a tab group with no tabs).
+  // It also carries TAB_PLACEHOLDER, so it is left out wherever the space's blank stand-in is.
+  TAB_HOLDER: "arcla-folder-holder",
   WINDOW_ACTIVE: "arcla-active-space",
 
   spaces: [],
@@ -47,6 +50,9 @@ var Arcla = {
     this.setUpTabs();
     this.setUpTabMenu();
     this.setUpTabDrops();
+    this.setUpFolders();
+    this.setUpSidebarMenu();
+    this.setUpGitHub();
     this.setUpCommandBar();
     this.setUpKeys();
 
@@ -238,7 +244,7 @@ var Arcla = {
         id: "arcla-new-folder",
         class: "arcla-icon-btn small",
         title: "New Folder",
-        onclick: () => this.newFolder(),
+        onclick: () => this.newEmptyFolder(),
       }),
       el("button", {
         id: "arcla-space-more",
@@ -786,7 +792,7 @@ var Arcla = {
         if (webProgress.isTopLevel && tab) {
           this.markBlank(tab);
         }
-        if (webProgress.isTopLevel && tab?.hasAttribute(this.TAB_PLACEHOLDER) && !isBlankPageURL(uri.spec)) {
+        if (webProgress.isTopLevel && tab?.hasAttribute(this.TAB_PLACEHOLDER) && !this.isHolder(tab) && !isBlankPageURL(uri.spec)) {
           this.setPlaceholder(tab, false);
           this.updateDivider();
         }
@@ -864,6 +870,11 @@ var Arcla = {
   },
 
   updateLetter(tab) {
+    // The rows of a GitHub folder have their own icon.
+    if (tab.hasAttribute(this.TAB_GH) || tab.hasAttribute("arcla-gh-signin")) {
+      tab.removeAttribute("arcla-letter");
+      return;
+    }
     const label = (tab.label || "").trim();
     let blank = true;
     try {
@@ -899,6 +910,193 @@ var Arcla = {
     });
     this.scheduleApply();
     return group;
+  },
+
+  /* The folder button (and New Folder in the sidebar's menu) makes an empty folder, as in Arc: at the
+   * top of the pinned section, its name ready to type. Nothing moves into it. */
+  newEmptyFolder(label = "New Folder", { edit = true } = {}) {
+    const holder = this.makeHolder(this.activeId);
+    const first = this.tabsIn(this.activeId).find(t => t != holder && !t.group && this.isRowPinned(t));
+    this._ordering = true;
+    let group;
+    try {
+      group = gBrowser.addTabGroup([holder], { label, color: "grey", insertBefore: first || holder });
+    } finally {
+      this._ordering = false;
+    }
+    this.applySpace();
+    if (edit && group) {
+      this.editFolderName(group);
+    }
+    return group;
+  },
+
+  isHolder(tab) {
+    return !!tab?.hasAttribute(this.TAB_HOLDER);
+  },
+
+  /* A blank tab that is never a row, never selected and never counted (see TAB_HOLDER). */
+  makeHolder(spaceId) {
+    const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true });
+    tab.setAttribute(this.TAB_HOLDER, "true");
+    SessionStore.setCustomTabValue(tab, this.TAB_HOLDER, "1");
+    this.setPlaceholder(tab, true);
+    this.setSpace(tab, spaceId);
+    gBrowser.hideTab(tab);
+    return tab;
+  },
+
+  /* Firefox removes a tab group as soon as its last tab has left (a moment later, when it notices),
+   * so a folder whose last row leaves gets its holder at once, while that row is still on its way. */
+  setUpFolders() {
+    const container = gBrowser.tabContainer;
+    // Deleting a folder, or Firefox's own Ungroup, is meant to end it: no holder for those.
+    for (const type of ["TabGroupRemoveRequested", "TabGroupUngroup"]) {
+      container.addEventListener(type, e => {
+        e.target._arclaEnding = true;
+      });
+    }
+    container.addEventListener("TabGrouped", e => {
+      if (!this.isHolder(e.detail)) {
+        // After Firefox has finished moving the tab in.
+        const group = e.target;
+        Promise.resolve().then(() => this.dropHolders(group));
+      }
+    });
+    container.addEventListener("TabUngrouped", e => {
+      const tab = e.detail;
+      if (this.isHolder(tab)) {
+        // Ungrouped along with the folder's rows: it is nothing outside a folder.
+        Promise.resolve().then(() => {
+          if (!tab.group && tab.isConnected && !tab.closing) {
+            gBrowser.removeTab(tab, { animate: false });
+          }
+        });
+      } else {
+        this.keepFolder(e.target, tab);
+      }
+    });
+    container.addEventListener("TabClose", e => {
+      const tab = e.target;
+      const into = e.detail?.adoptedBy;
+      if (into) {
+        // Moved to another window (a folder moved with its tabs, or a tab dragged across): nothing to
+        // keep here. A holder that goes along stays one there.
+        if (this.isHolder(tab)) {
+          into.setAttribute(this.TAB_HOLDER, "true");
+          into.setAttribute(this.TAB_PLACEHOLDER, "true");
+          SessionStore.setCustomTabValue(into, this.TAB_HOLDER, "1");
+          SessionStore.setCustomTabValue(into, this.TAB_PLACEHOLDER, "1");
+          const other = into.ownerGlobal;
+          other.setTimeout(() => {
+            if (into.isConnected && !into.selected) {
+              other.gBrowser.hideTab(into);
+              other.Arcla?.dropHolders(into.group);
+            }
+          }, 0);
+        }
+        return;
+      }
+      if (tab.group && !this.isHolder(tab)) {
+        this.keepFolder(tab.group, tab);
+      }
+    });
+    // Firefox falls back to a hidden tab when no other is left to show: never to a holder.
+    container.addEventListener("TabSelect", e => {
+      const tab = e.target;
+      if (!this.isHolder(tab)) {
+        return;
+      }
+      const space = this.spaceOf(tab) || this.activeId;
+      const other = this.tabsIn(space).find(t => t != tab && !t.hidden && !this.isHolder(t) && !t.closing);
+      this._switching = true;
+      try {
+        gBrowser.selectedTab = other || this.openBlankTab(space);
+      } finally {
+        this._switching = false;
+      }
+      gBrowser.hideTab(tab);
+    });
+  },
+
+  /* The last row is leaving `group`: give the folder its holder so it stays, empty. */
+  keepFolder(group, leaving) {
+    if (!group?.isConnected || group._arclaEnding || group.tabs.some(t => t != leaving && !t.closing)) {
+      return;
+    }
+    const space = (leaving && this.spaceOf(leaving)) || group.tabs.map(t => this.spaceOf(t)).find(Boolean) || this.activeId;
+    const holder = this.makeHolder(space);
+    this._ordering = true;
+    try {
+      group.addTabs([holder]);
+    } finally {
+      this._ordering = false;
+    }
+  },
+
+  /* A folder with a real row in it does not need its holder. */
+  dropHolders(group) {
+    if (!group?.isConnected || !group.tabs.some(t => !this.isHolder(t) && !t.closing)) {
+      return;
+    }
+    for (const tab of group.tabs.filter(t => this.isHolder(t) && !t.closing)) {
+      gBrowser.removeTab(tab, { animate: false });
+    }
+  },
+
+  /* The folder's name becomes a text box in place, as in Arc: Enter or a click elsewhere keeps the
+   * new name, Escape the old one. */
+  editFolderName(group) {
+    const box = group.querySelector(".tab-group-label-container");
+    if (!box || box.querySelector(".arcla-folder-name")) {
+      return;
+    }
+    group.collapsed = false;
+    const old = group.label;
+    const input = this.el("input", { class: "arcla-folder-name", type: "text", maxlength: "60" });
+    input.value = old;
+    let done = false;
+    const finish = keep => {
+      if (done) {
+        return;
+      }
+      done = true;
+      const name = input.value.trim();
+      if (keep && name) {
+        group.label = name;
+        this.onFolderRenamed?.(group);
+      } else if (!old) {
+        group.label = "New Folder";
+      }
+      input.remove();
+      group.removeAttribute("arcla-editing");
+    };
+    // The name row would take these as a click on itself (open, close, drag).
+    for (const type of ["mousedown", "mouseup", "click", "dblclick", "dragstart", "contextmenu"]) {
+      input.addEventListener(type, e => e.stopPropagation());
+    }
+    input.addEventListener("keydown", e => {
+      e.stopPropagation();
+      if (e.key == "Enter") {
+        e.preventDefault();
+        finish(true);
+      } else if (e.key == "Escape") {
+        e.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener("blur", () => finish(true));
+    group.setAttribute("arcla-editing", "true");
+    box.append(input);
+    // Once the folder is drawn (it may have only just been made).
+    requestAnimationFrame(() => {
+      if (!done) {
+        input.focus();
+        input.select();
+      }
+    });
+    this._editingFolder = input;
+    return input;
   },
 
   /* ---------- Right-click menu and drop zones: building the sidebar by hand ---------- */
@@ -1507,7 +1705,8 @@ var Arcla = {
       } catch (ex) {}
       return { top: r.top - dy, bottom: r.bottom - dy };
     };
-    const groups = (gBrowser.tabGroups || []).filter(g => !g.hasAttribute("arcla-elsewhere"));
+    // A GitHub folder holds only what GitHub puts in it.
+    const groups = (gBrowser.tabGroups || []).filter(g => !g.hasAttribute("arcla-elsewhere") && !g.hasAttribute("arcla-github"));
     for (const group of groups) {
       const label = laidOut(group.querySelector(".tab-group-label-container"));
       if (!label || y < label.top) {
@@ -1725,6 +1924,14 @@ var Arcla = {
       if (placeholder == "1") {
         tab.setAttribute(this.TAB_PLACEHOLDER, "true");
       }
+      let holder = "";
+      try {
+        holder = SessionStore.getCustomTabValue(tab, this.TAB_HOLDER);
+      } catch (e) {}
+      if (holder == "1") {
+        tab.setAttribute(this.TAB_HOLDER, "true");
+        gBrowser.hideTab(tab);
+      }
     }
     this.paintTab(tab);
   },
@@ -1765,7 +1972,7 @@ var Arcla = {
     const id = this.activeId;
     const selected = gBrowser.selectedTab;
     if (!selected.pinned && this.spaceOf(selected) != id) {
-      const mine = this.tabsIn(id);
+      const mine = this.tabsIn(id).filter(t => !this.isHolder(t));
       const last = this.lastTab.get(id);
       const target = mine.includes(last) ? last : mine[0];
       this._switching = true;
@@ -1779,7 +1986,7 @@ var Arcla = {
       if (tab.pinned || tab.closing) {
         continue;
       }
-      if (this.spaceOf(tab) == id) {
+      if (this.spaceOf(tab) == id && !this.isHolder(tab)) {
         gBrowser.showTab(tab);
       } else {
         gBrowser.hideTab(tab);
@@ -1814,7 +2021,7 @@ var Arcla = {
 
   dropPlaceholders(spaceId, except) {
     for (const tab of this.tabsIn(spaceId)) {
-      if (tab != except && tab.hasAttribute(this.TAB_PLACEHOLDER)) {
+      if (tab != except && tab.hasAttribute(this.TAB_PLACEHOLDER) && !this.isHolder(tab)) {
         gBrowser.removeTab(tab, { animate: false });
       }
     }
@@ -1927,6 +2134,9 @@ var Arcla = {
       const openedBlank = tab.hasAttribute("arcla-opened-blank");
       blank =
         !tab.pinned &&
+        // A row of a GitHub folder waits blank until it is clicked.
+        !tab.hasAttribute(this.TAB_GH) &&
+        !tab.hasAttribute("arcla-gh-signin") &&
         isBlankPageURL(browser.currentURI.spec) &&
         !tab.hasAttribute("busy") &&
         !tab.hasAttribute("arcla-opening") &&
@@ -2061,7 +2271,7 @@ var Arcla = {
     }
     // Keep something on screen: a pinned row if there is one, otherwise a fresh blank tab.
     if (loose.includes(gBrowser.selectedTab)) {
-      const keep = this.tabsIn(this.activeId).find(t => this.isRowPinned(t));
+      const keep = this.tabsIn(this.activeId).find(t => this.isRowPinned(t) && !this.isHolder(t));
       gBrowser.selectedTab = keep || this.openBlankTab(this.activeId);
     }
     gBrowser.removeTabs(loose, { animate: false });
@@ -2110,7 +2320,7 @@ var Arcla = {
     // empty space is not a tab anyone opened; it is closed once the heir is on screen.
     const blanks = [];
     for (const tab of this.tabsIn(id)) {
-      if (tab.hasAttribute(this.TAB_PLACEHOLDER)) {
+      if (tab.hasAttribute(this.TAB_PLACEHOLDER) && !this.isHolder(tab)) {
         blanks.push(tab);
       } else {
         this.setSpace(tab, heir.id);
@@ -2276,6 +2486,1087 @@ var Arcla = {
     this.editor.style.top = r.bottom + 6 + "px";
     this.editor.showPopover();
     name.select();
+  },
+
+  /* ---------- The sidebar's own right-click menu ---------- */
+
+  /* Right-click on an empty part of the sidebar: new tab, folder, GitHub folder, space. */
+  setUpSidebarMenu() {
+    const popup = (this.sidebarMenu = document.createXULElement("menupopup"));
+    popup.id = "arcla-sidebar-menu";
+    const item = (label, run, id) => {
+      const mi = document.createXULElement("menuitem");
+      mi.setAttribute("label", label);
+      if (id) {
+        mi.id = id;
+      }
+      mi.addEventListener("command", run);
+      return mi;
+    };
+    const gh = document.createXULElement("menu");
+    gh.id = "arcla-sidebar-github";
+    gh.setAttribute("label", "New GitHub folder");
+    const ghPopup = document.createXULElement("menupopup");
+    ghPopup.append(
+      item("Pull requests", () => this.newGitHubFolder("pulls"), "arcla-sidebar-github-pulls"),
+      item("Issues assigned to me", () => this.newGitHubFolder("issues"), "arcla-sidebar-github-issues")
+    );
+    gh.append(ghPopup);
+    popup.append(
+      item("New Tab", () => BrowserCommands.openTab(), "arcla-sidebar-newtab"),
+      item("New Folder", () => this.newEmptyFolder(), "arcla-sidebar-folder"),
+      gh,
+      document.createXULElement("menuseparator"),
+      item("New Space", () => this.addSpace(), "arcla-sidebar-space")
+    );
+    document.getElementById("mainPopupSet").append(popup);
+
+    const side = document.getElementById("sidebar-container");
+    side.addEventListener(
+      "contextmenu",
+      e => {
+        const t = e.composedTarget || e.target;
+        const on = t.closest?.(
+          ".tabbrowser-tab, tab-group, #urlbar-container, #nav-bar, toolbarbutton, button, input, #arcla-space-head, #arcla-bottom"
+        );
+        if (on) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        popup.openPopupAtScreen(e.screenX, e.screenY, true, e);
+      },
+      true
+    );
+  },
+
+  /* ---------- GitHub folders ----------
+   * A folder above the divider that fills itself from github.com with the login already in the
+   * browser: no token. The way of asking github.com follows Zen Browser's live folders
+   * (src/zen/live-folders/ZenLiveFolder.sys.mjs and providers/GithubLiveFolder.sys.mjs, MPL-2.0 like
+   * Firefox): the request is made as the site itself, so its cookies go with it; /pulls answers JSON
+   * to "Accept: application/json", the older HTML list otherwise; 404 means not signed in; any other
+   * failure leaves the folder as it was.
+   *
+   * Each row is a tab that loads only when clicked. A folder's options, the repositories seen and what
+   * was last seen of each row are kept in arcla.github.folders, by the tab group's id (which the
+   * session keeps); a row's tab carries its pull request's id in the session (TAB_GH). */
+
+  PREF_GH_BASE: "arcla.github.base",
+  PREF_GH_FOLDERS: "arcla.github.folders",
+  TAB_GH: "arcla-gh",
+  TAB_GH_WAS: "arcla-gh-was",
+  GH_INTERVALS: [5, 15, 30, 60],
+
+  get ghBase() {
+    let base = Services.prefs.getStringPref(this.PREF_GH_BASE, "https://github.com");
+    try {
+      const u = new URL(base);
+      base = u.protocol == "https:" || u.protocol == "http:" ? u.origin : "https://github.com";
+    } catch (e) {
+      base = "https://github.com";
+    }
+    return base;
+  },
+
+  setUpGitHub() {
+    this.ghState = {};
+    try {
+      const saved = JSON.parse(Services.prefs.getStringPref(this.PREF_GH_FOLDERS, "{}"));
+      if (saved && typeof saved == "object" && !Array.isArray(saved)) {
+        this.ghState = saved;
+      }
+    } catch (e) {
+      console.error("Arcla: saved GitHub folders were unreadable", e);
+    }
+    this.buildGitHubMenu();
+    const container = gBrowser.tabContainer;
+    const adopt = () => {
+      for (const tab of gBrowser.tabs) {
+        this.adoptGitHubTab(tab);
+      }
+      this.markGitHubFolders();
+    };
+    adopt();
+    window.addEventListener("SSWindowRestored", adopt);
+    container.addEventListener("SSTabRestoring", e => {
+      this.adoptGitHubTab(e.target);
+      this.markGitHubFolders();
+    });
+    container.addEventListener("TabSelect", e => {
+      const tab = e.target;
+      const prev = e.detail?.previousTab;
+      if (tab.hasAttribute("arcla-gh-signin")) {
+        // Once Firefox is done bringing the row up.
+        Promise.resolve().then(() => tab.selected && this.openGitHubSignIn(tab));
+        return;
+      }
+      if (tab.hasAttribute(this.TAB_GH)) {
+        this.ghSeen(tab);
+      }
+      // A merged or closed pull request stayed while it was on screen.
+      if (prev?.hasAttribute("arcla-gh-gone") && prev.isConnected && !prev.closing) {
+        this.ghRemove(prev);
+      }
+    });
+    container.addEventListener("TabGroupExpand", e => {
+      if (e.target.hasAttribute("arcla-github")) {
+        this.ghRefreshIfDue(e.target);
+      }
+    });
+    // Nothing goes into a GitHub folder but its own rows: a tab Firefox's drag put there comes out
+    // right after it (outside, under the folder).
+    container.addEventListener("TabGrouped", e => {
+      const group = e.target;
+      const tab = e.detail;
+      const foreign = () => !tab.hasAttribute(this.TAB_GH) && !tab.hasAttribute("arcla-gh-signin") && !this.isHolder(tab);
+      if (group.hasAttribute("arcla-github") && foreign()) {
+        setTimeout(() => {
+          if (tab.group == group && !tab.closing && foreign()) {
+            this._ordering = true;
+            try {
+              gBrowser.ungroupTab(tab);
+            } finally {
+              this._ordering = false;
+            }
+            this.setPinned(tab, true);
+            this.scheduleApply();
+          }
+        }, 0);
+      }
+    });
+    // A row taken out of its folder is an ordinary tab from then on.
+    container.addEventListener("TabUngrouped", e => {
+      const tab = e.detail;
+      if (e.target.hasAttribute("arcla-github") && tab.hasAttribute(this.TAB_GH) && !tab.closing && !this._ghRemoving) {
+        const id = tab.getAttribute(this.TAB_GH);
+        tab.removeAttribute(this.TAB_GH);
+        tab.removeAttribute("arcla-gh-new");
+        tab.removeAttribute("arcla-gh-gone");
+        SessionStore.setCustomTabValue(tab, this.TAB_GH, "");
+        SessionStore.setCustomTabValue(tab, this.TAB_GH_WAS, id);
+        tab.setAttribute(this.TAB_GH_WAS, id);
+        this.updateLetter(tab);
+        this.ghCount(e.target);
+      }
+    });
+    // A row keeps its pull request's title once its page is loaded (the page's own title repeats
+    // the repository, the number and "GitHub").
+    container.addEventListener("TabAttrModified", e => {
+      const tab = e.target;
+      if (e.detail.changed.includes("label") && tab.hasAttribute(this.TAB_GH)) {
+        this.ghKeepTitle(tab);
+      }
+    });
+    // A row closed by hand stays away until its pull request changes again.
+    container.addEventListener("TabClose", e => {
+      const tab = e.target;
+      const group = tab.group;
+      if (!group?.hasAttribute("arcla-github") || !tab.hasAttribute(this.TAB_GH) || this._ghRemoving || group._arclaEnding) {
+        return;
+      }
+      const st = this.ghState[group.id];
+      const id = tab.getAttribute(this.TAB_GH);
+      if (st) {
+        st.dismissed ||= {};
+        st.dismissed[id] = st.items?.find(i => i.id == id)?.mark ?? "";
+        this.ghSave();
+      }
+      setTimeout(() => this.ghCount(group), 0);
+    });
+    container.addEventListener("TabGroupRemoved", e => {
+      const id = e.target.id;
+      // Removed by deleting it (not by its window closing, which keeps it in the session).
+      if (this.ghState[id] && e.target._arclaEnding && !window.closed) {
+        (this._ghDeleted ||= new Set()).add(id);
+        delete this.ghState[id];
+        this.ghSave();
+      }
+    });
+    // Signing in on the site fills a signed-out folder.
+    gBrowser.addTabsProgressListener({
+      onLocationChange: (browser, webProgress, request, uri) => {
+        if (!webProgress.isTopLevel) {
+          return;
+        }
+        let origin = "";
+        try {
+          origin = uri.prePath;
+        } catch (e) {}
+        if (origin == this.ghBase && this.ghFolders().some(g => this.ghState[g.id]?.signedOut)) {
+          clearTimeout(this._ghSignInTimer);
+          this._ghSignInTimer = setTimeout(() => {
+            for (const g of this.ghFolders()) {
+              if (this.ghState[g.id]?.signedOut) {
+                this.ghRefresh(g);
+              }
+            }
+          }, 1500);
+        }
+      },
+    });
+    // Each folder refreshes on its own interval; a minute's tick is enough to keep to it.
+    const tick = () => {
+      for (const g of this.ghFolders()) {
+        this.ghRefreshIfDue(g);
+      }
+    };
+    this._ghTimer = setInterval(tick, 60 * 1000);
+    setTimeout(tick, 3000);
+    window.addEventListener("unload", () => clearInterval(this._ghTimer), { once: true });
+    this.onFolderRenamed = group => {
+      const st = this.ghState[group.id];
+      if (st) {
+        st.name = group.label;
+        this.ghSave();
+      }
+    };
+  },
+
+  /* Every window keeps the folders of its own tab groups in the one preference: this window writes
+   * its own and those it deleted, and leaves the others as the preference has them now. */
+  ghSave() {
+    let saved = {};
+    try {
+      saved = JSON.parse(Services.prefs.getStringPref(this.PREF_GH_FOLDERS, "{}")) || {};
+    } catch (e) {}
+    const mine = new Set((gBrowser.tabGroups || []).map(g => g.id));
+    for (const id of [...mine, ...(this._ghDeleted || [])]) {
+      delete saved[id];
+    }
+    for (const id of mine) {
+      if (this.ghState[id]) {
+        saved[id] = this.ghState[id];
+      }
+    }
+    for (const id of Object.keys(saved)) {
+      if (!mine.has(id)) {
+        this.ghState[id] = saved[id];
+      }
+    }
+    Services.prefs.setStringPref(this.PREF_GH_FOLDERS, JSON.stringify(saved));
+  },
+
+  ghFolders() {
+    return (gBrowser.tabGroups || []).filter(g => g.isConnected && this.ghState[g.id]);
+  },
+
+  /* A tab from the session that is a row of a GitHub folder (or the sign-in row) gets its marks back. */
+  adoptGitHubTab(tab) {
+    let id = "";
+    let was = "";
+    let signin = "";
+    try {
+      id = SessionStore.getCustomTabValue(tab, this.TAB_GH);
+      was = SessionStore.getCustomTabValue(tab, this.TAB_GH_WAS);
+      signin = SessionStore.getCustomTabValue(tab, "arcla-gh-signin");
+    } catch (e) {}
+    if (id) {
+      tab.setAttribute(this.TAB_GH, id);
+      this.updateLetter(tab);
+    }
+    if (was) {
+      tab.setAttribute(this.TAB_GH_WAS, was);
+    }
+    if (signin == "1") {
+      tab.setAttribute("arcla-gh-signin", "true");
+      this.updateLetter(tab);
+    }
+  },
+
+  markGitHubFolders() {
+    for (const g of gBrowser.tabGroups || []) {
+      const st = this.ghState[g.id];
+      g.toggleAttribute("arcla-github", !!st);
+      if (st) {
+        g.setAttribute("arcla-github", st.kind || "pulls");
+        // Its rows' dots come from what was last seen of them.
+        for (const tab of g.tabs) {
+          const id = tab.getAttribute(this.TAB_GH);
+          if (id) {
+            tab.toggleAttribute("arcla-gh-new", !!st.items?.find(i => i.id == id)?.changed);
+          }
+        }
+        this.ghCount(g);
+      }
+    }
+  },
+
+  newGitHubFolder(kind = "pulls") {
+    const group = this.newEmptyFolder(kind == "issues" ? "Issues" : "Pull requests", { edit: false });
+    if (!group) {
+      return null;
+    }
+    this.ghState[group.id] = {
+      kind,
+      name: group.label,
+      options: { assigned: true, review: true, created: false, drafts: true },
+      hiddenRepos: [],
+      repos: [],
+      interval: 30,
+      lastRefresh: 0,
+      lastAttempt: 0,
+      items: [],
+      dismissed: {},
+    };
+    this.ghSave();
+    this.markGitHubFolders();
+    this.ghRefresh(group);
+    return group;
+  },
+
+  ghRefreshIfDue(group) {
+    const st = this.ghState[group.id];
+    if (!st || group._ghBusy) {
+      return;
+    }
+    const due = (st.interval || 30) * 60 * 1000;
+    // After a failed try, the next waits 1, 2, 4 … minutes, never longer than the interval.
+    const retry = st.failures ? Math.min(due, 60 * 1000 * 2 ** Math.min(st.failures - 1, 10)) : 0;
+    if (Date.now() - (st.lastRefresh || 0) >= due && Date.now() - (st.lastAttempt || 0) >= Math.max(55 * 1000, retry - 5000)) {
+      this.ghRefresh(group);
+    }
+  },
+
+  /* Ask github.com as the site itself, so the browser's own login goes with the request. Resolves to
+   * { status, text, type }; a request that never got an answer rejects. */
+  ghFetch(url, accept) {
+    const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
+    const uri = Services.io.newURI(url);
+    const principal = this.ghPrincipal(uri);
+    const channel = NetUtil.newChannel({
+      uri,
+      // As Zen found: a document load would take its principal from a page that is not there.
+      contentPolicyType: Ci.nsIContentPolicy.TYPE_SAVEAS_DOWNLOAD,
+      loadingPrincipal: principal,
+      triggeringPrincipal: principal,
+      securityFlags: Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_SEC_CONTEXT_IS_NULL | Ci.nsILoadInfo.SEC_COOKIES_INCLUDE,
+    }).QueryInterface(Ci.nsIHttpChannel);
+    channel.setRequestHeader("Accept", accept, false);
+    const max = 5 * 1024 * 1024;
+    return new Promise((resolve, reject) => {
+      const chunks = [];
+      let length = 0;
+      let status = 0;
+      let type = "";
+      channel.asyncOpen({
+        onStartRequest: req => {
+          try {
+            status = req.QueryInterface(Ci.nsIHttpChannel).responseStatus;
+            type = req.getResponseHeader("content-type");
+          } catch (e) {}
+        },
+        onDataAvailable: (req, stream, offset, count) => {
+          length += count;
+          if (length > max) {
+            req.cancel(Cr.NS_ERROR_FILE_TOO_BIG);
+            return;
+          }
+          chunks.push(new Uint8Array(NetUtil.readInputStream(stream, count)));
+        },
+        onStopRequest: (req, result) => {
+          if (!Components.isSuccessCode(result)) {
+            reject(new Error("GitHub request failed: " + result));
+            return;
+          }
+          const bytes = new Uint8Array(length);
+          let at = 0;
+          for (const c of chunks) {
+            bytes.set(c, at);
+            at += c.length;
+          }
+          let final = url;
+          try {
+            final = req.QueryInterface(Ci.nsIChannel).URI.spec;
+          } catch (e) {}
+          resolve({ status, type, final, text: new TextDecoder().decode(bytes) });
+        },
+      });
+    });
+  },
+
+  /* The site as itself, in this window's kind of browsing: a private window uses its private
+   * session's login, as its pages do. */
+  ghPrincipal(uri) {
+    const attrs = PrivateBrowsingUtils.isWindowPrivate(window) ? { privateBrowsingId: 1 } : {};
+    return Services.scriptSecurityManager.createContentPrincipal(uri, attrs);
+  },
+
+  /* The search for a folder: open, not archived, newest change first, with its options. */
+  ghQuery(st, which) {
+    const q = [st.kind == "issues" ? "is:issue" : "is:pr", "is:open", "archived:false", "sort:updated-desc"];
+    if (st.kind != "issues" && !st.options.drafts) {
+      q.push("draft:false");
+    }
+    for (const repo of st.hiddenRepos || []) {
+      q.push("-repo:" + repo);
+    }
+    if (st.kind == "issues") {
+      q.push("assignee:@me");
+      return q.join(" ");
+    }
+    const parts = this.ghWhich(st);
+    return q.join(" ") + " " + (which ? which : parts.length > 1 ? "(" + parts.join(" OR ") + ")" : parts[0]);
+  },
+
+  ghWhich(st) {
+    const o = st.options;
+    return [o.created && "author:@me", o.assigned && "assignee:@me", o.review && "user-review-requested:@me"].filter(Boolean);
+  },
+
+  /* What github.com answered, as rows: { id, repo, number, title, author, url, updated }. */
+  ghParse(text, kind, url) {
+    const base = new URL(url);
+    const item = (repo, number, title, author, href, updated, state = "open") => {
+      let link;
+      try {
+        link = new URL(href, base);
+      } catch (e) {
+        return null;
+      }
+      // Only pages of the site itself become tabs.
+      if (link.origin != base.origin || !repo || !number) {
+        return null;
+      }
+      return {
+        id: `${repo}#${number}`,
+        repo,
+        number: Number(number),
+        title: String(title || "").trim() || `${repo}#${number}`,
+        author: String(author || "").trim(),
+        url: link.href,
+        updated: updated ? String(updated) : "",
+        state: ["open", "draft", "merged", "closed"].includes(state) ? state : "open",
+      };
+    };
+    // A pull request's state as GitHub shows it (open, draft, merged, closed), from whichever of the
+    // usual fields the answer has.
+    const jsonState = pr => {
+      const st = String(pr.state || pr.status || "").toLowerCase();
+      if (pr.isMerged || pr.merged || st == "merged") {
+        return "merged";
+      }
+      if (st == "closed") {
+        return "closed";
+      }
+      return pr.isDraft || pr.draft || st == "draft" ? "draft" : "open";
+    };
+    // In the HTML list the state is the row's octicon (or its label).
+    const htmlState = row => {
+      const icon = row.querySelector("svg[class*='octicon-git-'], [aria-label$='ull request' i], [aria-label$='ull Request' i]");
+      const c = ((icon?.getAttribute("class") || "") + " " + (icon?.getAttribute("aria-label") || "")).toLowerCase();
+      return /merge/.test(c) ? "merged" : /closed/.test(c) ? "closed" : /draft/.test(c) ? "draft" : "open";
+    };
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch (e) {}
+    if (json) {
+      const results = json?.payload?.pullsDashboardSurfaceContentRoute?.results;
+      if (!Array.isArray(results)) {
+        throw new Error("GitHub answered JSON of an unknown shape");
+      }
+      return {
+        json: true,
+        items: results
+          .map(pr =>
+            item(
+              pr.repoNameWithOwner,
+              pr.number,
+              pr.title,
+              pr.author?.displayLogin,
+              pr.permalink,
+              pr.updatedAt || pr.updated_at || pr.lastUpdatedAt || "",
+              jsonState(pr)
+            )
+          )
+          .filter(Boolean),
+      };
+    }
+    const doc = new DOMParser().parseFromString(text, "text/html");
+    const items = [];
+    if (kind == "issues") {
+      for (const a of doc.querySelectorAll('a[data-testid="issue-listitem-title-link"]')) {
+        const m = new URL(a.getAttribute("href"), base).pathname.match(/^\/([^/]+\/[^/]+)\/(?:issues|pull)\/(\d+)/);
+        if (!m) {
+          continue;
+        }
+        const li = a.closest("li");
+        const author = li?.querySelector('[data-testid="author-filter-link"]')?.lastChild?.textContent;
+        const updated = li?.querySelector("relative-time[datetime], time[datetime]")?.getAttribute("datetime");
+        items.push(item(m[1], m[2], a.textContent, author, a.getAttribute("href"), updated));
+      }
+    } else {
+      for (const row of doc.querySelectorAll("div[id^=issue_]")) {
+        const a = row.querySelector("a[id^=issue_]");
+        if (!a) {
+          continue;
+        }
+        const m = new URL(a.getAttribute("href"), base).pathname.match(/^\/([^/]+\/[^/]+)\/pull\/(\d+)/);
+        const repo = a.previousElementSibling?.textContent.trim() || m?.[1];
+        const number = m?.[2] || row.querySelector(".opened-by")?.textContent.match(/#(\d+)/)?.[1];
+        const author = row.querySelector(".opened-by a")?.textContent;
+        const updated = row.querySelector("relative-time[datetime], time[datetime]")?.getAttribute("datetime");
+        items.push(item(repo, number, a.textContent, author, a.getAttribute("href"), updated, htmlState(row)));
+      }
+    }
+    return { json: false, items: items.filter(Boolean) };
+  },
+
+  /* Ask for the folder's rows. Resolves to { status: "ok", items } | { status: "signin" } |
+   * { status: "failed", why }. */
+  async ghLoad(st) {
+    const base = this.ghBase;
+    const accept = "application/json,text/html";
+    if (st.kind != "issues" && !this.ghWhich(st).length) {
+      return { status: "ok", items: [] };
+    }
+    const ask = async query => {
+      const url = new URL(st.kind == "issues" ? "/issues/assigned" : "/pulls", base);
+      url.searchParams.set("q", query);
+      const r = await this.ghFetch(url.href, accept);
+      // Sent to the sign-in page (an ended session) is not signed in either, not an empty list.
+      let path = "";
+      try {
+        path = new URL(r.final).pathname;
+      } catch (e) {}
+      if (r.status == 200 && /^\/(login|session|sessions)(\/|$)/.test(path)) {
+        return { ...r, status: 404, url: url.href };
+      }
+      return { ...r, url: url.href };
+    };
+    let r = await ask(this.ghQuery(st));
+    if (r.status == 404) {
+      return { status: "signin" };
+    }
+    if (r.status != 200) {
+      return { status: "failed", why: "HTTP " + r.status };
+    }
+    let parsed = this.ghParse(r.text, st.kind, r.url);
+    if (parsed.json || st.kind == "issues") {
+      return { status: "ok", items: parsed.items };
+    }
+    // The older HTML list does not take OR: one search for each kind of pull request.
+    const which = this.ghWhich(st);
+    if (which.length < 2) {
+      return { status: "ok", items: parsed.items };
+    }
+    const all = new Map();
+    for (const w of which) {
+      r = await ask(this.ghQuery(st, w));
+      if (r.status == 404) {
+        return { status: "signin" };
+      }
+      if (r.status != 200) {
+        return { status: "failed", why: "HTTP " + r.status };
+      }
+      for (const it of this.ghParse(r.text, st.kind, r.url).items) {
+        if (!all.has(it.id)) {
+          all.set(it.id, it);
+        }
+      }
+    }
+    // Newest first across the searches, when the list says when; otherwise in the order found.
+    const items = [...all.values()];
+    if (items.every(i => i.updated)) {
+      items.sort((a, b) => (a.updated < b.updated ? 1 : a.updated > b.updated ? -1 : 0));
+    }
+    return { status: "ok", items };
+  },
+
+  async ghRefresh(group) {
+    const st = this.ghState[group.id];
+    if (!st || group._ghBusy) {
+      return;
+    }
+    group._ghBusy = true;
+    st.lastAttempt = Date.now();
+    let result;
+    try {
+      result = await this.ghLoad(st);
+    } catch (e) {
+      console.error("Arcla: could not refresh a GitHub folder", e);
+      result = { status: "failed", why: String(e.message || e) };
+    } finally {
+      group._ghBusy = false;
+    }
+    if (!group.isConnected || this.ghState[group.id] != st) {
+      return;
+    }
+    if (result.status == "failed") {
+      // The rows stay as they were.
+      st.lastError = result.why;
+      st.failures = (st.failures || 0) + 1;
+      this.ghSave();
+      group.dispatchEvent(new CustomEvent("ArclaGitHubRefreshed", { detail: result }));
+      return;
+    }
+    st.lastError = "";
+    st.failures = 0;
+    st.lastRefresh = Date.now();
+    st.signedOut = result.status == "signin";
+    if (st.signedOut) {
+      // What was seen of each row is kept for when you are signed in again.
+      this.ghRows(group, st, true);
+    } else {
+      this.ghFill(group, st, result.items, false);
+    }
+    this.ghSave();
+    group.dispatchEvent(new CustomEvent("ArclaGitHubRefreshed", { detail: { status: result.status } }));
+  },
+
+  /* What a row was when last looked at, to tell whether it changed: its time of last change when
+   * GitHub gives one, otherwise its place in the list (newest change first: a row that moved up past
+   * one it was below has changed since). */
+  ghFill(group, st, items, signin) {
+    const before = new Map((st.items || []).map(i => [i.id, i]));
+    const firstFill = !st.filled;
+    const oldOrder = (st.items || []).map(i => i.id);
+    const outside = new Set(gBrowser.tabs.filter(t => !t.group && t.hasAttribute(this.TAB_GH_WAS)).map(t => t.getAttribute(this.TAB_GH_WAS)));
+    const next = [];
+    items.forEach((it, index) => {
+      const old = before.get(it.id);
+      let mark = it.updated;
+      let changed = false;
+      if (!old) {
+        // New since the folder last looked (not on its first fill).
+        changed = !firstFill;
+        mark = it.updated || "n" + Date.now();
+      } else if (it.updated) {
+        // Times of change compare with times of change only: a row last seen through an answer
+        // without them (its mark is a place in the list) takes this time as seen.
+        const timed = v => typeof v == "string" && /^\d{4}-/.test(v);
+        changed = old.changed || (timed(old.seen) && old.seen != it.updated);
+        mark = it.updated;
+      } else {
+        // Moved up past a row that it was below: changed since.
+        const was = oldOrder.indexOf(it.id);
+        const passed = items.slice(index + 1).some(o => oldOrder.indexOf(o.id) >= 0 && oldOrder.indexOf(o.id) < was);
+        changed = old.changed || passed;
+        mark = passed ? "r" + Date.now() : old.mark;
+      }
+      const seen = old ? old.seen : firstFill ? mark : null;
+      if (outside.has(it.id)) {
+        return; // taken out of the folder: an ordinary tab now
+      }
+      // Closed by hand: kept out of the folder (but remembered) until it changes again.
+      let dismissed = false;
+      if (st.dismissed?.[it.id] != null) {
+        if (st.dismissed[it.id] == mark) {
+          dismissed = true;
+        } else {
+          delete st.dismissed[it.id];
+          changed = true;
+        }
+      }
+      next.push({ ...it, mark, seen: changed ? seen : mark, changed, dismissed });
+    });
+    // Rows that are not in the answer any more (merged, closed) are gone too, from the list of those closed by hand.
+    for (const id of Object.keys(st.dismissed || {})) {
+      if (!items.some(i => i.id == id)) {
+        delete st.dismissed[id];
+      }
+    }
+    st.items = next;
+    // Not signed in is not a first look at the list: that comes once there is one.
+    st.filled = st.filled || !signin;
+    const repos = new Set([...(st.repos || []), ...items.map(i => i.repo)]);
+    st.repos = [...repos].sort((a, b) => a.localeCompare(b));
+    this.ghRows(group, st, signin);
+  },
+
+  /* Make the folder's tabs match st.items, newest first. */
+  ghRows(group, st, signin) {
+    const spaceId = this.spaceOf(group.tabs[0]) || this.activeId;
+    const want = signin ? [] : st.items.filter(i => !i.dismissed);
+    const byId = new Map();
+    this._ghRemoving = true;
+    try {
+      for (const tab of [...group.tabs]) {
+        if (tab.hasAttribute("arcla-gh-signin")) {
+          if (signin) {
+            byId.set("signin", tab);
+          } else if (tab.selected) {
+            tab.setAttribute("arcla-gh-gone", "true");
+          } else {
+            gBrowser.removeTab(tab, { animate: false });
+          }
+          continue;
+        }
+        const id = tab.getAttribute(this.TAB_GH);
+        if (!id) {
+          continue;
+        }
+        if (want.some(i => i.id == id) && !byId.has(id)) {
+          byId.set(id, tab);
+          tab.removeAttribute("arcla-gh-gone");
+        } else if (tab.selected) {
+          // Merged or closed while it is on screen: it goes once another tab is. Which of the two
+          // shows in its icon.
+          if (!tab.hasAttribute("arcla-gh-gone")) {
+            tab.setAttribute("arcla-gh-gone", "true");
+            this.ghWhyGone(tab, st);
+          }
+        } else {
+          gBrowser.removeTab(tab, { animate: false });
+        }
+      }
+      const rows = [];
+      if (signin) {
+        let tab = byId.get("signin");
+        if (!tab) {
+          tab = this.ghTab(group, spaceId, "about:blank", "Sign in to GitHub", "arcla-gh-signin", "1");
+        }
+        rows.push(tab);
+      }
+      for (const it of want) {
+        let tab = byId.get(it.id);
+        if (!tab) {
+          tab = this.ghTab(group, spaceId, it.url, it.title, this.TAB_GH, it.id);
+        } else {
+          this.ghKeepTitle(tab); // the title may have changed on GitHub
+        }
+        tab.toggleAttribute("arcla-gh-new", !!it.changed);
+        tab.arclaGhTitle = it.title;
+        tab.setAttribute("arcla-gh-state", it.state || "open");
+        tab.setAttribute("tooltiptext", `${it.title}\n${it.id}${it.author ? " · " + it.author : ""}`);
+        rows.push(tab);
+      }
+      // In the order of the list.
+      this._ordering = true;
+      try {
+        let prev = null;
+        for (const tab of rows) {
+          if (prev) {
+            if (tab.previousElementSibling != prev) {
+              gBrowser.moveTabAfter(tab, prev);
+            }
+          } else if (group.tabs[0] != tab) {
+            gBrowser.moveTabBefore(tab, group.tabs[0]);
+          }
+          prev = tab;
+        }
+      } finally {
+        this._ordering = false;
+      }
+    } finally {
+      this._ghRemoving = false;
+    }
+    // Rows that went (or none to begin with) leave the holder in charge; new ones replace it.
+    if (group.isConnected) {
+      if (!group.tabs.some(t => !t.closing)) {
+        this.keepFolder(group, null);
+      }
+      this.dropHolders(group);
+    }
+    this.ghCount(group);
+    this.scheduleApply();
+  },
+
+  /* A pull request on screen left the list: ask GitHub (one search of that repository's merged pull
+   * requests) whether it was merged; otherwise it was closed (or its repository unticked: then it
+   * keeps its icon). */
+  async ghWhyGone(tab, st) {
+    const id = tab.getAttribute(this.TAB_GH);
+    const repo = id?.split("#")[0];
+    if (!repo || st.kind == "issues" || (st.hiddenRepos || []).includes(repo)) {
+      return;
+    }
+    try {
+      const url = new URL("/pulls", this.ghBase);
+      url.searchParams.set("q", `is:pr is:merged archived:false sort:updated-desc repo:${repo}`);
+      const r = await this.ghFetch(url.href, "application/json,text/html");
+      if (r.status != 200 || !tab.isConnected || !tab.hasAttribute("arcla-gh-gone")) {
+        return;
+      }
+      const merged = this.ghParse(r.text, "pulls", url.href).items.some(i => i.id == id);
+      tab.setAttribute("arcla-gh-state", merged ? "merged" : "closed");
+    } catch (e) {
+      console.error("Arcla: could not tell whether a pull request was merged", e);
+    }
+  },
+
+  /* A row: a tab that loads its page only when it is clicked. It is marked (`mark`, also in the
+   * session) before it goes into the folder, which takes in nothing else. */
+  ghTab(group, spaceId, url, title, mark, value) {
+    const principal = this.ghPrincipal(Services.io.newURI(this.ghBase));
+    const tab = gBrowser.addTab(url, {
+      createLazyBrowser: true,
+      lazyTabTitle: title,
+      triggeringPrincipal: principal,
+      skipAnimation: true,
+    });
+    tab.setAttribute(mark, value);
+    SessionStore.setCustomTabValue(tab, mark, value);
+    this.updateLetter(tab);
+    this.setSpace(tab, spaceId);
+    this._ordering = true;
+    try {
+      group.addTabs([tab]);
+    } finally {
+      this._ordering = false;
+    }
+    return tab;
+  },
+
+  ghKeepTitle(tab) {
+    const st = tab.group && this.ghState[tab.group.id];
+    const it = st?.items?.find(i => i.id == tab.getAttribute(this.TAB_GH));
+    if (!it) {
+      return; // on its way out: whatever page it shows names it
+    }
+    const title = it.title;
+    let onIt = false;
+    try {
+      const spec = tab.linkedBrowser.currentURI.spec;
+      // The pull request's page or one under it (/files, ?w=1, #…), not /pull/401 for /pull/40.
+      onIt = isBlankPageURL(spec) || (spec.startsWith(it.url) && /^($|[/?#])/.test(spec.slice(it.url.length)));
+    } catch (e) {}
+    if (title && onIt && tab.label != title) {
+      this.setTabLabel(tab, title);
+    }
+  },
+
+  /* Firefox's own way of naming a tab is private; this public door to it only names the tab. */
+  setTabLabel(tab, label) {
+    if (gBrowser.setTabLabelForAuthPrompts) {
+      gBrowser.setTabLabelForAuthPrompts(tab, label);
+    } else {
+      tab.setAttribute("label", label);
+    }
+  },
+
+  /* Not signed in: the folder's one row opens the site's sign-in page in a tab of its own, under the
+   * divider, and the row itself stays as it is. */
+  openGitHubSignIn(row) {
+    const url = new URL("/login", this.ghBase).href;
+    const principal = this.ghPrincipal(Services.io.newURI(this.ghBase));
+    const tab = gBrowser.addTab(url, { triggeringPrincipal: principal, skipAnimation: true });
+    this.setSpace(tab, this.spaceOf(row) || this.activeId);
+    gBrowser.selectedTab = tab;
+  },
+
+  /* Opening a row clears its dot. */
+  ghSeen(tab) {
+    const group = tab.group;
+    const st = group && this.ghState[group.id];
+    const id = tab.getAttribute(this.TAB_GH);
+    const it = st?.items?.find(i => i.id == id);
+    if (it && it.changed) {
+      it.changed = false;
+      it.seen = it.mark;
+      this.ghSave();
+    }
+    tab.removeAttribute("arcla-gh-new");
+    if (group) {
+      this.ghCount(group);
+    }
+  },
+
+  ghRemove(tab) {
+    const group = tab.group;
+    this._ghRemoving = true;
+    try {
+      gBrowser.removeTab(tab, { animate: false });
+    } finally {
+      this._ghRemoving = false;
+    }
+    if (group) {
+      setTimeout(() => this.ghCount(group), 0);
+    }
+  },
+
+  /* The number of changed rows, on the folder's name row. */
+  ghCount(group) {
+    const label = group?.querySelector(".tab-group-label");
+    if (!label) {
+      return;
+    }
+    const n = group.tabs.filter(t => t.hasAttribute("arcla-gh-new") && !t.closing).length;
+    if (n) {
+      label.setAttribute("arcla-count", String(n));
+    } else {
+      label.removeAttribute("arcla-count");
+    }
+  },
+
+  /* ---------- A GitHub folder's right-click menu ---------- */
+
+  buildGitHubMenu() {
+    const popup = (this.ghMenu = document.createXULElement("menupopup"));
+    popup.id = "arcla-github-menu";
+    const item = (id, label, run, type) => {
+      const mi = document.createXULElement("menuitem");
+      mi.id = id;
+      mi.setAttribute("label", label);
+      if (type) {
+        mi.setAttribute("type", type);
+      }
+      if (run) {
+        mi.addEventListener("command", run);
+      }
+      return mi;
+    };
+    const sub = (id, label) => {
+      const menu = document.createXULElement("menu");
+      menu.id = id;
+      menu.setAttribute("label", label);
+      const p = document.createXULElement("menupopup");
+      menu.append(p);
+      return [menu, p];
+    };
+    const option = key => () => {
+      const st = this.ghState[this._ghMenuGroup?.id];
+      if (st) {
+        st.options[key] = !st.options[key];
+        this.ghSave();
+        this.ghRefresh(this._ghMenuGroup);
+      }
+    };
+    const [repos, reposPopup] = sub("arcla-gh-repos", "Repositories");
+    const [every, everyPopup] = sub("arcla-gh-every", "Refresh every 30 minutes");
+    this.ghReposPopup = reposPopup;
+    for (const min of this.GH_INTERVALS) {
+      everyPopup.append(
+        item(`arcla-gh-every-${min}`, `${min} minutes`, () => {
+          const st = this.ghState[this._ghMenuGroup?.id];
+          if (st) {
+            st.interval = min;
+            this.ghSave();
+          }
+        }, "radio")
+      );
+    }
+    const sep = () => document.createXULElement("menuseparator");
+    popup.append(
+      item("arcla-gh-assigned", "Assigned to me", option("assigned"), "checkbox"),
+      item("arcla-gh-review", "My review requests", option("review"), "checkbox"),
+      item("arcla-gh-created", "Created by me", option("created"), "checkbox"),
+      item("arcla-gh-drafts", "Include drafts", option("drafts"), "checkbox"),
+      sep(),
+      repos,
+      every,
+      sep(),
+      item("arcla-gh-refresh", "Refresh now", () => this._ghMenuGroup && this.ghRefresh(this._ghMenuGroup)),
+      item("arcla-gh-last", "Last refreshed", null),
+      sep(),
+      item("arcla-gh-rename", "Rename", () => this._ghMenuGroup && this.editFolderName(this._ghMenuGroup)),
+      item("arcla-gh-delete", "Delete folder", () => this._ghMenuGroup && this.deleteFolder(this._ghMenuGroup))
+    );
+    popup.querySelector("#arcla-gh-last").setAttribute("disabled", "true");
+    popup.addEventListener("popupshowing", e => {
+      if (e.target == popup) {
+        this.updateGitHubMenu();
+      }
+    });
+    popup.addEventListener("popuphidden", e => {
+      if (e.target == popup) {
+        this._ghMenuGroup?.removeAttribute("arcla-menu-open");
+      }
+    });
+    document.getElementById("mainPopupSet").append(popup);
+
+    // Right-click on a GitHub folder's name opens this menu instead of Firefox's group editor.
+    gBrowser.tabContainer.addEventListener(
+      "contextmenu",
+      e => {
+        const t = e.composedTarget || e.target;
+        const box = t.closest?.(".tab-group-label-container");
+        const group = box?.closest("tab-group");
+        if (!group || !this.ghState[group.id]) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        this.openGitHubMenu(group, e.screenX, e.screenY);
+      },
+      true
+    );
+  },
+
+  openGitHubMenu(group, x, y) {
+    this._ghMenuGroup = group;
+    group.setAttribute("arcla-menu-open", "true");
+    if (x == null) {
+      this.ghMenu.openPopup(group.querySelector(".tab-group-label-container"), "after_end", 0, 0, true);
+    } else {
+      this.ghMenu.openPopupAtScreen(x, y, true);
+    }
+  },
+
+  updateGitHubMenu() {
+    const group = this._ghMenuGroup;
+    const st = group && this.ghState[group.id];
+    if (!st) {
+      return;
+    }
+    const $ = id => this.ghMenu.querySelector("#" + id);
+    const pulls = st.kind != "issues";
+    for (const [id, key] of [
+      ["arcla-gh-assigned", "assigned"],
+      ["arcla-gh-review", "review"],
+      ["arcla-gh-created", "created"],
+      ["arcla-gh-drafts", "drafts"],
+    ]) {
+      $(id).setAttribute("checked", st.options[key] ? "true" : "false");
+      $(id).hidden = !pulls;
+    }
+    this.ghMenu.querySelector("menuseparator").hidden = !pulls;
+    $("arcla-gh-every").setAttribute("label", `Refresh every ${st.interval || 30} minutes`);
+    for (const min of this.GH_INTERVALS) {
+      $(`arcla-gh-every-${min}`).setAttribute("checked", (st.interval || 30) == min ? "true" : "false");
+    }
+    const ago = ms => {
+      const min = Math.floor(ms / 60000);
+      return min < 1 ? "just now" : min == 1 ? "1 min ago" : min < 60 ? `${min} min ago` : `${Math.floor(min / 60)} h ago`;
+    };
+    $("arcla-gh-last").setAttribute(
+      "label",
+      st.lastError
+        ? `Could not refresh${st.lastRefresh ? " · last refreshed " + ago(Date.now() - st.lastRefresh) : ""}`
+        : st.lastRefresh
+          ? `Last refreshed ${ago(Date.now() - st.lastRefresh)}`
+          : "Not refreshed yet"
+    );
+    // Every repository seen in the folder; unticked ones are left out of the search.
+    const hidden = new Set(st.hiddenRepos || []);
+    const repos = [...new Set([...(st.repos || []), ...hidden])].sort((a, b) => a.localeCompare(b));
+    this.ghReposPopup.replaceChildren(
+      ...(repos.length
+        ? repos.map(repo => {
+            const mi = document.createXULElement("menuitem");
+            mi.setAttribute("type", "checkbox");
+            mi.setAttribute("label", repo);
+            mi.setAttribute("checked", hidden.has(repo) ? "false" : "true");
+            mi.setAttribute("closemenu", "none");
+            mi.addEventListener("command", () => {
+              const h = new Set(st.hiddenRepos || []);
+              if (h.has(repo)) {
+                h.delete(repo);
+              } else {
+                h.add(repo);
+              }
+              st.hiddenRepos = [...h];
+              this.ghSave();
+              this.ghRefresh(group);
+            });
+            return mi;
+          })
+        : [
+            (() => {
+              const mi = document.createXULElement("menuitem");
+              mi.setAttribute("label", "None yet");
+              mi.setAttribute("disabled", "true");
+              return mi;
+            })(),
+          ])
+    );
+  },
+
+  /* Firefox asks first if a page in it has something unsaved (a half-written comment); the folder's
+   * settings go once it is gone (TabGroupRemoved). */
+  deleteFolder(group) {
+    gBrowser.removeTabGroup(group, { animate: false });
   },
 
   /* ---------- Command bar ---------- */

@@ -162,15 +162,75 @@ How a theme becomes a space's colours (`themePalette` in `arcla.js`), from its m
 - The result is stored with the space (`arcla.spaces`), so a restart paints at once; it is read again from the
   installed theme after start and on every theme install or uninstall.
 
-## Proposed, not agreed: a GitHub folder (drawing: `docs/firefox/17-github-folder.png`)
+## Folders
 
-Drawn on 2026-11-29 for the maintainer to decide on; nothing is built. A folder above the divider that fills itself
-with your open pull requests, as Arc's and Zen's live folders do. It reads github.com with the login already in
-the browser (no token), the way Zen's `GithubLiveFolder.sys.mjs` does; whether Arcla's window code can make that
-request with the user's login is not checked yet. Rows are tabs that load when clicked; a changed PR gets a dot
-and the folder a count; right-click chooses which PRs (assigned, review requests, created by me, drafts,
-repositories) and the refresh interval (30 minutes); not signed in, the folder holds one "Sign in to GitHub" row;
-it is made from the sidebar's right-click menu.
+- A new folder starts empty, as in Arc. The folder button in the space's header (and New Folder in the sidebar's
+  right-click menu) makes "New Folder" at the top of the pinned section, its name selected in a text box in place
+  of the name: Enter or a click elsewhere keeps what was typed, Escape the old name. Nothing moves into it. The
+  tab's own right-click item "Move to New Folder" still moves that tab into a new folder.
+- A folder stays when its last tab leaves (dragged out, Remove from Folder, closed), as in Arc. It goes only when
+  it is deleted (Firefox's folder menu, or Delete folder on a GitHub folder) or ungrouped.
+- (How: Firefox removes a tab group with no tabs, so an empty folder holds one hidden blank tab. It is never a
+  row, never selected, never counted, and comes back hidden after a restart. It goes once a real tab is in the
+  folder and comes back when the last one leaves.)
+
+## A GitHub folder (agreed 2026-11-29; drawing: `docs/firefox/17-github-folder.png`)
+
+Agreed by the maintainer on 2026-11-29, as drawn. A folder above the divider that fills itself with your open
+pull requests, newest change first, as Arc's and Zen's live folders do.
+
+- It reads github.com with the login already in the browser: no token, nothing to set up. The request is made the
+  way Zen Browser's live folders make it (`src/zen/live-folders/ZenLiveFolder.sys.mjs` and
+  `providers/GithubLiveFolder.sys.mjs`, MPL-2.0 like Firefox; Arcla's code follows them and says so): as the site
+  itself, so github.com's own cookies go with it. `https://github.com/pulls?q=…` with
+  `Accept: application/json,text/html`; the search is `is:pr is:open archived:false sort:updated-desc`, then
+  `draft:false` when drafts are off, `-repo:owner/name` for each unticked repository, and the kinds of pull
+  request OR-ed in brackets (`author:@me`, `assignee:@me`, `user-review-requested:@me`). The JSON answer's rows
+  are `payload.pullsDashboardSurfaceContentRoute.results[]`; an HTML answer (the older list, which has no OR) is
+  read as Zen reads it, with one search per kind. 404, or being sent to the sign-in page, means not signed in;
+  any other failure leaves the folder as it was, and the next try waits 1, 2, 4 … minutes (never longer than
+  the refresh interval). A private window asks with its private session's login, as its pages do.
+- Each row is a tab that loads only when it is clicked, named by the pull request's title (also once loaded).
+- A row's icon shows its pull request's state in GitHub's shapes (open, draft, merged, closed; drawn by Arcla as
+  16 x 16 outlines) and colours: light spaces open `#116329`, draft `#57606A`, merged `#6639BA`, closed `#CF222E`;
+  dark spaces open `#3FB950`, draft `#8B949E`, merged `#A371F7`, closed `#F85149`. GitHub's own light green and
+  purple (`#1A7F37`, `#8250DF`) fell under 3:1 on the sky, ocean and lavender spaces, so the light values are
+  GitHub's next shade darker; every value is at least 3:1 against both ends of every space colour in light and
+  dark (`github.py` measures it). A space on a Firefox theme takes the light or dark set by the theme's own
+  lightness; an unusual theme colour is not measured. The state comes from `isDraft` / `state` in the JSON
+  answer and from the row's octicon in the HTML list. Merged and closed are only ever seen on the row on screen
+  that has left the list: one search of that repository's merged pull requests tells which. The folder's own
+  icon stays in the text colour; an issue row has the issue icon in the open colour.
+- A pull request that changed since you last opened it gets a dot at the end of its row, and the folder shows
+  how many. Opening it clears its dot. (Changed: its time of change, when GitHub gives one; otherwise it moved up
+  the list past one it was below, since the list is newest change first. A pull request new to the folder counts
+  as changed, except on the folder's first fill.) The row on screen and a row under the pointer show their close
+  button in place of the dot.
+- It refreshes every 30 minutes (5, 15, 30 or 60), and when you open the folder after longer than that.
+- A pull request that is merged or closed leaves at the next refresh, unless it is the tab on screen: then it
+  leaves when you move to another tab. The same goes for rows of a repository you untick.
+- Right-click the folder: Assigned to me, My review requests, Created by me, Include drafts (default: the first
+  two, and drafts), Repositories (every repository seen in the folder; untick to leave it out), Refresh every …,
+  Refresh now, Last refreshed … ago (or "Could not refresh"), Rename (in place, as a new folder's name), Delete
+  folder (Firefox asks first if a page in it has something unsaved). The folder's row is lit while the menu is
+  open.
+- Not signed in, the folder holds one row, "Sign in to GitHub", in the accent colour with a sign-in icon. Clicking
+  it opens github.com's sign-in page in a new tab under the divider; once a page of github.com loads after that,
+  the folder fills by itself.
+- It belongs to its space, like any folder. Dragging a tab into it is refused: the folder is not lit as a drop
+  target, and a tab let go over it lands right under it, outside (pinned, as it was let go above the divider).
+  Dragging a pull request out (or Remove from Folder) keeps it as an ordinary tab, and the folder stops managing
+  it while that tab is open. A row closed with its close button stays away until that pull request changes again.
+- Made from the sidebar's right-click menu (right-click an empty part of the sidebar): New Tab, New Folder, New
+  GitHub folder > Pull requests / Issues assigned to me, New Space. This menu takes the place of Firefox's own menu
+  on an empty part of the tab list (its Reopen Closed Tab stays on Ctrl+Shift+T). "Issues assigned to me" is the same folder
+  over `https://github.com/issues/assigned` (`is:issue is:open archived:false sort:updated-desc assignee:@me`,
+  HTML only), with an issue icon and no pull-request options in its menu.
+- What is stored: the folder's options, repositories, last refresh and what was last seen of each row in the
+  preference `arcla.github.folders`, by the tab group's id (which the session keeps); each row's tab carries its
+  pull request's id in the session. The site is the preference `arcla.github.base` (default
+  `https://github.com`; the tests point it at a local fake).
+- Not built: Arc's own habit of making a GitHub folder by itself the first time a pull request is opened.
 
 ## Not in the design yet
 

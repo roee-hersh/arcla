@@ -77,6 +77,46 @@ without the policy too and were all still 160.0.1 when looked at; running `previ
 
 ## Windows 11, on a real PC
 
+### 2026-11-29: a new folder starts empty; the GitHub folder
+
+The maintainer asked whether moving the tab on screen into every new folder was on purpose; Arc makes an empty
+folder, and so does Arcla now. The GitHub folder drawn in `docs/firefox/17-github-folder.png` was agreed and is
+built (design: "Folders" and "A GitHub folder" in [`firefox-design.md`](firefox-design.md)).
+
+- **Checked first: window code can ask github.com with the browser's own login.** Against a local server that set
+  three cookies from a page in a tab (SameSite Lax and HttpOnly, Strict and HttpOnly, none), on 161.0 and
+  160.0.1: `fetch(url, { credentials: "include" })` from the browser window sent all three; plain `fetch` sent
+  none; Zen's way (a channel loaded as the site itself, `TYPE_SAVEAS_DOWNLOAD`, `SEC_COOKIES_INCLUDE`) sent all
+  three and `Sec-Fetch-Site: same-origin`, as a page of the site would. Total Cookie Protection (cookie behaviour
+  5) stores a site's own cookies unpartitioned, which is what both read. Arcla uses Zen's way.
+- Empty folder: a hidden blank "holder" tab keeps a tab group alive (Firefox removes an empty one a moment after
+  its last tab leaves, so the holder is added while that tab is still on its way). Folders now stay when emptied,
+  also those made with Move to New Folder (`smoke.py` asserted the opposite and was changed). The name is typed in
+  place.
+- GitHub folder: `arcla.js` section "GitHub folders"; the site is the preference `arcla.github.base`.
+- Tests: new `firefox/test/github.py`, 20 stages against a fake GitHub it serves (JSON and HTML forms, 404 while
+  not signed in, a redirect to the sign-in page, 500, merged search), screenshots looked at for every state in
+  the drawing plus the empty folder. A code review of the change (9 findings) and a security review (none) were
+  run; all 9 findings were fixed (folder moved to another window, expired session read as an empty list, Delete
+  folder skipping the pages' unsaved-changes prompt, retry back-off, title kept on wrong pages, private windows
+  using the normal login, a JSON/HTML switch marking every row changed, the sidebar menu replacing Firefox's
+  empty-strip menu now documented, this log). The check of the pull request icon colours found GitHub's light
+  green and purple under 3:1 on three space colours; Arcla uses GitHub's next shade.
+- Pull request rows show their state in GitHub's icon shapes and colours (open, draft, merged, closed), asked for
+  by the maintainer on the same day.
+- Final run, on preview copies built from this branch, window 1457 wide and sidebar 348 for e2e.py: on 161.0
+  github.py (20 stages), smoke.py, design.py (52), edges.py, blank.py, appearance.py, look.py, e2e.py and
+  test_preview.py all passed. On 160.0.1 all passed except the known missing sidebar button (design.py 1 of 52,
+  e2e.py stops at that step with no problem before it). e2e.py first caught a real slip: making every folder's
+  name row position: relative (for the name box) kept a dragged folder's name from following the pointer; it is
+  now only so while a name is typed.
+- Not verified: anything against the real github.com (no session signs in anywhere): the JSON field names for a
+  draft or a time of change, and whether github.com still answers the older HTML list, are taken from Zen's code
+  and not seen; the merged-or-closed search for a row on screen; a folder moved to another window (code only);
+  the real mouse.
+- Found along the way, not from this change: a restored tab that has not loaded yet shows Firefox's globe, not its
+  letter tile (the letter rule leaves out `[pending]` tabs).
+
 ### 2026-11-28: six branches merged
 
 Six sessions worked in their own worktrees and were merged here by the lead session: a Mac path for the preview and
