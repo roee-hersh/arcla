@@ -205,6 +205,7 @@ def shot_with_menus(profile, path):
     return ok and os.path.exists(path)
 
 
+HOVERED = "return gBrowser.tabs.filter(t => t.matches(':hover')).map(t => t.label)"
 ROWS = """
   // The rows of a folder as drawn: [label, kind, dot, selected, pending], and the folder's count.
   const g = gBrowser.tabGroups.find(g => g.label == arguments[0]);
@@ -529,7 +530,7 @@ def main():
                       "Space look: colour or theme": True, "Drop tabs into folders": False}, f"changed rows: {new}")
         check(r["count"] == '"2"', f"folder count: {r['count']}")
         check(dots["Fix sidebar width when it is resized"] and dots["Space look: colour or theme"] and not dots["Drop tabs into folders"],
-              f"dots drawn: {dots}")
+              f"dots drawn: {dots}; under the pointer: {m.js(HOVERED)}")
         shot(m, "changed")
 
         step("Opening a changed pull request clears its dot")
