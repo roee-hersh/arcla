@@ -162,6 +162,16 @@ How a theme becomes a space's colours (`themePalette` in `arcla.js`), from its m
 - The result is stored with the space (`arcla.spaces`), so a restart paints at once; it is read again from the
   installed theme after start and on every theme install or uninstall.
 
+## Proposed, not agreed: a GitHub folder (drawing: `docs/firefox/17-github-folder.png`)
+
+Drawn on 2026-11-29 for the maintainer to decide on; nothing is built. A folder above the divider that fills itself
+with your open pull requests, as Arc's and Zen's live folders do. It reads github.com with the login already in
+the browser (no token), the way Zen's `GithubLiveFolder.sys.mjs` does; whether Arcla's window code can make that
+request with the user's login is not checked yet. Rows are tabs that load when clicked; a changed PR gets a dot
+and the folder a count; right-click chooses which PRs (assigned, review requests, created by me, drafts,
+repositories) and the refresh interval (30 minutes); not signed in, the folder holds one "Sign in to GitHub" row;
+it is made from the sidebar's right-click menu.
+
 ## Not in the design yet
 
 The colours of dark spaces, hover states and the hidden-sidebar state keep what they had; they follow the same
