@@ -104,8 +104,15 @@ and letting go changes nothing more on screen (only the dragged tab settles into
 - When the row of favorites is full (or there are none yet), the next place is the first of a new row: it appears,
   and the list moves down to make room for it, once the pointer is over the favorites.
 - With nothing pinned yet there is no row to drop between: the divider shows a quiet "Pin" slot instead, in the
-  sidebar's own colour.
-- The divider and New Tab stay right above the first unpinned row while rows part for a dragged tab.
+  sidebar's own colour. The slot is on the divider line (the line through its middle) and moves with it; it is
+  there only while a drag is really on.
+- The divider and New Tab stay right above the first unpinned row while rows part for a dragged tab. When that row
+  is the one lifted, the place it came from stays open under New Tab until the pointer carries it elsewhere, so the
+  divider and New Tab do not move as it is lifted (over the favorites the list closes up, as above).
+- Nothing of a drag stays on screen after it, however it ends: let go, Escape, the dragged tab closed or dropped in
+  another window, or a drag Firefox drops without telling the page (it does not always send `dragend`). Arcla ends
+  the drag's state as soon as the pointer moves or a button is pressed or let go with no drag on, and checks every
+  half second as well.
 - Where the tab is let go decides whether it is pinned: above the divider it is, below it it is not, whatever is
   next to it (a folder, a pinned row, or nothing), and it stays at the place it was shown, also after a restart.
 - Over a folder (its name row, or its rows and the gaps between them) the tab goes into the folder; under the

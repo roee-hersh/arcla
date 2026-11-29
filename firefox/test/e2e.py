@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from marionette import launch, close  # noqa: E402
 from dev import ARCLA_PREFS, inject  # noqa: E402
-from drag import Drag  # noqa: E402
+from drag import Drag, START, SEND  # noqa: E402
 
 ROW = 34  # height of a tab row
 
@@ -72,6 +72,33 @@ CUE = """
            indent: parseFloat(getComputedStyle(tab.querySelector('.tab-content')).paddingInlineStart),
            under: Math.round(row.top - name.bottom) };
 """
+# What a tab drag puts on screen (see setUpTabDrops and endTabDrag in arcla.js): "clean" once none
+# of it is left. pinDrop and divider are [top, middle (of the line), height].
+DRAG_MARKS = """
+  const box = e => { const r = e.getBoundingClientRect(); return r; };
+  const line = box(Arcla.divider.querySelector('.line'));
+  const d = box(Arcla.divider), p = box(Arcla.pinDrop), n = box(document.getElementById('tabs-newtab-button'));
+  const tabs = gBrowser.tabs;
+  const left = {
+    pinDrop: !Arcla.pinDrop.hidden, favDrop: !Arcla.favDrop.hidden,
+    dragTabs: !!Arcla._dragTabs, midFrozen: Arcla._midFrozen != null,
+    marked: tabs.filter(t => ['arcla-gap-next', 'arcla-into-folder', 'dragtarget'].some(a => t.hasAttribute(a))).map(t => t.label),
+    moved: tabs.filter(t => t.style.translate || t.style.transform).map(t => t.label),
+    notes: tabs.filter(t => t.currentIndex !== undefined).length,
+    folders: gBrowser.tabGroups.filter(g => g.hasAttribute('arcla-drop-into')).length,
+    overFav: document.getElementById('tabbrowser-tabs').hasAttribute('arcla-over-fav'),
+    headMoved: !!Arcla.spaceHead.style.marginTop,
+    moving: gNavToolbox.hasAttribute('movingtab'),
+  };
+  return {
+    clean: !Object.values(left).some(v => Array.isArray(v) ? v.length : v), left,
+    pinDrop: Arcla.pinDrop.hidden ? null : [Math.round(p.top), Math.round(p.top + p.height / 2)],
+    divider: [Math.round(d.top), Math.round(line.top + line.height / 2), Math.round(d.height)],
+    newtab: [Math.round(n.top)],
+  };
+"""
+# Lets go of the button away from everything, as drag.py does.
+CLICK_AWAY = "window.synthesizeMouseEvent('mouseup', window.innerWidth - 2, window.innerHeight - 2, { button: 0, clickCount: 1, buttons: 0 }, {});"
 PAGE = "data:text/html,<title>%s</title><body style='font:16px system-ui;margin:60px'><h1>%s</h1>"
 # Where everything in the sidebar is drawn, as {key: [x, y, width, height]}; the tile that shows
 # the place a tab from the list will take among the favorites is "fav-place".
@@ -357,6 +384,45 @@ def main():
         tabs = s.order("tab")
         s.drag("tab", tabs[0], ("below", "tab", tabs[1]), "reorder-first")
         s.check(s.order("tab") == [tabs[1], tabs[0]] + tabs[2:], f"after dragging {tabs[0]} down one: {s.order('tab')}")
+
+        s.step("Lift the first row (nothing pinned): the divider stays and the Pin slot is on it")
+        def marks():
+            return m.js(DRAG_MARKS)
+        rest = {(k, l): top for k, l, top, _ in s.layout()}
+        first = s.order("tab")[0]
+        x, y = s.center("tab", first)
+        s.check(m.js(START, x, y), f"no drag started on {first!r}")
+        m.js(SEND, "dragover", x + 4, y + 4)
+        time.sleep(0.5)
+        now = marks()
+        s.check(now["pinDrop"] and now["divider"] and abs(now["pinDrop"][1] - now["divider"][1]) <= 1,
+                f"the Pin slot is not on the divider line while {first!r} is dragged: {now}")
+        lay = {(k, l): top for k, l, top, _ in s.layout()}
+        for key in (("divider", ""), ("newtab", "")):
+            s.check(abs(lay.get(key, -99) - rest[key]) <= 1, f"{key[0]} moved from {rest[key]} to {lay.get(key)} as {first!r} was lifted")
+        s.shot("lifted-first")
+
+        s.step("A drag that ends with no dragend (Firefox's stale-drag check, a closed tab) leaves nothing")
+        # Firefox's own recovery from a stale drag ends the session this way, which skips dragend.
+        m.js("window.windowUtils.dragSession.endDragSession(false, 0); delete window._drag;")
+        m.js(CLICK_AWAY)
+        time.sleep(1.6)  # Firefox's own check runs once a second
+        left = marks()
+        s.check(left["clean"], f"the drag left this behind: {left}")
+        lay = {(k, l): top for k, l, top, _ in s.layout()}
+        s.check(lay == rest, f"the sidebar did not go back to how it was: {lay} vs {rest}")
+        s.check(left["newtab"][0] == left["divider"][0] + left["divider"][2], f"New Tab is not right under the divider: {left}")
+        s.shot("no-dragend")
+
+        s.step("A dragstart that never becomes a drag shows nothing and leaves nothing")
+        m.js("""
+          const tab = gBrowser.tabs.find(t => t.label == arguments[0]);
+          tab.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
+        """, first)
+        time.sleep(1.6)  # Firefox's own tab strip leaves its drag state on its next once-a-second check
+        left = marks()
+        s.check(left["clean"], f"a dragstart with no drag left this behind: {left}")
+        s.check({(k, l): top for k, l, top, _ in s.layout()} == rest, "the sidebar moved after a dragstart with no drag")
 
         s.step("Drag a tab onto the Pin zone (nothing pinned yet)")
         s.drag("tab", "Delta", ("zone", "#arcla-pin-drop"), "pin-zone")

@@ -1087,16 +1087,6 @@ var Arcla = {
       this.scheduleApply();
     });
 
-    const place = (z, r) => {
-      const s = side.getBoundingClientRect();
-      Object.assign(z.style, {
-        left: s.x + 8 + "px",
-        width: s.width - 16 + "px",
-        top: r.y + "px",
-        height: r.height + "px",
-      });
-      z.hidden = false;
-    };
     gBrowser.tabContainer.addEventListener("dragstart", e => {
       // A drag that starts on the title has the text itself as its target, not an element.
       const from = e.target.nodeType == Node.ELEMENT_NODE ? e.target : e.target.parentElement;
@@ -1105,6 +1095,7 @@ var Arcla = {
         return;
       }
       this._dragTabs = tab.multiselected ? gBrowser.selectedTabs : [tab];
+      this.watchTabDrag();
       this.fillFavTile(tab);
       // A favorite: note where every tile is drawn, before Firefox takes the dragged one out of the
       // grid (on the first dragover). These places are the slots the tiles move between.
@@ -1137,8 +1128,15 @@ var Arcla = {
       }
       this.scheduleMid();
       // After Firefox has started the drag: changing the document inside dragstart can cancel it.
-      setTimeout(() => {
+      // Firefox can cancel the drag right after dragstart (a tiny move, a click), and then no
+      // dragend comes: nothing is shown unless the drag is really on by then.
+      clearTimeout(this._dropZonesTimer);
+      this._dropZonesTimer = setTimeout(() => {
         if (!this._dragTabs) {
+          return;
+        }
+        if (!this.dragSession()) {
+          this.endTabDrag();
           return;
         }
         if (!tab.pinned) {
@@ -1148,8 +1146,8 @@ var Arcla = {
         // divider is for when there is nothing to drop between (and for a favorite on its way down).
         const anyPinned = this.tabsIn(this.activeId).some(t => this.isRowPinned(t) && !this._dragTabs.includes(t));
         if (tab.pinned || (!this.isRowPinned(tab) && !anyPinned)) {
-          const d = this.divider.getBoundingClientRect();
-          place(this.pinDrop, { y: d.y + d.height / 2 - 15, height: 30 });
+          this.pinDrop.hidden = false;
+          this.placePinDrop();
         }
       }, 0);
     });
@@ -1660,7 +1658,57 @@ var Arcla = {
     this.scheduleApply();
   },
 
+  /* The drag Firefox is running in this window, if any. */
+  dragSession() {
+    try {
+      return Cc["@mozilla.org/widget/dragservice;1"].getService(Ci.nsIDragService).getCurrentSession(window);
+    } catch (ex) {
+      return window.windowUtils.dragSession;
+    }
+  },
+
+  /* The slot for pinning, on the divider (its line through the slot's middle). It is drawn over the
+   * sidebar, so it is placed again whenever the divider moves (placeMid). */
+  placePinDrop() {
+    const s = document.getElementById("sidebar-container").getBoundingClientRect();
+    const d = this.divider.getBoundingClientRect();
+    Object.assign(this.pinDrop.style, {
+      left: s.x + 8 + "px",
+      width: s.width - 16 + "px",
+      top: d.y + d.height / 2 - 15 + "px",
+      height: "30px",
+    });
+  },
+
+  /* Firefox does not always send dragend: not when the dragged tab has left the window (closed, or
+   * dropped into another window) and not when it ends a drag it finds stale itself (its tab strip's
+   * stale-drag check ends the session without one). So, like Zen, a drag's state does not wait for
+   * it: it ends as soon as the pointer moves or a button is pressed or let go with no drag on, and a
+   * timer checks every half second. A real drag runs the system's drag loop, which takes the mouse:
+   * no mouse event reaches the window while it is on. */
+  watchTabDrag() {
+    if (!this._dragWatch) {
+      const check = () => {
+        if (this._dragTabs && !this.dragSession()) {
+          this.endTabDrag();
+        }
+      };
+      this._dragWatch = { check, timer: setInterval(check, 500) };
+      for (const type of ["mousemove", "mousedown", "mouseup"]) {
+        window.addEventListener(type, check, true);
+      }
+    }
+  },
+
   endTabDrag() {
+    if (this._dragWatch) {
+      clearInterval(this._dragWatch.timer);
+      for (const type of ["mousemove", "mousedown", "mouseup"]) {
+        window.removeEventListener(type, this._dragWatch.check, true);
+      }
+      this._dragWatch = null;
+    }
+    clearTimeout(this._dropZonesTimer);
     this.setFolderDrop(null);
     this.setFavGrow(false);
     // Tiles moved aside for a tab from the list go back (Firefox puts back the ones it moved itself:
@@ -1678,21 +1726,25 @@ var Arcla = {
     this._favDrag = null;
     this._favAt = undefined;
     this._favSlots = null;
-    if (this._dragTabs) {
-      this._midFrozen = undefined;
-      for (const tab of gBrowser.tabs) {
-        tab.removeAttribute("arcla-gap-next");
-        // Firefox notes each row's place during a drag and forgets it in its own drop handler,
-        // which does not run for a drop on one of the zones: left behind, the notes make the
-        // next drag shift the wrong rows.
-        delete tab.currentIndex;
-      }
-      for (const label of document.getElementsByClassName("tab-group-label")) {
-        delete label.currentIndex;
-      }
-      this.scheduleApply();
-    }
+    // All of it whether or not a drag was noted: this also runs after a drag that ended unseen.
+    const dragged = this._dragTabs;
     this._dragTabs = null;
+    this._midFrozen = undefined;
+    for (const tab of gBrowser.tabs) {
+      tab.removeAttribute("arcla-gap-next");
+      // Firefox notes each row's place during a drag and forgets it in its own drop handler,
+      // which does not run for a drop on one of the zones: left behind, the notes make the
+      // next drag shift the wrong rows.
+      delete tab.currentIndex;
+    }
+    for (const label of document.getElementsByClassName("tab-group-label")) {
+      delete label.currentIndex;
+    }
+    document.getElementById("tabbrowser-tabs").removeAttribute("arcla-over-fav");
+    if (dragged) {
+      this.scheduleApply();
+      this.scheduleMid();
+    }
     this._favRoom = false;
     this.updateFavCols();
     for (const z of [this.favDrop, this.pinDrop]) {
@@ -1887,19 +1939,57 @@ var Arcla = {
       // dragged tab (a row pinned or unpinned by the drag moves that first row up or down a place).
       // While that first row is itself the one in the air, the next one stands in for it; with none,
       // they stay where they were.
+      // (Firefox takes it out once the drag is under way, on its first dragover: until then it is
+      // still in its place.)
       let anchor = gap;
-      if (this._dragTabs?.includes(gap)) {
+      let open = Infinity;
+      if (this._dragTabs?.includes(gap) && gap.hasAttribute("dragtarget")) {
         anchor = gBrowser.tabs.find(t => t.hasAttribute("arcla-gap-next"));
+        // Over the favorites the list closes up where the row was, as it will once it is one.
+        if (!this._favGrow) {
+          open = this.openPlaceTop(anchor);
+        }
       }
       const box = anchor?.getBoundingClientRect();
       // (A row that is not drawn has no place to follow.)
-      const target = box?.height ? box.top - 51 : (this._midFrozen ?? this.divider.getBoundingClientRect().top);
+      const target = box?.height ? Math.min(box.top, open) - 51 : (this._midFrozen ?? this.divider.getBoundingClientRect().top);
       top = Math.round((current + target - this.divider.getBoundingClientRect().top) * 100) / 100;
     }
     if (top != current) {
       this._midTop = top;
       this.periphery.style.setProperty("--arcla-mid-top", top + "px");
     }
+    if (this.pinDrop && !this.pinDrop.hidden) {
+      this.placePinDrop();
+    }
+  },
+
+  /* Where the place a dragged first row came from is drawn, while it is still open there. Firefox
+   * keeps it open: the rows after it are laid out a row higher (the dragged row is out of the
+   * layout) and drawn back down by a row with `top`. The place closes as the dragged row is
+   * carried past the rows below it (they move up into it) and moves up as it is carried among the
+   * rows above the divider (they move down by a row): then there is none here. Infinity for none. */
+  openPlaceTop(next) {
+    if (!next?.isConnected) {
+      return Infinity;
+    }
+    const moved = e => {
+      try {
+        const t = getComputedStyle(e).transform;
+        return new DOMMatrixReadOnly(t == "none" ? undefined : t).m42;
+      } catch (ex) {
+        return 0;
+      }
+    };
+    const laidOut = e => e.getBoundingClientRect().top - moved(e) - (parseFloat(e.style.top) || 0);
+    const place = laidOut(next);
+    const list = document.getElementById("tabbrowser-arrowscrollbox");
+    for (const e of list.querySelectorAll(".tabbrowser-tab, .tab-group-label-container")) {
+      if (!e.hasAttribute("dragtarget") && !e.hidden && moved(e) > 0 && laidOut(e) < place) {
+        return Infinity;
+      }
+    }
+    return place;
   },
 
   /* Rows open, close and move with short animations: follow them for a moment (all through a drag). */
