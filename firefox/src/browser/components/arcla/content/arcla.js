@@ -3126,6 +3126,26 @@ var Arcla = {
       return { ...r, url: url.href };
     };
     let r = await ask(this.ghQuery(st));
+    // The shape of the answer (never its content), so an empty folder can be told from an unread page.
+    try {
+      let json = null;
+      try {
+        json = JSON.parse(r.text);
+      } catch (e) {}
+      st.lastAnswer = {
+        status: r.status,
+        type: String(r.type || "").slice(0, 60),
+        path: new URL(r.final).pathname,
+        length: r.text.length,
+        keys: json ? Object.keys(json).slice(0, 20) : null,
+        payload: json?.payload ? Object.keys(json.payload).slice(0, 20) : null,
+        results: Array.isArray(json?.payload?.pullsDashboardSurfaceContentRoute?.results)
+          ? json.payload.pullsDashboardSurfaceContentRoute.results.length
+          : null,
+        htmlRows: json ? null : (r.text.match(/id="issue_\d+"/g) || []).length,
+        embedded: json ? null : (r.text.match(/data-target="react-app\.embeddedData"/g) || []).length,
+      };
+    } catch (e) {}
     if (r.status == 404) {
       return { status: "signin" };
     }
