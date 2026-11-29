@@ -156,6 +156,13 @@ built (design: "Folders" and "A GitHub folder" in [`firefox-design.md`](firefox-
 - Found along the way, not from this change: a restored tab that has not loaded yet shows Firefox's globe, not its
   letter tile (the letter rule leaves out `[pending]` tabs).
 
+### 2026-11-29: the GitHub folder shows your own pull requests
+
+On the real github.com the folder came up empty: the refresh worked (signed in, no error) but its default search
+left out pull requests you opened. Created by me is now on by default, as Arc shows them. A folder made before
+this keeps its own options (tick Created by me in its menu). `github.py` passed on Firefox 161.
+- Not verified: what the folder lists on the real github.com after this.
+
 ### 2026-11-29: empty folders, the GitHub folder and the drag clean-up merged
 
 Two more branches merged: new folders start empty (a hidden placeholder tab keeps them), the GitHub folder (as in

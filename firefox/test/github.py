@@ -388,7 +388,7 @@ def main():
 
     FIX = gh.pr("acme/web", 41, "Fix sidebar width when it is resized", updated="2026-11-29T08:00:00Z")
     MAC = gh.pr("acme/web", 40, "Add the Mac preview script", roles=("review",), updated="2026-11-29T09:00:00Z")
-    LOOK = gh.pr("acme/api", 12, "Space look: colour or theme", roles=("author",), updated="2026-11-29T07:00:00Z")
+    LOOK = gh.pr("acme/api", 12, "Space look: colour or theme", roles=(), updated="2026-11-29T07:00:00Z")
     DROP = gh.pr("acme/api", 11, "Drop tabs into folders", updated="2026-11-27T09:00:00Z")
     gh.prs = [MAC, FIX, LOOK, DROP]
     gh.issues = [
@@ -483,7 +483,7 @@ def main():
         check(r["github"] == "pulls" and r["rows"] == [["Sign in to GitHub", "signin", False, False, True]],
               f"not signed in, the folder holds {r}")
         q = last_query()
-        check(q == "is:pr is:open archived:false sort:updated-desc (assignee:@me OR user-review-requested:@me)", f"first query: {q!r}")
+        check(q == "is:pr is:open archived:false sort:updated-desc (author:@me OR assignee:@me OR user-review-requested:@me)", f"first query: {q!r}")
         with gh.lock:
             check(all(a == "application/json,text/html" for *_, a in gh.requests), "Accept header")
         shot(m, "signed-out")
@@ -570,13 +570,20 @@ def main():
         menu_open(m, "arcla-github-menu", ("folder", "Pull requests"))
         items = m.js(MENU_ITEMS, "arcla-github-menu")
         got = [(i[1], i[2]) for i in items]
-        check(got[:4] == [("Assigned to me", True), ("My review requests", True), ("Created by me", False), ("Include drafts", True)], f"options: {got}")
+        check(got[:4] == [("Assigned to me", True), ("My review requests", True), ("Created by me", True), ("Include drafts", True)], f"options: {got}")
         check([i[1] for i in items[4:]][:3] == ["Repositories", "Refresh every 30 minutes", "Refresh now"], f"menu: {got}")
         check(items[7][1].startswith("Could not refresh"), f"last refreshed after a failure: {items[7]}")
         check([i[1] for i in items[-2:]] == ["Rename", "Delete folder"], f"menu end: {got}")
         lit = m.js("return gBrowser.tabGroups.find(g => g.label == 'Pull requests').hasAttribute('arcla-menu-open')")
         check(lit, "the folder row is not lit while its menu is open")
         shot(m, "menu", menus=True)
+        # Created by me is on from the start: untick it, then tick it again.
+        refreshed(m, "Pull requests", "document.getElementById('arcla-github-menu').activateItem(document.getElementById('arcla-gh-created'));")
+        q = last_query()
+        check(q.endswith("(assignee:@me OR user-review-requested:@me)"), f"with Created by me off: {q!r}")
+        labels = [x[0] for x in rows(m, "Pull requests")["rows"]]
+        check("Your own pull request" not in labels, f"with Created by me off: {labels}")
+        menu_open(m, "arcla-github-menu", ("folder", "Pull requests"))
         refreshed(m, "Pull requests", "document.getElementById('arcla-github-menu').activateItem(document.getElementById('arcla-gh-created'));")
         q = last_query()
         check(q.endswith("(author:@me OR assignee:@me OR user-review-requested:@me)") and "draft:false" not in q, f"with Created by me: {q!r}")

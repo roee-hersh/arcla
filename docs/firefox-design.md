@@ -217,7 +217,7 @@ pull requests, newest change first, as Arc's and Zen's live folders do.
 - A pull request that is merged or closed leaves at the next refresh, unless it is the tab on screen: then it
   leaves when you move to another tab. The same goes for rows of a repository you untick.
 - Right-click the folder: Assigned to me, My review requests, Created by me, Include drafts (default: the first
-  two, and drafts), Repositories (every repository seen in the folder; untick to leave it out), Refresh every …,
+  three, and drafts), Repositories (every repository seen in the folder; untick to leave it out), Refresh every …,
   Refresh now, Last refreshed … ago (or "Could not refresh"), Rename (in place, as a new folder's name), Delete
   folder (Firefox asks first if a page in it has something unsaved). The folder's row is lit while the menu is
   open.

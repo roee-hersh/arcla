@@ -2890,7 +2890,7 @@ var Arcla = {
     this.ghState[group.id] = {
       kind,
       name: group.label,
-      options: { assigned: true, review: true, created: false, drafts: true },
+      options: { assigned: true, review: true, created: true, drafts: true },
       hiddenRepos: [],
       repos: [],
       interval: 30,
