@@ -2698,6 +2698,12 @@ var Arcla = {
       if (prev?.hasAttribute("arcla-gh-gone") && prev.isConnected && !prev.closing) {
         this.ghRemove(prev);
       }
+      // Leaving a pull request's row asks again: you may have merged, closed or changed it on its
+      // page, which does not move the page (as Arc does). Not more than once every 10 seconds.
+      const left = prev?.isConnected && !prev.closing && prev.hasAttribute(this.TAB_GH) ? prev.group : null;
+      if (left?.hasAttribute("arcla-github") && Date.now() - (this.ghState[left.id]?.lastAttempt || 0) > 10 * 1000) {
+        this.ghRefresh(left);
+      }
     });
     container.addEventListener("TabGroupExpand", e => {
       if (e.target.hasAttribute("arcla-github")) {

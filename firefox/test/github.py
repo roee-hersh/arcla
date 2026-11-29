@@ -725,6 +725,20 @@ def main():
         check(rows(m, "Issues")["github"] == "issues", "the issues folder lost its kind")
         shot(m, "after-restart")
 
+        step("Close a pull request on its page, then leave its row: the folder asks again and the row goes")
+        click(m, "tab", "Your own pull request")
+        time.sleep(11)  # past the 10 seconds between two of these refreshes
+        with gh.lock:
+            asked = len(gh.requests)
+            gh.prs = [p for p in gh.prs if p["number"] != 10]  # closed on github.com: the page stays where it is
+        click(m, "tab", "Restart keeps the folder")
+        m.wait("return !gBrowser.tabs.some(t => t.label == 'Your own pull request' && !t.closing)",
+               what="the closed pull request's row to go after leaving it", timeout=10)
+        with gh.lock:
+            check(len(gh.requests) > asked, "leaving the row did not ask GitHub again")
+        labels = [x[0] for x in rows(m, "Pull requests")["rows"]]
+        check(labels == ["Restart keeps the folder"], f"after leaving the closed one: {labels}")
+
         step("Delete the GitHub folder from its menu; delete the empty folder")
         menu_open(m, "arcla-github-menu", ("folder", "Pull requests"))
         activate(m, "arcla-github-menu", "arcla-gh-delete")

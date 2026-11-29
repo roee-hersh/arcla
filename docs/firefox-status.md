@@ -156,6 +156,15 @@ built (design: "Folders" and "A GitHub folder" in [`firefox-design.md`](firefox-
 - Found along the way, not from this change: a restored tab that has not loaded yet shows Firefox's globe, not its
   letter tile (the letter rule leaves out `[pending]` tabs).
 
+### 2026-11-30: the GitHub folder asks again when you leave a pull request
+
+On the real github.com the folder now lists the user's pull requests (Created by me was the cause). Closing one on
+its page did not update the folder: the page does not move, and the next refresh was up to 30 minutes away. Leaving
+a pull request's row now refreshes its folder (at most once every 10 seconds), so a merged or closed one goes.
+The folder also keeps the shape of GitHub's last answer (status, type, keys, count; no content) in its state.
+`github.py` passed with a new step for this.
+- Not verified: on the real github.com.
+
 ### 2026-11-29: the GitHub folder shows your own pull requests
 
 On the real github.com the folder came up empty: the refresh worked (signed in, no error) but its default search
