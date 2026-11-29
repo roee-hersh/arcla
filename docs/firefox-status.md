@@ -77,6 +77,46 @@ without the policy too and were all still 160.0.1 when looked at; running `previ
 
 ## Windows 11, on a real PC
 
+### 2026-11-29: a drag's "Pin" slot left on screen, under the divider line
+
+The maintainer, using a real mouse on Firefox 161, saw a dashed "Pin" slot sitting just under the divider line
+with no drag going on and nothing pinned. The New Tab row was missing: the slot was drawn over it.
+
+- Reproduced with synthesized drags (`drag.py`'s session, Firefox's drag service). Each of these ways out left
+  `_dragTabs`, `_midFrozen`, the gap mark, Firefox's `currentIndex` notes and both drop zones (the Pin slot and
+  the favorites zone) on screen for good: the session ending with no `dragend`, which is how Firefox's own
+  tab-strip "stale drag" check ends a drag it finds stale (`endDragSession(false)`, in
+  `tabbrowser/drag-and-drop.js` of 160.0.1 and 161); the drag ending right after `dragstart` before any
+  `dragover`; a `dragstart` that never became a drag; the dragged tab closed mid-drag (`dragend` goes to a node
+  that is no longer in the window, so the window's listener never hears it; a tab dropped into another window is
+  the same). Escape and an ordinary drop were cleaned up as before.
+- Why under the line: with the first unpinned row lifted, Firefox takes it out of the layout and keeps its place
+  open by drawing the rows after it a row lower (`top: 34px`). Arcla put the divider above the next row as drawn,
+  so as the drag started the divider and New Tab moved down a row (115 to 149 at the maintainer's size, New Tab
+  under the lifted row) and the Pin slot was placed there (143). A drag stuck like that keeps the slot at 143
+  while the divider goes back to 115: the slot sits under the line, over New Tab, as in the maintainer's
+  screenshot.
+- `arcla.js`: the drop zones are shown only if Firefox's drag service has a drag on for this window when the
+  0 ms timer after `dragstart` runs. While a tab drag is noted, a capture listener on `mousemove`, `mousedown`
+  and `mouseup` and a half-second timer end it as soon as there is no drag session (a real drag runs the system's
+  drag loop, so no mouse event reaches the window during one). `endTabDrag` clears everything whether or not a
+  drag was noted, and stops the watch and the timer, so running it twice is harmless. While the first row is
+  lifted, the divider stays above the open place it left (`openPlaceTop`), except over the favorites, where the
+  list closes up as before. The Pin slot is placed again whenever the divider moves.
+- Checked on the 161 copy at 1457 x 900 with a 348 sidebar: every way out above leaves nothing (read back: no
+  zone shown, no drag noted, no marks, no `currentIndex`, divider 115, New Tab 133 right under it). Screenshots
+  looked at: the first row lifted (the slot on the divider line, New Tab under it, the lifted row in its own
+  place), and after each way out (divider, Clear, New Tab, rows as before).
+- `e2e.py` steps 5 to 7 (lift the first row, a drag that ends with no `dragend`, a `dragstart` with no drag):
+  they fail on the code before this change (divider 115 to 149; slot, zones and marks left) and pass after.
+- On the 161 copy `e2e.py` (all 37 steps), `smoke.py`, `design.py` (52), `edges.py` (20 boxes), `blank.py`,
+  `appearance.py`, `look.py` and `test_preview.py` pass. On 160.0.1 steps 5 to 7 pass too; `e2e.py` then stops at
+  the missing sidebar button, as before.
+- Seen along the way, not looked into: carrying the first unpinned row up among pinned rows with synthesized
+  drags, the last pinned row did not move aside (the lifted row was drawn over it).
+- Not verified: a real mouse. The maintainer's exact way out is not known; the synthesized ones above are the
+  ones that leave this picture.
+
 ### 2026-11-28: six branches merged
 
 Six sessions worked in their own worktrees and were merged here by the lead session: a Mac path for the preview and
