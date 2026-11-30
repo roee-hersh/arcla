@@ -1,15 +1,40 @@
 # Arcla
 
-A sidebar-first desktop browser: vertical tabs, spaces with their own colour themes, favorites, pinned tabs and a command bar instead of a toolbar. Built on Electron (Chromium).
+A sidebar-first desktop browser: vertical tabs, spaces with their own colours or themes, favorites, pinned tabs, folders and a command bar instead of a toolbar. Built on Firefox, as a layer over its unmodified source, so Google sign-in and Firefox extensions work.
 
-![Arcla](docs/screenshot.png)
+![Arcla](docs/firefox/18-arcla-windows-161.png)
 
-> **Experiment in progress:** [`firefox/`](firefox/README.md) rebuilds Arcla as a real browser on Firefox's engine
-> (Google sign-in and extensions work there; they cannot in Electron). It builds for Linux, Windows and macOS (only Linux has been
-> run and tested); nothing is published to download yet. See [`docs/firefox-status.md`](docs/firefox-status.md).
-> Everything below describes the Electron prototype.
+## Download
 
-## Run
+Early test version: [Arcla 0.1.0](https://github.com/roee-hersh/arcla/releases/tag/arcla-0.1.0), built on Firefox 161.0, for Windows and Macs with Apple Silicon. Read its notes first: the apps are not signed and do not update themselves, the Windows installer has not been run, and the Mac app has never been opened on a Mac.
+
+## What's in it
+
+- **Sidebar** – the address as a pill, favorites, pinned tabs, folders and the day's tabs; `Clear` closes the unpinned tabs of the space. It can be hidden.
+- **Spaces** – each has its own tabs, and its own colour or Firefox theme, light or dark. Favorites are shared by all spaces. Spaces do not separate cookies or logins.
+- **Command bar** – Firefox's address bar, centred for a new tab; a page's address is edited in the pill.
+- **Folders** – start empty; drag tabs in and out. A **GitHub folder** fills itself with your pull requests or the issues assigned to you, using the browser's own GitHub login (right-click an empty part of the sidebar).
+- **Everything else is Firefox's**: history, downloads, extensions, settings.
+
+Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere): pin or unpin a tab `Ctrl+D`, hide or show the sidebar `Ctrl+S`, next or previous space `Ctrl+Alt+→` / `Ctrl+Alt+←`.
+
+## Layout
+
+- [`firefox/`](firefox/README.md) – Arcla: the interface, branding, patches, build scripts and tests. How to build it, test it and try it without a build is in its README.
+- [`docs/firefox-design.md`](docs/firefox-design.md) – the design. [`docs/firefox-status.md`](docs/firefox-status.md) – what was tested, and what was not. [`docs/firefox-handoff.md`](docs/firefox-handoff.md) – notes for whoever continues the work.
+- `src/`, `test/` – the Electron prototype (below). CI runs its test on every pull request; the Firefox tests are run by hand.
+
+## Not built yet
+
+Signed apps, automatic updates, separate cookies and logins per space, split view, tab auto-archiving.
+
+## Electron prototype
+
+The first version of Arcla, kept for reference. Google blocks sign-in from Electron, so it is not meant for daily use. Everything below is about the prototype only.
+
+![The Electron prototype](docs/screenshot.png)
+
+### Run
 
 ```sh
 npm install
@@ -18,7 +43,7 @@ npm start
 
 `npm run dist` packages an installer with electron-builder (dmg / nsis / AppImage).
 
-## What's in it
+### What's in it
 
 - **Sidebar** – URL pill, favorites grid, pinned tabs, today's tabs, `Clear`, resizable, hideable (hover the left edge to peek).
 - **Spaces** – separate pinned/unpinned tabs per space, 8 colour themes, light/dark/auto, emoji icon. Switch with the dots, a two-finger swipe on the sidebar, or shortcuts.
@@ -26,7 +51,7 @@ npm start
 - **Tabs** – drag to reorder or move between favorites / pinned / today, lazy loading for pinned tabs, mute, duplicate, move to another space, reopen closed.
 - Find in page, zoom, page context menu, downloads, permission prompts, session restore.
 
-## Shortcuts (`⌘` on macOS, `Ctrl` elsewhere)
+### Shortcuts (`⌘` on macOS, `Ctrl` elsewhere)
 
 | | |
 |---|---|
@@ -42,7 +67,7 @@ npm start
 | Back / forward | `⌘[` · `⌘]` |
 | Find · reload · zoom | `⌘F` · `⌘R` · `⌘+` `⌘-` `⌘0` |
 
-## Layout
+### Layout
 
 - `src/main/main.js` – window, app menu (owns all shortcuts), permissions, downloads, persistence.
 - `src/main/preload.js` – the small API the UI is allowed to call.
@@ -51,6 +76,6 @@ npm start
 
 State lives in `state.json` in the app's user-data directory.
 
-## Not built yet
+### Not built yet
 
 Folders, split view, profiles, tab auto-archiving, extensions, sync, password manager.

@@ -1,6 +1,7 @@
 # Arcla on Firefox: status
 
-Experiment on branch `claude/firefox-base` (draft PR #3, not to be merged until an engine is chosen). The
+Firefox is Arcla's engine: the maintainer chose it on 2026-12-01 and dropped the Chromium version, whose files are
+only in `main`'s git history. It was built on branch `claude/firefox-base` and goes into `main` through PR #3. The
 Electron prototype in `src/` is untouched. How the layer is organised and how to build it:
 [`firefox/README.md`](../firefox/README.md). Screenshots: [`docs/firefox/`](firefox/). Notes for whoever continues the work:
 [`firefox-handoff.md`](firefox-handoff.md).

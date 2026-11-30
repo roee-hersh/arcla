@@ -6,11 +6,12 @@ and build commands.
 
 ## Where things stand
 
-- Branch `claude/firefox-base`, draft PR #3. **Do not merge and do not open another PR**: this is one of two
-  experiments (the other is a Chromium fork) and the maintainer has not chosen. Do not change the Electron
-  prototype (`src/`, `test/smoke.js`, `package.json`).
+- The maintainer chose Firefox on 2026-12-01 and dropped the Chromium version. `main` is the default branch; this
+  work goes into it through PR #3, and later changes follow `CLAUDE.md`. Do not change the Electron prototype
+  (`src/`, `test/smoke.js`, `package.json`).
 - Linux: compiled, tested, packaged. Windows and macOS (Apple Silicon): cross-compiled and packaged from Linux,
-  **never run on their own systems**. That is the most valuable thing to do next.
+  and released as Arcla 0.1.0 on Firefox 161.0. The Windows app from the zip passes the 8 interface
+  test scripts; its installer has not been run, and **the macOS app has never been run on a Mac**.
 - Priority set by the maintainer: Windows and macOS first, Linux still kept working.
 
 ## What is not in the repository
