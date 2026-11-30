@@ -156,20 +156,41 @@ built (design: "Folders" and "A GitHub folder" in [`firefox-design.md`](firefox-
 - Found along the way, not from this change: a restored tab that has not loaded yet shows Firefox's globe, not its
   letter tile (the letter rule leaves out `[pending]` tabs).
 
+### 2026-12-01: Firefox 161.0, and the first Windows and macOS builds on this PC
+
+The pin moved from 160.0.1 to 161.0, Mozilla's current release (its security fixes; the updater is off in Arcla).
+The source's checksum matches Mozilla's `SHA256SUMS`; all three patches apply. Cross-compiled in WSL Ubuntu
+(8 cores, 20 GB): Windows in 46 minutes, macOS (Apple Silicon) in 40. Nothing is published or signed.
+
+- **Windows**, the app from the `.zip` on Windows 11: `smoke.py`, `design.py` (52), `edges.py` (20 boxes), `blank.py`,
+  `appearance.py`, `look.py`, `github.py` and `e2e.py` all passed, one run each. They also passed on a 161.0 preview
+  copy of the same code.
+- **160.0.1, not released.** On that compiled build `design.py` and `e2e.py` failed because the sidebar button is not on
+  screen. Stock 160.0.1 with `--inject` fails the same way and 161.0 does not; the reason was not looked into.
+  `smoke.py` (command bar off screen with the sidebar hidden) failed in its one run; it passed on stock 160.0.1.
+  `appearance.py`, `look.py` and `github.py` failed once and passed when run again. Those causes are not known.
+- `github.py` also failed in two runs on 2026-11-29 and 30 (no rows just after signing in, a changed row's dot
+  missing twice, a dot different after a restart) and passed on the next. The pointer resting on a row hides its
+  dot, which could explain the dots; not confirmed. The test now names the row under the pointer.
+- **macOS**: the `.dmg` was made. In the app that went into it, the main program and `XUL` are arm64, it is named
+  Arcla 161.0, and its `arcla.js` and `arcla.css` are the same as the source. It has never been run on a Mac.
+- Not verified: the Windows installer, a first start on a normal profile, a real mouse, the GitHub folder with a real
+  account in the compiled app, and Linux on 161.0. There is no way yet to send out security updates.
+
 ### 2026-11-30: the GitHub folder asks again when you leave a pull request
 
 On the real github.com the folder now lists the user's pull requests (Created by me was the cause). Closing one on
 its page did not update the folder: the page does not move, and the next refresh was up to 30 minutes away. Leaving
 a pull request's row now refreshes its folder (at most once every 10 seconds), so a merged or closed one goes.
 The folder also keeps the shape of GitHub's last answer (status, type, keys, count; no content) in its state.
-`github.py` passed with a new step for this.
+`github.py` passed with a new step for this, on stock Firefox 160.0.1 with `--inject`.
 - Not verified: on the real github.com.
 
 ### 2026-11-29: the GitHub folder shows your own pull requests
 
 On the real github.com the folder came up empty: the refresh worked (signed in, no error) but its default search
 left out pull requests you opened. Created by me is now on by default, as Arc shows them. A folder made before
-this keeps its own options (tick Created by me in its menu). `github.py` passed on Firefox 161.
+this keeps its own options (tick Created by me in its menu). `github.py` passed on stock Firefox 160.0.1 with `--inject` (not 161).
 - Not verified: what the folder lists on the real github.com after this.
 
 ### 2026-11-29: empty folders, the GitHub folder and the drag clean-up merged

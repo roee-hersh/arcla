@@ -23,19 +23,19 @@ Nothing is published yet; the packages come out of the build below, in `$ARCLA_W
 
 | Platform | Package | How to run | Tested |
 |---|---|---|---|
-| Linux x86_64 | `arcla-<version>.en-US.linux-x86_64.tar.xz` (82 MB) | Unpack anywhere, run `arcla/arcla`. | Yes: smoke test and web check pass. |
-| Windows x86_64 | `arcla-<version>.en-US.win64.installer.exe` (86 MB), or the `.zip` | Run the installer. It is unsigned: on the SmartScreen warning choose "More info", then "Run anyway". | The build itself not yet. Its interface files pass the tests on Windows 11 with `--inject` on stock Firefox. |
-| macOS, Apple Silicon | `arcla-<version>.en-US.mac.dmg` (103 MB) | Copy `Arcla.app` to Applications, then run `xattr -cr /Applications/Arcla.app && codesign --force --deep --sign - /Applications/Arcla.app` once, because it is unsigned. | Not on a Mac. |
+| Linux x86_64 | `arcla-<version>.en-US.linux-x86_64.tar.xz` (82 MB) | Unpack anywhere, run `arcla/arcla`. | On 160.0.1: smoke test and web check pass. Not rebuilt on 161.0. |
+| Windows x86_64 | `arcla-<version>.en-US.win64.installer.exe` (91 MB), or the `.zip` | Run the installer. It is unsigned: on the SmartScreen warning choose "More info", then "Run anyway". | The app from the `.zip`: all 8 interface test scripts pass on Windows 11. The installer has not been run. |
+| macOS, Apple Silicon | `arcla-<version>.en-US.mac.dmg` (109 MB) | Copy `Arcla.app` to Applications, then run `xattr -cr /Applications/Arcla.app && codesign --force --deep --sign - /Applications/Arcla.app` once, because it is unsigned. | Not on a Mac. |
 
 ### Preview on a Mac, without a build
 
 Today's interface on stock Firefox, made by one command. It has never been run on a Mac yet: if a step
 fails, send back what the Terminal printed and the Browser Console errors (step 6).
 
-1. **Firefox 160.0.1**, the version Arcla is pinned to (`FIREFOX_VERSION` in [`upstream.conf`](upstream.conf)),
+1. **Firefox 161.0**, the version Arcla is pinned to (`FIREFOX_VERSION` in [`upstream.conf`](upstream.conf)),
    from Mozilla's archive, not from firefox.com (which gives the newest). Open this link in Safari:
-   <https://archive.mozilla.org/pub/firefox/releases/160.0.1/mac/en-US/Firefox%20160.0.1.dmg>
-   (the pattern is `releases/<version>/mac/en-US/Firefox%20<version>.dmg`). Leave `Firefox 160.0.1.dmg` in
+   <https://archive.mozilla.org/pub/firefox/releases/161.0/mac/en-US/Firefox%20161.0.dmg>
+   (the pattern is `releases/<version>/mac/en-US/Firefox%20<version>.dmg`). Leave `Firefox 161.0.dmg` in
    Downloads; do not install it. Your own Firefox, if you have one, is not changed.
 2. **This repository, in your home folder** as `~/arcla` (not in Documents, Desktop or Downloads, which macOS
    guards). Open Terminal and run:
@@ -49,7 +49,7 @@ fails, send back what the Terminal printed and the Browser Console errors (step 
    ```sh
    bash ~/arcla/firefox/test/preview-mac.sh
    ```
-   It opens the disk image, warns if the Firefox is not 160.0.1, copies it to `~/arcla-preview/Arcla Preview.app`
+   It opens the disk image, warns if the Firefox is not 161.0, copies it to `~/arcla-preview/Arcla Preview.app`
    with Arcla's name, icon and interface, signs the copy again for this Mac (changing an app breaks Apple's
    signature), clears the "downloaded from the internet" mark, and starts it on its own profile,
    `~/arcla-preview/profile`. Your Firefox and its profile are never opened.
@@ -90,7 +90,7 @@ firefox/scripts/package.sh linux         # arcla-<version>.tar.xz in obj-linux/d
 After changing only the interface files: `apply.sh`, then `build.sh linux faster` (measured: 4.7 s).
 
 Other targets, from Linux: `build.sh windows-cross` and `build.sh macos-cross`, then `package.sh` with the same
-name. Both compile and package; neither result has been run on its own system yet. Each needs its Rust target
+name. Both compile and package. The Windows app has been tested on Windows; the macOS one has not been run on a Mac. Each needs its Rust target
 (`rustup target add x86_64-pc-windows-msvc` / `aarch64-apple-darwin`) and the packages `msitools` and `libc6:i386` (Windows) or `rsync` (macOS).
 
 ## Test

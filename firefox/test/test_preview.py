@@ -212,11 +212,11 @@ class WindowsAndLinux(unittest.TestCase):
 
     def test_version_warning(self):
         stock = self.make("firefox")
-        write(os.path.join(stock, "application.ini"), b"[App]\nVersion=161.0\n")
+        write(os.path.join(stock, "application.ini"), b"[App]\nVersion=1.0\n")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             preview.build(stock, os.path.join(self.tmp, "copy"), platform="linux", run=self.fail)
-        self.assertIn(f"this Firefox is 161.0, Arcla is pinned to {preview.PINNED}", out.getvalue())
+        self.assertIn(f"this Firefox is 1.0, Arcla is pinned to {preview.PINNED}", out.getvalue())
 
 
 if __name__ == "__main__":
