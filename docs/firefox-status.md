@@ -160,7 +160,10 @@ built (design: "Folders" and "A GitHub folder" in [`firefox-design.md`](firefox-
 
 The pin moved from 160.0.1 to 161.0, Mozilla's current release (its security fixes; the updater is off in Arcla).
 The source's checksum matches Mozilla's `SHA256SUMS`; all three patches apply. Cross-compiled in WSL Ubuntu
-(8 cores, 20 GB): Windows in 46 minutes, macOS (Apple Silicon) in 40. Nothing is published or signed.
+(8 cores, 20 GB): Windows in 46 minutes, macOS (Apple Silicon) in 40. Published as the pre-release
+[Arcla 0.1.0](https://github.com/roee-hersh/arcla/releases/tag/arcla-0.1.0) in the private repository (tag
+`arcla-0.1.0` on 4a4c9a1; all four uploaded files match the local ones). Not signed. The app still reports 161.0:
+Arcla's own version is not in the build yet.
 
 - **Windows**, the app from the `.zip` on Windows 11: `smoke.py`, `design.py` (52), `edges.py` (20 boxes), `blank.py`,
   `appearance.py`, `look.py`, `github.py` and `e2e.py` all passed, one run each. They also passed on a 161.0 preview

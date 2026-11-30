@@ -19,7 +19,9 @@ Status, measurements and what is not done: [`docs/firefox-status.md`](../docs/fi
 
 ## Install
 
-Nothing is published yet; the packages come out of the build below, in `$ARCLA_WORK/obj-<target>/dist/`.
+Windows and macOS packages are in the private repository's pre-release
+[Arcla 0.1.0](https://github.com/roee-hersh/arcla/releases/tag/arcla-0.1.0), built on Firefox 161.0 (the app and file
+names still say 161.0). Packages you build yourself come out of the build below, in `$ARCLA_WORK/obj-<target>/dist/`.
 
 | Platform | Package | How to run | Tested |
 |---|---|---|---|
