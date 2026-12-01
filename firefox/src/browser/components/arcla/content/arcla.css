@@ -831,9 +831,23 @@
     box-shadow: 0 10px 28px color-mix(in srgb, var(--arcla-fg) 22%, transparent), 0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 10%, transparent) !important;
   }
 
-  /* A tab dragged onto another one, to make a split view (arcla.js, trackSplitDrop). While it is held
-   * there the row under it is lit, and the dragged one takes the right half only, so that both names
-   * can be read. */
+  /* A dragged row is where the pointer is, at once. Firefox animates the rows that move aside, and that
+   * applies to the dragged one as well in some drags: it came 200 ms behind the pointer, and jumped when
+   * Arcla moved it. */
+  #tabbrowser-arrowscrollbox :is(.tabbrowser-tab, tab-split-view-wrapper)[dragtarget]:not([multiselected-move-together]) {
+    transition: none !important;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #tabbrowser-arrowscrollbox .tabbrowser-tab[dragtarget] > .tab-stack {
+      transition: margin-inline-start 120ms ease-out;
+    }
+    #arcla-split-drop {
+      animation: arcla-split-in 100ms ease-out;
+    }
+  }
+  /* A tab dragged onto another one, to make a split view (arcla.js, trackSplitDrop). While it is kept
+   * there the row under it is lit, and the dragged one takes the right half only, where it is, so that
+   * both names can be read. */
   #tabbrowser-arrowscrollbox .tabbrowser-tab[arcla-split-target="lit"] > .tab-stack > .tab-background {
     background: color-mix(in srgb, var(--arcla-glass-hover), white 18%) !important;
   }
@@ -1935,5 +1949,6 @@
   }
 }
 
+@keyframes arcla-split-in { from { opacity: 0; } }
 @keyframes arcla-slide-next { from { transform: translateX(46%); opacity: 0; } }
 @keyframes arcla-slide-prev { from { transform: translateX(-46%); opacity: 0; } }

@@ -40,6 +40,37 @@ STATE = """
     [t.label, [t.hasAttribute("arcla-pinned"), t.group?.label || "", !!t.splitview, SessionStore.getCustomTabValue(t, "arcla-pinned") == "1"]]));
 """
 TAB = "gBrowser.tabs.find(t => t.label == %r)"
+# A drag as a hand does it: a move in every frame along `path` ([[ms, x, y], ...], straight between them), each
+# off by up to `shake` px: most of it the slow shake every hand has (about 9 times a second), the rest at random. Gives, for every frame, [ms, pointer y, the dragged row's middle as drawn, what
+# is shown, the left edge of what is drawn of it].
+HAND = """
+  const [path, shake, label, seed, done] = arguments;
+  const d = window._drag;
+  let n = seed;
+  const random = () => { n = (n * 1103515245 + 12345) % 2147483648; return (n / 2147483648 - 0.5) * 2; };
+  const turn = random() * Math.PI;
+  const off = (ms, which) => shake * (0.7 * Math.sin(ms * 0.0565 + turn + which) + 0.3 * random());
+  const tab = gBrowser.tabs.find(t => t.label == label);
+  const out = [];
+  const start = performance.now();
+  let x = 0, y = 0;
+  const frame = () => {
+    const ms = performance.now() - start;
+    const r = tab.getBoundingClientRect();
+    if (y) out.push([ms, y, (r.top + r.height / 2), Arcla._split?.shown || "", tab.querySelector(".tab-stack").getBoundingClientRect().left]);
+    if (ms > path.at(-1)[0]) return done(out);
+    const i = Math.max(1, path.findIndex(p => ms <= p[0]));
+    const [a, ax, ay] = path[i - 1], [b, bx, by] = path[i], f = (ms - a) / (b - a);
+    x = ax + (bx - ax) * f + off(ms, 0);
+    y = ay + (by - ay) * f + off(ms, 1);
+    window.windowUtils.dispatchDOMEventViaPresShellForTesting(document.elementFromPoint(x, y), new DragEvent("dragover", { bubbles: true,
+      cancelable: true, view: window, clientX: x, clientY: y, screenX: window.mozInnerScreenX + x, screenY: window.mozInnerScreenY + y,
+      dataTransfer: d.session.dataTransfer }));
+    d.x = x; d.y = y;
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+"""
 # The middle of a row, by its name as in DRAWN.
 POINT = """
   const [name] = arguments;
@@ -441,14 +472,15 @@ def main():
               return [name({TAB % 'India'}), {TAB % 'Juliet'}.querySelector(".tab-background").getBoundingClientRect().toJSON()];
             """)
             (l, t, r, b), chip = boxes
-            check(chip["left"] >= r or chip["top"] >= b - 2, f"the dragged tab covers the other's name: {boxes}")
+            check(chip["left"] >= r, f"the dragged tab covers the other's name: {boxes}")
+            check(abs((chip["top"] + chip["bottom"]) / 2 - d.y) <= 14, f"the dragged tab is not at the pointer ({d.y}): {boxes}")
             check(chip["width"] < 150, f"the dragged tab is not small: {boxes}")
             shot(m, "lit")
             d.drop()
         hold(m, "Juliet", "India", lit_only, "lit-dropped")
         check(m.js("return !document.querySelector('tab-split-view-wrapper')"), "a drop before it was ready made a split")
         drawn(m, base)
-        m.js("Arcla.SPLIT_READY_MS = 500")
+        m.js("Arcla.SPLIT_READY_MS = 300")
 
         then = ready_and_drop("Juliet", "India")
         hold(m, "Juliet", "India", then, "dropped")
@@ -497,12 +529,16 @@ def main():
         def away(d, ty):
             time.sleep(0.6)
             check(held(m)["target"] == [b + ":ready"], f"held over {b}: {held(m)}")
-            d.to(d.x, ty + 16, steps=2)
-            d.to(d.x, ty + 19, steps=2)
+            d.to(d.x, ty + 21, steps=2)
+            time.sleep(0.3)
+            check(held(m)["target"] == [b + ":ready"], f"4 px off {b}'s row: {held(m)}")
+            # Off it, and no new one starts.
+            m.js("Arcla.SPLIT_LIT_MS = Arcla.SPLIT_READY_MS = 1e6")
+            d.to(d.x, ty + 26, steps=2)
             time.sleep(0.3)
             check(held(m) == {"target": [], "drag": [], "preview": None}, f"moved away from {b}: {held(m)}")
-            d.to(d.x, ty + 12, steps=2)
             d.drop()
+            m.js("Arcla.SPLIT_LIT_MS = 100; Arcla.SPLIT_READY_MS = 300")
         hold(m, a, b, away, "away")
         got = [x[0] for x in m.js(DRAWN)]
         check(not any("+" in x and a in x for x in got), f"moving away still made a split: {got}")
@@ -527,14 +563,71 @@ def main():
                 """)
                 d.y += 6
                 time.sleep(0.1)
-            seen = m.js("Arcla.showSplitDrop = Arcla._oldShow; return Arcla._seen")
-            time.sleep(0.2)
+            # Let go on the move: stopping over a row first would mean a split.
             d.drop()
+            seen = m.js("Arcla.showSplitDrop = Arcla._oldShow; return Arcla._seen")
         time.sleep(0.8)
         check("ready" not in seen, f"a slow drag showed {seen}")
         got = [x[0] for x in m.js(DRAWN)]
         got = got[got.index("new") + 1:]
         check(got[:2] == [second, first], f"after a slow drag past {second!r}: {got}, before: {below}")
+        clean(m)
+
+        step("As a hand drags: easy to hit, never a jump, and reordering makes no splits (looked at frame by frame)")
+        m.js("for (const t of gBrowser.tabs.filter(t => !t.pinned && !t.group && !t.splitview && !Arcla.isRowPinned(t) && !t.selected)) gBrowser.removeTab(t, { animate: false })")
+        for title in ("Tango", "Uniform", "Victor", "Whiskey"):
+            open_page(m, title)
+        m.js("for (const t of gBrowser.tabs.filter(t => !['Tango', 'Uniform', 'Victor', 'Whiskey'].includes(t.label) && !t.pinned && !t.group && !t.splitview && !Arcla.isRowPinned(t))) gBrowser.removeTab(t, { animate: false })")
+        time.sleep(0.8)
+
+        def hand(m, label, points, shake, seed):
+            """One drag, let go of nowhere: [frames, when first ready, biggest jump]. A jump is how far the dragged
+            row moves between two frames beyond what the pointer did, after the first tenth of a second."""
+            x, y, _ = m.js(POINT, label)
+            with Drag(m, x - 60, y) as d:
+                path = [[0, d.x, d.y]] + points(d.x)
+                frames = m.js_async(HAND, path, shake, label, seed)
+                d.y = frames[-1][1]
+            time.sleep(0.5)
+            check(len(frames) > 20, f"only {len(frames)} frames")
+            late = [f for f in frames if f[0] > 100 and f[3] != "ready"]
+            jump = max((abs((b[2] - a[2]) - (b[1] - a[1])) for a, b in zip(late, late[1:]) if b[0] - a[0] < 60), default=0)
+            ready = next((f[0] for f in frames if f[3] == "ready"), None)
+            return frames, ready, jump
+
+        m.js("Services.prefs.setBoolPref('browser.tabs.allowTabDetach', false)")  # these drags are not dropped
+        uniform = m.js(POINT, "Uniform")[1]
+        for shake, offs in ((0, (0, -12, 12)), (3, (0, -10, 10)), (5, (0, -6, 6)), (7, (0,))):
+            for off in offs:
+                for seed in (7, 99, 1234):
+                    _, ready, jump = hand(m, "Whiskey", lambda x: [[400, x, uniform + off], [1800, x, uniform + off]], shake, seed)
+                    print(f"   kept {off:+} px off the middle, shaking {shake} px: ready {ready and round(ready)} ms, biggest jump {jump:.1f} px", flush=True)
+                    check(ready and ready < 1200, f"kept {off:+} px off the middle by a hand that shakes {shake} px: ready at {ready} ms")
+                    # A shaking pointer is drawn a frame late at times: allow for how far it shakes.
+                    check(jump <= 3 + 2 * shake, f"kept {off:+} px off, shaking {shake} px: the dragged row jumped {jump:.1f} px")
+        # From above, sideways while it is there, and slightly off the row once it is ready.
+        tango = m.js(POINT, "Victor")[1]
+        _, ready, jump = hand(m, "Tango", lambda x: [[400, x, tango], [700, x + 40, tango + 2], [1000, x - 30, tango - 2], [1500, x, tango]], 2, 5)
+        check(ready and ready < 1200 and jump <= 7, f"moved sideways over the row: ready {ready}, biggest jump {jump}")
+        frames, ready, _ = hand(m, "Tango", lambda x: [[400, x, tango], [1200, x, tango], [1300, x, tango + 20], [1800, x, tango + 20]], 1, 5)
+        check(ready and frames[-1][3] == "ready", f"4 px off the row once ready: {ready}, at the end {frames[-1][3]!r}")
+        # The small one shrinks by degrees.
+        frames, _, _ = hand(m, "Whiskey", lambda x: [[400, x, uniform], [1500, x, uniform]], 0, 5)
+        widths = sorted({round(f[4]) for f in frames if f[3] == "lit"})
+        check(len(widths) >= 4, f"the dragged row did not shrink gradually: left edges {widths}")
+        # Past every row and back to where it began, at any speed.
+        top, bottom = m.js(POINT, "Tango")[1], m.js(POINT, "Whiskey")[1]
+        for ms in (300, 800, 1600, 3000):
+            frames, ready, jump = hand(m, "Whiskey", lambda x: [[ms, x, top - 8], [ms + 60, x, top - 8]], 1, 5)
+            print(f"   reordering up, {ms} ms: ready {ready}, biggest jump {jump:.1f} px", flush=True)
+            check(ready is None, f"reordering up in {ms} ms showed a split at {ready} ms")
+            check(not any(f[3] for f in frames), f"reordering up in {ms} ms lit a row or made the dragged one small")
+            check(jump <= 5, f"reordering up in {ms} ms: the dragged row jumped {jump:.1f} px")
+            frames, ready, jump = hand(m, "Tango", lambda x: [[ms, x, bottom + 8], [ms + 60, x, bottom + 8]], 1, 5)
+            print(f"   reordering down, {ms} ms: ready {ready}, biggest jump {jump:.1f} px", flush=True)
+            check(ready is None, f"reordering down in {ms} ms showed a split at {ready} ms")
+            check(jump <= 5, f"reordering down in {ms} ms: the dragged row jumped {jump:.1f} px")
+        m.js("Services.prefs.clearUserPref('browser.tabs.allowTabDetach')")
         clean(m)
 
         step("On the way over a row, the place beside it is open, and a drop there changes nothing more")
@@ -582,7 +675,7 @@ def main():
         after_drop = {name: top for name, top, _ in m.js(DRAWN)}
         check([k for k in after_drop][-3:] == ["Romeo", "Quebec", "Sierra"], f"dropped beside Sierra: {after_drop}")
         clean(m)
-        m.js("Arcla.SPLIT_LIT_MS = 150; Arcla.SPLIT_READY_MS = 500")
+        m.js("Arcla.SPLIT_LIT_MS = 100; Arcla.SPLIT_READY_MS = 300")
         for label in ("Quebec", "Romeo", "Sierra"):
             m.js(f"gBrowser.removeTab({TAB % label}, {{ animate: false }})")
         time.sleep(0.8)
@@ -646,9 +739,9 @@ def main():
             state(m, {dragged: (pinned, folder, False)})
             clean(m)
 
-        for lit_ms in (1e6, 150):
+        for lit_ms in (1e6, 100):
             m.js("Arcla.SPLIT_LIT_MS = arguments[0]; Arcla.SPLIT_READY_MS = 1e6", lit_ms)
-            tag = "lit" if lit_ms == 150 else ""
+            tag = "lit" if lit_ms == 100 else ""
             for off in (-5, 5):
                 # The first row of the list, from below: after it.
                 waits(m, "U1", "P1", off, ["P1", "U1", "P2"] + box + ["line", "new", "U2"], True, first="rows", tag=tag and f"first-{off}-lit")
@@ -660,7 +753,7 @@ def main():
                 waits(m, "U2", "P2", off, box + ["P1", "P2", "U2", "line", "new", "U1"], True)
                 waits(m, "P2", "U1", off, box + ["P1", "line", "new", "P2", "U1", "U2"], False, tag=tag and f"down-{off}-lit")
                 waits(m, "P1", "U1", off, box + ["P2", "line", "new", "P1", "U1", "U2"], False)
-        m.js("Arcla.SPLIT_LIT_MS = 150; Arcla.SPLIT_READY_MS = 500")
+        m.js("Arcla.SPLIT_LIT_MS = 100; Arcla.SPLIT_READY_MS = 300")
 
         step("Ctrl held, for a copy: no split is shown or made")
         reset(m)

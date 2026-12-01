@@ -192,13 +192,20 @@ Two pages side by side are Firefox's own split view. Arcla decides where it is i
   2 in from its edges and 2 apart, 28 high, corners 6; the selected one is white at 70%. No line between them.
 - **Pages:** each has its own corners (10) and edge, with the window's colour between them. The one in use has a
   2 px outline in the space's accent colour. Not in fullscreen.
-- **Making one by dragging:** the top and bottom 9 px of a row mean "between rows", where a drop moves the tab. In
-  the middle, with the pointer held still (within 4 px): after 150 ms the row under it is lit and the dragged tab
-  takes only the right half, just under the row's name; after 500 ms both give way to the split as it will be,
-  outlined, and a drop makes it. Moving off the row closes it. The tab dropped onto is on the left; the dragged
-  one is on the right and is selected. So that there is a row to hold over, a row moves aside for a dragged tab
-  only once the pointer is past its middle part; until then the place shown, the line and a drop all go by
-  the place beside that row, on the side the pointer came from.
+- **Making one by dragging:** nearly the whole row counts (all but 3 px on the side the pointer comes from and 4 on
+  the other, where a drop moves the tab). A hand is never still, so what counts is the pointer's average height,
+  over about 80 ms, and not its moves sideways: once that stays within 3 px for 100 ms the row is lit and the
+  dragged tab shrinks, over 120 ms, to the right half, at the pointer's height, so that both names can be read.
+  300 ms after the average settles (it starts again when it travels more than 8 px) the split is shown as it will
+  be, outlined, and a drop makes it. Then the pointer can be up to 6 px off the row; further off closes it. A drag
+  past rows keeps travelling, so it makes none. The tab dropped onto is on the left; the dragged one is on the
+  right and is selected.
+- **While it is dragged:** the dragged tab is at the pointer in every frame, also while it is small: Firefox's
+  200 ms animation for the rows that move aside is off for it. So that there is a row to hold over, a row moves
+  aside only once the pointer is near its far end (in a fast drag, past its middle). Until then the place shown,
+  the line and a drop all go by the place beside that row, on the side the pointer came from.
+  (The drawing has the small tab a little lower, and half a second. Tried with a real mouse on 2026-12-01, that
+  was too hard to hit, and it jumped.)
 - **Moving:** either half drags the whole row: across the line (both tabs pinned or both not), into or out of a
   folder. Pin, Move to New Folder and Remove from Folder act on both tabs.
 - **Separating or closing one half:** the tabs left stay in the same place, also in the last row of a folder.

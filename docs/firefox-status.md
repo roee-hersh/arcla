@@ -157,6 +157,27 @@ built (design: "Folders" and "A GitHub folder" in [`firefox-design.md`](firefox-
 - Found along the way, not from this change: a restored tab that has not loaded yet shows Firefox's globe, not its
   letter tile (the letter rule leaves out `[pending]` tabs).
 
+### 2026-12-01: making a split by dragging is easy to hit, and never jumps
+
+With a real mouse the maintainer found the drag nearly impossible to hit, with a little jump before it worked and a
+small tab that stuck in place. The tests had only looked once everything had settled. Simulated drags with a move in
+every frame, by a hand that shakes, showed why, on the code as merged (one or two runs of each):
+
+- Shaking by 3 px, the split never became ready (any move over 4 px started the wait again). By 5 px or more the row
+  was never lit either. 10 px off the middle of the 34 px row nothing happened: only its middle 16 px counted.
+- The dragged tab jumped 18 to 30 px in one frame as it got small, then stayed where it was instead of following
+  the pointer. In one run it was 129 px from the pointer, then jumped 106. Firefox's 200 ms animation for the rows
+  that move aside was on the dragged tab as well; that this caused the 129 px was not proved, only that it is off
+  now and has not happened since.
+
+`split.py` now drags like that (the slow shake of a hand, about 9 times a second, and some at random): 30 holds, up to
+7 px of shaking and up to 12 px off the middle. All 30 were ready, 0.38 to 0.5 s after the pointer
+got there. Reordering up and down in 0.3 to 3 s made no split. Run on a Firefox 161.0 preview copy of this code:
+`split.py` twice, then `e2e.py`, `github.py`, `smoke.py`, `design.py` (52), `edges.py` (20 boxes), `blank.py`,
+`appearance.py`, `look.py`, `pill.py` and `test_preview.py` (12) once each, all passed.
+
+- Not verified: how it feels with a real mouse. The shake is a guess at a hand's, not measured from one.
+
 ### 2026-12-01: dropping a tab on another one makes a split view
 
 Steps 1 and 2 of `docs/firefox/19-split-view.png`. Firefox moves a row aside as soon as a dragged one covers

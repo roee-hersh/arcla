@@ -1961,9 +1961,11 @@ var Arcla = {
   },
 
   /* ---------- Dropping a tab on another one: a split view ----------
-   * Between two rows a dragged tab is moved, as ever. Held still over the middle of a row it makes a
-   * split with it (docs/firefox/19-split-view.png): first that row is lit and the dragged one gets small,
+   * Between two rows a dragged tab is moved, as ever. Kept over a row for a moment it makes a split
+   * with it (docs/firefox/19-split-view.png): first that row is lit and the dragged one gets small,
    * so that both names can be read; then the split shows as it will be, and a drop makes it.
+   * A hand is never still, so what counts is where the pointer is on average, up and down only: it
+   * has to stop travelling along the list, not to stop moving (a drag past a row keeps travelling).
    *
    * Firefox moves a row out of the way as soon as the dragged one covers enough of it, so the pointer would
    * never be over a row for long. Arcla has it wait until the pointer is past the row's middle, on the
@@ -1971,10 +1973,17 @@ var Arcla = {
    * it came from (holdOverTab), so that this is the place that is open and where a drop puts it. It
    * is drawn at the pointer all the same (placeOverTab). */
 
-  SPLIT_EDGE: 9, // px at a row's top and bottom that are "between rows"
-  SPLIT_STILL: 4, // px the pointer can move and still be held still
-  SPLIT_LIT_MS: 150,
-  SPLIT_READY_MS: 500,
+  SPLIT_NEAR: 3, // px of a row, on the side the pointer comes from, that are still "between rows"
+  SPLIT_FAR: 4, // and on the other side: past there the row moves aside
+  SPLIT_KEEP: 6, // px the pointer can be off the row once its split is shown
+  SPLIT_STILL: 8, // px its average height can change by while it is kept over a row
+  SPLIT_LIT_STILL: 3, // and before the row is lit: less, or a slow drag past rows would light each one
+  // How fast the average travels, in px/ms. Faster than this nobody is aiming at a row, and it moves
+  // aside from its middle; slower than that, only the average being past the row's end counts.
+  SPLIT_FAST: 0.3,
+  SPLIT_SLOW: 0.1,
+  SPLIT_LIT_MS: 100,
+  SPLIT_READY_MS: 300,
 
   canSplit(tab) {
     return (
@@ -2032,10 +2041,21 @@ var Arcla = {
 
   /* Called for every move of a drag, before Firefox's own handler. */
   trackSplitDrop(x, y) {
-    const s = (this._split ||= { y });
-    const at = this.splitRowAt(x, y);
+    const now = performance.now();
+    const s = (this._split ||= { y, time: now, speed: 0, height: y });
     const from = s.y;
+    const ms = now - s.time;
+    const share = over => 1 - Math.exp(-ms / over);
+    // The average height, leaving out how a hand shakes, and how fast that travels.
+    const step = (y - s.height) * share(80);
+    s.height += step;
+    s.speed += (step / Math.max(ms, 1) - s.speed) * share(60);
     s.y = y;
+    s.time = now;
+    if (s.shown == "ready" && x != null && y >= s.at.top - this.SPLIT_KEEP && y < s.at.bottom + this.SPLIT_KEEP && this.splitRowAt(x, s.restAt)) {
+      return; // a little off the row is still on it
+    }
+    const at = this.splitRowAt(x, y);
     if (at?.tab != s.passed) {
       s.passed = null;
     }
@@ -2048,28 +2068,31 @@ var Arcla = {
       s.down = from < at.top || (from < at.bottom && y < (at.top + at.bottom) / 2);
     }
     s.at = at;
-    if (s.shown == "ready" && s.over == at.tab) {
-      return; // until the pointer is off that row
+    // Once the row is lit it is the one meant, until the pointer is off it.
+    if (!(s.shown && s.over == at.tab)) {
+      const speed = Math.abs(s.speed);
+      const far = speed > this.SPLIT_FAST ? (at.bottom - at.top) / 2 : this.SPLIT_FAR;
+      const isPast = height => (s.down ? height > at.bottom - far : height < at.top + far);
+      if (isPast(y) && (speed > this.SPLIT_SLOW || isPast(s.height))) {
+        s.passed = at.tab;
+        s.at = null;
+        this.clearSplitDrop();
+        return;
+      }
+      if (s.down ? y < at.top + this.SPLIT_NEAR : y > at.bottom - this.SPLIT_NEAR) {
+        this.clearSplitDrop();
+        return;
+      }
     }
-    if (s.down ? y > at.bottom - this.SPLIT_EDGE : y < at.top + this.SPLIT_EDGE) {
-      s.passed = at.tab;
-      s.at = null;
-      this.clearSplitDrop();
-      return;
-    }
-    if (y < at.top + this.SPLIT_EDGE || y > at.bottom - this.SPLIT_EDGE) {
-      this.clearSplitDrop();
-      return;
-    }
-    if (s.over == at.tab && Math.hypot(x - s.restX, y - s.restY) <= this.SPLIT_STILL) {
-      return; // held still: the timers below run on
+    if (s.over == at.tab && Math.abs(s.height - s.rest) <= (s.shown ? this.SPLIT_STILL : this.SPLIT_LIT_STILL)) {
+      return; // it stays here: the timers below run on
     }
     if (s.over != at.tab) {
       this.clearSplitDrop();
     }
     clearTimeout(s.litTimer);
     clearTimeout(s.readyTimer);
-    Object.assign(s, { over: at.tab, restX: x, restY: y });
+    Object.assign(s, { over: at.tab, rest: s.height, restAt: (at.top + at.bottom) / 2 });
     const show = shown => {
       if (this._split == s && s.over == at.tab && this.dragSession() && this.canSplit(at.tab) && this.canSplit(this._dragTabs?.[0])) {
         this.showSplitDrop(shown);
@@ -2173,17 +2196,27 @@ var Arcla = {
     };
   },
 
-  /* Draw the dragged row at the pointer while Firefox is held back; small, right under the name of the
-   * row it is over, while that one is lit. */
+  /* Draw the dragged row at the pointer while Firefox is held back, all the time and also while it is
+   * small, so that it never jumps. Firefox keeps it between the first and the last place in the
+   * list: so does this, or it would jump there when the row is let go. */
   placeOverTab(y) {
-    const s = this._split;
     const by = this.heldBy(y);
     if (by == null) {
       return;
     }
-    const height = s.at.bottom - s.at.top;
-    const down = s.shown ? (s.down ? 2 * height : 0) - 11 : -by;
-    this._dragTabs[0].style.setProperty("translate", `0 ${Math.round(down)}px`);
+    const { at, down } = this._split;
+    const place = down ? at.top - (at.bottom - at.top) : at.bottom;
+    let top = place - by;
+    const others = gBrowser.tabContainer.dragAndDropElements
+      .filter(e => !e.pinned && !this.isDragged(e))
+      .map(e => (e.classList.contains("tab-group-label") ? e.closest(".tab-group-label-container") : e))
+      .filter(e => e?.getBoundingClientRect().height > 0);
+    if (!down && others[0] == at.tab) {
+      top = Math.max(top, at.top);
+    } else if (down && others.at(-1) == at.tab) {
+      top = Math.min(top, at.top);
+    }
+    this._dragTabs[0].style.setProperty("translate", `0 ${top - place}px`);
   },
 
   /* The split takes the place of `target`, which is on the left; the dragged tab is selected. */
