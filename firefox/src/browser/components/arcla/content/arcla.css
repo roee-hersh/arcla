@@ -164,10 +164,26 @@
     margin: var(--arcla-gap) var(--arcla-gap) var(--arcla-gap) 0;
     border-radius: var(--arcla-radius);
     overflow: clip;
-    background: Canvas;
+    background: none; /* see ::before */
+    isolation: isolate;
+    position: relative;
     box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 2px 10px rgba(0, 0, 0, 0.12);
     outline: 0 !important;
     border: 0 !important;
+  }
+  /* The colour of a page that has not drawn anything yet, 1 px in from its edges: right under them it
+   * showed as a thin light line round the corners of a dark page. */
+  #tabbrowser-tabbox::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 1px;
+    border-radius: calc(var(--arcla-radius) - 1px);
+    background: Canvas;
+  }
+  &[inDOMFullscreen] #tabbrowser-tabbox::before {
+    inset: 0;
+    border-radius: 0;
   }
   #tabbrowser-tabpanels,
   .browserContainer,
@@ -1657,6 +1673,9 @@
     background: none;
     box-shadow: none;
     overflow: visible;
+    &::before {
+      content: none;
+    }
     #tabbrowser-tabpanels {
       background: none !important;
       overflow: visible;
@@ -1669,8 +1688,18 @@
       margin: 0 !important;
       overflow: visible !important;
       border-radius: var(--arcla-radius);
-      > .browserContainer {
+      > .browserContainer::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: 1px;
+        border-radius: calc(var(--arcla-radius) - 1px);
         background: Canvas;
+      }
+      > .browserContainer {
+        position: relative;
+        isolation: isolate;
+        background: none;
         overflow: clip;
         border-radius: var(--arcla-radius) !important;
         box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 14%, transparent) !important;
@@ -1680,6 +1709,14 @@
         outline-offset: 0 !important;
       }
     }
+  }
+
+  /* The label Firefox puts on the page of a split that is not in use: in the space's colours. */
+  split-view-footer {
+    background-color: color-mix(in srgb, var(--arcla-bg2), var(--arcla-fg) 6%) !important;
+    border-color: color-mix(in srgb, var(--arcla-fg) 16%, transparent) !important;
+    color: var(--arcla-fg) !important;
+    fill: var(--arcla-fg) !important;
   }
 
   /* Titles read from the left edge whatever their language: a Hebrew or Arabic title starts beside

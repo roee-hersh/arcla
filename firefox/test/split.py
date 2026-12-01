@@ -189,6 +189,33 @@ def main():
             shot(m, "pages-" + label.split()[0].lower())
         m.js(f"gBrowser.selectedTab = {TAB % 'YouTube'}")
         time.sleep(0.6)
+        # Firefox's label on the page that is not in use, in a dark and in a light space.
+        m.js(f"gBrowser.selectedTab = {TAB % 'Reddit'}")
+        for mode in ("dark", "light"):
+            m.js("Arcla.activeSpace.mode = arguments[0]; Arcla.applyTheme()", mode)
+            time.sleep(0.6)
+            label = m.js(f"""
+              const e = document.getElementById({TAB % 'Hacker News'}.linkedPanel).querySelector("split-view-footer");
+              const s = getComputedStyle(e);
+              const lum = v => {{ const c = InspectorUtils.colorToRGBA(v); return [c.r, c.g, c.b].map(x => (x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i], 0); }};
+              const [bg, fg] = [lum(s.backgroundColor), lum(s.color)];
+              return [e.getBoundingClientRect().width > 0, bg, (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05)];
+            """)
+            check(label[0] and (label[1] < 0.2) == (mode == "dark") and label[2] >= 4.5, f"the other page's label in a {mode} space (shown, lightness, contrast): {label}")
+        m.js("Arcla.activeSpace.mode = 'auto'; Arcla.applyTheme()")
+        # A page that has drawn nothing yet has a colour under it, but not under its edges, where it would show
+        # round the corners of a dark page.
+        def under(m, script):
+            return m.js(f"""
+              const e = {script}, s = getComputedStyle(e), b = getComputedStyle(e, "::before");
+              const probe = document.createElement("div"); document.documentElement.append(probe);
+              probe.style.backgroundColor = "Canvas"; const canvas = getComputedStyle(probe).backgroundColor; probe.remove();
+              return [s.backgroundColor, b.backgroundColor == canvas, b.content != "none", b.top, b.left];
+            """)
+        page = under(m, f"document.getElementById({TAB % 'Reddit'}.linkedPanel).querySelector('.browserContainer')")
+        check(page == ["rgba(0, 0, 0, 0)", True, True, "1px", "1px"], f"under a page of a split: {page}")
+        m.js(f"gBrowser.selectedTab = {TAB % 'YouTube'}")
+        time.sleep(0.6)
         line = m.js("return [...document.querySelectorAll('tab-split-view-wrapper .tab-stack')].map(e => getComputedStyle(e).borderInlineStartWidth)")
         check(line == ["0px", "0px"], f"a line between the tabs of a split that is not on screen: {line}")
         alone = m.js("""
@@ -197,6 +224,8 @@ def main():
           return [s.outlineStyle == "solid", Math.abs(r.width - box.width) <= 1];
         """)
         check(alone == [False, True], f"a single page after a split: outlined, the full width: {alone}")
+        page = under(m, "document.getElementById('tabbrowser-tabbox')")
+        check(page == ["rgba(0, 0, 0, 0)", True, True, "1px", "1px"], f"under a single page: {page}")
         shot(m, "single-page")
         m.js(f"gBrowser.selectedTab = {TAB % 'Hacker News'}")
 
