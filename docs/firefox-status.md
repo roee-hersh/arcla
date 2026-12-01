@@ -157,6 +157,45 @@ built (design: "Folders" and "A GitHub folder" in [`firefox-design.md`](firefox-
 - Found along the way, not from this change: a restored tab that has not loaded yet shows Firefox's globe, not its
   letter tile (the letter rule leaves out `[pending]` tabs).
 
+### 2026-12-01: code review and security review before the merge into `main`
+
+**No compiled build has these fixes yet: the Arcla 0.1.0 release has every bug below.** It also has no Google Safe
+Browsing, so it does not give Firefox's warnings about phishing and malware sites.
+
+- **`/code-review high main`**: `arcla.js`, `arcla.css`, the patches, build scripts and preview tool were read in full,
+  the test scripts in part. It reported its ten most serious findings; all ten are changed as it recommended:
+  - GitHub folders: one in a private window was saved to the profile; an answer that could not be read (another site
+    after a redirect, an unknown page, unknown fields) was taken as an empty list and closed the rows; an option
+    changed during a refresh was not used; leaving a row skipped the wait after a failure; a pull request moved to
+    another folder came back as a second one; the sign-in page could open without a click.
+  - Pin and Move to New Folder acted on only one of several selected tabs. A tab dropped on a page that takes drops
+    could be moved in the list. On macOS the sidebar button of a hidden sidebar was under the window buttons.
+  - Less serious, seen and not changed: Duplicate Tab on a pull request's row may copy its mark (not tried); a folder
+    lists only the first page of results, so one pushed off it is taken as closed; the space menu keeps editing an
+    old copy of its space if another window changes the spaces while it is open.
+- **The address pill**, found while doing that review: a `blob:` or file page could choose what the pill said, and a
+  long site name lost its end, which is the part that says whose it is.
+- **`/security-review`**: a separate reviewer read the code; its three findings were then checked against the Firefox
+  161 source and in the browser.
+  - A page that opened `about:blank#x` or `about:blank?x` chose the pill's text. Fixed; a plain `about:blank` filled in
+    by its opener is no longer taken for a new tab.
+  - An https page with an accepted certificate, or with content loaded without https, looked secure, as did Firefox's
+    certificate error page. They say `Not secure · name`.
+  - A sign-in prompt of another site: mostly not so, since `currentURI` is already the asking site's address. But
+    when the tab already had the name Firefox gives it, the pill kept the old site. It now also follows `SetURI`. A
+    GitHub row keeps Firefox's name without a change.
+- **New test `pill.py`**: real pages, https servers and sign-in prompts on this PC. Before the fixes it reported a
+  problem for each of those cases, and none for the ordinary sign-in prompt. A first version of the `about:blank` fix
+  made restored empty tabs rows after a restart; `blank.py` caught it.
+- **Run on the final code**, on a Firefox 161.0 preview copy on Windows 11, one run each: `smoke.py`, `design.py` (52),
+  `edges.py` (20 boxes), `blank.py`, `appearance.py`, `look.py`, `github.py`, `e2e.py` and `pill.py` all passed, and so
+  did `test_preview.py` (12). The Electron prototype's `npm test` passed. No test failed only some of the time in
+  this round; the earlier failures of that kind (see the next note) are still not explained.
+- Not verified: anything on a Mac, the sidebar button included; a compiled build with these fixes; a real mouse;
+  Firefox's HTTPS-only error page, weak encryption and scripts loaded without https in the pill; and GitHub's real
+  empty-list page. A folder takes an HTML page as an empty list only if it has GitHub's "blankslate", which has only
+  been seen on the fake GitHub. If the real page has none, the folder says it could not refresh and keeps its rows.
+
 ### 2026-12-01: Firefox 161.0, and the first Windows and macOS builds on this PC
 
 The pin moved from 160.0.1 to 161.0, Mozilla's current release (its security fixes; the updater is off in Arcla).

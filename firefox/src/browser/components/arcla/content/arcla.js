@@ -879,7 +879,7 @@ var Arcla = {
     const label = (tab.label || "").trim();
     let blank = true;
     try {
-      blank = isBlankPageURL(tab.linkedBrowser.currentURI.spec);
+      blank = this.isEmptyPage(tab.linkedBrowser);
     } catch (e) {}
     const letter = blank ? "" : (label.match(/[\p{L}\p{N}]/u)?.[0] || "").toLocaleUpperCase();
     if (!letter) {
@@ -2243,6 +2243,7 @@ var Arcla = {
         !tab.hasAttribute(this.TAB_GH) &&
         !tab.hasAttribute("arcla-gh-signin") &&
         isBlankPageURL(browser.currentURI.spec) &&
+        !this.pageControlsBlank(browser) &&
         !tab.hasAttribute("busy") &&
         !tab.hasAttribute("arcla-opening") &&
         (this.restoring(tab)
@@ -2253,6 +2254,27 @@ var Arcla = {
       tab.toggleAttribute("arcla-blank", blank);
       this.updateDivider();
     }
+  },
+
+  /* about:blank is not always an empty page: one opened by a site's page belongs to that site, which
+   * can put anything in it. Firefox's own test, which its address bar uses too. */
+  pageControlsBlank(browser) {
+    const uri = browser.currentURI;
+    if (uri?.spec != "about:blank") {
+      return false;
+    }
+    // A tab waiting to be restored has no page yet, only what the session says of it (restoresBlank),
+    // and one that has not loaded anything has no principal.
+    const tab = gBrowser.getTabForBrowser(browser);
+    if ((tab && this.restoring(tab)) || (!browser.hasContentOpener && !browser.contentPrincipal)) {
+      return false;
+    }
+    return !BrowserUIUtils.checkEmptyPageOrigin(browser, uri);
+  },
+
+  /* A page with nothing in it: a new tab. */
+  isEmptyPage(browser) {
+    return isBlankPageURL(browser.currentURI.spec) && !this.pageControlsBlank(browser);
   },
 
   /* Firefox gives a tab opened on an address that address as its typed value before it starts the
@@ -2308,7 +2330,7 @@ var Arcla = {
     let blank = false;
     try {
       blank =
-        isBlankPageURL(browser.currentURI.spec) &&
+        this.isEmptyPage(browser) &&
         !browser.canGoBack &&
         !browser.canGoForward &&
         // Not on its way somewhere: nothing loading, nothing typed for it, and it was opened blank.
@@ -3759,7 +3781,7 @@ var Arcla = {
   setUpCommandBar() {
     const root = document.documentElement;
     const place = () => {
-      const blank = isBlankPageURL(gBrowser.selectedBrowser.currentURI.spec);
+      const blank = this.isEmptyPage(gBrowser.selectedBrowser);
       root.setAttribute("arcla-cmd", blank ? "center" : "anchored");
       // Editing a page's address happens in the pill itself: the bar opens exactly over it.
       const pill = document.getElementById("urlbar-container").getBoundingClientRect();
@@ -3776,6 +3798,9 @@ var Arcla = {
         this.updatePill();
       }
     });
+    // Whenever Firefox sets its own address: for another site's sign-in prompt it does so with no
+    // change of location, before the prompt opens and after it closes.
+    gURLBar.inputField.addEventListener("SetURI", () => this.updatePill());
     gURLBar.inputField.addEventListener("focus", place, true);
     // Firefox keeps the bar focused across a tab switch, so focus alone is not enough.
     gBrowser.tabContainer.addEventListener("TabSelect", place);
@@ -3785,6 +3810,8 @@ var Arcla = {
           place();
         }
       },
+      // Content without https can load long after the page.
+      onSecurityChange: () => this.updatePill(),
       QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
     });
     place();
@@ -3792,11 +3819,15 @@ var Arcla = {
 
   /* What the address pill says while it is not being edited: as in Arc, the site's name and nothing
    * else (no scheme, no "www.", no path, no icon). A page that is not served over https says so in
-   * words, since the icon that used to say it is gone. Firefox's own pages (about:) show their
-   * title. Nothing else does: a page picks its own title, and could pick another site's name. Clicking
-   * the pill shows the whole address to edit, as before. */
+   * words, since the icon that used to say it is gone, and so does an https page that Firefox warns
+   * about (connectionWarning). Firefox's own pages show their address (about:preferences). Nothing
+   * shows its title: a page picks its own, and could pick another site's name; an about:blank that
+   * belongs to a page says about:blank, whatever follows it in the address. Clicking the pill shows
+   * the whole address to edit, as before.
+   * (While another site's sign-in prompt is open, currentURI is that site's address.) */
   updatePill() {
-    const uri = gBrowser.selectedBrowser.currentURI;
+    const browser = gBrowser.selectedBrowser;
+    const uri = browser.currentURI;
     const siteOf = u => {
       try {
         return u.displayHost.replace(/^www\./, "");
@@ -3806,10 +3837,10 @@ var Arcla = {
     };
     const host = siteOf(uri);
     let text = "";
-    if (isBlankPageURL(uri.spec)) {
+    if (this.isEmptyPage(browser)) {
       text = "";
     } else if (uri.schemeIs("https") && host) {
-      text = this.fitSite("", host);
+      text = this.fitSite(this.connectionWarning(browser) ? "Not secure · " : "", host);
     } else if (uri.schemeIs("http") && host) {
       text = this.fitSite("Not secure · ", host);
     } else if (uri.schemeIs("blob")) {
@@ -3820,7 +3851,7 @@ var Arcla = {
       } catch (e) {}
       text = this.fitSite("blob: ", site);
     } else if (uri.schemeIs("about") && !uri.spec.startsWith("about:reader")) {
-      text = gBrowser.selectedTab.label || uri.spec;
+      text = uri.spec.split(/[?#]/)[0];
     } else if (uri.schemeIs("about")) {
       let site = "";
       try {
@@ -3842,6 +3873,31 @@ var Arcla = {
     root.style.setProperty("--arcla-pill-text", JSON.stringify(text));
     root.toggleAttribute("arcla-pill-empty", !text);
     document.getElementById("urlbar").setAttribute("arcla-pill", text);
+  },
+
+  /* Whether Firefox warns about the connection of the https page on screen: a certificate that the
+   * user accepted or has yet to (its error page), weak encryption, or content that came without
+   * https. Only what Firefox says is wrong counts: a page that is still loading, or could not be
+   * reached, has no connection to warn about. The state is the page's, read when it is needed. */
+  connectionWarning(browser) {
+    if (browser.currentAuthPromptURI) {
+      return false; // the state is the page's under the prompt, not that of the site that asks
+    }
+    const page = browser.documentURI;
+    if (page?.schemeIs("about") && ["certerror", "neterror", "httpsonlyerror", "blocked"].includes(page.filePath)) {
+      // As in Firefox (_isCertErrorPage in browser-siteIdentity.js).
+      return (
+        page.filePath == "certerror" ||
+        (page.filePath == "neterror" && new URLSearchParams(page.query).get("e") == "nssFailure2")
+      );
+    }
+    const wpl = Ci.nsIWebProgressListener;
+    const wrong =
+      wpl.STATE_IS_BROKEN |
+      wpl.STATE_CERT_USER_OVERRIDDEN |
+      wpl.STATE_LOADED_MIXED_ACTIVE_CONTENT |
+      wpl.STATE_LOADED_MIXED_DISPLAY_CONTENT;
+    return !!((browser.securityUI?.state || 0) & wrong);
   },
 
   /* A site's name that does not fit the pill loses its start, not its end: who runs a site is at the

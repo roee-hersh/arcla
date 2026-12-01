@@ -84,6 +84,12 @@ def make_handler(gh):
             q = urllib.parse.parse_qs(url.query).get("q", [""])[0]
             cookie = self.headers.get("Cookie") or ""
             signed_in = "user_session=ok" in cookie
+            if url.path == "/ask":
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="Sign in"')
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if url.path == "/favicon.ico":
                 return self.send(404, "")
             if url.path == "/login" and gh.mode == "expired":
@@ -529,6 +535,37 @@ def main():
         m.wait("return gBrowser.selectedBrowser.currentURI.spec.endsWith('/acme/web/pull/40')", what="pull request page")
         sel = m.js("return [gBrowser.selectedTab.group?.label, gBrowser.selectedTab.hasAttribute('pending')]")
         check(sel == ["Pull requests", False], f"the clicked row: {sel}")
+
+        step("Another site's sign-in prompt over a row: the row has the name Firefox gives it, not the pull request's")
+        # All in one script: the driver closes a prompt it finds open between two of them.
+        seen = m.js_async("""
+          const [target, done] = arguments;
+          const tab = gBrowser.selectedTab, browser = tab.linkedBrowser;
+          const wait = async test => {
+            for (const end = Date.now() + 8000; Date.now() < end; await new Promise(r => setTimeout(r, 50))) if (test()) return true;
+            return false;
+          };
+          (async () => {
+            const out = { before: tab.label };
+            browser.fixupAndLoadURIString(target, { triggeringPrincipal: browser.contentPrincipal });
+            out.prompted = await wait(() => browser.currentAuthPromptURI);
+            await new Promise(r => setTimeout(r, 500));
+            out.during = tab.label;
+            Arcla.ghKeepTitle(tab); // as a refresh of the folder does
+            out.kept = tab.label;
+            gBrowser.getTabDialogBox(browser).abortAllDialogs();
+            out.closed = await wait(() => !browser.currentAuthPromptURI);
+            return out;
+          })().then(done, e => done({ error: String(e) }));
+        """, f"http://127.0.0.1:{server.server_port}/ask")
+        asking = f"127.0.0.1:{server.server_port}"
+        check(seen.get("prompted") and seen.get("closed") and seen["before"] == "Add the Mac preview script"
+              and asking in seen["during"] and asking in seen["kept"], f"the row's name with the prompt: {seen}")
+        m.js("""
+          gBrowser.selectedBrowser.fixupAndLoadURIString(arguments[0], { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+        """, base + "/acme/web/pull/40")
+        m.wait("return gBrowser.currentURI.spec.endsWith('/acme/web/pull/40') && gBrowser.selectedTab.label == 'Add the Mac preview script'",
+               what="the pull request's page and name again")
 
         step("Two pull requests change: a dot on each and a count on the folder")
         # 41 changed (it moves up past 40, as the list is newest change first); 12 is new to the folder.
