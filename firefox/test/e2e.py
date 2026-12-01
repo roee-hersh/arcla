@@ -611,12 +611,33 @@ def main():
         s.drag("tab", first, ("zone", "#arcla-fav-drop", 0.1, 0.9), "fav-gap-row")
         s.check(s.favorites() == favs + [first], f"favorites are {s.favorites()}, expected {first} at the end, on a new row")
 
+        s.step("Drop a tab on a page that takes it, level with the space name: the list stays as it was")
+        loose = s.order("tab")[-1]
+        before = [s.order("tab"), s.kinds()]
+        x, y = s.center("tab", loose)
+        px, py = m.js("const p = document.getElementById('tabbrowser-tabbox').getBoundingClientRect(); const h = document.getElementById('arcla-space-head').getBoundingClientRect(); return [p.x + p.width / 2, h.y + h.height / 2 + 2];")
+        # Stands in for a page that accepts drops.
+        m.js("""
+          window._takeDrop = e => { if (!e.target.closest('#sidebar-container')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; } };
+          const box = document.getElementById('tabbrowser-tabbox');
+          for (const type of ['dragover', 'drop']) box.addEventListener(type, window._takeDrop);
+        """)
+        with Drag(m, x, y) as d:
+            d.to(px, py)
+            taken = d.drop()
+        m.js("""
+          const box = document.getElementById('tabbrowser-tabbox');
+          for (const type of ['dragover', 'drop']) box.removeEventListener(type, window._takeDrop);
+        """)
+        s.check(taken["accepted"], f"the page did not take the drop: {taken}")
+        s.check([s.order("tab"), s.kinds()] == before, f"a drop on the page changed the list: {before} -> {[s.order('tab'), s.kinds()]}")
+
         s.step("Hide the sidebar with its button, and bring it back with the same button")
         s.click("sel", "#sidebar-button")
         m.wait("return document.documentElement.getAttribute('arcla-sidebar') == 'hidden'", what="sidebar hidden")
         s.shot("sidebar-hidden")
         button = m.js("const b = document.getElementById('sidebar-button').getBoundingClientRect(); return [b.x, b.y, b.width, b.height]")
-        s.check(button[2] > 20 and button[3] > 20 and 0 <= button[0] < 60 and 0 <= button[1] < 40,
+        s.check(button[2] > 20 and button[3] > 20 and 0 <= button[0] < 100 and 0 <= button[1] < 40,
                 f"with the sidebar hidden its button is not at the top left of the window: {button}")
         hit = m.js("const b = document.getElementById('sidebar-button').getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('#sidebar-button') != null")
         s.check(hit, "something covers the sidebar button while the sidebar is hidden")

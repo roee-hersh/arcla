@@ -41,6 +41,7 @@ class FakeGitHub:
         self.prs = []
         self.issues = []
         self.merged = []  # pull requests merged lately, for an is:merged search
+        self.delay = 0  # seconds each list takes to answer
 
     def pr(self, repo, number, title, roles=("assignee",), draft=False, author="octo", updated=""):
         return {"repo": repo, "number": number, "title": title, "roles": set(roles), "draft": draft,
@@ -60,6 +61,10 @@ class FakeGitHub:
             if w.startswith("repo:") and item["repo"] != w[5:]:
                 return False
         return not wanted or bool(wanted & item["roles"])
+
+
+# How GitHub's lists say that they are empty.
+EMPTY = "<div class='blankslate'><h3>No results matched your search.</h3></div>"
 
 
 def make_handler(gh):
@@ -93,6 +98,20 @@ def make_handler(gh):
                     mode = gh.mode
                     pool = gh.merged if "is:merged" in q.split() else gh.prs if url.path == "/pulls" else gh.issues
                     items = [i for i in pool if gh.matches(i, q)]
+                if gh.delay:
+                    time.sleep(gh.delay)
+                if mode == "elsewhere":
+                    # A company's sign-on page on another site (127.0.0.1 is not localhost), answering 200.
+                    self.send_response(302)
+                    self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/login")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if mode == "unknown":
+                    return self.send(200, "<!doctype html><title>Notice</title><h1>Something new</h1>")
+                if mode == "fields":
+                    return self.send(200, json.dumps({"payload": {"pullsDashboardSurfaceContentRoute": {"results": [{"other": 1}]}}}),
+                                     "application/json")
                 if mode == "expired":
                     # An ended session: github.com sends the request to its sign-in page.
                     self.send_response(302)
@@ -119,13 +138,13 @@ def make_handler(gh):
                         f"<span class='opened-by'>#{i['number']} opened by <a href='/{i['author']}'>{i['author']}</a></span>"
                         f"<relative-time datetime='{i['updated']}'></relative-time></div>"
                         for n, i in enumerate(items))
-                    return self.send(200, f"<!doctype html><title>Pull requests</title>{rows}")
+                    return self.send(200, f"<!doctype html><title>Pull requests</title>{rows or EMPTY}")
                 rows = "".join(
                     f"<li><a data-testid='issue-listitem-title-link' href='/{i['repo']}/issues/{i['number']}'>{i['title']}</a>"
                     f"<a data-testid='author-filter-link'><img alt=''>{i['author']}</a>"
                     f"<relative-time datetime='{i['updated']}'></relative-time></li>"
                     for i in items)
-                return self.send(200, f"<!doctype html><title>Issues</title><ul>{rows}</ul>")
+                return self.send(200, f"<!doctype html><title>Issues</title><ul>{rows}</ul>{'' if rows else EMPTY}")
             parts = url.path.strip("/").split("/")
             if len(parts) == 4 and parts[2] in ("pull", "issues"):
                 return self.send(200, f"<!doctype html><title>{parts[0]}/{parts[1]} #{parts[3]}</title><h1>{url.path}</h1>")
@@ -699,6 +718,142 @@ def main():
         r = rows(m, "Pull requests")
         check([x[0] for x in r["rows"]] == ["Your own pull request"] and r["count"] == '"1"',
               f"signed in again, the rows and what was seen of them come back: {r}")
+
+        step("An answer that cannot be read keeps the rows: another site, an unknown page, unknown fields")
+        for mode in ("elsewhere", "unknown", "fields"):
+            gh.mode = mode
+            status = refreshed(m, "Pull requests", "Arcla.ghRefresh(gBrowser.tabGroups.find(g => g.label == arguments[0]));")
+            labels = [x[0] for x in rows(m, "Pull requests")["rows"]]
+            check(status == "failed" and labels == ["Your own pull request"], f"{mode}: {status} {labels}")
+        with gh.lock:
+            asked = len(gh.requests)
+        m.js("Arcla.ghState[gBrowser.tabGroups.find(g => g.label == 'Pull requests').id].lastAttempt = 0")
+        click(m, "tab", "Your own pull request")
+        click(m, "tab", "Hacker News")
+        time.sleep(1)
+        with gh.lock:
+            check(len(gh.requests) == asked, "after a failed refresh, leaving a row asked GitHub again at once")
+        gh.mode = "html"
+        saved_issues, gh.issues = gh.issues, []
+        status = refreshed(m, "Issues", "Arcla.ghRefresh(gBrowser.tabGroups.find(g => g.label == arguments[0]));")
+        r = rows(m, "Issues")
+        check(status == "ok" and r["rows"] == [], f"a list that says it is empty: {status} {r}")
+        gh.issues = saved_issues
+        refreshed(m, "Issues", "Arcla.ghRefresh(gBrowser.tabGroups.find(g => g.label == arguments[0]));")
+        gh.mode = "json"
+        refreshed(m, "Pull requests", "Arcla.ghRefresh(gBrowser.tabGroups.find(g => g.label == arguments[0]));")
+
+        step("An option changed while the folder is refreshing is used: GitHub is asked again")
+        gh.delay = 1.5
+        status = refreshed(m, "Pull requests", """
+          const g = gBrowser.tabGroups.find(g => g.label == arguments[0]);
+          Arcla.openGitHubMenu(g);
+          Arcla.ghRefresh(g);
+          setTimeout(() => {
+            document.getElementById('arcla-gh-assigned').doCommand();
+            Arcla.ghMenu.hidePopup();
+          }, 300);
+        """)
+        q = last_query()
+        check(status == "ok" and "assignee:@me" not in q and "author:@me" in q, f"with Assigned to me off: {status} {q!r}")
+        gh.delay = 0
+        refreshed(m, "Pull requests", """
+          Arcla._ghMenuGroup = gBrowser.tabGroups.find(g => g.label == arguments[0]);
+          document.getElementById('arcla-gh-assigned').doCommand();
+        """)
+        check("assignee:@me" in last_query(), f"with Assigned to me on again: {last_query()!r}")
+
+        step("A pull request taken out and put into an ordinary folder does not come back as a second one")
+        gh.prs.append(gh.pr("acme/api", 15, "Moved to a folder", updated="2026-11-20T09:00:00Z"))
+        refreshed(m, "Pull requests", "Arcla.ghRefresh(gBrowser.tabGroups.find(g => g.label == arguments[0]));")
+        m.js("""
+          const tab = gBrowser.tabs.find(t => t.label == 'Moved to a folder');
+          gBrowser.ungroupTab(tab);
+          gBrowser.tabGroups.find(g => g.label == 'Reading').addTabs([tab]);
+        """)
+        time.sleep(0.5)
+        refreshed(m, "Pull requests", "Arcla.ghRefresh(gBrowser.tabGroups.find(g => g.label == arguments[0]));")
+        where = m.js("return gBrowser.tabs.filter(t => t.label == 'Moved to a folder' || t.getAttribute('arcla-gh') == 'acme/api#15' || t.getAttribute('arcla-gh-was') == 'acme/api#15').map(t => t.group?.label)")
+        check(where == ["Reading"], f"the moved pull request is in {where}")
+        gh.prs = [p for p in gh.prs if p["number"] != 15]
+        m.js("gBrowser.removeTab(gBrowser.tabs.find(t => t.getAttribute('arcla-gh-was') == 'acme/api#15'), { animate: false })")
+        time.sleep(0.5)
+        refreshed(m, "Pull requests", "Arcla.ghRefresh(gBrowser.tabGroups.find(g => g.label == arguments[0]));")
+
+        step("Signed out: the sign-in page opens on a click only, not when Clear or a closed tab brings its row up")
+        gh.mode = "expired"
+        refreshed(m, "Pull requests", "Arcla.ghRefresh(gBrowser.tabGroups.find(g => g.label == arguments[0]));")
+        logins = "return gBrowser.tabs.filter(t => !t.closing && t.linkedBrowser.currentURI.spec.includes('/login')).length"
+        had = m.js(logins)
+        keep = m.js("""
+          const row = gBrowser.tabs.find(t => t.hasAttribute('arcla-gh-signin'));
+          const tab = gBrowser.addTrustedTab('about:robots', { skipAnimation: true });
+          gBrowser.selectedTab = tab;
+          tab.owner = row; // Firefox shows this one when the tab is closed
+          gBrowser.removeTab(tab, { animate: false });
+          return row.selected;
+        """)
+        time.sleep(1.2)
+        check(keep and m.js(logins) == had, f"closing a tab: the sign-in row came up {keep}, sign-in pages {had} -> {m.js(logins)}")
+        # (By its mark: an earlier sign-in page in a tab has the same name.)
+        m.js("""
+          window._signinClicks = [];
+          window._logSignin = e => window._signinClicks.push([e.type, e.target.localName, e.target.className, !!e.target.closest?.('[arcla-gh-signin]'),
+            gBrowser.selectedTab.hasAttribute('arcla-gh-signin')]);
+          for (const type of ['mousedown', 'mouseup', 'click']) window.addEventListener(type, window._logSignin, true);
+        """)
+        click(m, "sel", ".tabbrowser-tab[arcla-gh-signin]")
+        time.sleep(1.5)
+        seen = m.js("""
+          for (const type of ['mousedown', 'mouseup', 'click']) window.removeEventListener(type, window._logSignin, true);
+          return window._signinClicks;
+        """)
+        check(m.js(logins) == had + 1, f"a click on the sign-in row on screen: sign-in pages {had} -> {m.js(logins)}; events {seen}")
+        m.js("gBrowser.removeTab(gBrowser.selectedTab, { animate: false })")
+        chosen = m.js("""
+          gBrowser.selectedTab = gBrowser.addTrustedTab('about:robots', { skipAnimation: true });
+          const only = gBrowser.tabs.filter(t => Arcla.isRowPinned(t) && !t.hasAttribute('arcla-gh-signin') && !Arcla.isHolder(t));
+          const real = Arcla.isRowPinned;
+          Arcla.isRowPinned = t => !only.includes(t) && real.call(Arcla, t); // only the sign-in row is above the divider
+          const tabs = Arcla.tabsIn;
+          Arcla.tabsIn = id => tabs.call(Arcla, id).filter(t => !only.includes(t));
+          const remove = gBrowser.removeTabs;
+          gBrowser.removeTabs = () => {};
+          try {
+            Arcla.clearTabs();
+          } finally {
+            Arcla.isRowPinned = real;
+            Arcla.tabsIn = tabs;
+            gBrowser.removeTabs = remove;
+          }
+          return gBrowser.selectedTab.hasAttribute('arcla-gh-signin');
+        """)
+        time.sleep(1)
+        check(not chosen and m.js(logins) == had, f"Clear chose the sign-in row ({chosen}) or opened the sign-in page")
+        m.js("for (const t of gBrowser.tabs.filter(t => t.linkedBrowser.currentURI.spec == 'about:robots')) gBrowser.removeTab(t, { animate: false });")
+        m.js("gBrowser.selectedTab = gBrowser.tabs.find(t => t.label == 'Hacker News')")
+        gh.mode = "json"
+        refreshed(m, "Pull requests", "Arcla.ghRefresh(gBrowser.tabGroups.find(g => g.label == arguments[0]));")
+
+        step("A private window's GitHub folder leaves nothing in the profile")
+        pref = "return Services.prefs.getStringPref('arcla.github.folders', '{}')"
+        result = m.js_async("""
+          const done = arguments[arguments.length - 1];
+          (async () => {
+            const win = OpenBrowserWindow({ private: true });
+            for (let i = 0; i < 100 && !win.Arcla?._ready; i++) await new Promise(r => setTimeout(r, 100));
+            const before = Services.prefs.getStringPref('arcla.github.folders', '{}');
+            const others = Object.keys(win.Arcla.ghState).length;
+            const g = win.Arcla.newGitHubFolder('pulls');
+            for (let i = 0; i < 100 && !win.Arcla.ghState[g.id].lastRefresh; i++) await new Promise(r => setTimeout(r, 100));
+            const st = win.Arcla.ghState[g.id];
+            const out = { refreshed: !!st.lastRefresh, others, same: Services.prefs.getStringPref('arcla.github.folders', '{}') == before,
+                          inPref: Services.prefs.getStringPref('arcla.github.folders', '{}').includes(g.id) };
+            win.close();
+            done(out);
+          })().catch(e => done({ error: String(e) }));
+        """)
+        check(result == {"refreshed": True, "others": 0, "same": True, "inPref": False}, f"private window: {result}; {m.js(pref)[:200]}")
 
         # A change to come back to after the restart.
         gh.prs.insert(0, gh.pr("acme/api", 14, "Restart keeps the folder", updated="2026-11-29T12:00:00Z"))

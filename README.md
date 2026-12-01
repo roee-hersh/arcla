@@ -26,7 +26,7 @@ Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere): pin or unpin a 
 
 ## Not built yet
 
-Signed apps, automatic updates, separate cookies and logins per space, split view, tab auto-archiving.
+Signed apps, automatic updates, Google Safe Browsing (Firefox's warnings about phishing and malware sites need a key Arcla does not have), separate cookies and logins per space, split view, tab auto-archiving.
 
 ## Electron prototype
 

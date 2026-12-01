@@ -167,6 +167,7 @@ var Arcla = {
       if (h) {
         root.style.setProperty("--arcla-top-h", h + "px");
       }
+      this.updatePill(); // how much of a long name fits
     };
     this._layoutObserver = new ResizeObserver(update);
     this._layoutObserver.observe(sidebar);
@@ -894,18 +895,21 @@ var Arcla = {
     tab.style.setProperty("--arcla-letter-hue", String(hash % 360));
   },
 
-  /* A folder is a Firefox tab group, started from the tab on screen. */
-  newFolder(tab = gBrowser.selectedTab) {
-    if (tab.pinned || tab.hasAttribute(this.TAB_PLACEHOLDER) || tab.group) {
-      tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true });
+  /* A folder is a Firefox tab group, started from the tab on screen or from the given tabs (those
+   * that can go into one). */
+  newFolder(tabs = [gBrowser.selectedTab]) {
+    tabs = tabs.filter(t => !t.pinned && !t.hasAttribute(this.TAB_PLACEHOLDER) && !t.group);
+    if (!tabs.length) {
+      const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true });
       this.setSpace(tab, this.activeId);
+      tabs = [tab];
     }
     // At the top of the pinned section.
-    const first = this.tabsIn(this.activeId).find(t => t != tab && !t.group && this.isRowPinned(t));
-    const group = gBrowser.addTabGroup([tab], {
+    const first = this.tabsIn(this.activeId).find(t => !tabs.includes(t) && !t.group && this.isRowPinned(t));
+    const group = gBrowser.addTabGroup(tabs, {
       label: "New Folder",
       color: "grey",
-      insertBefore: first || tab,
+      insertBefore: first || tabs[0],
       showCreateUI: true,
     });
     this.scheduleApply();
@@ -1008,7 +1012,9 @@ var Arcla = {
         return;
       }
       const space = this.spaceOf(tab) || this.activeId;
-      const other = this.tabsIn(space).find(t => t != tab && !t.hidden && !this.isHolder(t) && !t.closing);
+      const other = this.tabsIn(space).find(
+        t => t != tab && !t.hidden && !this.isHolder(t) && !t.closing && !t.hasAttribute("arcla-gh-signin")
+      );
       this._switching = true;
       try {
         gBrowser.selectedTab = other || this.openBlankTab(space);
@@ -1113,7 +1119,8 @@ var Arcla = {
       mi.addEventListener("command", () => {
         const tab = TabContextMenu.contextTab;
         if (tab) {
-          run(tab.multiselected ? gBrowser.selectedTabs : [tab]);
+          // What an entry does goes by the tab that was right-clicked, as its label does.
+          run(tab.multiselected ? gBrowser.selectedTabs : [tab], tab);
         }
       });
       return mi;
@@ -1121,9 +1128,12 @@ var Arcla = {
     const sep = document.createXULElement("menuseparator");
     sep.id = "arcla-ctx-sep";
     menu.prepend(
-      item("arcla-ctx-favorite", tabs => this.setFavorite(tabs, !tabs[0].pinned)),
-      item("arcla-ctx-pin", tabs => tabs.forEach(t => this.setPinned(t, !this.isRowPinned(tabs[0])))),
-      item("arcla-ctx-folder", tabs => this.newFolder(tabs[0])),
+      item("arcla-ctx-favorite", (tabs, tab) => this.setFavorite(tabs, !tab.pinned)),
+      item("arcla-ctx-pin", (tabs, tab) => {
+        const on = !this.isRowPinned(tab); // once: the first change can be to this very tab
+        tabs.forEach(t => this.setPinned(t, on));
+      }),
+      item("arcla-ctx-folder", tabs => this.newFolder(tabs)),
       item("arcla-ctx-unfolder", tabs => tabs.forEach(t => t.group && gBrowser.ungroupTab(t))),
       sep
     );
@@ -1372,7 +1382,8 @@ var Arcla = {
           // Where the divider is drawn as the tab is let go: above it the tab is pinned.
           const side = document.getElementById("sidebar-container").getBoundingClientRect();
           const line = this.divider.getBoundingClientRect();
-          const pinned = e.clientX >= side.left && e.clientX <= side.right && line.height ? y < line.top + line.height / 2 : null;
+          const overSide = e.clientX >= side.left && e.clientX <= side.right;
+          const pinned = overSide && line.height ? y < line.top + line.height / 2 : null;
           const groupsBefore = new Map((tabs || []).map(t => [t, t.group]));
           // Where closed folders are drawn now: Firefox moves their rows back once it has dropped.
           const closedAt = new Map(
@@ -1401,7 +1412,10 @@ var Arcla = {
               this.dropIntoFolder(tabs, folder);
             } else if (tabs) {
               this.leaveClosedFolders(tabs, groupsBefore, closedAt, y);
-              this.dropAboveFirstRow(tabs, y);
+              // (A page can take the drop too: that moves nothing in the list.)
+              if (overSide) {
+                this.dropAboveFirstRow(tabs, y);
+              }
               if (pinned != null) {
                 this.pinByDivider(tabs, pinned);
               }
@@ -2024,7 +2038,8 @@ var Arcla = {
     const id = this.activeId;
     const selected = gBrowser.selectedTab;
     if (!selected.pinned && this.spaceOf(selected) != id) {
-      const mine = this.tabsIn(id).filter(t => !this.isHolder(t));
+      // (Not a GitHub folder's sign-in row: bringing it up opens the sign-in page.)
+      const mine = this.tabsIn(id).filter(t => !this.isHolder(t) && !t.hasAttribute("arcla-gh-signin"));
       const last = this.lastTab.get(id);
       const target = mine.includes(last) ? last : mine[0];
       this._switching = true;
@@ -2361,7 +2376,9 @@ var Arcla = {
     }
     // Keep something on screen: a pinned row if there is one, otherwise a fresh blank tab.
     if (loose.includes(gBrowser.selectedTab)) {
-      const keep = this.tabsIn(this.activeId).find(t => this.isRowPinned(t) && !this.isHolder(t));
+      const keep = this.tabsIn(this.activeId).find(
+        t => this.isRowPinned(t) && !this.isHolder(t) && !t.hasAttribute("arcla-gh-signin")
+      );
       gBrowser.selectedTab = keep || this.openBlankTab(this.activeId);
     }
     gBrowser.removeTabs(loose, { animate: false });
@@ -2661,8 +2678,10 @@ var Arcla = {
 
   setUpGitHub() {
     this.ghState = {};
+    // A private window's folders live and go with it: nothing of them is written to the profile.
+    this.ghPrivate = PrivateBrowsingUtils.isWindowPrivate(window);
     try {
-      const saved = JSON.parse(Services.prefs.getStringPref(this.PREF_GH_FOLDERS, "{}"));
+      const saved = this.ghPrivate ? {} : JSON.parse(Services.prefs.getStringPref(this.PREF_GH_FOLDERS, "{}"));
       if (saved && typeof saved == "object" && !Array.isArray(saved)) {
         this.ghState = saved;
       }
@@ -2687,8 +2706,14 @@ var Arcla = {
       const tab = e.target;
       const prev = e.detail?.previousTab;
       if (tab.hasAttribute("arcla-gh-signin")) {
-        // Once Firefox is done bringing the row up.
-        Promise.resolve().then(() => tab.selected && this.openGitHubSignIn(tab));
+        // Once Firefox is done bringing the row up. Not when the tab on screen was closed and Firefox
+        // chose this row to show instead: nobody asked to sign in (a click on it still does, below).
+        // Firefox brings the next tab up before it marks the old one as closing, so look only then.
+        Promise.resolve().then(() => {
+          if (tab.selected && !(prev && (prev.closing || !prev.isConnected))) {
+            this.openGitHubSignIn(tab);
+          }
+        });
         return;
       }
       if (tab.hasAttribute(this.TAB_GH)) {
@@ -2700,9 +2725,18 @@ var Arcla = {
       }
       // Leaving a pull request's row asks again: you may have merged, closed or changed it on its
       // page, which does not move the page (as Arc does). Not more than once every 10 seconds.
+      // After a failed try the longer waits of ghRefreshIfDue hold.
       const left = prev?.isConnected && !prev.closing && prev.hasAttribute(this.TAB_GH) ? prev.group : null;
-      if (left?.hasAttribute("arcla-github") && Date.now() - (this.ghState[left.id]?.lastAttempt || 0) > 10 * 1000) {
+      const leftState = left?.hasAttribute("arcla-github") && this.ghState[left.id];
+      if (leftState && !leftState.failures && Date.now() - (leftState.lastAttempt || 0) > 10 * 1000) {
         this.ghRefresh(left);
+      }
+    });
+    // The sign-in row is on screen already (see above), so a click on it selects nothing.
+    container.addEventListener("click", e => {
+      const row = e.button == 0 && e.target.closest?.(".tabbrowser-tab[arcla-gh-signin]");
+      if (row && row.selected) {
+        this.openGitHubSignIn(row);
       }
     });
     container.addEventListener("TabGroupExpand", e => {
@@ -2822,6 +2856,9 @@ var Arcla = {
   /* Every window keeps the folders of its own tab groups in the one preference: this window writes
    * its own and those it deleted, and leaves the others as the preference has them now. */
   ghSave() {
+    if (this.ghPrivate) {
+      return;
+    }
     let saved = {};
     try {
       saved = JSON.parse(Services.prefs.getStringPref(this.PREF_GH_FOLDERS, "{}")) || {};
@@ -3062,22 +3099,23 @@ var Arcla = {
       if (!Array.isArray(results)) {
         throw new Error("GitHub answered JSON of an unknown shape");
       }
-      return {
-        json: true,
-        items: results
-          .map(pr =>
-            item(
-              pr.repoNameWithOwner,
-              pr.number,
-              pr.title,
-              pr.author?.displayLogin,
-              pr.permalink,
-              pr.updatedAt || pr.updated_at || pr.lastUpdatedAt || "",
-              jsonState(pr)
-            )
+      const read = results
+        .map(pr =>
+          item(
+            pr.repoNameWithOwner,
+            pr.number,
+            pr.title,
+            pr.author?.displayLogin,
+            pr.permalink,
+            pr.updatedAt || pr.updated_at || pr.lastUpdatedAt || "",
+            jsonState(pr)
           )
-          .filter(Boolean),
-      };
+        )
+        .filter(Boolean);
+      if (results.length && !read.length) {
+        throw new Error("GitHub answered JSON whose rows could not be read");
+      }
+      return { json: true, items: read };
     }
     const doc = new DOMParser().parseFromString(text, "text/html");
     const items = [];
@@ -3106,7 +3144,23 @@ var Arcla = {
         items.push(item(repo, number, a.textContent, author, a.getAttribute("href"), updated, htmlState(row)));
       }
     }
-    return { json: false, items: items.filter(Boolean) };
+    const read = items.filter(Boolean);
+    // A page with no rows is an empty list only when it says so (GitHub's "blankslate"). Any other is a
+    // page this does not know (a notice, a single sign-on step, a new design): taken as an empty
+    // list it would close every row.
+    if (!read.length && (items.length || !doc.querySelector('[class*="blankslate" i]'))) {
+      throw new Error("GitHub answered a page that could not be read as a list");
+    }
+    return { json: false, items: read };
+  },
+
+  /* Sent on to another site (a company's sign-on page): what came back is not GitHub's answer. */
+  ghFromElsewhere(r) {
+    try {
+      return new URL(r.final).origin != new URL(this.ghBase).origin;
+    } catch (e) {
+      return true;
+    }
   },
 
   /* Ask for the folder's rows. Resolves to { status: "ok", items } | { status: "signin" } |
@@ -3121,6 +3175,9 @@ var Arcla = {
       const url = new URL(st.kind == "issues" ? "/issues/assigned" : "/pulls", base);
       url.searchParams.set("q", query);
       const r = await this.ghFetch(url.href, accept);
+      if (this.ghFromElsewhere(r)) {
+        throw new Error("GitHub sent the request on to another site");
+      }
       // Sent to the sign-in page (an ended session) is not signed in either, not an empty list.
       let path = "";
       try {
@@ -3190,12 +3247,16 @@ var Arcla = {
     return { status: "ok", items };
   },
 
-  async ghRefresh(group) {
+  /* With `changed` (the folder's options are not those a refresh under way asked with) that refresh's
+   * answer is dropped and GitHub is asked again. */
+  async ghRefresh(group, { changed = false } = {}) {
     const st = this.ghState[group.id];
     if (!st || group._ghBusy) {
+      group._ghAgain ||= !!st && changed;
       return;
     }
     group._ghBusy = true;
+    group._ghAgain = false;
     st.lastAttempt = Date.now();
     let result;
     try {
@@ -3207,6 +3268,10 @@ var Arcla = {
       group._ghBusy = false;
     }
     if (!group.isConnected || this.ghState[group.id] != st) {
+      return;
+    }
+    if (group._ghAgain) {
+      this.ghRefresh(group);
       return;
     }
     if (result.status == "failed") {
@@ -3238,7 +3303,9 @@ var Arcla = {
     const before = new Map((st.items || []).map(i => [i.id, i]));
     const firstFill = !st.filled;
     const oldOrder = (st.items || []).map(i => i.id);
-    const outside = new Set(gBrowser.tabs.filter(t => !t.group && t.hasAttribute(this.TAB_GH_WAS)).map(t => t.getAttribute(this.TAB_GH_WAS)));
+    const outside = new Set(
+      gBrowser.tabs.filter(t => !t.hasAttribute(this.TAB_GH) && t.hasAttribute(this.TAB_GH_WAS)).map(t => t.getAttribute(this.TAB_GH_WAS))
+    );
     const next = [];
     items.forEach((it, index) => {
       const old = before.get(it.id);
@@ -3392,7 +3459,7 @@ var Arcla = {
       const url = new URL("/pulls", this.ghBase);
       url.searchParams.set("q", `is:pr is:merged archived:false sort:updated-desc repo:${repo}`);
       const r = await this.ghFetch(url.href, "application/json,text/html");
-      if (r.status != 200 || !tab.isConnected || !tab.hasAttribute("arcla-gh-gone")) {
+      if (r.status != 200 || this.ghFromElsewhere(r) || !tab.isConnected || !tab.hasAttribute("arcla-gh-gone")) {
         return;
       }
       const merged = this.ghParse(r.text, "pulls", url.href).items.some(i => i.id == id);
@@ -3536,7 +3603,7 @@ var Arcla = {
       if (st) {
         st.options[key] = !st.options[key];
         this.ghSave();
-        this.ghRefresh(this._ghMenuGroup);
+        this.ghRefresh(this._ghMenuGroup, { changed: true });
       }
     };
     const [repos, reposPopup] = sub("arcla-gh-repos", "Repositories");
@@ -3664,7 +3731,7 @@ var Arcla = {
               }
               st.hiddenRepos = [...h];
               this.ghSave();
-              this.ghRefresh(group);
+              this.ghRefresh(group, { changed: true });
             });
             return mi;
           })
@@ -3725,28 +3792,70 @@ var Arcla = {
 
   /* What the address pill says while it is not being edited: as in Arc, the site's name and nothing
    * else (no scheme, no "www.", no path, no icon). A page that is not served over https says so in
-   * words, since the icon that used to say it is gone; a page with no site (a file, an internal
-   * page) shows its title. Clicking the pill shows the whole address to edit, as before. */
+   * words, since the icon that used to say it is gone. Firefox's own pages (about:) show their
+   * title. Nothing else does: a page picks its own title, and could pick another site's name. Clicking
+   * the pill shows the whole address to edit, as before. */
   updatePill() {
     const uri = gBrowser.selectedBrowser.currentURI;
+    const siteOf = u => {
+      try {
+        return u.displayHost.replace(/^www\./, "");
+      } catch (e) {
+        return "";
+      }
+    };
+    const host = siteOf(uri);
     let text = "";
-    let host = "";
-    try {
-      host = uri.displayHost.replace(/^www\./, "");
-    } catch (e) {}
     if (isBlankPageURL(uri.spec)) {
       text = "";
     } else if (uri.schemeIs("https") && host) {
-      text = host;
+      text = this.fitSite("", host);
     } else if (uri.schemeIs("http") && host) {
-      text = "Not secure · " + host;
+      text = this.fitSite("Not secure · ", host);
+    } else if (uri.schemeIs("blob")) {
+      // Made by a site's script: the site is in the address after "blob:".
+      let site = "";
+      try {
+        site = siteOf(Services.io.newURI(uri.spec.slice("blob:".length)));
+      } catch (e) {}
+      text = this.fitSite("blob: ", site);
+    } else if (uri.schemeIs("about") && !uri.spec.startsWith("about:reader")) {
+      text = gBrowser.selectedTab.label || uri.spec;
+    } else if (uri.schemeIs("about")) {
+      let site = "";
+      try {
+        site = siteOf(Services.io.newURI(new URLSearchParams(uri.spec.split("?")[1]).get("url")));
+      } catch (e) {}
+      text = this.fitSite("Reader · ", site);
+    } else if (uri.schemeIs("file")) {
+      let name = uri.spec.split(/[?#]/)[0].split("/").pop();
+      try {
+        name = decodeURIComponent(name);
+      } catch (e) {}
+      text = "File · " + name;
+    } else if (uri.schemeIs("moz-extension")) {
+      text = "Extension · " + (WebExtensionPolicy.getByURI(uri)?.name || "");
     } else {
-      text = gBrowser.selectedTab.label || uri.scheme + ":";
+      text = uri.scheme + ":";
     }
     const root = document.documentElement;
     root.style.setProperty("--arcla-pill-text", JSON.stringify(text));
     root.toggleAttribute("arcla-pill-empty", !text);
     document.getElementById("urlbar").setAttribute("arcla-pill", text);
+  },
+
+  /* A site's name that does not fit the pill loses its start, not its end: who runs a site is at the
+   * end of its name (accounts.google.com.example.org is example.org's). */
+  fitSite(prefix, site) {
+    const pill = document.getElementById("urlbar-container");
+    const room = pill.getBoundingClientRect().width - 26; // 12 on each side, and 2 to spare
+    const ctx = (this._pillMeasure ||= document.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d"));
+    ctx.font = `13px ${getComputedStyle(pill).fontFamily}`;
+    let shown = prefix + site;
+    for (let cut = 1; room > 0 && cut < site.length && ctx.measureText(shown).width > room; cut++) {
+      shown = prefix + "…" + site.slice(cut);
+    }
+    return shown;
   },
 
   /* ---------- Keys ---------- */

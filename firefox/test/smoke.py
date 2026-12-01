@@ -201,6 +201,30 @@ def main():
         m.wait("return getComputedStyle(gURLBar.inputField).opacity == '1' && gURLBar.value.includes('localhost')", what="the whole address while editing")
         m.js("gURLBar.handleRevert(); gURLBar.blur(); gBrowser.selectedBrowser.focus()")
 
+        step("3c. The address pill never shows a page's own title as a site, or hides the end of a site's name")
+        pills = m.js("""
+          const real = Object.getOwnPropertyDescriptor(gBrowser.selectedBrowser, 'currentURI');
+          const out = {};
+          for (const spec of arguments[0]) {
+            const uri = Services.io.newURI(spec);
+            Object.defineProperty(gBrowser.selectedBrowser, 'currentURI', { configurable: true, get: () => uri });
+            Arcla.updatePill();
+            out[spec] = document.getElementById('urlbar').getAttribute('arcla-pill');
+          }
+          if (real) {
+            Object.defineProperty(gBrowser.selectedBrowser, 'currentURI', real);
+          } else {
+            delete gBrowser.selectedBrowser.currentURI;
+          }
+          Arcla.updatePill();
+          return { out, title: gBrowser.selectedTab.label, after: document.getElementById('urlbar').getAttribute('arcla-pill') };
+        """, ["blob:https://evil.example/0a1b", "file:///C:/tmp/My%20page.html", "about:reader?url=https%3A%2F%2Fwww.news.example%2Fa",
+              "data:text/html,x", "https://www.short.example/a", "https://accounts.google.com.a-very-long-name-that-does-not-fit.evil.example/"])
+        out = list(pills["out"].values())
+        assert out[:5] == ["blob: evil.example", "File · My page.html", "Reader · news.example", "data:", "short.example"], pills
+        assert out[5].startswith("…") and out[5].endswith(".evil.example") and "google" not in out[5], pills
+        assert pills["title"] not in out and pills["after"] == "Not secure · localhost", pills
+
         step("4. Command bar: new tab opens it centred; a URL loads in that tab")
         before = m.js("return gBrowser.tabs.length")
         m.js("document.getElementById('cmd_newNavigatorTab').doCommand()")
@@ -302,6 +326,36 @@ def main():
             "favorite": [True, ["Remove from Favorites"]], "unfavorite": [False, True],
             "folder": ["New Folder", ["Add to Favorites", "Remove from Folder"]], "unfolder": False,
         }, menu
+        # Several selected tabs: every one of them, by the tab that was right-clicked.
+        for title in ("Multi A", "Multi B", "Multi C"):
+            open_page(m, title)
+        multi = m.js("""
+          const tabs = ['Multi A', 'Multi B', 'Multi C'].map(l => gBrowser.tabs.find(t => t.label == l));
+          gBrowser.selectedTab = tabs[0];
+          const choose = id => {
+            gBrowser.clearMultiSelectedTabs();
+            for (const t of tabs) gBrowser.addToMultiSelectedTabs(t);
+            TabContextMenu.contextTab = tabs[2];
+            document.getElementById(id).doCommand();
+          };
+          const out = {};
+          choose('arcla-ctx-pin');
+          out.pinned = tabs.map(t => Arcla.isRowPinned(t));
+          choose('arcla-ctx-pin');
+          out.unpinned = tabs.map(t => Arcla.isRowPinned(t));
+          Arcla.setPinned(tabs[0], true);
+          choose('arcla-ctx-pin'); // the tab right-clicked is not pinned: Pin, whatever the first one is
+          out.mixed = tabs.map(t => Arcla.isRowPinned(t));
+          choose('arcla-ctx-pin');
+          choose('arcla-ctx-folder');
+          for (const p of document.querySelectorAll('panel')) { if (p.state == 'open') p.hidePopup(); }
+          out.folder = [!!tabs[0].group, tabs.every(t => t.group == tabs[0].group)];
+          gBrowser.clearMultiSelectedTabs();
+          tabs[0].group._arclaEnding = true;
+          gBrowser.removeTabs(tabs, { animate: false });
+          return out;
+        """)
+        assert multi == {"pinned": [True] * 3, "unpinned": [False] * 3, "mixed": [True] * 3, "folder": [True, True]}, multi
         # The emptied folder stays, as in Arc, with only its hidden holder tab; then it is deleted.
         folders = m.js("return gBrowser.tabGroups.map(g => g.tabs.filter(t => !t.hasAttribute('arcla-folder-holder')).map(t => t.label))")
         assert sorted(folders) == [[], ["Tickets"]], folders

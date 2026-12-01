@@ -1695,6 +1695,17 @@
     & {
       --arcla-page-top: 8px;
     }
+    /* With the sidebar hidden, macOS still draws its lights at the top left: the sidebar button goes
+     * after them, and the page and the command bar start under that strip. */
+    &[customtitlebar][arcla-sidebar="hidden"]:not([inFullscreen], [inDOMFullscreen]) {
+      --arcla-page-top: 36px;
+      #nav-bar #sidebar-button {
+        inset-inline-start: 78px;
+      }
+      #tabbrowser-tabbox {
+        margin-top: 36px;
+      }
+    }
   }
 
   /* Editing the address of a page happens in the pill, as in Arc: the bar opens exactly over it,
