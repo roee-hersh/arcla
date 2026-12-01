@@ -1,35 +1,38 @@
 # Arcla
 
-A sidebar-first desktop browser: vertical tabs, spaces with their own colour themes, favorites, pinned tabs and a command bar instead of a toolbar.
+A sidebar-first desktop browser: vertical tabs, spaces with their own colours or themes, favorites, pinned tabs, folders and a command bar instead of a toolbar. Built on Firefox, as a layer over its unmodified source, so Google sign-in and Firefox extensions work.
 
-Arcla is moving from an Electron prototype to a real browser built from Chromium's source. Both live here for now:
+![Arcla](docs/firefox/18-arcla-windows-161.png)
 
-- **Chromium build** (`chromium/`) – the real browser. So far it is Chromium 158 renamed to Arcla, with the tabs, the navigation buttons and the address bar in a sidebar, no toolbar across the top, the page shown as a rounded card set into the window colour, favorites, a "Clear" button, spaces with their own colour, and a command bar on `Ctrl+T` and `Ctrl+L`. It now looks like the prototype below: a lavender-to-pink window, the window buttons as three dots at the top of the sidebar, a plain address field, square favorite tiles and a white card for the active tab. Linux only.
-- **Electron prototype** (`src/`) – the full sidebar design, used as the reference for what the Chromium build should become. Google blocks sign-in from it, so it is not meant for daily use.
+## Download
 
-![Arcla](docs/screenshot.png)
+Early test version: [Arcla 0.1.0](https://github.com/roee-hersh/arcla/releases/tag/arcla-0.1.0), built on Firefox 161.0, for Windows and Macs with Apple Silicon. Read its notes first: the apps are not signed and do not update themselves, the Windows installer has not been run, and the Mac app has never been opened on a Mac.
 
-## Chromium build
+## What's in it
 
-![Arcla on Chromium](docs/chromium-screenshot.png)
+- **Sidebar** – the address as a pill, favorites, pinned tabs, folders and the day's tabs; `Clear` closes the unpinned tabs of the space. It can be hidden.
+- **Spaces** – each has its own tabs, and its own colour or Firefox theme, light or dark. Favorites are shared by all spaces. Spaces do not separate cookies or logins.
+- **Command bar** – Firefox's address bar, centred for a new tab; a page's address is edited in the pill.
+- **Folders** – start empty; drag tabs in and out. A **GitHub folder** fills itself with your pull requests or the issues assigned to you, using the browser's own GitHub login (right-click an empty part of the sidebar).
+- **Everything else is Firefox's**: history, downloads, extensions, settings.
 
-```sh
-chromium/fetch.sh   # download depot_tools and the pinned Chromium source (about 30 GB)
-chromium/apply.sh   # apply the Arcla patches
-chromium/build.sh   # build; the result is src/out/Arcla/chrome in the build directory
-```
+Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere): pin or unpin a tab `Ctrl+D`, hide or show the sidebar `Ctrl+S`, next or previous space `Ctrl+Alt+→` / `Ctrl+Alt+←`.
 
-The checkout and build output need about 60 GB and live outside the repository, in `../chromium-build` unless `ARCLA_CHROMIUM_DIR` points elsewhere. The first build compiles all of Chromium, which took about 8 hours on 4 cores with 15 GB of memory. A rebuild after the rename patch (every English string) took 9 minutes; a rebuild after a one-file C++ change took under a minute.
+## Layout
 
-- `chromium/VERSION`, `chromium/DEPOT_TOOLS_REVISION` – the pinned Chromium and build-tool versions.
-- `chromium/args.gn` – build settings, tuned for a small machine.
-- `chromium/patches/` – every change Arcla makes to Chromium, applied in name order. After editing the checkout, `chromium/export.sh <name.patch> <paths...>` writes the changes to those files back as a patch; each Chromium file belongs to one patch, and files a patch already covers are re-exported without being named. `chromium/apply.sh` can be run again after a patch changes.
+- [`firefox/`](firefox/README.md) – Arcla: the interface, branding, patches, build scripts and tests. How to build it, test it and try it without a build is in its README.
+- [`docs/firefox-design.md`](docs/firefox-design.md) – the design. [`docs/firefox-status.md`](docs/firefox-status.md) – what was tested, and what was not. [`docs/firefox-handoff.md`](docs/firefox-handoff.md) – notes for whoever continues the work.
+- `src/`, `test/` – the Electron prototype (below). CI runs its test on every pull request; the Firefox tests are run by hand.
 
-What the patches do today: name the browser Arcla (English strings and product name, keeping the Chromium credit and copyright), turn on Chromium's vertical tab strip by default, keep Arcla's profile in `~/.config/arcla` so it never touches an installed Chromium's profile, and move the toolbar into the sidebar: back, forward, reload and the menus on one row, the address bar on the next, both hidden while the sidebar is collapsed. Switching to horizontal tabs puts the toolbar back on top. With the toolbar in the sidebar, the window colour runs around the page, which is inset 8 px from the window edges with rounded corners; fullscreen, split view and an open side panel keep Chromium's own framing. `Ctrl+T` and `Ctrl+L` open the command bar: the address bar lifts out of the sidebar and floats over the middle of the page with its suggestions. From `Ctrl+T` it starts empty and opens the result in a new tab; from `Ctrl+L` it holds the current address. `Esc` or clicking elsewhere puts it back. Pinned tabs show as a grid of tiles at the top of the sidebar (Arc's favorites). Under them a divider carries a "Clear" button that closes every unpinned tab, and a "New Tab" row opens the command bar. Spaces: a row of dots at the bottom of the sidebar switches between spaces and "+" starts a new one. A space is a Chromium tab group shown on its own, so only its tabs are listed, new tabs open inside it, "Clear" only clears it, and the window takes a tint of its colour. Coming back to a space returns to the tab last used there, and jumping to a tab in another space (from tab search, say) switches to that space. The first dot shows every tab from every space; "Clear" there only closes tabs that belong to no space. While the sidebar is collapsed the switcher is hidden and the space's header shows Chromium's "Unfocus" button instead. Pinned tabs (favorites) are shared by all spaces. A profile's first window starts inside a space called "Personal" (purple). It is made once per profile: deleting it does not bring it back, and a profile that already has tab groups keeps what it has. Arcla reopens the last session on start by default (changeable in settings), so tabs, favorites and spaces are still there next time; as in Chromium with that setting, sites that sign you in only "until the browser closes" then stay signed in across restarts. A second window opened with `Ctrl+N` starts outside any space, in the all-tabs view. The selected space's name, with a dot of its colour, is shown under the favorites, above the divider; clicking it opens the editor to rename or recolour the space. While a space is shown, the rest of the interface keeps Arcla's palette instead of being regenerated from the space's colour.
+## Not built yet
 
-The look: with no theme chosen, Arcla's palette grows from violet instead of Chromium's blue, and the window is a lavender-to-pink gradient (dark violet in dark mode); a chosen theme or accent colour still wins. On Linux the window buttons are three coloured dots (close, minimize, maximize, in that order) at the leading end of the sidebar's top row, whatever the desktop's own button setting, and the page card reaches the top edge of the window. They are followed by the sidebar toggle (one sidebar glyph for both states) and the menu button, with back, forward and reload at the trailing end. The address field is a rounded rectangle the height of a tab, showing only the address at rest: the bookmark star and the other page actions are left out there, and the security chip appears only when it has a warning to give ("Not secure", dangerous). Everything is back in the command bar. Favorites are square tiles, four to a row. The divider under them is a thin line; "Clear" shows at its end under the pointer or with keyboard focus. "New Tab" is a quiet grey row. Tabs have no box of their own; the active one is a white card with a soft lower edge, and a tab's close button shows only under the pointer or with focus. The bookmark bar no longer opens on new tabs just because a space exists. A collapsed sidebar is 76 px wide, enough for the window buttons. The profile button is not shown in the sidebar (profiles are in the menu); an Incognito or guest window says so at the start of the sidebar's bottom row. Under an extension theme or a chosen accent colour the gradient, the tinted address field and the unboxed tabs stand down and that theme's colours are used; popup and app windows keep Chromium's own window buttons.
+Signed apps, automatic updates, Google Safe Browsing (Firefox's warnings about phishing and malware sites need a key Arcla does not have), separate cookies and logins per space, split view, tab auto-archiving.
 
 ## Electron prototype
+
+The first version of Arcla, kept for reference. Google blocks sign-in from Electron, so it is not meant for daily use. Everything below is about the prototype only.
+
+![The Electron prototype](docs/screenshot.png)
 
 ### Run
 
@@ -73,7 +76,6 @@ npm start
 
 State lives in `state.json` in the app's user-data directory.
 
-## Not built yet
+### Not built yet
 
-- **Chromium build:** the rest of the Arc-style sidebar (a separate tier of pinned tabs under the favorites, per-space pinned tabs, swiping between spaces, per-space gradient themes, open tabs and commands in the command bar, the window-button dots on Windows), translated strings, Windows and macOS builds, installers, auto-update, a persistent build machine and CI for the Chromium build.
-- **Electron prototype:** folders, split view, profiles, tab auto-archiving, extensions, sync, password manager.
+Folders, split view, profiles, tab auto-archiving, extensions, sync, password manager.

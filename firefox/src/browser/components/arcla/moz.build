@@ -1,0 +1,3 @@
+# Arcla's interface layer: a stylesheet and a script loaded by the browser window.
+
+JAR_MANIFESTS += ["jar.mn"]

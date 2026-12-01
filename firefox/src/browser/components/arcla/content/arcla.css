@@ -1,0 +1,1782 @@
+/* Arcla's window layout, laid over Firefox's own vertical-tabs sidebar.
+ * Theme variables (--arcla-bg1, -bg2, -fg, -accent, -active-bg) are set per space from arcla.js.
+ * --arcla-sb-w and --arcla-top-h track the sidebar width and the height of the toolbar strip.
+ *
+ * Everything is scoped to full browser windows: popups opened by pages (sign-in windows,
+ * for example) have no sidebar and keep Firefox's own layout. */
+
+:root:not([popup-window], [taskbartab], [chromehidden~="toolbar"]) {
+  & {
+    --arcla-bg1: #e3dcfa;
+    --arcla-bg2: #ecd5f3;
+    --arcla-fg: #1f1a33;
+    --arcla-accent: #6b4fd8;
+    --arcla-active-bg: #fff;
+    --arcla-gap: 8px;
+    --arcla-radius: 10px;
+    --arcla-sb-w: 240px;
+    --arcla-top-h: 84px;
+    --arcla-fg-08: color-mix(in srgb, var(--arcla-fg) 8%, transparent);
+    --arcla-fg-12: color-mix(in srgb, var(--arcla-fg) 12%, transparent);
+    --arcla-fg-20: color-mix(in srgb, var(--arcla-fg) 20%, transparent);
+    --arcla-fg-50: color-mix(in srgb, var(--arcla-fg) 50%, transparent);
+    --arcla-fg-70: color-mix(in srgb, var(--arcla-fg) 70%, transparent);
+    --arcla-muted: var(--arcla-fg-70); /* set per space by arcla.js */
+    /* Light, see-through surfaces over the window gradient: hover, tiles, the URL pill. */
+    --arcla-glass: light-dark(rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.07));
+    --arcla-glass-hover: light-dark(rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.12));
+
+    /* Firefox's own theme variables, pointed at the space theme. */
+    --toolbox-bgcolor: transparent !important;
+    --toolbox-bgcolor-inactive: transparent !important;
+    --toolbox-textcolor: var(--arcla-fg) !important;
+    --toolbox-textcolor-inactive: var(--arcla-fg) !important;
+    --toolbar-bgcolor: transparent !important;
+    --toolbar-color: var(--arcla-fg) !important;
+    --toolbarbutton-icon-fill: var(--arcla-fg-70) !important;
+    --sidebar-background-color: transparent !important;
+    --sidebar-text-color: var(--arcla-fg) !important;
+    --tabpanel-background-color: transparent !important;
+    --tab-selected-bgcolor: var(--arcla-active-bg) !important;
+    --tab-selected-textcolor: var(--arcla-fg) !important;
+    --tab-hover-background-color: var(--arcla-fg-08) !important;
+    --chrome-content-separator-color: transparent !important;
+  }
+
+  /* ---------- Window ---------- */
+
+  & > body {
+    background:
+      radial-gradient(90% 60% at 0% 0%, color-mix(in srgb, var(--arcla-bg1), light-dark(white, black) 35%), transparent),
+      radial-gradient(70% 70% at 100% 100%, color-mix(in srgb, var(--arcla-bg2), var(--arcla-accent) 18%), transparent),
+      linear-gradient(155deg, var(--arcla-bg1), var(--arcla-bg2)) !important;
+    color: var(--arcla-fg);
+  }
+
+  /* The toolbar strip leaves the top of the window and sits over the top of the sidebar. */
+  #navigator-toolbox {
+    position: absolute !important;
+    z-index: 3;
+    top: 0;
+    inset-inline-start: 0;
+    width: var(--arcla-sb-w);
+    box-sizing: border-box;
+    padding: 2px var(--arcla-gap) 0;
+    background: none !important;
+    border: 0 !important;
+  }
+  #toolbar-menubar:not([autohide="false"]),
+  #TabsToolbar,
+  #PersonalToolbar {
+    display: none !important;
+  }
+
+  #browser {
+    flex: 1;
+    background: none !important;
+  }
+
+  /* Window dragging, as in Arc: the sidebar's empty parts (space name row, bottom row) move the window,
+   * not only the toolbar strip. The gap around the page is too thin: it is the window's resize edge. Everything that takes a click or a tab drag opts out. */
+  #browser,
+  #sidebar-container {
+    -moz-window-dragging: drag;
+  }
+  #tabbrowser-tabbox,
+  #sidebar-launcher-splitter,
+  #sidebar-box,
+  #tabbrowser-arrowscrollbox,
+  #pinned-tabs-container,
+  .tabbrowser-tab,
+  .tab-group-label-container,
+  #urlbar-container,
+  #arcla-editor,
+  #arcla-space-dots,
+  toolbarbutton,
+  button,
+  input {
+    -moz-window-dragging: no-drag;
+  }
+
+  /* ---------- Sidebar ---------- */
+
+  #sidebar-container {
+    padding-top: var(--arcla-top-h);
+    background: none !important;
+    border: 0 !important;
+  }
+  #sidebar-launcher-splitter {
+    background: none !important;
+    border: 0 !important;
+  }
+
+  /* Toolbar strip: one row of buttons, then the URL pill on a row of its own. */
+  #nav-bar {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: center;
+    background: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+  #nav-bar-customization-target {
+    display: contents !important;
+  }
+  #nav-bar > toolbartabstop,
+  #alltabs-button,
+  #nav-bar .titlebar-spacer,
+  #nav-bar-overflow-button {
+    display: none !important;
+  }
+  #back-button { order: 1; }
+  #forward-button { order: 2; }
+  #stop-reload-button { order: 3; }
+  #nav-bar-customization-target > :not(#back-button, #forward-button, #stop-reload-button, #urlbar-container) { order: 5; }
+  /* Top row as in Arc: lights and the sidebar button on the left, back / forward / reload on the
+   * right. The menu and extensions buttons move to the bottom left corner of the sidebar. */
+  #back-button { margin-inline-start: auto !important; }
+  #PanelUI-button,
+  #unified-extensions-button {
+    position: fixed !important;
+    bottom: 9px;
+    z-index: 4;
+    margin: 0 !important;
+  }
+  #PanelUI-button { inset-inline-start: 8px; }
+  #unified-extensions-button { inset-inline-start: 38px; }
+  #nav-bar #sidebar-button:is([checked], [open], [expanded]) > .toolbarbutton-icon {
+    background-color: transparent !important;
+  }
+  #urlbar-container {
+    order: 10;
+    flex: 1 0 100% !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    margin: 2px 0 8px !important;
+    padding: 0 !important;
+  }
+
+  /* ---------- Page ---------- */
+
+  #tabbrowser-tabbox {
+    margin: var(--arcla-gap) var(--arcla-gap) var(--arcla-gap) 0;
+    border-radius: var(--arcla-radius);
+    overflow: clip;
+    background: Canvas;
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 2px 10px rgba(0, 0, 0, 0.12);
+    outline: 0 !important;
+    border: 0 !important;
+  }
+  #tabbrowser-tabpanels,
+  .browserContainer,
+  .browserStack,
+  .browserStack > browser {
+    border-radius: var(--arcla-radius);
+    border: 0 !important;
+    outline: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* Page-initiated fullscreen (video etc.) takes the whole window. */
+  &[inDOMFullscreen] #tabbrowser-tabbox {
+    margin: 0;
+    border-radius: 0;
+  }
+  &[inDOMFullscreen] :is(#tabbrowser-tabpanels, .browserContainer, .browserStack, .browserStack > browser) {
+    border-radius: 0;
+  }
+
+  /* ---------- Toolbar buttons ---------- */
+
+  #nav-bar .toolbarbutton-1 {
+    --toolbarbutton-hover-background: var(--arcla-fg-08);
+    --toolbarbutton-active-background: var(--arcla-fg-12);
+    padding-inline: 1px !important;
+  }
+  #nav-bar .toolbarbutton-1[disabled] {
+    --toolbarbutton-icon-fill: color-mix(in srgb, var(--arcla-fg) 38%, transparent);
+  }
+
+  /* ---------- URL pill ---------- */
+
+  #urlbar-container {
+    height: 36px;
+  }
+  #urlbar {
+    --urlbar-height: 36px;
+    --urlbar-background-border-radius: var(--arcla-radius);
+    --urlbar-border-radius: var(--arcla-radius);
+    color: var(--arcla-fg);
+  }
+  #urlbar:not([focused]) {
+    > .urlbar-background {
+      background-color: var(--arcla-glass) !important;
+      border-color: transparent !important;
+      box-shadow: none !important;
+    }
+    &:hover > .urlbar-background {
+      background-color: var(--arcla-glass-hover) !important;
+    }
+    /* The pill shows where you are and nothing else. */
+    #trust-label,
+    #identity-icon-label,
+    #page-action-buttons,
+    .searchmode-switcher {
+      display: none !important;
+    }
+    #trust-icon-container {
+      background: none !important;
+      padding-inline: 4px 0 !important;
+    }
+    #urlbar-input {
+      opacity: 0.85;
+    }
+  }
+
+  /* ---------- Command bar: the address bar while it has focus ---------- */
+
+  #urlbar {
+    /* Firefox paints a card behind the bar on some pages; the command bar has its own surface. */
+    --urlbar-card-display: none;
+  }
+  #urlbar[focused] {
+    position: fixed !important;
+    z-index: 100;
+    --urlbar-background-outline-focused: none;
+    --urlbar-input-container-outline-open: none;
+    --urlbar-input-container-outline-open-focused: none;
+    --urlbar-background-border-focused: 1px solid transparent;
+    --urlbar-background-color-focus: light-dark(rgba(255, 255, 255, 0.96), rgba(40, 40, 46, 0.96));
+    color: light-dark(#1d1d1f, #f2f2f4);
+  }
+  /* Firefox paints the open bar's surface in two halves (input and results) and clips each
+   * shadow at a margin; widen the margin to fit a larger shadow. */
+  & {
+    --urlbar-joint-background-shadow-margin: 110px;
+    --urlbar-joint-background-overlap: 80px;
+  }
+  #urlbar[focused] {
+    --urlbar-background-box-shadow-open: 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 20px 60px rgba(0, 0, 0, 0.32);
+  }
+  #urlbar[focused]:not([popover-open]) > .urlbar-background {
+    box-shadow: var(--urlbar-background-box-shadow-open) !important;
+  }
+
+  /* ---------- Sidebar contents ---------- */
+
+  #sidebar-container {
+    flex-direction: column !important;
+  }
+  #sidebar-container > sidebar-main {
+    flex: 1;
+    min-height: 0;
+  }
+  #vertical-tabs,
+  #tabbrowser-tabs {
+    --tab-border-radius: var(--arcla-radius);
+    --tab-selected-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+    color: var(--arcla-fg);
+  }
+  #tabbrowser-tabs[arcla-slide="next"] > :is(#arcla-space-head, #tabbrowser-arrowscrollbox) {
+    animation: arcla-slide-next 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  #tabbrowser-tabs[arcla-slide="prev"] > :is(#arcla-space-head, #tabbrowser-arrowscrollbox) {
+    animation: arcla-slide-prev 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .tabbrowser-tab {
+    font-size: 13px;
+    color: var(--arcla-fg) !important;
+  }
+  /* Rows 34 px apart, like the folder rows. */
+  #tabbrowser-arrowscrollbox .tabbrowser-tab:not([pinned]) {
+    padding-block: 1px !important;
+    > .tab-stack {
+      min-height: 32px !important;
+      height: 32px;
+    }
+    .tab-background {
+      margin-block: 0 !important;
+    }
+  }
+
+  /* A page without an icon of its own: the first letter of its title on a coloured tile. */
+  .tabbrowser-tab[arcla-letter]:not([image], [busy], [pending]) {
+    .tab-icon-image {
+      visibility: hidden;
+    }
+    .tab-icon-stack::after {
+      content: var(--arcla-letter);
+      grid-area: 1 / 1;
+      /* Where Firefox draws a site's icon: the start of the icon box, which is wider than the icon. */
+      place-self: center start;
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      background: hsl(var(--arcla-letter-hue) 60% 40%); /* dark enough for the white letter */
+      color: #fff;
+      font: 700 10px/16px system-ui, sans-serif;
+      text-align: center;
+    }
+  }
+  #pinned-tabs-container .tabbrowser-tab[arcla-letter]:not([image], [busy], [pending]) .tab-icon-stack::after {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 20px;
+  }
+  .tabbrowser-tab .tab-content {
+    color: var(--arcla-fg) !important;
+  }
+  /* The blank tab that keeps an empty space open is not listed. */
+  .tabbrowser-tab[arcla-placeholder] {
+    display: none !important;
+  }
+  .tab-background {
+    border-radius: var(--arcla-radius) !important;
+    outline: 0 !important;
+  }
+  .tabbrowser-tab[selected] > .tab-stack > .tab-background {
+    background: var(--arcla-active-bg) !important;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14) !important;
+  }
+  .tabbrowser-tab:not([selected]):hover > .tab-stack > .tab-background {
+    background: var(--arcla-glass) !important;
+  }
+
+  /* Favorites: Firefox's pinned tabs, as a grid of tiles shared by every space. */
+  #pinned-tabs-container[orient="vertical"] {
+    --tab-min-height: 44px;
+    margin-bottom: 4px;
+    &::part(items-wrapper) {
+      display: grid !important;
+      grid-template-columns: repeat(4, 1fr) !important; /* four wide tiles to a row, as in Arc */
+      grid-auto-rows: 48px !important;
+      padding-inline: 4px !important;
+    }
+    /* (Not the dragged tile: Firefox takes it out of the grid and gives it its own width; left to
+     * size itself it shrank to a sliver.) */
+    .tabbrowser-tab:not([dragtarget]) {
+      width: auto !important;
+      min-width: 0 !important;
+      max-width: none !important;
+    }
+    .tabbrowser-tab {
+      min-height: 48px;
+      height: 48px;
+    }
+    .tab-background {
+      margin-inline: 4px !important;
+      border-radius: 12px !important;
+    }
+    .tabbrowser-tab:not([selected]) > .tab-stack > .tab-background {
+      background: var(--arcla-glass) !important;
+    }
+    .tabbrowser-tab:not([selected]):hover > .tab-stack > .tab-background {
+      background: var(--arcla-glass-hover) !important;
+    }
+    .tab-icon-image {
+      width: 20px !important;
+      height: 20px !important;
+    }
+  }
+  #vertical-pinned-tabs-splitter {
+    display: none !important;
+  }
+
+  /* Space header */
+  #arcla-space-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 12px 0 17px; /* icon in line with the site icons below */
+    color: var(--arcla-fg);
+  }
+  #arcla-space-icon {
+    width: 16px;
+    text-align: center;
+    font-size: 13px;
+    line-height: 16px;
+  }
+  #arcla-space-icon .dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--arcla-fg-50);
+  }
+  #arcla-space-name {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--arcla-fg-70);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .arcla-icon-btn {
+    appearance: none;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 7px;
+    padding: 0;
+    background: center / 16px no-repeat;
+    -moz-context-properties: fill;
+    fill: var(--arcla-fg-70);
+    flex: none;
+  }
+  .arcla-icon-btn.small {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+  }
+  .arcla-icon-btn:hover {
+    background-color: var(--arcla-fg-08);
+  }
+  .arcla-icon-btn:active {
+    background-color: var(--arcla-fg-12);
+  }
+  #arcla-space-more {
+    background-image: url("chrome://global/skin/icons/more.svg");
+    opacity: 0;
+  }
+  #arcla-space-head:hover #arcla-space-more,
+  #arcla-space-more:focus-visible,
+  #arcla-space-head:hover #arcla-new-folder,
+  #arcla-new-folder:focus-visible {
+    opacity: 1;
+  }
+  #arcla-new-folder {
+    background-image: url("chrome://global/skin/icons/folder.svg");
+    opacity: 0;
+  }
+
+  /* ---------- Folders: Firefox's tab groups, drawn as plain rows with a folder icon ---------- */
+
+  tab-group[arcla-elsewhere] {
+    display: none !important;
+  }
+  tab-group > .tab-group-label-container {
+    padding: 0 !important;
+    margin: 1px 0 !important;
+    min-height: 34px;
+  }
+  tab-group .tab-group-label-hover-highlight {
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: var(--arcla-radius) !important;
+    background: none !important;
+    outline: 0 !important;
+  }
+  tab-group .tab-group-label-container:hover .tab-group-label-hover-highlight {
+    background: var(--arcla-glass) !important;
+  }
+  tab-group .tab-group-label {
+    display: flex !important;
+    align-items: center;
+    height: 34px;
+    min-height: 34px !important;
+    margin: 0 !important;
+    /* The folder icon lines up with the site icons of the tab rows (17 px in). */
+    padding: 0 10px 0 17px !important;
+    width: 100%;
+    box-sizing: border-box;
+    border-radius: var(--arcla-radius) !important;
+    background: none !important;
+    color: var(--arcla-fg) !important;
+    font-size: 13px !important;
+    font-weight: 400 !important;
+    text-align: start !important;
+    outline: 0 !important;
+    max-width: none !important;
+  }
+  /* Outline folder, open while the folder is open; drawn in the text colour. */
+  tab-group .tab-group-label::before {
+    content: "";
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-inline-end: 8px;
+    background-color: var(--arcla-fg);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M1.9 11.4V4.4c0-.8.6-1.4 1.4-1.4h2.5c.4 0 .7.1.9.4l.9 1h3.6c.8 0 1.4.6 1.4 1.4v1'/%3E%3Cpath d='M3.6 7.2h10c.6 0 1 .6.8 1.1l-1.3 3.9c-.2.5-.6.8-1.1.8H2.8c-.6 0-1-.6-.8-1.1l1-3.9c.1-.5.3-.8.6-.8z'/%3E%3C/svg%3E") center / 16px no-repeat;
+  }
+  tab-group[collapsed] .tab-group-label::before {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linejoin='round'%3E%3Cpath d='M1.9 4.4c0-.8.6-1.4 1.4-1.4h2.5c.4 0 .7.1.9.4l.9 1h4.8c.8 0 1.4.6 1.4 1.4v6c0 .8-.6 1.4-1.4 1.4H3.3c-.8 0-1.4-.6-1.4-1.4z'/%3E%3Cpath d='M1.9 6.4h12.2'/%3E%3C/svg%3E");
+  }
+  tab-group .tab-group-line {
+    display: none !important;
+  }
+  /* A dragged tab over a folder will go into it (arcla.js, setFolderDrop): the name row is lit, a
+   * closed folder shows open, and the dragged row takes the indent of the rows in the folder. */
+  tab-group[arcla-drop-into] .tab-group-label-hover-highlight {
+    background: var(--arcla-glass) !important;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--arcla-fg) 14%, transparent);
+  }
+  /* A closed folder has no open place under its name for the dragged row: it makes one. */
+  tab-group[collapsed][arcla-drop-into] > .tab-group-label-container {
+    margin-bottom: 35px !important;
+  }
+  tab-group[collapsed][arcla-drop-into] .tab-group-label::before {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M1.9 11.4V4.4c0-.8.6-1.4 1.4-1.4h2.5c.4 0 .7.1.9.4l.9 1h3.6c.8 0 1.4.6 1.4 1.4v1'/%3E%3Cpath d='M3.6 7.2h10c.6 0 1 .6.8 1.1l-1.3 3.9c-.2.5-.6.8-1.1.8H2.8c-.6 0-1-.6-.8-1.1l1-3.9c.1-.5.3-.8.6-.8z'/%3E%3C/svg%3E");
+  }
+  #tabbrowser-arrowscrollbox .tabbrowser-tab[dragtarget][arcla-into-folder]:not([pinned]) .tab-content {
+    padding-inline-start: 34px !important;
+  }
+
+  /* A folder's name being typed (arcla.js, editFolderName): a text box over the name, in its place. */
+  /* (Only then: Firefox places a dragged folder's name row itself.) */
+  tab-group[arcla-editing] > .tab-group-label-container {
+    position: relative;
+  }
+  tab-group[arcla-editing] .tab-group-label {
+    color: transparent !important;
+  }
+  .arcla-folder-name {
+    position: absolute;
+    inset-block: 4px;
+    inset-inline: 34px 6px;
+    margin: 0;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--arcla-glass);
+    box-shadow: inset 0 0 0 1.5px var(--arcla-accent);
+    color: var(--arcla-fg);
+    font: inherit;
+    font-size: 13px;
+    outline: 0;
+  }
+  /* The hidden tab that keeps an empty folder (arcla.js, TAB_HOLDER) is never drawn. */
+  .tabbrowser-tab[arcla-folder-holder] {
+    display: none !important;
+  }
+
+  /* ---------- GitHub folders (arcla.js, "GitHub folders") ---------- */
+
+  /* The folder and its rows have the pull-request icon, in the text colour. */
+  tab-group[arcla-github] .tab-group-label::before,
+  tab-group[arcla-github][collapsed] .tab-group-label::before,
+  tab-group[arcla-github][collapsed][arcla-drop-into] .tab-group-label::before {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='4' cy='3.6' r='1.6'/%3E%3Ccircle cx='4' cy='12.4' r='1.6'/%3E%3Cpath d='M4 5.2v5.6'/%3E%3Ccircle cx='12' cy='12.4' r='1.6'/%3E%3Cpath d='M12 10.8V6.6c0-1.1-.9-2-2-2H7.4'/%3E%3Cpath d='M8.9 3.1 7.4 4.6l1.5 1.5'/%3E%3C/svg%3E");
+  }
+  .tabbrowser-tab:is([arcla-gh], [arcla-gh-signin]) {
+    .tab-icon-image,
+    .tab-throbber,
+    .tab-icon-pending,
+    .tab-icon-overlay {
+      display: none !important;
+    }
+    .tab-icon-stack {
+      display: grid !important;
+      visibility: visible !important;
+    }
+    .tab-icon-stack::after {
+      content: "";
+      grid-area: 1 / 1;
+      place-self: center start;
+      width: 16px;
+      height: 16px;
+      background-color: var(--arcla-fg);
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='4' cy='3.6' r='1.6'/%3E%3Ccircle cx='4' cy='12.4' r='1.6'/%3E%3Cpath d='M4 5.2v5.6'/%3E%3Ccircle cx='12' cy='12.4' r='1.6'/%3E%3Cpath d='M12 10.8V6.6c0-1.1-.9-2-2-2H7.4'/%3E%3Cpath d='M8.9 3.1 7.4 4.6l1.5 1.5'/%3E%3C/svg%3E") center / 16px no-repeat;
+    }
+  }
+  /* A pull request's icon shows its state in GitHub's shapes and colours (open, draft, merged,
+   * closed), darkened or lightened where needed to keep 3:1 against the sidebar; the folder's own
+   * icon stays in the text colour. */
+  & {
+    --arcla-gh-open: #116329;
+    --arcla-gh-draft: #57606a;
+    --arcla-gh-merged: #6639ba;
+    --arcla-gh-closed: #cf222e;
+  }
+  &[arcla-mode="dark"] {
+    --arcla-gh-open: #3fb950;
+    --arcla-gh-draft: #8b949e;
+    --arcla-gh-merged: #a371f7;
+    --arcla-gh-closed: #f85149;
+  }
+  .tabbrowser-tab[arcla-gh][arcla-gh-state] .tab-icon-stack::after {
+    background-color: var(--arcla-gh-open);
+  }
+  .tabbrowser-tab[arcla-gh][arcla-gh-state="draft"] .tab-icon-stack::after {
+    background-color: var(--arcla-gh-draft);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='4' cy='3.6' r='1.6'/%3E%3Ccircle cx='4' cy='12.4' r='1.6'/%3E%3Cpath d='M4 5.2v5.6'/%3E%3Ccircle cx='12' cy='12.4' r='1.6'/%3E%3Cpath d='M12 4.2v.1M12 7.3v.1'/%3E%3C/svg%3E");
+  }
+  .tabbrowser-tab[arcla-gh][arcla-gh-state="merged"] .tab-icon-stack::after {
+    background-color: var(--arcla-gh-merged);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='4' cy='3.6' r='1.6'/%3E%3Ccircle cx='4' cy='12.4' r='1.6'/%3E%3Cpath d='M4 5.2v5.6'/%3E%3Ccircle cx='12' cy='9.2' r='1.6'/%3E%3Cpath d='M4 5.2c0 2.3 1.8 4 4 4h2.4'/%3E%3C/svg%3E");
+  }
+  .tabbrowser-tab[arcla-gh][arcla-gh-state="closed"] .tab-icon-stack::after {
+    background-color: var(--arcla-gh-closed);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='4' cy='3.6' r='1.6'/%3E%3Ccircle cx='4' cy='12.4' r='1.6'/%3E%3Cpath d='M4 5.2v5.6'/%3E%3Ccircle cx='12' cy='12.4' r='1.6'/%3E%3Cpath d='M12 10.8V8.4'/%3E%3Cpath d='M10.2 2.6l3.6 3.6M13.8 2.6l-3.6 3.6'/%3E%3C/svg%3E");
+  }
+  /* A folder of issues has the issue icon. */
+  tab-group[arcla-github="issues"] .tab-group-label::before,
+  tab-group[arcla-github="issues"][collapsed] .tab-group-label::before,
+  tab-group[arcla-github="issues"] .tabbrowser-tab[arcla-gh] .tab-icon-stack::after {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Ccircle cx='8' cy='8' r='1.3' fill='black' stroke='none'/%3E%3C/svg%3E") !important;
+  }
+  /* Not signed in: one row in the accent colour that opens the sign-in page. */
+  .tabbrowser-tab[arcla-gh-signin] {
+    .tab-content,
+    .tab-label {
+      color: var(--arcla-accent) !important;
+    }
+    .tab-icon-stack::after {
+      background-color: var(--arcla-accent);
+      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.6 2.6h2.6c.7 0 1.2.5 1.2 1.2v8.4c0 .7-.5 1.2-1.2 1.2H9.6'/%3E%3Cpath d='M2.6 8h7.6'/%3E%3Cpath d='M7.6 5.4 10.2 8l-2.6 2.6'/%3E%3C/svg%3E");
+    }
+    .tab-close-button {
+      display: none !important;
+    }
+  }
+  /* A pull request that changed since it was last opened: a dot at the end of its row (the close
+   * button takes its place on hover and on the row on screen). */
+  .tabbrowser-tab[arcla-gh-new]:not(:hover, [selected]) .tab-content::after {
+    content: "";
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin-inline: 6px 5px;
+    border-radius: 50%;
+    background: var(--arcla-accent);
+  }
+  /* And the folder says how many. */
+  tab-group .tab-group-label[arcla-count]::after {
+    content: attr(arcla-count);
+    margin-inline-start: auto;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 8px;
+    background: var(--arcla-accent);
+    color: #fff;
+    font: 600 10px/16px system-ui, sans-serif;
+    text-align: center;
+  }
+  /* Lit while its menu is open. */
+  tab-group[arcla-menu-open] .tab-group-label-hover-highlight {
+    background: var(--arcla-glass) !important;
+  }
+  #arcla-add-space {
+    background-image: url("chrome://global/skin/icons/plus.svg");
+  }
+
+  /* Firefox places a dragged tab by its distance from the top of this box. Without this the distance
+   * is taken from the top of the window, and a tab jumps up by the height of the toolbar strip
+   * the moment it is picked up. */
+  #tabbrowser-tabs {
+    position: relative;
+  }
+
+  /* Pinned rows, then the divider and New Tab, then today's tabs.
+   * Firefox's drag code takes the box that holds New Tab (the "periphery") as the end of the list
+   * and will not let a dragged tab pass it, so that box stays last. With tabs below the divider,
+   * the first of them leaves a gap above itself and the divider and New Tab are placed in the gap. */
+  #tabbrowser-arrowscrollbox > .tabbrowser-tab[arcla-pinned],
+  #tabbrowser-arrowscrollbox > tab-group {
+    order: 0;
+  }
+  #tabbrowser-arrowscrollbox > .tabbrowser-tab:not([arcla-pinned]) {
+    order: 2;
+  }
+  #tabbrowser-arrowscrollbox-periphery {
+    order: 3;
+    flex-direction: column !important;
+    align-items: stretch !important;
+  }
+  /* arcla.js sets the distance that lifts them into the gap. */
+  #arcla-divider,
+  #tabbrowser-arrowscrollbox-periphery > #tabs-newtab-button {
+    position: relative;
+    top: var(--arcla-mid-top, 0px);
+    flex: none;
+  }
+  #tabbrowser-arrowscrollbox > .tabbrowser-tab[arcla-gap] {
+    margin-top: 54px !important;
+  }
+  #sidebar-container[arcla-gap] #tabbrowser-arrowscrollbox-periphery {
+    min-height: 0 !important;
+    height: 0;
+  }
+  /* While the tab that holds the gap is itself dragged, Firefox takes it out of the list: the gap
+   * passes to the next row (or to the end of the list), so nothing else moves. */
+  #tabbrowser-arrowscrollbox > .tabbrowser-tab[arcla-gap][dragtarget] {
+    margin-top: 0 !important;
+  }
+  #tabbrowser-tabs:has(.tabbrowser-tab[arcla-gap][dragtarget]) .tabbrowser-tab[arcla-gap-next] {
+    margin-top: 54px !important;
+  }
+  #tabbrowser-tabs:has(.tabbrowser-tab[arcla-gap][dragtarget]):not(:has(.tabbrowser-tab[arcla-gap-next]))
+    #tabbrowser-arrowscrollbox-periphery {
+    margin-top: 54px;
+  }
+  #arcla-divider {
+    display: flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 18px;
+  }
+  #arcla-divider .line {
+    flex: 1;
+    height: 1px;
+    background: var(--arcla-fg-12);
+  }
+  #arcla-clear {
+    appearance: none;
+    display: none;
+    margin-inline-start: 8px;
+    padding: 1px 4px;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--arcla-fg-50);
+  }
+  #arcla-clear:hover {
+    color: var(--arcla-fg);
+    background: var(--arcla-fg-08);
+  }
+  #sidebar-container[arcla-has-tabs] #arcla-clear {
+    display: inline-flex;
+    color: var(--arcla-muted);
+  }
+  #tabs-newtab-button {
+    color: var(--arcla-fg-50) !important;
+    --toolbarbutton-icon-fill: var(--arcla-fg-50) !important;
+    /* As wide as a tab row, not wider than the sidebar. */
+    box-sizing: border-box !important;
+    width: calc(100% - 18px) !important;
+    max-width: calc(100% - 18px) !important;
+  }
+  /* The free place among the favorites: an empty dashed tile while a tab is dragged, and the
+   * dragged tab's own tile (white, lifted, accent ring) while the pointer is over the favorites. */
+  #arcla-fav-drop {
+    display: block;
+    border: 0;
+    background: none;
+    > .tile {
+      position: absolute;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1.5px dashed color-mix(in srgb, var(--arcla-fg) 50%, transparent);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.3);
+      overflow: hidden;
+      > * {
+        display: none;
+        pointer-events: none; /* the tile itself stays what the pointer is over */
+      }
+      &[hidden] {
+        display: none;
+      }
+      > img {
+        width: 20px;
+        height: 20px;
+      }
+      > .letter {
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
+        color: #fff;
+        font: 700 11px/20px system-ui, sans-serif;
+        text-align: center;
+      }
+    }
+    &[over] {
+      border: 0;
+      background: none;
+      > .tile {
+        border: 1.5px solid var(--arcla-accent);
+        background: var(--arcla-active-bg);
+        box-shadow: 0 8px 22px color-mix(in srgb, var(--arcla-fg) 20%, transparent);
+        > * {
+          display: block;
+        }
+      }
+    }
+  }
+  /* Over the favorites the dragged tab is the tile above, not a row. */
+  #tabbrowser-tabs[arcla-over-fav] .tabbrowser-tab[dragtarget] {
+    visibility: hidden;
+  }
+  /* ...and the list closes up where it was, as it will be once it is a favorite: the rows that had
+   * parted for it go back, and the ones Firefox held below its old place (with `top`) move up. */
+  #tabbrowser-tabs[arcla-over-fav] #tabbrowser-arrowscrollbox :is(.tabbrowser-tab, .tab-group-label-container):not([dragtarget]) {
+    transform: none !important;
+    top: 0 !important;
+  }
+  #tabbrowser-tabs[arcla-over-fav] #tabbrowser-arrowscrollbox-periphery {
+    top: 0 !important;
+  }
+  /* Firefox clips a tab 4 px outside its box, which cut the lifted shadow off in a hard square. */
+  :is(#pinned-tabs-container, #tabbrowser-arrowscrollbox) .tabbrowser-tab[dragtarget] {
+    overflow: visible !important;
+  }
+  /* In the list the dragged row is lifted off it, and a dragged favorite off the grid. */
+  #pinned-tabs-container .tabbrowser-tab[dragtarget] > .tab-stack > .tab-background,
+  #tabbrowser-arrowscrollbox .tabbrowser-tab[dragtarget] > .tab-stack > .tab-background {
+    /* Solid: the rows it passes over must not show through it. */
+    background: color-mix(in srgb, var(--arcla-bg1), white 72%) !important;
+    box-shadow: 0 10px 28px color-mix(in srgb, var(--arcla-fg) 22%, transparent), 0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 10%, transparent) !important;
+  }
+
+  /* Drop zones shown while a tab is dragged. */
+  .arcla-drop {
+    position: fixed;
+    z-index: 5;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    /* A quiet slot in the sidebar's own colour, not a bright box. */
+    border: 1px dashed color-mix(in srgb, var(--arcla-fg) 35%, transparent);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--arcla-bg1), white 18%);
+    color: var(--arcla-muted);
+    font-size: 12px;
+    font-weight: 500;
+    &[hidden] {
+      display: none;
+    }
+    &[over] {
+      border-style: solid;
+      border-color: var(--arcla-accent);
+      background: color-mix(in srgb, var(--arcla-bg1), white 55%);
+      color: var(--arcla-fg);
+    }
+  }
+  /* Firefox's own drop target for pinning opens above the list and pushes everything down. */
+  #pinned-drop-indicator {
+    display: none !important;
+  }
+  /* Arcla's entries replace these in the tab menu. */
+  #context_pinTab,
+  #context_unpinTab,
+  #context_pinSelectedTabs,
+  #context_unpinSelectedTabs,
+  #context_moveTabToNewGroup,
+  #context_moveTabToGroup,
+  #context_ungroupTab {
+    display: none !important;
+  }
+
+  /* Space switcher */
+  #arcla-bottom {
+    flex: none;
+    display: flex;
+    align-items: center;
+    height: 34px;
+    padding: 0 10px 6px;
+  }
+  #arcla-bottom::before {
+    content: "";
+    width: 28px;
+  }
+  #arcla-bottom .grow {
+    flex: 1;
+  }
+  #arcla-space-dots {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .arcla-space-dot {
+    appearance: none;
+    width: 26px;
+    height: 26px;
+    border: 0;
+    border-radius: 7px;
+    padding: 0;
+    background: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    opacity: 0.45;
+    filter: saturate(0.6);
+  }
+  .arcla-space-dot:hover {
+    background: var(--arcla-fg-08);
+    opacity: 0.8;
+  }
+  .arcla-space-dot.active {
+    opacity: 1;
+    filter: none;
+  }
+  .arcla-space-dot .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--arcla-fg);
+  }
+
+  /* ---------- Space editor ---------- */
+
+  #arcla-editor {
+    --panel: light-dark(rgba(255, 255, 255, 0.96), rgba(40, 40, 46, 0.96));
+    --panel-fg: light-dark(#1d1d1f, #f2f2f4);
+    --panel-dim: light-dark(rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.5));
+    --panel-line: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.1));
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    width: 252px;
+    box-sizing: border-box;
+    padding: 12px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--panel);
+    color: var(--panel-fg);
+    font-size: 13px;
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 16px 48px rgba(0, 0, 0, 0.3);
+  }
+  #arcla-editor label {
+    display: block;
+    margin: 10px 0 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--panel-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  #arcla-editor label:first-child {
+    margin-top: 0;
+  }
+  #arcla-editor .pop-row {
+    display: flex;
+    gap: 6px;
+  }
+  #arcla-editor input[type="text"] {
+    appearance: none;
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 7px;
+    border: 0;
+    outline: 0;
+    min-width: 0;
+    background: var(--panel-line);
+    color: inherit;
+    font: inherit;
+  }
+  #arcla-editor input[type="text"]:focus {
+    box-shadow: 0 0 0 2px var(--arcla-accent);
+  }
+  #arcla-sp-icon {
+    width: 38px;
+    text-align: center;
+    padding: 0 !important;
+  }
+  #arcla-sp-name {
+    flex: 1;
+  }
+  #arcla-editor .swatches {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 6px;
+  }
+  #arcla-editor .swatch {
+    appearance: none;
+    aspect-ratio: 1;
+    border: 0;
+    padding: 0;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+  }
+  #arcla-editor .swatch.sel {
+    outline: 2px solid var(--panel-fg);
+    outline-offset: 2px;
+  }
+  #arcla-editor .seg {
+    display: flex;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--panel-line);
+  }
+  #arcla-editor .seg button {
+    appearance: none;
+    flex: 1;
+    height: 26px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+  }
+  #arcla-editor .seg button.sel {
+    background: light-dark(#fff, #1b1b1f);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+    font-weight: 600;
+  }
+  /* Look: Colour shows the dots and Appearance; Theme shows the installed Firefox themes. */
+  #arcla-editor .seg.look {
+    margin-bottom: 8px;
+  }
+  #arcla-editor:not([look="theme"]) .look-theme,
+  #arcla-editor[look="theme"] .look-colour {
+    display: none;
+  }
+  #arcla-editor .themes {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 264px;
+    overflow-y: auto;
+  }
+  #arcla-editor .theme {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    height: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+  }
+  #arcla-editor .theme:hover {
+    background: var(--panel-line);
+  }
+  #arcla-editor .theme.sel {
+    background: var(--panel-line);
+  }
+  #arcla-editor .theme .chip {
+    flex: none;
+    width: 28px;
+    height: 18px;
+    border-radius: 5px;
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+  }
+  #arcla-editor .theme .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #arcla-editor .theme .tick {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  #arcla-editor .theme.sel .tick {
+    background: currentColor;
+    mask: url("chrome://global/skin/icons/check.svg") center / 14px no-repeat;
+  }
+  #arcla-editor .themes .none {
+    padding: 6px 8px;
+    color: var(--panel-dim);
+  }
+  #arcla-editor .more {
+    appearance: none;
+    display: block;
+    margin-top: 4px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: light-dark(#5b3fd0, #b7a6ff);
+    font: inherit;
+    text-align: start;
+  }
+  #arcla-editor .more:hover {
+    background: var(--panel-line);
+  }
+
+  #arcla-editor .pop-danger {
+    appearance: none;
+    width: 100%;
+    height: 30px;
+    margin-top: 12px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: #e5484d;
+    font: inherit;
+    font-weight: 500;
+  }
+  #arcla-editor .pop-danger:hover {
+    background: rgba(229, 72, 77, 0.12);
+  }
+
+  /* Dark spaces switch Firefox's own colours too. */
+  &[arcla-mode="dark"] {
+    color-scheme: dark;
+  }
+  &[arcla-mode="light"] {
+    color-scheme: light;
+  }
+  /* Firefox gives the address bar the colour scheme of the Firefox theme's text fields
+   * (:root[lwt-toolbar-field] / [lwt-toolbar-field-focus] in urlbar.css); in Arcla it is the space's,
+   * like the rest of the window, or a light box got the dark space's light text. */
+  &[arcla-mode="dark"] #urlbar {
+    color-scheme: dark !important;
+  }
+  &[arcla-mode="light"] #urlbar {
+    color-scheme: light !important;
+  }
+  /* Firefox's menus, context menus and panels: the window's colour-scheme override (applyTheme)
+   * is enough in Firefox 160, but Firefox 161 ignores it while a Firefox theme is enabled and
+   * draws them in the theme's light or dark. */
+  &[arcla-mode="dark"] :is(menupopup, panel) {
+    color-scheme: dark !important;
+  }
+  &[arcla-mode="light"] :is(menupopup, panel) {
+    color-scheme: light !important;
+  }
+
+  /* ====================================================================================
+   * The design (docs/firefox-design.md, checked by test/design.py). Every number below is
+   * the design's: change them there first. Window 1440 x 900, sidebar 256 wide with 8 padding.
+   * ==================================================================================== */
+
+  & {
+    /* As in Arc, the address pill and the favorite tiles are the sidebar's own colour, a shade
+     * lighter: a thin white veil over it, never a white box. */
+    --arcla-glass: light-dark(rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.14));
+    --arcla-glass-hover: light-dark(rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.2));
+    --arcla-row-radius: 8px;
+    --arcla-gap-block: 51px; /* divider 18 + New Tab 32 + 1: the room above the first unpinned row */
+  }
+  /* One colour per space, drifting gently from the top of the window to the bottom, as in Arc.
+   * The sidebar has no surface of its own: it is this. */
+  & > body {
+    background: linear-gradient(172deg, var(--arcla-bg1), var(--arcla-bg2)) !important;
+  }
+  /* 256 until the user drags the sidebar's edge: Firefox then writes the chosen width on this box,
+   * and everything inside follows it (the inner box is told to in arcla.js). */
+  #sidebar-container {
+    width: 256px;
+  }
+  sidebar-main {
+    width: auto !important;
+  }
+  /* Firefox spaces the parts of the tab strip 6 apart; the design gives each its own distance. */
+  #tabbrowser-tabs {
+    gap: 0 !important;
+  }
+
+  /* Top row, 28 high, 8 from the top: back / forward / reload, each 28 x 28. */
+  /* The top row and the window buttons share one line: both 28 high, 4 from the top. */
+  #navigator-toolbox {
+    padding: 4px 8px 0;
+  }
+  #nav-bar .toolbarbutton-1 {
+    padding: 0 !important;
+    margin: 0 !important;
+    > .toolbarbutton-icon,
+    > .toolbarbutton-badge-stack {
+      width: 28px !important;
+      height: 28px !important;
+      padding: 6px !important;
+      border-radius: 7px !important;
+    }
+  }
+  #urlbar-container {
+    margin: 6px 0 0 !important;
+  }
+  /* The button that hides and shows the sidebar ends the top row (28 x 28 at 220). With the sidebar
+   * hidden it is the one control left on screen, at the top left of the window: without it there
+   * is no visible way back. */
+  #nav-bar #sidebar-button {
+    order: 4;
+    margin: 0 !important;
+    margin-inline-start: auto !important;
+    padding: 0 !important;
+    > .toolbarbutton-icon {
+      box-sizing: border-box !important;
+      width: 28px !important;
+      height: 28px !important;
+      padding: 6px !important;
+      border-radius: 7px !important;
+    }
+  }
+  /* Firefox draws this button as pressed while the sidebar is open, which it always is here. */
+  #nav-bar #sidebar-button:not(:hover) > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
+    background-color: transparent !important;
+  }
+  &[arcla-sidebar="hidden"] #sidebar-button {
+    position: fixed !important;
+    top: 4px;
+    inset-inline-start: 8px;
+    z-index: 4;
+  }
+  /* These two sit at the bottom of the sidebar; with it hidden they would float over the page. */
+  &[arcla-sidebar="hidden"] :is(#PanelUI-button, #unified-extensions-button) {
+    display: none !important;
+  }
+
+  /* Window buttons. Windows and Linux: the system's own three, in their usual order, at the top
+   * right of the window; the page starts 32 down, and the strip above it moves the window.
+   * macOS: the system draws its lights at the top left, and the row's buttons go to the right. */
+  @media not (-moz-platform: macos) {
+    #nav-bar > .titlebar-buttonbox-container {
+      position: fixed !important;
+      top: 4px;
+      inset-inline-end: 8px;
+      z-index: 4;
+    }
+    #nav-bar .titlebar-buttonbox {
+      display: flex;
+      gap: 0;
+    }
+    #nav-bar .titlebar-button {
+      appearance: none !important;
+      box-sizing: border-box;
+      width: 40px !important;
+      height: 28px !important;
+      min-width: 0 !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      border: 0 !important;
+      border-radius: 6px !important;
+      background: none !important;
+      color: var(--arcla-fg) !important;
+      -moz-context-properties: fill, stroke;
+      fill: currentColor;
+      stroke: currentColor;
+      &:hover {
+        background: var(--arcla-fg-12) !important;
+      }
+    }
+    #nav-bar .titlebar-close:hover {
+      background: #c42b1c !important;
+      color: #fff !important;
+    }
+    #back-button {
+      margin-inline-start: 0 !important;
+    }
+    #tabbrowser-tabbox {
+      margin-top: 36px;
+    }
+    &[inDOMFullscreen] #tabbrowser-tabbox {
+      margin-top: 0;
+    }
+  }
+  @media (-moz-platform: macos) {
+    &[customtitlebar]:not([inFullscreen]) #nav-bar {
+      padding-inline-start: 70px !important;
+    }
+  }
+
+  /* Address pill: 240 x 36, corners 10. Not being edited, it shows the site's name (set by
+   * arcla.js) at 12 in, and none of Firefox's icons or the raw address. */
+  #urlbar:not([focused]) > .urlbar-background {
+    background-color: var(--arcla-glass) !important;
+  }
+  /* The pill is drawn by the bar's place in the sidebar, so it stays put when the bar itself is
+   * open over the page: no hole is left behind. On a blank tab it holds a quiet prompt. */
+  #urlbar-container {
+    position: relative;
+    border-radius: 10px;
+    background: var(--arcla-glass);
+    &:hover {
+      background: var(--arcla-glass-hover);
+    }
+    &::before {
+      content: var(--arcla-pill-text, "");
+      position: absolute;
+      inset: 0 12px;
+      display: flex;
+      align-items: center;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      font-size: 13px;
+      color: var(--arcla-fg);
+      pointer-events: none;
+    }
+  }
+  &[arcla-pill-empty] #urlbar-container::before {
+    content: "Search or enter address";
+    color: var(--arcla-muted);
+  }
+  #urlbar:not([focused]) {
+    > .urlbar-background {
+      background-color: transparent !important;
+    }
+    .urlbar-input-container > :not(.urlbar-input-box),
+    #identity-box,
+    #tracking-protection-icon-container,
+    #trust-icon-container,
+    #urlbar-search-button,
+    #page-action-buttons {
+      display: none !important;
+    }
+    #urlbar-input {
+      opacity: 0 !important; /* still there to click on and to focus */
+    }
+  }
+
+  /* Favorites: up to four tiles to a row, filling it (54 x 44 with four), 8 apart, corners 10;
+   * 10 under the pill. */
+  #pinned-tabs-container[orient="vertical"] {
+    --tab-min-height: 44px;
+    margin: 10px 8px 0 !important;
+    padding: 0 !important;
+    &::part(items-wrapper) {
+      grid-template-columns: repeat(var(--arcla-fav-cols, 4), minmax(0, 1fr)) !important;
+      grid-auto-rows: 44px !important;
+      gap: 8px !important;
+      padding: 0 !important;
+    }
+    .tabbrowser-tab {
+      min-height: 44px;
+      height: 44px;
+      padding: 0 !important;
+      margin: 0 !important;
+    }
+    .tab-stack {
+      min-height: 44px !important;
+      height: 44px;
+    }
+    .tab-background {
+      margin: 0 !important;
+      border-radius: 10px !important;
+    }
+    .tab-content {
+      padding: 0 !important;
+      justify-content: center;
+    }
+    .tab-icon-stack,
+    .tab-icon-image {
+      margin: 0 !important;
+    }
+    .tab-icon-stack::after {
+      place-self: center !important;
+    }
+  }
+  #pinned-tabs-container .tabbrowser-tab[arcla-letter]:not([image], [busy], [pending]) .tab-icon-stack::after {
+    border-radius: 5px;
+    font-size: 11px;
+  }
+
+  /* Space name: 28 high, 12 under the favorites; icon box 16 at 10 in, name 8 after it. */
+  #arcla-space-head {
+    height: 28px;
+    margin: 12px 8px 1px;
+    padding: 0 10px;
+    gap: 8px;
+    color: var(--arcla-muted);
+  }
+  #arcla-space-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #arcla-space-icon:empty {
+    display: none; /* a space with no icon of its own has nothing before its name */
+  }
+  #arcla-space-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--arcla-muted);
+  }
+
+  /* Rows: 240 x 32, 2 apart, corners 8; icon 16 at 10 in, title 8 after it; close button 20 x 20, 6 from the end. */
+  #tabbrowser-arrowscrollbox .tabbrowser-tab:not([pinned]) {
+    margin-inline: 0 !important;
+    padding-inline: 0 !important;
+    .tab-background {
+      margin-inline: 8px !important;
+      border-radius: var(--arcla-row-radius) !important;
+    }
+    .tab-content {
+      padding-inline: 18px 14px !important;
+    }
+    .tab-icon-stack {
+      width: 24px;
+    }
+    .tab-icon-image {
+      margin-inline-end: 8px !important;
+    }
+    .tab-close-button {
+      margin-inline-end: 0 !important;
+    }
+  }
+  /* Rows in a folder: the same box, icon and title 16 further in. */
+  #tabbrowser-arrowscrollbox tab-group > .tabbrowser-tab:not([pinned]) .tab-content {
+    padding-inline-start: 34px !important;
+  }
+  .tabbrowser-tab[selected] > .tab-stack > .tab-background {
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--arcla-fg) 12%, transparent), 0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 6%, transparent) !important;
+  }
+  tab-group > .tab-group-label-container {
+    margin: 1px 8px !important;
+    min-height: 32px;
+    height: 32px;
+  }
+  tab-group .tab-group-label {
+    height: 32px;
+    min-height: 32px !important;
+    padding: 0 10px !important;
+    border-radius: var(--arcla-row-radius) !important;
+  }
+  tab-group .tab-group-label-hover-highlight {
+    border-radius: var(--arcla-row-radius) !important;
+  }
+
+  /* Divider 18 high with a 220 line; New Tab row 240 x 32 right under it. */
+  #arcla-divider {
+    margin: 0 8px;
+    padding: 0 10px;
+  }
+  #arcla-divider .line {
+    background: color-mix(in srgb, var(--arcla-fg) 14%, transparent);
+  }
+  #tabs-newtab-button {
+    margin: 0 8px 1px !important;
+    padding: 0 10px !important;
+    width: calc(100% - 16px) !important;
+    max-width: calc(100% - 16px) !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    border-radius: var(--arcla-row-radius) !important;
+    color: var(--arcla-muted) !important;
+    --toolbarbutton-icon-fill: var(--arcla-muted) !important;
+    background-color: transparent !important;
+    &:hover {
+      background-color: var(--arcla-glass) !important;
+    }
+    > .toolbarbutton-text {
+      padding-inline-start: 8px !important;
+      font-size: 13px !important;
+    }
+  }
+  #tabbrowser-arrowscrollbox > .tabbrowser-tab[arcla-gap] {
+    margin-top: var(--arcla-gap-block) !important;
+  }
+  /* With more tabs than fit, Firefox hides New Tab in the list and shows another one under it.
+   * Here New Tab keeps its place under the divider and scrolls with the list. */
+  #tabbrowser-arrowscrollbox[overflowing] > #tabbrowser-arrowscrollbox-periphery > #tabs-newtab-button {
+    display: flex !important;
+  }
+  #vertical-tabs-newtab-button {
+    display: none !important;
+  }
+  /* A new tab that has no page yet is not a row in the list (as in Arc): the bar over the page is it. */
+  #tabbrowser-arrowscrollbox .tabbrowser-tab[arcla-blank] {
+    display: none !important;
+  }
+  #tabbrowser-tabs:has(.tabbrowser-tab[arcla-gap][dragtarget]) .tabbrowser-tab[arcla-gap-next] {
+    margin-top: var(--arcla-gap-block) !important;
+  }
+  #tabbrowser-tabs:has(.tabbrowser-tab[arcla-gap][dragtarget]):not(:has(.tabbrowser-tab[arcla-gap-next]))
+    #tabbrowser-arrowscrollbox-periphery {
+    margin-top: var(--arcla-gap-block);
+  }
+
+  /* Bottom row, 32 high, 8 from the bottom: menu and extensions left, spaces centred, new space right. */
+  #arcla-bottom {
+    height: 40px;
+    padding: 0 8px 8px;
+    box-sizing: border-box;
+  }
+  #arcla-bottom::before {
+    width: 56px;
+  }
+  #arcla-add-space {
+    margin-inline-start: 28px;
+  }
+  #PanelUI-button,
+  #unified-extensions-button {
+    bottom: 10px;
+  }
+  #PanelUI-button { inset-inline-start: 8px; }
+  #unified-extensions-button { inset-inline-start: 36px; }
+  .arcla-space-dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    opacity: 1;
+    filter: none;
+  }
+  .arcla-space-dot .dot {
+    width: 6px;
+    height: 6px;
+    background: color-mix(in srgb, var(--arcla-fg) 50%, transparent);
+  }
+  .arcla-space-dot.active .dot {
+    width: 8px;
+    height: 8px;
+    background: var(--arcla-fg);
+  }
+
+  /* Page: 8 from the right and bottom edges, corners 10. */
+  #tabbrowser-tabbox {
+    box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 14%, transparent), 0 2px 10px color-mix(in srgb, var(--arcla-fg) 10%, transparent);
+  }
+
+  /* Titles read from the left edge whatever their language: a Hebrew or Arabic title starts beside
+   * its icon like every other row, and is cut off (faded) at the right. */
+  #tabbrowser-tabs .tab-label-container {
+    direction: ltr !important;
+  }
+  #tabbrowser-tabs .tab-label {
+    direction: ltr !important;
+    unicode-bidi: isolate;
+    text-align: left !important;
+  }
+  #tabbrowser-tabs .tab-label-container[textoverflow] {
+    mask-image: linear-gradient(to left, transparent, black var(--tab-label-mask-size, 2em)) !important;
+  }
+
+  /* More tabs than fit: no scrollbar in the gap beside the page and no extra line above the bottom
+   * row. The list fades out at whichever end has more to show. */
+  #tabbrowser-arrowscrollbox::part(scrollbox) {
+    scrollbar-width: none !important;
+  }
+  #tabbrowser-arrowscrollbox::part(overflow-start-indicator),
+  #tabbrowser-arrowscrollbox::part(overflow-end-indicator) {
+    display: none !important;
+  }
+  #tabbrowser-arrowscrollbox[overflowing]:not([scrolledtoend])::part(scrollbox) {
+    mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent);
+  }
+  #tabbrowser-arrowscrollbox[overflowing]:not([scrolledtostart])::part(scrollbox) {
+    mask-image: linear-gradient(to top, black calc(100% - 28px), transparent);
+  }
+  #tabbrowser-arrowscrollbox[overflowing]:not([scrolledtostart], [scrolledtoend])::part(scrollbox) {
+    mask-image: linear-gradient(to bottom, transparent, black 28px, black calc(100% - 28px), transparent);
+  }
+  #tabbrowser-tabs,
+  #tabbrowser-arrowscrollbox,
+  #vertical-tabs {
+    border: 0 !important;
+  }
+
+  /* The bar over the page holds a search glass, what you type, and nothing of Firefox's: no engine
+   * chip, shield or page buttons. Results are soft rows like the sidebar's, the chosen one a light
+   * veil of the accent, and the box does not change size when the list opens. */
+  #urlbar[focused] {
+    margin: 0 !important;
+    padding: 0 !important;
+    --urlbarView-highlight-background: light-dark(#ededf1, rgba(255, 255, 255, 0.1));
+    --urlbarView-highlight-color: light-dark(#1d1d1f, #f2f2f4);
+    .searchmode-switcher,
+    #identity-box,
+    #tracking-protection-icon-container,
+    #trust-icon-container,
+    #urlbar-search-button,
+    #page-action-buttons {
+      display: none !important;
+    }
+    .urlbar-input-container {
+      padding-inline: 16px !important;
+    }
+    .urlbar-input-container::before {
+      content: "";
+      flex: none;
+      width: 18px;
+      height: 18px;
+      margin-inline-end: 12px;
+      background-color: currentColor;
+      opacity: 0.55;
+      mask: url("chrome://global/skin/icons/search-glass.svg") center / 18px no-repeat;
+    }
+    /* Firefox draws the list's half of the box 5 wider on each side than the input's half. */
+    --urlbar-margin-inline: 0px !important;
+    .urlbarView-background {
+      inset-inline: 0 !important;
+      width: auto !important;
+      /* Firefox draws the open box as two halves cut at the joint: the list's half gets the same
+       * surface and the same border as the input's half, so the line runs unbroken round both. */
+      box-sizing: border-box !important;
+      border: 2px solid var(--arcla-bar-line) !important;
+      background-color: var(--arcla-bar-surface) !important;
+      /* The surface runs under the border. Clipped to the inside of it, the page behind showed
+       * through as a thin seam between line and surface round each corner. */
+      background-clip: border-box !important;
+    }
+    /* Firefox lets the box grow 8 on three sides when the list opens; it keeps its size here. */
+    > .urlbar-background {
+      inset-block-start: 0 !important;
+      inset-inline: 0 !important;
+    }
+    /* One box for the input and the list: the list has no surface or shadow of its own, so no
+     * seam shows where they meet. */
+    .urlbarView {
+      margin-inline: 0 !important;
+      box-sizing: border-box;
+      padding-inline: 9px !important;
+      background: none !important;
+      box-shadow: none !important;
+      border: 0 !important;
+    }
+    .urlbarView-row {
+      background-color: transparent !important;
+      padding-inline: 0 !important;
+    }
+    .urlbarView-row > .urlbarView-row-inner {
+      border-radius: 9px !important;
+    }
+    .urlbarView-row[selected] > .urlbarView-row-inner,
+    .urlbarView-row > .urlbarView-row-inner[selected] {
+      background-color: var(--urlbarView-highlight-background) !important;
+      color: var(--urlbarView-highlight-color) !important;
+    }
+    .urlbarView-row[label]::before {
+      display: none !important;
+    }
+    .urlbarView-action {
+      border: 0 !important;
+      background: none !important;
+      padding: 0 !important;
+    }
+  }
+
+  /* Command bar on a blank tab: 640 wide, centred on the page, 160 below the page's top, corners 14,
+   * input row 52 high, a 2 px neutral border and one soft shadow. */
+  #urlbar[focused] {
+    --arcla-bar-surface: light-dark(#fff, #2a2a30);
+    --urlbar-background-border-focused: 0;
+    /* An even, soft lift: a hairline all round, a wide soft shadow and a tight one. A single offset
+     * shadow read as a dark line under the box and nothing above it. */
+    /* A white box over a white page needs an edge that is plainly there: a real border in a solid
+     * neutral grey (as a see-through shadow ring it came out heavier in the corners than along the
+     * sides), and a soft neutral shadow under it. No colour.
+     * The border is 2 px, not 1: on the screen a 1 px line is one full pixel along the straight
+     * sides but two paler half-covered pixels round each corner, so the corners read lighter and
+     * beaded. At 2 px every corner keeps an unbroken run of pixels in the line's full colour, the
+     * same as the sides; the colour is lighter to keep the weight. (Border widths snap to whole
+     * pixels, so there is nothing between 1 and 2.) */
+    --arcla-bar-line: light-dark(#cfcfd6, #4c4c55);
+    --urlbar-background-box-shadow-open: 0 2px 6px rgba(0, 0, 0, 0.06), 0 12px 32px rgba(0, 0, 0, 0.12);
+    --urlbar-background-border-radius: 14px;
+    --urlbar-border-radius: 14px;
+    > .urlbar-background {
+      box-sizing: border-box !important;
+      border: 2px solid var(--arcla-bar-line) !important;
+      outline: 0 !important;
+      border-radius: 14px !important;
+      background-color: var(--arcla-bar-surface) !important;
+      background-clip: border-box !important;
+    }
+  }
+  /* The same bar whether the tab is blank or you clicked the address of a page to edit it, as in
+   * Arc: it never opens as a box hanging out of the sidebar. */
+  & {
+    --arcla-page-left: var(--arcla-sb-w);
+  }
+  &[arcla-sidebar="hidden"] {
+    --arcla-page-left: 8px;
+  }
+  #urlbar[focused] {
+    /* On whole pixels: centred on a page of odd width the box sat on a half pixel, and its side
+     * lines were smeared over two pixels while the top and bottom stayed sharp. */
+    top: round(calc(var(--arcla-page-top, 36px) + 160px), 1px) !important;
+    inset-inline-start: round(down, calc(var(--arcla-page-left) + (100vw - var(--arcla-page-left) - 8px - min(640px, 100vw - var(--arcla-page-left) - 56px)) / 2), 1px);
+    width: round(down, min(640px, calc(100vw - var(--arcla-page-left) - 56px)), 1px) !important;
+    --urlbar-height: 52px;
+    font-size: 17px;
+    #urlbar-input {
+      font-size: 17px;
+    }
+  }
+  @media (-moz-platform: macos) {
+    & {
+      --arcla-page-top: 8px;
+    }
+    /* With the sidebar hidden, macOS still draws its lights at the top left: the sidebar button goes
+     * after them, and the page and the command bar start under that strip. */
+    &[customtitlebar][arcla-sidebar="hidden"]:not([inFullscreen], [inDOMFullscreen]) {
+      --arcla-page-top: 36px;
+      #nav-bar #sidebar-button {
+        inset-inline-start: 78px;
+      }
+      #tabbrowser-tabbox {
+        margin-top: 36px;
+      }
+    }
+  }
+
+  /* Editing the address of a page happens in the pill, as in Arc: the bar opens exactly over it,
+   * the same height and text, in the sidebar's own colour a shade lighter, and the list drops
+   * from it at the same width. Only a new tab (and a
+   * hidden sidebar, which has no pill) gets the bar over the page. */
+  &[arcla-cmd="anchored"]:not([arcla-sidebar="hidden"]) #urlbar[focused] {
+    top: var(--arcla-pill-top, 38px) !important;
+    inset-inline-start: var(--arcla-pill-left, 8px);
+    width: var(--arcla-pill-width, 240px) !important;
+    --urlbar-height: 36px;
+    --urlbar-background-border-radius: 10px;
+    --urlbar-border-radius: 10px;
+    --arcla-bar-line: color-mix(in srgb, var(--arcla-fg) 20%, var(--arcla-bar-surface));
+    --urlbar-background-box-shadow-open: 0 2px 6px color-mix(in srgb, var(--arcla-fg) 8%, transparent), 0 12px 28px color-mix(in srgb, var(--arcla-fg) 16%, transparent);
+    --urlbarView-highlight-background: color-mix(in srgb, var(--arcla-fg) 9%, transparent);
+    --urlbarView-highlight-color: var(--arcla-fg);
+    font-size: 13px;
+    color: var(--arcla-fg);
+    #urlbar-input {
+      font-size: 13px;
+    }
+    .urlbar-input-container {
+      padding-inline: 9px !important;
+    }
+    .urlbar-input-container::before {
+      display: none;
+    }
+    > .urlbar-background {
+      border-radius: 10px !important;
+      background-color: var(--arcla-bar-surface) !important;
+    }
+    --arcla-bar-surface: light-dark(
+      color-mix(in srgb, var(--arcla-bg1), white 62%),
+      color-mix(in srgb, var(--arcla-bg1), white 14%)
+    );
+    .urlbarView {
+      padding-inline: 5px !important;
+      font-size: 13px;
+    }
+    .urlbarView-row > .urlbarView-row-inner {
+      border-radius: 7px !important;
+    }
+    /* Addresses under the titles in the space's quiet text: Firefox's link colour was too faint on
+     * a dark space's surface (4.2:1). */
+    .urlbarView-url {
+      color: var(--arcla-muted) !important;
+    }
+  }
+
+
+  /* ---------- Hidden sidebar ---------- */
+
+  /* Firefox's sidebar button collapses the sidebar; in Arcla that hides it and gives the
+   * page the whole window. The address bar still opens as the command bar. */
+  &[arcla-sidebar="hidden"] {
+    #sidebar-container,
+    #sidebar-launcher-splitter {
+      display: none !important;
+    }
+    /* Off screen rather than hidden: a hidden address bar cannot take focus, and once
+     * focused it is positioned against the window, not this strip. */
+    #navigator-toolbox {
+      inset-inline-start: -1000px;
+      width: 240px;
+    }
+    #tabbrowser-tabbox {
+      margin-inline-start: var(--arcla-gap);
+    }
+  }
+}
+
+@keyframes arcla-slide-next { from { transform: translateX(46%); opacity: 0; } }
+@keyframes arcla-slide-prev { from { transform: translateX(-46%); opacity: 0; } }

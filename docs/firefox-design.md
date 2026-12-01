@@ -1,0 +1,246 @@
+# Arcla on Firefox: the design
+
+The window is built to a 1:1 design, drawn as real-size screens and agreed with the maintainer on 2026-11-27.
+The numbers below are that design. `firefox/test/design.py` sets up the first screen in a real browser, measures
+where everything is drawn and fails if anything is more than 1 px off. Change a number here and in `design.py`
+first, then in `arcla.css` (section "The design").
+
+All positions are CSS pixels in a 1440 x 900 window, as `[x, y, width, height]`.
+
+## Window
+
+| | |
+|---|---|
+| Window colour | One colour per space, drifting gently from the top of the window to the bottom (a hue 28 degrees on, a touch darker), as in Arc. Lavender space: from `#CFC2F2`; text `#2A2340`, quiet text `#4E4669`. Other spaces: the same rule from their hue (`applyTheme` in `arcla.js`). |
+| Surfaces in the sidebar | The sidebar's own colour, a shade lighter, never a white box: address pill and favorite tiles are white at 22% over it (36% under the pointer); the selected row is white at 70%. Compared with a screenshot of Arc the maintainer supplied on 2026-11-27. |
+| Sidebar | 256 wide until its edge is dragged, 8 padding, so 240 of content at the default width; rows, tiles and the pill follow the width. It has no surface or border of its own. |
+| Page | Corners 10, 8 from the right and bottom edges, one soft shadow. Top: 36 on Windows and Linux, 8 on macOS. |
+| Window buttons | Windows and Linux: the system's three in their usual order at the top right, each 40 x 28, 4 from the top (the same line as the sidebar's top row), 8 from the right; the strip above the page moves the window. macOS: the system's lights at the top left of the sidebar. |
+| Font | The system's interface font, 13 px; space name 12 px semibold. |
+
+## Light and dark
+
+One rule: while a space is on screen in a window, that space's Appearance decides light or dark for everything in
+that window. That is Arcla's sidebar and popovers (the space menu, the address box in the pill, the command bar),
+Firefox's own menus, context menus and panels, Firefox's own pages opened as tabs (Settings, Add-ons), and what
+pages see through `prefers-color-scheme` (and the default colours of pages that allow both). Switching to a space
+with another Appearance switches all of it. Each tab keeps its own space's setting, so the tabs of a space are
+already right when it comes on screen; favorites, which are in every space, follow the space on screen.
+
+- **Light** and **Dark** mean that, whatever Firefox is set to.
+- **Auto** follows Firefox: Settings > Website appearance when that is Light or Dark, otherwise Firefox's theme
+  (the default theme follows the system; a light or dark theme from Add-ons is light or dark).
+- So Firefox's two controls keep a meaning but no longer compete with the space: Website appearance and the
+  Firefox theme decide what Auto follows, and nothing else. A space set to Light or Dark ignores both.
+
+How (Firefox 160; nothing global is written, so two windows on spaces with different Appearance do not fight):
+
+| Part | Mechanism |
+|---|---|
+| Arcla's sidebar and popovers | `color-scheme` on the window's root and the `--arcla-*` colours (`applyTheme`); everything of Arcla's uses `light-dark()`. The address bar is pinned to the space's scheme too: Firefox gives it the Firefox theme's text-field scheme (`:root[lwt-toolbar-field]` in `urlbar.css`), which made a light box with a dark space's light text. In the pill, addresses under result titles are the space's quiet text, not Firefox's link colour (4.2:1 on a dark surface). Every piece of text in both boxes and their results is checked at 4.5:1 or better. |
+| Firefox's menus and panels | The window's browsing context: `window.browsingContext.prefersColorSchemeOverride`, which is what `prefers-color-scheme` means in the window's own (chrome) document. Per window. Firefox 161 ignores it while a Firefox theme is enabled (Firefox 160 does not), so `menupopup` and `panel` also get `color-scheme` from the space in `arcla.css`. |
+| Pages, Settings, Add-ons | Each tab: its browsing context's `prefersColorSchemeOverride` (wins over Website appearance) and `color-scheme` on its `<browser>` element (which also gives a page the right colours before it loads). A browsing context's setting is not carried over to the one that replaces it (a page in another process, Firefox's own pages), so it is set again when a tab opens, comes back from the session, gets a new frame loader or a new top-level location. Per tab. |
+| What Auto follows | The `layout.css.prefers-color-scheme.content-override` preference (Website appearance: 0 dark, 1 light, 2 automatic); when automatic, the window's own `prefers-color-scheme` read with the override taken off for a moment, through a fresh `matchMedia` (in Firefox 161 a kept `MediaQueryList` still answers for the override). Read again when that preference, `browser.theme.toolbar-theme` / `content-theme` (the theme) or the system's look changes. |
+
+`isDark(space)` in `arcla.js` is the one place that answers "is this space dark?"; everything above asks it. A space on a Firefox theme answers with its theme's own light or dark (its palette), whatever its Appearance and whatever Firefox is set to.
+`firefox/test/appearance.py` checks all of it, with Firefox set to the opposite of the space.
+
+## Sidebar, top to bottom
+
+| Part | Position and size |
+|---|---|
+| Back, forward, reload | 28 x 28 each at `[8, 4]`, `[36, 4]`, `[64, 4]` (on macOS at the right end of the row, after the lights). |
+| Sidebar button | 28 x 28 at `[220, 4]`, the end of the top row. With the sidebar hidden: at the top left of the window, `[8, 4]`. |
+| Address pill | `[8, 38, 240, 36]`, corners 10, white at 22%. Shows the site's name only, 12 in (no scheme, `www.`, path or icon); `Not secure · name` for a page without https. A name too long for the pill loses its start, never its end. `blob: name` for a page a site's script made, `Reader · name`, `File · name`, `Extension · name`; Firefox's own pages show their address (`about:preferences`). Never a title, since a page picks its own: an `about:blank` that a page opened and can fill in says `about:blank`, has a row and is not a new tab. `Not secure · name` also for an https page Firefox warns about: an accepted certificate, its certificate error page, a broken connection, or content that loaded without https, also later. While another site's sign-in prompt is open the pill shows that site. Checked by `test/pill.py`. Clicking it edits the whole address in place (see below). On a blank tab it holds a quiet "Search or enter address". |
+| Favorites | Up to four tiles to a row, 44 high, 8 apart, corners 10, white at 22%; first row at y 84. They fill the row, as in Arc: one is 240 wide, two are 116 each, three 74.7, four or more 54. Icon 20 x 20, centred. |
+| Space name | Row `[8, 140, 240, 28]`; the name starts at x 18, with nothing before it (no dot, as in Arc). A space the user gave an icon shows it in a 16 x 16 box at x 18, and the name then starts at x 42. |
+| Rows (pinned, folders, tabs) | 240 x 32, 2 apart, corners 8, first at y 170. Icon 16 x 16 at x 18; title at x 42. Rows in a folder: icon at x 34, title at x 58. |
+| Selected row | White at 70%, shadow `0 1px 2px` at 12% plus a 0.5 px ring at 6% of the text colour. Close button 20 x 20, 6 from the row's end. |
+| Divider | 18 high, right under the last pinned row; line 1 px from x 18 to a quiet "Clear" at its right end, 14% of the text colour. |
+| New Tab | Row 240 x 32 right under the divider, quiet text; then today's tabs, 2 below. |
+| Bottom row | 32 high, 8 from the bottom: menu `[8, 862, 28, 28]`, extensions `[36, 862, 28, 28]`, space dots centred (current 8 px, others 6 px), new space `[220, 862, 28, 28]`. |
+
+## Editing an address
+
+As in Arc, the address of a page is edited in the pill itself (a click on it, or Ctrl/Cmd+L): the box opens exactly
+over the pill, 36 high, corners 10, the same 13 px text starting at the same place, the whole address selected. Its
+surface is the sidebar's colour a shade lighter (not white), with a 2 px line (the text colour, 20% into the surface)
+and a shadow in the text colour, and the list of
+results drops from it at the same width; nothing reaches over the page. With the
+sidebar hidden there is no pill, and the command bar below is used instead.
+
+## Command bar (new tab)
+
+640 wide and centred on the page, 160 below the page's top, corners 14, input row 52 high with 17 px text. It holds
+a search glass and what is typed, and none of Firefox's chips or page buttons. One box for the input and the list,
+the same size open or closed. Plain white, with a real 2 px border in a solid neutral grey (`#CFCFD6`; `#4C4C55` on
+the dark surface) running unbroken round the input and the list, and a soft neutral shadow under it; no colour from
+the space. The line is 2 px because of the corners: at 1 px the straight sides are one pixel of the full colour but
+each corner is drawn as pairs of half-covered, paler pixels, so the corners look lighter and beaded next to the
+sides. At 2 px every pixel row and column through a corner keeps a pixel of the full colour. Border widths snap to
+whole pixels, so there is nothing between 1 and 2; the colour is lighter than the old 1 px line to keep the weight
+down. The surface runs under the border (`background-clip: border-box`): clipped to the inside of it, the page
+behind showed as a thin seam between line and surface round the corners, plain on a dark box over a light page.
+The box sits on whole pixels. (Drawn as a see-through shadow ring the line came out heavier in the corners.)
+`test/edges.py` checks sides and corners; with `--screen` it checks the window as presented on screen. Results are soft rows; the
+chosen one is a light veil of the accent colour. The address pill stays in the sidebar while the bar is open.
+
+## Dragging a tab
+
+Everything moves aside live, as the pointer moves: the place the dragged tab will land in is always open under it,
+and letting go changes nothing more on screen (only the dragged tab settles into that open place).
+
+- In the list the dragged tab stays a row, lifted with a shadow; the other rows part to show the open place it will
+  land in, across the divider and in and out of folders too. Dropped above the divider it is pinned, below it is
+  not. A row goes no higher than the first row's place: carried up there, the first row moves down for it.
+- A favorite tile dragged within the grid is lifted and follows the pointer; the other tiles slide to the places
+  they will have if it is dropped where the pointer is (nearest place to the pointer), across rows too. A tile that
+  has to change rows does not slide there (it would pass over the others): that step moves all tiles at once.
+  Below the grid the tiles go back to their places.
+- Over the favorites a tab from the list turns into its tile, in the place nearest the pointer, and the favorites
+  from there on move one place on to leave it open. Away from the favorites the free place is after the last one.
+  While any tab is dragged, fewer than four favorites move up to leave a place free, shown as an empty dashed tile.
+  While the tab is over the favorites the list closes up where its row was, as it will once it is a favorite.
+- When the row of favorites is full (or there are none yet), the next place is the first of a new row: it appears,
+  and the list moves down to make room for it, once the pointer is over the favorites.
+- With nothing pinned yet there is no row to drop between: the divider shows a quiet "Pin" slot instead, in the
+  sidebar's own colour. The slot is on the divider line (the line through its middle) and moves with it; it is
+  there only while a drag is really on.
+- The divider and New Tab stay right above the first unpinned row while rows part for a dragged tab. When that row
+  is the one lifted, the place it came from stays open under New Tab until the pointer carries it elsewhere, so the
+  divider and New Tab do not move as it is lifted (over the favorites the list closes up, as above).
+- Nothing of a drag stays on screen after it, however it ends: let go, Escape, the dragged tab closed or dropped in
+  another window, or a drag Firefox drops without telling the page (it does not always send `dragend`). Arcla ends
+  the drag's state as soon as the pointer moves or a button is pressed or let go with no drag on, and checks every
+  half second as well.
+- Where the tab is let go decides whether it is pinned: above the divider it is, below it it is not, whatever is
+  next to it (a folder, a pinned row, or nothing), and it stays at the place it was shown, also after a restart.
+- Over a folder (its name row, or its rows and the gaps between them) the tab goes into the folder; under the
+  folder's last row it is pinned after the folder. Over a folder it shows: the folder's name row is lit in the sidebar's glass with
+  a faint ring, a closed folder's icon shows open, and the dragged row takes the folder's indent and is drawn where
+  it will land, right under the name or under the folder's row above the pointer, covering neither. Over the name
+  row the tab becomes the folder's first row. A closed folder opens when a tab is dropped on it: the dragged tab is
+  the one on screen, and Firefox would keep it in sight under the closed folder anyway, half open.
+- No page thumbnail or other picture follows the pointer, for rows, pinned rows, folder rows and favorites: the drag
+  image is an empty 1 x 1 canvas, and Firefox's own attempts to set one (and to swap in the page picture once it is
+  taken) are turned into that.
+
+## Rows and titles
+
+- A new tab with no page in it is not a row in the list, not even for the first frame; the bar over the page is it.
+  It becomes a row as soon as a page starts loading in it. A tab opened on an address or by a page is a row from
+  the first frame. A blank tab restored from the last session is not a row either, and like a new one it closes
+  when you leave it.
+- Titles start beside their icon whatever their language, and fade out at the right.
+- With more tabs than fit, the list fades at whichever end has more; no scrollbar is drawn; the selected row is
+  brought into view.
+
+## Space menu: Look (drawing: `docs/firefox/16-space-menu-look-switch.png`)
+
+A space uses one of Arcla's eight colours **or** an installed Firefox theme, never both.
+
+| | |
+|---|---|
+| Rows | Space (icon, name); Look: a two-part switch "Colour \| Theme" drawn like the Appearance control, then what that half holds. |
+| Colour half | The eight dots, then Appearance (Auto, Light, Dark), as before. Choosing Colour, or a dot, puts the space on its colour at once (the colour it had before a theme is kept all along). |
+| Theme half | The installed Firefox themes, one 32 high row each: a 28 x 18 swatch (radius 5) of the colours the space will get, the name, a tick on the chosen one; at most 264 high, then the list scrolls. Below it "Get more themes" opens the Themes page of the add-ons manager. No Appearance: a theme is already light or dark. Opening this half alone changes nothing until a theme is picked. |
+| Not listed | Firefox's "System theme – auto" (a colour space with Appearance Auto is that). |
+| Browser-wide | Choosing a theme for a space never turns it on for Firefox. Two spaces (and two windows) can show two themes; switching spaces repaints only the window it happens in. |
+| Uninstalled | A space whose theme is uninstalled (or gone at start, a temporary add-on for example) quietly goes back to its colour. |
+
+How a theme becomes a space's colours (`themePalette` in `arcla.js`), from its manifest's `theme` section:
+
+- Window gradient: the two ends of the theme's CSS gradient background when it has one (the Nova themes Sun,
+  Spark, Flame, Flare), otherwise `frame` to `toolbar` laid over `frame`; when those are the same, `frame` and a
+  touch darker (or lighter). Themes that are a picture (Twilight Cityscape, Moonshine Wood, Sunset Ambience) give
+  their frame colour only; the picture is not drawn.
+- Text: `tab_background_text` (or `textcolor`, `toolbar_text`), moved toward near-black `#15141A` or near-white
+  `#FBFBFE`, whichever needs the smaller move, until it is at least 4.5:1 on both ends of the gradient. When no text
+  colour reaches that (a mid-tone red), the text keeps the theme's side and the background is deepened or lightened
+  just enough. Quiet text: the text 30% toward the background, at least 3.5:1.
+- Dark or light: light text means a dark space (Firefox's own menus and scroll bars follow). `Arcla.isDark()` is the
+  one place that answers it, for theme and colour spaces alike.
+- Accent: the first of `tab_line`, `popup_highlight`, `icons_attention`, `toolbar_field_border_focus`, `icons` with at
+  least 2:1 on the background; else the text colour. Selected row: white at 70% (light), the text colour at 16% (dark).
+- A theme's `dark_theme` variant (Firefox uses it when the system is dark) is not used: the space shows the theme
+  as its swatch does.
+- Firefox's built-in Light and Dark carry no colours in their manifests; Arcla uses Firefox's own values
+  (Light: `#F0F0F4` / `#F9F9FB`, text `#15141A`; Dark: `#1C1B22` / `#2B2A33`, text `#FBFBFE`).
+- The result is stored with the space (`arcla.spaces`), so a restart paints at once; it is read again from the
+  installed theme after start and on every theme install or uninstall.
+
+## Folders
+
+- A new folder starts empty, as in Arc. The folder button in the space's header (and New Folder in the sidebar's
+  right-click menu) makes "New Folder" at the top of the pinned section, its name selected in a text box in place
+  of the name: Enter or a click elsewhere keeps what was typed, Escape the old name. Nothing moves into it. The
+  tab's own right-click item "Move to New Folder" still moves that tab into a new folder.
+- A folder stays when its last tab leaves (dragged out, Remove from Folder, closed), as in Arc. It goes only when
+  it is deleted (Firefox's folder menu, or Delete folder on a GitHub folder) or ungrouped.
+- (How: Firefox removes a tab group with no tabs, so an empty folder holds one hidden blank tab. It is never a
+  row, never selected, never counted, and comes back hidden after a restart. It goes once a real tab is in the
+  folder and comes back when the last one leaves.)
+
+## A GitHub folder (agreed 2026-11-29; drawing: `docs/firefox/17-github-folder.png`)
+
+Agreed by the maintainer on 2026-11-29, as drawn. A folder above the divider that fills itself with your open
+pull requests, newest change first, as Arc's and Zen's live folders do.
+
+- It reads github.com with the login already in the browser: no token, nothing to set up. The request is made the
+  way Zen Browser's live folders make it (`src/zen/live-folders/ZenLiveFolder.sys.mjs` and
+  `providers/GithubLiveFolder.sys.mjs`, MPL-2.0 like Firefox; Arcla's code follows them and says so): as the site
+  itself, so github.com's own cookies go with it. `https://github.com/pulls?q=…` with
+  `Accept: application/json,text/html`; the search is `is:pr is:open archived:false sort:updated-desc`, then
+  `draft:false` when drafts are off, `-repo:owner/name` for each unticked repository, and the kinds of pull
+  request OR-ed in brackets (`author:@me`, `assignee:@me`, `user-review-requested:@me`). The JSON answer's rows
+  are `payload.pullsDashboardSurfaceContentRoute.results[]`; an HTML answer (the older list, which has no OR) is
+  read as Zen reads it, with one search per kind. 404, or being sent to the sign-in page, means not signed in;
+  any other failure leaves the folder as it was, and the next try waits 1, 2, 4 … minutes (never longer than
+  the refresh interval). A private window asks with its private session's login, as its pages do.
+- Each row is a tab that loads only when it is clicked, named by the pull request's title (also once loaded).
+- A row's icon shows its pull request's state in GitHub's shapes (open, draft, merged, closed; drawn by Arcla as
+  16 x 16 outlines) and colours: light spaces open `#116329`, draft `#57606A`, merged `#6639BA`, closed `#CF222E`;
+  dark spaces open `#3FB950`, draft `#8B949E`, merged `#A371F7`, closed `#F85149`. GitHub's own light green and
+  purple (`#1A7F37`, `#8250DF`) fell under 3:1 on the sky, ocean and lavender spaces, so the light values are
+  GitHub's next shade darker; every value is at least 3:1 against both ends of every space colour in light and
+  dark (`github.py` measures it). A space on a Firefox theme takes the light or dark set by the theme's own
+  lightness; an unusual theme colour is not measured. The state comes from `isDraft` / `state` in the JSON
+  answer and from the row's octicon in the HTML list. Merged and closed are only ever seen on the row on screen
+  that has left the list: one search of that repository's merged pull requests tells which. The folder's own
+  icon stays in the text colour; an issue row has the issue icon in the open colour.
+- A pull request that changed since you last opened it gets a dot at the end of its row, and the folder shows
+  how many. Opening it clears its dot. (Changed: its time of change, when GitHub gives one; otherwise it moved up
+  the list past one it was below, since the list is newest change first. A pull request new to the folder counts
+  as changed, except on the folder's first fill.) The row on screen and a row under the pointer show their close
+  button in place of the dot.
+- It refreshes every 30 minutes (5, 15, 30 or 60), and when you open the folder after longer than that.
+- A pull request that is merged or closed leaves at the next refresh, unless it is the tab on screen: then it
+  leaves when you move to another tab. The same goes for rows of a repository you untick.
+- Right-click the folder: Assigned to me, My review requests, Created by me, Include drafts (default: the first
+  three, and drafts), Repositories (every repository seen in the folder; untick to leave it out), Refresh every …,
+  Refresh now, Last refreshed … ago (or "Could not refresh"), Rename (in place, as a new folder's name), Delete
+  folder (Firefox asks first if a page in it has something unsaved). The folder's row is lit while the menu is
+  open.
+- Not signed in, the folder holds one row, "Sign in to GitHub", in the accent colour with a sign-in icon. Clicking
+  it opens github.com's sign-in page in a new tab under the divider; once a page of github.com loads after that,
+  the folder fills by itself.
+- It belongs to its space, like any folder. Dragging a tab into it is refused: the folder is not lit as a drop
+  target, and a tab let go over it lands right under it, outside (pinned, as it was let go above the divider).
+  Dragging a pull request out (or Remove from Folder) keeps it as an ordinary tab, and the folder stops managing
+  it while that tab is open. A row closed with its close button stays away until that pull request changes again.
+- Made from the sidebar's right-click menu (right-click an empty part of the sidebar): New Tab, New Folder, New
+  GitHub folder > Pull requests / Issues assigned to me, New Space. This menu takes the place of Firefox's own menu
+  on an empty part of the tab list (its Reopen Closed Tab stays on Ctrl+Shift+T). "Issues assigned to me" is the same folder
+  over `https://github.com/issues/assigned` (`is:issue is:open archived:false sort:updated-desc assignee:@me`,
+  HTML only), with an issue icon and no pull-request options in its menu.
+- What is stored: the folder's options, repositories, last refresh and what was last seen of each row in the
+  preference `arcla.github.folders`, by the tab group's id (which the session keeps); each row's tab carries its
+  pull request's id in the session. The site is the preference `arcla.github.base` (default
+  `https://github.com`; the tests point it at a local fake).
+- Not built: Arc's own habit of making a GitHub folder by itself the first time a pull request is opened.
+
+## Not in the design yet
+
+The colours of dark spaces, hover states and the hidden-sidebar state keep what they had; they follow the same
+sizes but were not drawn. (Which parts go dark, and when, is decided: see "Light and dark".) The space menu is
+drawn only for its Look row (above).

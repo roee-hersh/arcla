@@ -1,0 +1,153 @@
+# Arcla on Firefox
+
+Arcla as a layer over unmodified Firefox source, the way Zen and LibreWolf are built. Firefox's source is
+never committed here: the scripts download a pinned release, lay this directory over it, and build.
+
+Status, measurements and what is not done: [`docs/firefox-status.md`](../docs/firefox-status.md).
+
+## What is in this directory
+
+| | |
+|---|---|
+| `upstream.conf` | The Firefox release Arcla is built on (version, checksum, URL). |
+| `mozconfigs/` | Build configurations: `linux`, `windows-cross`, `macos-cross`, `linux-artifact`, plus `vanilla` (unmodified Firefox) and `common` (shared options). |
+| `branding/arcla/` | Arcla's names, icons and default preferences. `branding/make-icons.py` draws the icons. |
+| `patches/` | Changes to Firefox's own files. Three, adding six lines and changing one: register the component, load it in the browser window, set the vendor name and keep `Firefox/NNN` in the user agent. |
+| `src/` | New files, copied over the Firefox tree as is. The interface is `src/browser/components/arcla/content/arcla.css` and `arcla.js`. |
+| `scripts/` | `fetch.sh`, `apply.sh`, `build.sh`, `package.sh`, `run.sh`. |
+| `test/` | `preview.py` (a copy of stock Firefox with the interface, to use by hand; `preview-mac.sh` does it in one command on a Mac, `test_preview.py` checks where its files go), `smoke.py` (each feature, by calling it), `e2e.py` (the same by clicks, drags and the right-click menu, watching every drag; uses `drag.py`), `design.py` (measures the window against [the design](../docs/firefox-design.md)), `tour.py` (full-window screenshots of 18 states, from a copy of a used profile with `--profile`, to be looked at), `blank.py` (a blank tab is never a row, logged frame by frame, across a restart), `appearance.py` (a space's Light, Dark or Auto decides the whole window: sidebar, space menu, search boxes, Firefox's menus, Settings and pages, with Firefox set to the opposite; two windows; restored tabs), `github.py` (empty folders and GitHub folders against a fake GitHub it serves itself: signed out, signing in, dots and count, merged, failed fetch, the folder's options as the searches they make, refresh interval, refused and dragged-out tabs, restart; never talks to github.com), `web.py` (Google sign-in page, add-on install), `pill.py` (what the address pill says: pages that fill in about:blank, certificates, content without https, another site's sign-in prompt; its own servers on this PC, needs `openssl`), `window.py` (window buttons, moving the window and dragging tabs with the real mouse; Windows only), `dev.py` (screenshot helper), `marionette.py` (driver). |
+
+## Install
+
+Windows and macOS packages are in the private repository's pre-release
+[Arcla 0.1.0](https://github.com/roee-hersh/arcla/releases/tag/arcla-0.1.0), built on Firefox 161.0 (the app and file
+names still say 161.0). Packages you build yourself come out of the build below, in `$ARCLA_WORK/obj-<target>/dist/`.
+
+| Platform | Package | How to run | Tested |
+|---|---|---|---|
+| Linux x86_64 | `arcla-<version>.en-US.linux-x86_64.tar.xz` (82 MB) | Unpack anywhere, run `arcla/arcla`. | On 160.0.1: smoke test and web check pass. Not rebuilt on 161.0. |
+| Windows x86_64 | `arcla-<version>.en-US.win64.installer.exe` (91 MB), or the `.zip` | Run the installer. It is unsigned: on the SmartScreen warning choose "More info", then "Run anyway". | The app from the `.zip`: all 8 interface test scripts pass on Windows 11. The installer has not been run. |
+| macOS, Apple Silicon | `arcla-<version>.en-US.mac.dmg` (109 MB) | Copy `Arcla.app` to Applications, then run `xattr -cr /Applications/Arcla.app && codesign --force --deep --sign - /Applications/Arcla.app` once, because it is unsigned. | Not on a Mac. |
+
+### Preview on a Mac, without a build
+
+Today's interface on stock Firefox, made by one command. It has never been run on a Mac yet: if a step
+fails, send back what the Terminal printed and the Browser Console errors (step 6).
+
+1. **Firefox 161.0**, the version Arcla is pinned to (`FIREFOX_VERSION` in [`upstream.conf`](upstream.conf)),
+   from Mozilla's archive, not from firefox.com (which gives the newest). Open this link in Safari:
+   <https://archive.mozilla.org/pub/firefox/releases/161.0/mac/en-US/Firefox%20161.0.dmg>
+   (the pattern is `releases/<version>/mac/en-US/Firefox%20<version>.dmg`). Leave `Firefox 161.0.dmg` in
+   Downloads; do not install it. Your own Firefox, if you have one, is not changed.
+2. **This repository, in your home folder** as `~/arcla` (not in Documents, Desktop or Downloads, which macOS
+   guards). Open Terminal and run:
+   ```sh
+   git clone -b claude/firefox-base https://github.com/roee-hersh/arcla.git ~/arcla
+   ```
+   If macOS says the `git` command needs the command line developer tools, click **Install**, agree, wait
+   for it to finish (several minutes), and run the line again. Without git: on GitHub pick the branch
+   `claude/firefox-base`, **Code → Download ZIP**, unzip it and rename the folder to `arcla` in your home folder.
+3. **The one command**, in Terminal:
+   ```sh
+   bash ~/arcla/firefox/test/preview-mac.sh
+   ```
+   It opens the disk image, warns if the Firefox is not 161.0, copies it to `~/arcla-preview/Arcla Preview.app`
+   with Arcla's name, icon and interface, signs the copy again for this Mac (changing an app breaks Apple's
+   signature), clears the "downloaded from the internet" mark, and starts it on its own profile,
+   `~/arcla-preview/profile`. Your Firefox and its profile are never opened.
+4. **What macOS may ask the first time**:
+   - "“Terminal” would like to access files in your Downloads folder": **Allow** (it reads the disk image).
+   - Should macOS still refuse the app ("“Arcla Preview” Not Opened", "Apple could not verify…"): click
+     **Done**, open **System Settings → Privacy & Security**, scroll to "“Arcla Preview” was blocked…", click
+     **Open Anyway** and confirm with your password. This should not happen, since the script clears the mark.
+   - Firefox asking to become your default browser: **Not now**.
+   - "Allow “Arcla Preview” to find devices on your local network?": either answer is fine.
+5. **Next time** double-click `~/arcla-preview/Start Arcla Preview.command` in Finder (or drag it to the Dock).
+   Do not open `Arcla Preview.app` itself: on its own it would not use its profile. After updating the
+   repository (`git -C ~/arcla pull`), quit the preview and run the command in step 3 again.
+6. **If it goes wrong**, send: everything step 3 printed in Terminal; and, if the window opens without the
+   Arcla sidebar, the errors from **Tools → Browser Tools → Browser Console** (Cmd+Shift+J) in the preview.
+   To remove everything, delete the folder `~/arcla-preview`.
+
+### Preview on Windows and Linux
+
+`python firefox/test/preview.py <stock Firefox folder> <new folder> --profile <empty folder>`, see [Test](#test).
+
+## Build
+
+These steps were run on Ubuntu 24.04 with 4 cores and 15 GB of RAM: a full compile takes about 75 minutes there.
+Needs about 40 GB of disk, Python 3, Rust (`rustup`), and the packages `./mach bootstrap` asks for.
+Everything large goes to `$ARCLA_WORK` (default: `../arcla-firefox`, next to the repository).
+
+```sh
+export ARCLA_WORK=/somewhere/with/space
+firefox/scripts/fetch.sh                 # download + verify + unpack Firefox
+(cd $ARCLA_WORK/firefox-*/ && MOZBUILD_STATE_PATH=$ARCLA_WORK/mozbuild ./mach --no-interactive bootstrap --application-choice browser)
+firefox/scripts/apply.sh                 # branding, new files, patches
+firefox/scripts/build.sh linux           # full compile
+firefox/scripts/run.sh linux             # start it
+firefox/scripts/package.sh linux         # arcla-<version>.tar.xz in obj-linux/dist/
+```
+
+After changing only the interface files: `apply.sh`, then `build.sh linux faster` (measured: 4.7 s).
+
+Other targets, from Linux: `build.sh windows-cross` and `build.sh macos-cross`, then `package.sh` with the same
+name. Both compile and package. The Windows app has been tested on Windows; the macOS one has not been run on a Mac. Each needs its Rust target
+(`rustup target add x86_64-pc-windows-msvc` / `aarch64-apple-darwin`) and the packages `msitools` and `libc6:i386` (Windows) or `rsync` (macOS).
+
+## Test
+
+```sh
+xvfb-run -a -s "-screen 0 1440x900x24" python3 firefox/test/smoke.py $ARCLA_WORK/obj-linux/dist/bin/arcla
+xvfb-run -a -s "-screen 0 1440x900x24" python3 firefox/test/web.py   $ARCLA_WORK/obj-linux/dist/bin/arcla
+```
+
+On Windows (PowerShell, no display wrapper needed):
+
+```powershell
+python firefox\test\smoke.py  C:\path\to\arcla.exe
+python firefox\test\web.py    C:\path\to\arcla.exe
+python firefox\test\window.py C:\path\to\arcla.exe   # moves the real mouse for about a minute
+```
+
+`e2e.py` takes the same arguments as `smoke.py`: it uses the sidebar by clicks, drags and the right-click menu
+(synthesized inside the browser, so the real mouse is left alone) and watches every drag.
+
+To try the interface by hand without a build, `python firefox\test\preview.py <stock Firefox folder> <new folder> --profile <empty folder>`
+makes a copy of stock Firefox that loads the interface from this repository in every window, and starts it. The copy
+is not remote-controlled, so sites treat it as a normal browser; the tests also run against it without `--inject`.
+Every copy gets `distribution/policies.json` with the `DisableAppUpdate` policy (in `Contents/Resources/` on macOS),
+so it stays on the pinned Firefox; Firefox's settings page therefore says the browser is managed by an organization.
+`python firefox/test/test_preview.py` checks where each file goes, for a macOS bundle, Windows and Linux, without
+starting Firefox.
+
+Screenshots land in `firefox/test/out/`. Both scripts take `--inject`, which loads the interface files into a
+stock Firefox of the pinned version instead: interface work does not have to wait for a compile.
+
+## How the interface is built
+
+Firefox supplies the hard parts; Arcla rearranges and extends them.
+
+| Arcla | Built from |
+|---|---|
+| Sidebar | Firefox's vertical tabs (`sidebar.verticalTabs`), always expanded. |
+| No top toolbar | Firefox's toolbar, positioned over the top of the sidebar: buttons on one row, address bar below. |
+| Inset rounded page | Margin, radius and shadow on Firefox's tab panel box, over a gradient on the window. |
+| URL pill | Firefox's address bar, unfocused. |
+| Command bar | Firefox's address bar, focused: centred for a blank tab, next to the pill when editing an address. Results, search, history and autofill are Firefox's. |
+| Favorites grid | Firefox's pinned tabs, drawn as tiles. Shared by all spaces. |
+| Pinned tabs | New: a per-tab flag saved with the session; pinned rows are kept above the divider. |
+| Folders | Firefox's tab groups, drawn as folder rows above the divider. Each belongs to the space of its tabs. |
+| Making favorites, pinned rows, folders | New: entries at the top of Firefox's tab right-click menu, and two drop zones shown while a tab is dragged. |
+| Letter icons | New: a page without an icon gets the first letter of its title on a coloured tile. |
+| Spaces | New: each tab is tagged with a space (saved with the session); other spaces' tabs are hidden with Firefox's hidden-tab support. Space list and themes live in the `arcla.spaces` preference. |
+| Space themes | CSS variables set from the space's colour and light/dark mode. |
+
+Shortcuts added: next/previous space `Ctrl+Alt+→/←`, pin/unpin `Ctrl+D`, hide sidebar `Ctrl+S`
+(`⌘` on macOS). Everything else is Firefox's.
+
+## Moving to a newer Firefox
+
+Change the three values in `upstream.conf`, run `fetch.sh` and `apply.sh`. If a patch no longer applies,
+`apply.sh` stops and names it. Then run the smoke test: the interface depends on Firefox's element ids and
+theme variables, which change between releases.

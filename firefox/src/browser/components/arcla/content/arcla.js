@@ -1,0 +1,3959 @@
+/* Arcla's window behaviour on top of Firefox's browser window. Loaded by browser.xhtml.
+ *
+ * Firefox supplies the tabs, the address bar and the sidebar. This file adds:
+ *   - spaces: each tab belongs to one space; only the active space's tabs are shown,
+ *     using Firefox's own hidden-tab support. Each space has a colour theme.
+ *   - pinned tabs: rows kept above the divider. (Firefox's own "pinned" tabs are
+ *     the favorites grid, shared by all spaces.)
+ *   - the pieces of the sidebar Firefox does not have: space header, divider with
+ *     Clear, space switcher.
+ */
+"use strict";
+
+var Arcla = {
+  THEMES: [
+    { id: "lavender", h: 258, s: 72 },
+    { id: "rose", h: 336, s: 78 },
+    { id: "peach", h: 16, s: 88 },
+    { id: "sand", h: 42, s: 72 },
+    { id: "mint", h: 152, s: 46 },
+    { id: "sky", h: 204, s: 78 },
+    { id: "ocean", h: 228, s: 74 },
+    { id: "graphite", h: 230, s: 7 },
+  ],
+  PREF_SPACES: "arcla.spaces",
+  PREF_ACTIVE: "arcla.activeSpace",
+  TAB_SPACE: "arcla-space",
+  TAB_PINNED: "arcla-pinned",
+  TAB_PLACEHOLDER: "arcla-placeholder",
+  // A hidden blank tab that keeps an empty folder in place (Firefox removes a tab group with no tabs).
+  // It also carries TAB_PLACEHOLDER, so it is left out wherever the space's blank stand-in is.
+  TAB_HOLDER: "arcla-folder-holder",
+  WINDOW_ACTIVE: "arcla-active-space",
+
+  spaces: [],
+  activeId: null,
+  lastTab: new Map(), // space id -> the tab last selected there
+
+  init() {
+    // Popups opened by pages have no sidebar; they keep Firefox's own layout.
+    if (this._ready || !window.toolbar.visible) {
+      return;
+    }
+    this._ready = true;
+    document.documentElement.setAttribute("arcla", "true");
+
+    this.loadState();
+    this.trackLayout();
+    this.setUpToolbar();
+    this.buildSidebar();
+    this.setUpTabs();
+    this.setUpTabMenu();
+    this.setUpTabDrops();
+    this.setUpFolders();
+    this.setUpSidebarMenu();
+    this.setUpGitHub();
+    this.setUpCommandBar();
+    this.setUpKeys();
+
+    this.setUpAppearance();
+    this.watchThemes();
+
+    this.restoreActiveSpace();
+    this.render();
+    this.applySpace();
+  },
+
+  /* ---------- State ---------- */
+
+  loadState() {
+    this.loadSpaces();
+    const active = Services.prefs.getStringPref(this.PREF_ACTIVE, "");
+    this.activeId = this.spaces.some(s => s.id == active) ? active : this.spaces[0].id;
+
+    // Every window shares the list of spaces; each keeps its own active space.
+    const observer = () => this.onSpacesChanged();
+    Services.prefs.addObserver(this.PREF_SPACES, observer);
+    window.addEventListener("unload", () => Services.prefs.removeObserver(this.PREF_SPACES, observer), { once: true });
+  },
+
+  loadSpaces() {
+    let saved = [];
+    try {
+      saved = JSON.parse(Services.prefs.getStringPref(this.PREF_SPACES, "[]"));
+    } catch (e) {
+      console.error("Arcla: saved spaces were unreadable, starting fresh", e);
+    }
+    this.spaces = (Array.isArray(saved) ? saved : [])
+      .filter(s => s && typeof s.id == "string" && s.id)
+      .map(s => ({
+        id: s.id,
+        name: typeof s.name == "string" && s.name ? s.name.slice(0, 40) : "Space",
+        icon: typeof s.icon == "string" ? s.icon.slice(0, 8) : "",
+        color: this.THEMES.some(t => t.id == s.color) ? s.color : "lavender",
+        mode: ["auto", "light", "dark"].includes(s.mode) ? s.mode : "auto",
+        theme: this.validTheme(s.theme),
+      }));
+    if (!this.spaces.length) {
+      this.spaces = [this.newSpace("Personal", "lavender")];
+    }
+  },
+
+  saveState() {
+    this._saved = JSON.stringify(this.spaces);
+    Services.prefs.setStringPref(this.PREF_SPACES, this._saved);
+    // The active space belongs to the window and is saved with its session; the
+    // preference only decides where a brand new window starts.
+    Services.prefs.setStringPref(this.PREF_ACTIVE, this.activeId);
+    try {
+      SessionStore.setCustomWindowValue(window, this.WINDOW_ACTIVE, this.activeId);
+    } catch (e) {
+      // The window is not tracked by the session store (yet).
+    }
+  },
+
+  restoreActiveSpace() {
+    let saved = "";
+    try {
+      saved = SessionStore.getCustomWindowValue(window, this.WINDOW_ACTIVE);
+    } catch (e) {}
+    if (saved && saved != this.activeId && this.spaces.some(s => s.id == saved)) {
+      this.activeId = saved;
+      this.render();
+    }
+  },
+
+  /* Another window added, edited or deleted a space. */
+  onSpacesChanged() {
+    if (Services.prefs.getStringPref(this.PREF_SPACES, "[]") == this._saved) {
+      return; // our own write
+    }
+    this.loadSpaces();
+    this._saved = JSON.stringify(this.spaces);
+    if (!this.spaces.some(s => s.id == this.activeId)) {
+      this.activeId = this.spaces[0].id;
+    }
+    // Tabs of a space deleted elsewhere join the space on screen.
+    for (const tab of gBrowser.tabs) {
+      if (!this.spaces.some(s => s.id == this.spaceOf(tab))) {
+        this.setSpace(tab, this.activeId);
+      }
+    }
+    this.render();
+    this.applySpace();
+  },
+
+  newSpace(name, color) {
+    return { id: "s" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), name, icon: "", color, mode: "auto", theme: null };
+  },
+
+  get activeSpace() {
+    return this.spaces.find(s => s.id == this.activeId) || this.spaces[0];
+  },
+
+  /* ---------- Layout ---------- */
+
+  /* The toolbar strip is positioned over the sidebar; keep the two sizes in CSS variables. */
+  trackLayout() {
+    const root = document.documentElement;
+    const sidebar = document.getElementById("sidebar-container");
+    const toolbox = document.getElementById("navigator-toolbox");
+    const update = () => {
+      const w = sidebar.getBoundingClientRect().width;
+      const h = toolbox.getBoundingClientRect().height;
+      if (w) {
+        root.style.setProperty("--arcla-sb-w", w + "px");
+      }
+      if (h) {
+        root.style.setProperty("--arcla-top-h", h + "px");
+      }
+      this.updatePill(); // how much of a long name fits
+    };
+    this._layoutObserver = new ResizeObserver(update);
+    this._layoutObserver.observe(sidebar);
+    this._layoutObserver.observe(toolbox);
+    update();
+
+    // Firefox's sidebar button collapses the sidebar to a strip of icons; Arcla hides it.
+    const main = document.querySelector("sidebar-main");
+    const track = () => {
+      const hidden = sidebar.hidden || !main.hasAttribute("expanded");
+      root.setAttribute("arcla-sidebar", hidden ? "hidden" : "shown");
+    };
+    new MutationObserver(track).observe(sidebar, { attributes: true, attributeFilter: ["hidden"] });
+    new MutationObserver(track).observe(main, { attributes: true, attributeFilter: ["expanded"] });
+    customElements
+      .whenDefined("sidebar-main")
+      .then(() => main.updateComplete)
+      .then(() => SidebarController.promiseInitialized)
+      .then(() => {
+        track();
+        // A window opens with its sidebar. Hiding it is for the moment; a window that starts without
+        // one is an empty rectangle with a single small button, whatever the last session ended on.
+        if (root.getAttribute("arcla-sidebar") == "hidden") {
+          this.toggleSidebar();
+        }
+      });
+  },
+
+  toggleSidebar() {
+    SidebarController.handleToolbarButtonClick();
+  },
+
+  setUpToolbar() {
+    // Reload sits next to back and forward.
+    try {
+      if (CustomizableUI.getPlacementOfWidget("stop-reload-button")?.area != CustomizableUI.AREA_NAVBAR) {
+        CustomizableUI.addWidgetToArea("stop-reload-button", CustomizableUI.AREA_NAVBAR, 2);
+      }
+    } catch (e) {
+      console.error("Arcla: could not place the reload button", e);
+    }
+  },
+
+  el(tag, props = {}, ...children) {
+    const node = document.createElementNS("http://www.w3.org/1999/xhtml", tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k == "class") {
+        node.className = v;
+      } else if (k == "text") {
+        node.textContent = v;
+      } else if (k.startsWith("on")) {
+        node.addEventListener(k.slice(2), v);
+      } else {
+        node.setAttribute(k, v);
+      }
+    }
+    node.append(...children);
+    return node;
+  },
+
+  buildSidebar() {
+    const el = this.el.bind(this);
+    const tabs = document.getElementById("tabbrowser-tabs");
+    const list = document.getElementById("tabbrowser-arrowscrollbox");
+
+    // Space header, between the favorites grid and the tab list.
+    this.spaceIcon = el("span", { id: "arcla-space-icon" });
+    this.spaceName = el("span", { id: "arcla-space-name" });
+    this.spaceHead = el(
+      "div",
+      { id: "arcla-space-head" },
+      this.spaceIcon,
+      this.spaceName,
+      el("button", {
+        id: "arcla-new-folder",
+        class: "arcla-icon-btn small",
+        title: "New Folder",
+        onclick: () => this.newEmptyFolder(),
+      }),
+      el("button", {
+        id: "arcla-space-more",
+        class: "arcla-icon-btn small",
+        title: "Space options",
+        onclick: e => this.openEditor(e.currentTarget),
+      })
+    );
+    tabs.insertBefore(this.spaceHead, list);
+
+    // Divider with Clear, drawn above Firefox's New Tab row.
+    const periphery = document.getElementById("tabbrowser-arrowscrollbox-periphery");
+    this.divider = el(
+      "div",
+      { id: "arcla-divider" },
+      el("span", { class: "line" }),
+      el("button", { id: "arcla-clear", title: "Close all unpinned tabs", text: "Clear", onclick: () => this.clearTabs() })
+    );
+    periphery.prepend(this.divider);
+    this.periphery = periphery;
+
+    // Space switcher at the bottom.
+    this.dots = el("div", { id: "arcla-space-dots" });
+    this.bottom = el(
+      "div",
+      { id: "arcla-bottom" },
+      el("span", { class: "grow" }),
+      this.dots,
+      el("span", { class: "grow" }),
+      el("button", { id: "arcla-add-space", class: "arcla-icon-btn", title: "New Space", onclick: () => this.addSpace() })
+    );
+    document.getElementById("sidebar-container").append(this.bottom);
+
+    this.editor = el("div", { id: "arcla-editor", popover: "auto" });
+    document.body.append(this.editor);
+
+    // Firefox's own launcher buttons at the bottom of the sidebar live in a shadow tree.
+    const main = document.querySelector("sidebar-main");
+    customElements.whenDefined("sidebar-main").then(() => {
+      const sheet = new CSSStyleSheet();
+      // Firefox fixes the width of its inner box; the sidebar is as wide as arcla.css makes it (256 by design).
+      sheet.replaceSync(
+        ".buttons-wrapper, #sidebar-tools-and-extensions-splitter { display: none !important; } .wrapper { width: 100% !important; }"
+      );
+      main.shadowRoot.adoptedStyleSheets = [...main.shadowRoot.adoptedStyleSheets, sheet];
+    });
+  },
+
+  render() {
+    const el = this.el.bind(this);
+    const sp = this.activeSpace;
+    // No dot before the name, as in Arc: only an icon the user chose for the space is shown there.
+    this.spaceIcon.replaceChildren(...(sp.icon ? [document.createTextNode(sp.icon)] : []));
+    this.spaceName.textContent = sp.name;
+    this.dots.replaceChildren(
+      ...this.spaces.map(s =>
+        el(
+          "button",
+          {
+            class: "arcla-space-dot" + (s.id == sp.id ? " active" : ""),
+            title: s.name,
+            "data-space": s.id,
+            onclick: () => this.switchSpace(s.id),
+          },
+          s.icon ? document.createTextNode(s.icon) : el("span", { class: "dot" })
+        )
+      )
+    );
+    this.applyTheme();
+  },
+
+  /* ---------- Light or dark ----------
+   * The space on screen decides light or dark for its whole window: Arcla's sidebar and popovers,
+   * Firefox's menus and panels (the window's own colour scheme), and the pages in its tabs
+   * (each tab's colour scheme, which is what prefers-color-scheme reports). Auto follows Firefox:
+   * Settings' "Website appearance" when that is Light or Dark, otherwise Firefox's theme (or the
+   * system's, for the default theme). Nothing here writes a global preference, so two windows on
+   * spaces with different Appearance do not fight. */
+
+  CONTENT_OVERRIDE: "layout.css.prefers-color-scheme.content-override",
+  THEME_PREFS: ["browser.theme.toolbar-theme", "browser.theme.content-theme"],
+
+  setUpAppearance() {
+    this.readFirefoxDark();
+    // Firefox applies its own change first and reaches the window's prefers-color-scheme only at a
+    // later refresh: read a turn later, again after the next frame, and once more a moment after.
+    // Always repaint: switching Firefox's theme also resets the window's colour-scheme override,
+    // which applyTheme sets again.
+    const read = () => {
+      if (!window.closed) {
+        this.readFirefoxDark();
+        this.applyTheme();
+      }
+    };
+    const changed = () => {
+      setTimeout(read, 0);
+      window.requestAnimationFrame(() => setTimeout(read, 0));
+      setTimeout(read, 500);
+    };
+    const prefs = [this.CONTENT_OVERRIDE, ...this.THEME_PREFS];
+    for (const p of prefs) {
+      Services.prefs.addObserver(p, changed);
+    }
+    Services.obs.addObserver(changed, "look-and-feel-changed");
+    window.addEventListener(
+      "unload",
+      () => {
+        for (const p of prefs) {
+          Services.prefs.removeObserver(p, changed);
+        }
+        Services.obs.removeObserver(changed, "look-and-feel-changed");
+      },
+      { once: true }
+    );
+
+    // A tab gets its colour scheme when it opens, comes back from the saved session, or moves to a
+    // new browsing context (a page in another process, Firefox's own pages): the scheme of a
+    // browsing context is not carried over to the one that replaces it.
+    const container = gBrowser.tabContainer;
+    for (const type of ["TabOpen", "SSTabRestoring", "TabPinned", "TabUnpinned"]) {
+      container.addEventListener(type, e => this.paintTab(e.target));
+    }
+    window.addEventListener(
+      "XULFrameLoaderCreated",
+      e => {
+        const tab = e.target.localName == "browser" && gBrowser.getTabForBrowser(e.target);
+        if (tab) {
+          this.paintTab(tab);
+        }
+      },
+      true
+    );
+    gBrowser.addTabsProgressListener({
+      onLocationChange: (browser, webProgress) => {
+        const tab = webProgress.isTopLevel && gBrowser.getTabForBrowser(browser);
+        if (tab) {
+          this.paintTab(tab);
+        }
+      },
+    });
+  },
+
+  /* What Firefox itself shows, with no space deciding. */
+  readFirefoxDark() {
+    const site = Services.prefs.getIntPref(this.CONTENT_OVERRIDE, 2);
+    if (site == 0 || site == 1) {
+      this.firefoxDark = site == 0;
+      return;
+    }
+    // The window's own preference is overridden by the space; look underneath it for a moment.
+    const bc = window.browsingContext;
+    const set = bc.prefersColorSchemeOverride;
+    if (set != "none") {
+      bc.prefersColorSchemeOverride = "none";
+    }
+    // A fresh query: in Firefox 161 a kept MediaQueryList still answers for the override.
+    this.firefoxDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    if (set != "none") {
+      bc.prefersColorSchemeOverride = set;
+    }
+  },
+
+  /* The one answer to "is this space dark?". */
+  isDark(sp = this.activeSpace) {
+    // A space on a Firefox theme is light or dark by the theme's own colours.
+    const p = this.themePaletteOf(sp);
+    if (p) {
+      return p.dark;
+    }
+    if (sp.mode == "dark" || sp.mode == "light") {
+      return sp.mode == "dark";
+    }
+    return this.firefoxDark;
+  },
+
+  /* A tab follows its own space; favorites, which are in every space, follow the space on screen. */
+  paintTab(tab) {
+    const browser = tab?.linkedBrowser;
+    if (!browser || tab.closing) {
+      return;
+    }
+    const sp = (!tab.pinned && this.spaces.find(s => s.id == this.spaceOf(tab))) || this.activeSpace;
+    const scheme = this.isDark(sp) ? "dark" : "light";
+    if (browser.style.colorScheme != scheme) {
+      browser.style.colorScheme = scheme;
+    }
+    const bc = browser.browsingContext;
+    if (bc && !bc.isDiscarded && bc.prefersColorSchemeOverride != scheme) {
+      bc.prefersColorSchemeOverride = scheme;
+    }
+  },
+
+  applyTheme() {
+    const sp = this.activeSpace;
+    const t = this.THEMES.find(x => x.id == sp.color) || this.THEMES[0];
+    const dark = this.isDark(sp);
+    // Firefox's own menus, context menus and panels in this window.
+    if (window.browsingContext.prefersColorSchemeOverride != (dark ? "dark" : "light")) {
+      window.browsingContext.prefersColorSchemeOverride = dark ? "dark" : "light";
+    }
+    for (const tab of gBrowser.tabs) {
+      this.paintTab(tab);
+    }
+    const root = document.documentElement;
+    const set = (k, v) => root.style.setProperty(k, v);
+    root.setAttribute("arcla-mode", dark ? "dark" : "light");
+    const p = this.themePaletteOf(sp);
+    root.setAttribute("arcla-look", p ? "theme" : "colour");
+    root.setAttribute("arcla-theme", p ? "firefox-theme" : t.id);
+    if (p) {
+      set("--arcla-bg1", p.bg1);
+      set("--arcla-bg2", p.bg2);
+      set("--arcla-fg", p.fg);
+      set("--arcla-muted", p.muted);
+      set("--arcla-active-bg", p.active);
+      set("--arcla-accent", p.accent);
+    } else if (dark) {
+      set("--arcla-bg1", `hsl(${t.h} ${t.s * 0.42}% 19%)`);
+      set("--arcla-bg2", `hsl(${t.h + 26} ${t.s * 0.46}% 13%)`);
+      set("--arcla-fg", `hsl(${t.h} 35% 96%)`);
+      set("--arcla-muted", `hsl(${t.h} 25% 78%)`);
+      set("--arcla-active-bg", `hsl(${t.h} 30% 96% / 0.2)`);
+      set("--arcla-accent", `hsl(${t.h} ${Math.max(t.s * 0.8, 8)}% 56%)`);
+    } else {
+      // The design's lavender is #CFC2F2 with #2A2340 text and #4E4669 for quiet text.
+      set("--arcla-bg1", `hsl(${t.h} ${t.s * 0.9}% 85%)`);
+      set("--arcla-bg2", `hsl(${t.h + 28} ${t.s * 0.9}% 84%)`);
+      set("--arcla-fg", `hsl(${t.h} 29% 19%)`);
+      set("--arcla-muted", `hsl(${t.h} 20% 34%)`);
+      // The selected row: the sidebar's colour again, much lighter, not paper white.
+      set("--arcla-active-bg", "rgba(255, 255, 255, 0.7)");
+      set("--arcla-accent", `hsl(${t.h} ${Math.max(t.s * 0.8, 8)}% 52%)`);
+    }
+  },
+
+  swatchColor(t) {
+    return `linear-gradient(140deg, hsl(${t.h} ${t.s}% 80%), hsl(${t.h + 26} ${t.s}% 70%))`;
+  },
+
+  /* ---------- Firefox themes as a space's look ----------
+   *
+   * A space either uses one of the colours above or an installed Firefox theme. The theme is never
+   * enabled browser-wide: its manifest colours are turned into Arcla's own variables and stored in
+   * the space, so two spaces can use two themes and a restart paints at once. */
+
+  // Firefox draws its built-in Light and Dark from its own style sheets; their manifests carry no colours.
+  BUILTIN_THEME_COLORS: {
+    "firefox-compact-light@mozilla.org": { frame: "#f0f0f4", toolbar: "#f9f9fb", tab_background_text: "#15141a", tab_line: "#0061e0" },
+    "firefox-compact-dark@mozilla.org": { frame: "#1c1b22", toolbar: "#2b2a33", tab_background_text: "#fbfbfe", tab_line: "#00ddff" },
+  },
+  // "System theme - auto" is what a colour space with Appearance Auto already is.
+  SKIP_THEMES: ["default-theme@mozilla.org"],
+  PALETTE_COLOR: /^rgba?\(\d{1,3}, \d{1,3}, \d{1,3}(, (0|1|0?\.\d{1,3}))?\)$/,
+
+  installedThemes: null, // [{ id, name, palette }] once read
+
+  themePaletteOf(sp) {
+    return sp?.theme?.palette || null;
+  },
+
+  validTheme(t) {
+    if (!t || typeof t != "object" || typeof t.id != "string" || !t.id || t.id.length > 200) {
+      return null;
+    }
+    const palette = this.validPalette(t.palette);
+    if (!palette) {
+      return null;
+    }
+    return { id: t.id, name: typeof t.name == "string" ? t.name.slice(0, 60) : "Theme", palette };
+  },
+
+  validPalette(p) {
+    if (!p || typeof p != "object") {
+      return null;
+    }
+    const out = {};
+    for (const k of ["bg1", "bg2", "fg", "muted", "accent", "active"]) {
+      if (typeof p[k] != "string" || !this.PALETTE_COLOR.test(p[k])) {
+        return null;
+      }
+      out[k] = p[k];
+    }
+    out.dark = !!p.dark;
+    return out;
+  },
+
+  /* Arcla's variables from a theme manifest's `theme` (or `dark_theme`) section. Themes that are
+   * mostly a picture give their frame colour only; Nova themes and others with a CSS gradient
+   * background give the gradient's two ends. Text is kept readable whatever the theme says. */
+  themePalette(theme) {
+    const c = theme?.colors || {};
+    const rgba = v => {
+      if (Array.isArray(v) && v.length >= 3) {
+        return { r: +v[0] || 0, g: +v[1] || 0, b: +v[2] || 0, a: v.length > 3 ? +v[3] : 1 };
+      }
+      if (typeof v == "string" && v.length < 100) {
+        return InspectorUtils.colorToRGBA(v);
+      }
+      return null;
+    };
+    const mix = (x, y, t) => ({ r: x.r + (y.r - x.r) * t, g: x.g + (y.g - x.g) * t, b: x.b + (y.b - x.b) * t, a: 1 });
+    const over = (x, under) => (x.a >= 1 ? { ...x, a: 1 } : mix(under, { ...x, a: 1 }, x.a));
+    const lum = x => {
+      const ch = v => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * ch(x.r) + 0.7152 * ch(x.g) + 0.0722 * ch(x.b);
+    };
+    const contrast = (x, y) => {
+      const [a, b] = [lum(x), lum(y)].sort((p, q) => q - p);
+      return (a + 0.05) / (b + 0.05);
+    };
+    const fmt = (x, a) => {
+      const n = v => Math.max(0, Math.min(255, Math.round(v)));
+      return a == null ? `rgb(${n(x.r)}, ${n(x.g)}, ${n(x.b)})` : `rgba(${n(x.r)}, ${n(x.g)}, ${n(x.b)}, ${a})`;
+    };
+    const WHITE = { r: 255, g: 255, b: 255, a: 1 };
+    const BLACK = { r: 0, g: 0, b: 0, a: 1 };
+
+    let frame = rgba(c.frame || c.accentcolor);
+    const gradient = (theme?.images?.additional_backgrounds || []).find(b => b && typeof b == "object" && typeof b["linear-gradient"] == "string");
+    const stops = gradient
+      ? (gradient["linear-gradient"].match(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)/gi) || []).map(rgba).filter(Boolean)
+      : [];
+    if (!frame && !stops.length) {
+      return null;
+    }
+    frame = over(frame || stops[0], WHITE);
+    let bg1 = frame;
+    let bg2;
+    if (stops.length >= 2) {
+      bg1 = over(stops[0], frame);
+      bg2 = over(stops[stops.length - 1], frame);
+    } else {
+      const toolbar = rgba(c.toolbar);
+      bg2 = toolbar && over(toolbar, frame);
+      if (!bg2 || Math.abs(lum(bg2) - lum(bg1)) < 0.01) {
+        bg2 = mix(frame, lum(frame) < 0.18 ? WHITE : BLACK, 0.06);
+      }
+    }
+    let bg = mix(bg1, bg2, 0.5);
+    const LIGHT_TEXT = { r: 251, g: 251, b: 254, a: 1 };
+    const DARK_TEXT = { r: 21, g: 20, b: 26, a: 1 };
+    const worst = x => Math.min(contrast(x, bg1), contrast(x, bg2));
+    // The theme's text colour, moved toward white or black (whichever needs the smaller move) until it reads.
+    const nudge = (x, min, targets) => {
+      let best = null;
+      for (const target of targets) {
+        for (let t = 0; t <= 1.001; t += 0.05) {
+          const y = mix(x, target, t);
+          if (worst(y) >= min) {
+            if (!best || t < best.t) {
+              best = { t, y };
+            }
+            break;
+          }
+        }
+      }
+      return best ? best.y : targets.reduce((p, q) => (worst(q) > worst(p) ? q : p));
+    };
+    const text = rgba(c.tab_background_text || c.textcolor || c.toolbar_text);
+    let fg = nudge(text ? over(text, bg) : lum(bg) < 0.18 ? LIGHT_TEXT : DARK_TEXT, 4.5, [DARK_TEXT, LIGHT_TEXT]);
+    if (worst(fg) < 4.5) {
+      // A mid-tone colour (a strong red, say) that no text reads on everywhere: keep the text on the
+      // theme's own side, light or dark, and deepen or lighten the background just enough.
+      const lightText = text ? lum(over(text, bg)) > lum(bg) : lum(bg) < 0.18;
+      fg = lightText ? LIGHT_TEXT : DARK_TEXT;
+      const away = lightText ? BLACK : WHITE;
+      const fix = x => {
+        for (let t = 0; t <= 1.001; t += 0.05) {
+          const y = mix(x, away, t);
+          if (contrast(fg, y) >= 4.5) {
+            return y;
+          }
+        }
+        return away;
+      };
+      bg1 = fix(bg1);
+      bg2 = fix(bg2);
+      bg = mix(bg1, bg2, 0.5);
+    }
+    // Light text means a dark space: Firefox's own parts (menus, scroll bars) are drawn dark to match.
+    const dark = lum(fg) > lum(bg);
+    const muted = nudge(mix(fg, bg, 0.3), 3.5, [dark ? LIGHT_TEXT : DARK_TEXT]);
+    const accent =
+      [c.tab_line, c.popup_highlight, c.icons_attention, c.toolbar_field_border_focus, c.icons]
+        .map(rgba)
+        .find(x => x && x.a > 0.5 && contrast(x, bg) >= 2) || fg;
+    return {
+      bg1: fmt(bg1),
+      bg2: fmt(bg2),
+      fg: fmt(fg),
+      muted: fmt(muted),
+      accent: fmt({ ...accent, a: 1 }),
+      active: dark ? fmt(fg, 0.16) : "rgba(255, 255, 255, 0.7)",
+      dark,
+    };
+  },
+
+  async readTheme(addon, ExtensionData) {
+    if (this.SKIP_THEMES.includes(addon.id)) {
+      return null;
+    }
+    let manifest = { theme: { colors: this.BUILTIN_THEME_COLORS[addon.id] } };
+    if (!this.BUILTIN_THEME_COLORS[addon.id]) {
+      const data = new ExtensionData(addon.getResourceURI());
+      await data.loadManifest();
+      manifest = data.manifest;
+    }
+    // A theme's own look, as its swatch shows it. Its `dark_theme` variant (used by Firefox when the
+    // system is dark) is not: a space on a theme is already light or dark, and has no Appearance.
+    const palette = this.themePalette(manifest?.theme);
+    return palette && this.validTheme({ id: addon.id, name: addon.name, palette });
+  },
+
+  /* Read the installed themes, keep the spaces' stored colours current, and quietly give a space
+   * whose theme was uninstalled its colour back. */
+  async refreshThemes() {
+    const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+    const { ExtensionData } = ChromeUtils.importESModule("resource://gre/modules/Extension.sys.mjs");
+    const list = [];
+    for (const addon of await AddonManager.getAddonsByTypes(["theme"])) {
+      try {
+        const t = await this.readTheme(addon, ExtensionData);
+        if (t) {
+          list.push(t);
+        }
+      } catch (e) {
+        console.warn("Arcla: could not read the colours of theme", addon.id, e);
+      }
+    }
+    if (window.closed) {
+      return;
+    }
+    this.installedThemes = list;
+    let changed = false;
+    for (const sp of this.spaces) {
+      if (!sp.theme) {
+        continue;
+      }
+      const now = list.find(t => t.id == sp.theme.id);
+      if (now) {
+        if (JSON.stringify(now) != JSON.stringify(sp.theme)) {
+          sp.theme = now;
+          changed = true;
+        }
+      } else if (!(await AddonManager.getAddonByID(sp.theme.id))) {
+        sp.theme = null;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.saveState();
+      this.render();
+    }
+    this._editorThemes?.();
+  },
+
+  watchThemes() {
+    const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+    const refresh = addon => {
+      if (addon.type == "theme") {
+        this.refreshThemes().catch(e => console.error("Arcla: could not read the installed themes", e));
+      }
+    };
+    const listener = { onInstalled: refresh, onUninstalled: refresh };
+    AddonManager.addAddonListener(listener);
+    window.addEventListener("unload", () => AddonManager.removeAddonListener(listener), { once: true });
+    refresh({ type: "theme" });
+  },
+
+  setSpaceTheme(sp, theme) {
+    sp.theme = theme ? this.validTheme(theme) : null;
+    this.saveState();
+    this.render();
+  },
+
+  openThemesPage() {
+    this.editor.hidePopover();
+    BrowserAddonUI.openAddonsMgr("addons://list/theme");
+  },
+
+  /* ---------- Tabs: spaces and pinned rows ---------- */
+
+  setUpTabs() {
+    const container = gBrowser.tabContainer;
+    for (const tab of gBrowser.tabs) {
+      this.adoptTab(tab, true);
+      // The blank tab a window starts with counts as opened blank too (see closeIfBlank).
+      try {
+        const blank = this.restoring(tab)
+          ? this.restoresBlank(tab)
+          : isBlankPageURL(tab.linkedBrowser.currentURI.spec) && !tab.hasAttribute("busy") && !this.addressOnTheWay(tab.linkedBrowser);
+        tab.toggleAttribute("arcla-opened-blank", blank);
+      } catch (ex) {}
+      this.markBlank(tab);
+    }
+    container.addEventListener("TabOpen", e => {
+      // Only a tab opened without an address (New Tab) may close itself when left: see closeIfBlank.
+      // One opened on a link is blank too at this point, but already has its load under way.
+      const opened = e.target;
+      // The row is already in the list but not drawn yet, and Firefox only starts the tab's load
+      // after this event. Hide a tab with no page now, so it is never drawn for a frame, and settle
+      // it once the task that opened it is done (still before the next paint): by then a tab
+      // opened on an address has it as its typed value, one opened from a page has an opener, and
+      // one reopened or duplicated is being restored.
+      try {
+        if (!opened.pinned && !opened.openerTab && isBlankPageURL(opened.linkedBrowser.currentURI.spec)) {
+          opened.toggleAttribute("arcla-blank", true);
+        }
+      } catch (ex) {}
+      // A page that opens a tab loads into it from its own process, and Firefox hears of the load
+      // a moment later: until the first look below, that tab is a row.
+      if (opened.openerTab) {
+        opened.setAttribute("arcla-opening", "");
+        setTimeout(() => opened.removeAttribute("arcla-opening"), 300);
+      }
+      Promise.resolve().then(() => {
+        const browser = opened.linkedBrowser;
+        let blank = false;
+        try {
+          blank = this.restoring(opened)
+            ? this.restoresBlank(opened)
+            : isBlankPageURL(browser.currentURI.spec) &&
+              !this.addressOnTheWay(browser) &&
+              !opened.openerTab &&
+              !opened.hasAttribute("busy");
+        } catch (ex) {}
+        opened.toggleAttribute("arcla-opened-blank", blank);
+        this.markBlank(opened);
+      });
+      // A blank page loads too, briefly, and reports nothing when it is done: look again shortly.
+      for (const ms of [300, 1500]) {
+        setTimeout(() => opened.isConnected && this.markBlank(opened), ms);
+      }
+      this.adoptTab(e.target, false);
+      // Wait a turn: the tab that fills an empty space is marked just after it opens.
+      Promise.resolve().then(() => {
+        if (!e.target.hasAttribute(this.TAB_PLACEHOLDER) && !e.target.closing) {
+          this.dropPlaceholders(this.spaceOf(e.target), e.target);
+        }
+      });
+    });
+    gBrowser.addTabsProgressListener({
+      onLocationChange: (browser, webProgress, request, uri) => {
+        const tab = gBrowser.getTabForBrowser(browser);
+        if (webProgress.isTopLevel && tab) {
+          this.markBlank(tab);
+        }
+        if (webProgress.isTopLevel && tab?.hasAttribute(this.TAB_PLACEHOLDER) && !this.isHolder(tab) && !isBlankPageURL(uri.spec)) {
+          this.setPlaceholder(tab, false);
+          this.updateDivider();
+        }
+      },
+    });
+    container.addEventListener("SSTabRestoring", e => {
+      // A tab restored from the session (or reopened) whose page is a blank one is a New Tab left
+      // behind: not a row, and it closes itself when left, like one just opened.
+      e.target.toggleAttribute("arcla-opened-blank", this.restoresBlank(e.target));
+      this.markBlank(e.target);
+      this.adoptTab(e.target, true);
+      this.scheduleApply();
+    });
+    // The saved session is applied after the window opens; pick up each tab's saved space
+    // and pinned state once it is in place.
+    window.addEventListener("SSWindowRestored", () => {
+      this.restoreActiveSpace();
+      for (const tab of gBrowser.tabs) {
+        this.adoptTab(tab, true);
+      }
+      this.applySpace();
+    });
+    container.addEventListener("TabSelect", e => {
+      this.onTabSelect(e.target);
+      // A moment later: when the tab is being closed, that is what brought the other one up; and a
+      // tab that was just opened on an address is still blank for an instant before it starts loading.
+      const previous = e.detail?.previousTab;
+      setTimeout(() => this.closeIfBlank(previous), 400);
+    });
+    container.addEventListener("TabMove", e => {
+      this.onTabMove(e.target);
+      this.updateDivider();
+    });
+    for (const type of ["TabGroupCollapse", "TabGroupExpand"]) {
+      container.addEventListener(type, () => this.scheduleMid());
+    }
+    window.addEventListener("resize", () => this.scheduleMid());
+    // Any row that appears, goes or changes height moves the end of the list, which the divider and
+    // New Tab are measured from: put them back at once.
+    const list = document.getElementById("tabbrowser-arrowscrollbox");
+    new MutationObserver(() => {
+      this.updateDivider();
+    }).observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "collapsed"] });
+    new ResizeObserver(() => this.placeMid()).observe(list);
+    container.addEventListener("TabPinned", () => this.scheduleApply());
+    for (const type of ["TabPinned", "TabUnpinned", "TabOpen", "TabClose", "TabShow", "TabHide", "SSTabRestored"]) {
+      // After the event: a closing tab is still counted while its own event runs.
+      container.addEventListener(type, () => setTimeout(() => this.updateFavCols(), 0));
+    }
+    this.updateFavCols();
+    container.addEventListener("TabUnpinned", e => {
+      // A favorite dropped back into the list joins the space on screen.
+      this.setSpace(e.target, this.activeId);
+      this.scheduleApply();
+    });
+    container.addEventListener("TabClose", () => this.scheduleApply());
+    for (const type of ["TabGrouped", "TabUngrouped", "TabGroupCreate", "TabGroupRemoved", "TabGroupExpand"]) {
+      container.addEventListener(type, () => this.scheduleApply());
+    }
+
+    // Pages without an icon of their own get a coloured letter instead of the same globe.
+    for (const tab of gBrowser.tabs) {
+      this.updateLetter(tab);
+    }
+    container.addEventListener("TabOpen", e => this.updateLetter(e.target));
+    container.addEventListener("TabAttrModified", e => {
+      if (e.detail.changed.some(a => a == "label" || a == "image")) {
+        this.updateLetter(e.target);
+      }
+      // A page that has finished loading (or failed to) settles whether the tab is blank.
+      if (e.detail.changed.some(a => a == "busy" || a == "pending")) {
+        this.markBlank(e.target);
+      }
+    });
+  },
+
+  updateLetter(tab) {
+    // The rows of a GitHub folder have their own icon.
+    if (tab.hasAttribute(this.TAB_GH) || tab.hasAttribute("arcla-gh-signin")) {
+      tab.removeAttribute("arcla-letter");
+      return;
+    }
+    const label = (tab.label || "").trim();
+    let blank = true;
+    try {
+      blank = this.isEmptyPage(tab.linkedBrowser);
+    } catch (e) {}
+    const letter = blank ? "" : (label.match(/[\p{L}\p{N}]/u)?.[0] || "").toLocaleUpperCase();
+    if (!letter) {
+      tab.removeAttribute("arcla-letter");
+      return;
+    }
+    let hash = 0;
+    for (const ch of label) {
+      hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+    }
+    tab.setAttribute("arcla-letter", letter);
+    tab.style.setProperty("--arcla-letter", JSON.stringify(letter));
+    tab.style.setProperty("--arcla-letter-hue", String(hash % 360));
+  },
+
+  /* A folder is a Firefox tab group, started from the tab on screen or from the given tabs (those
+   * that can go into one). */
+  newFolder(tabs = [gBrowser.selectedTab]) {
+    tabs = tabs.filter(t => !t.pinned && !t.hasAttribute(this.TAB_PLACEHOLDER) && !t.group);
+    if (!tabs.length) {
+      const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true });
+      this.setSpace(tab, this.activeId);
+      tabs = [tab];
+    }
+    // At the top of the pinned section.
+    const first = this.tabsIn(this.activeId).find(t => !tabs.includes(t) && !t.group && this.isRowPinned(t));
+    const group = gBrowser.addTabGroup(tabs, {
+      label: "New Folder",
+      color: "grey",
+      insertBefore: first || tabs[0],
+      showCreateUI: true,
+    });
+    this.scheduleApply();
+    return group;
+  },
+
+  /* The folder button (and New Folder in the sidebar's menu) makes an empty folder, as in Arc: at the
+   * top of the pinned section, its name ready to type. Nothing moves into it. */
+  newEmptyFolder(label = "New Folder", { edit = true } = {}) {
+    const holder = this.makeHolder(this.activeId);
+    const first = this.tabsIn(this.activeId).find(t => t != holder && !t.group && this.isRowPinned(t));
+    this._ordering = true;
+    let group;
+    try {
+      group = gBrowser.addTabGroup([holder], { label, color: "grey", insertBefore: first || holder });
+    } finally {
+      this._ordering = false;
+    }
+    this.applySpace();
+    if (edit && group) {
+      this.editFolderName(group);
+    }
+    return group;
+  },
+
+  isHolder(tab) {
+    return !!tab?.hasAttribute(this.TAB_HOLDER);
+  },
+
+  /* A blank tab that is never a row, never selected and never counted (see TAB_HOLDER). */
+  makeHolder(spaceId) {
+    const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true });
+    tab.setAttribute(this.TAB_HOLDER, "true");
+    SessionStore.setCustomTabValue(tab, this.TAB_HOLDER, "1");
+    this.setPlaceholder(tab, true);
+    this.setSpace(tab, spaceId);
+    gBrowser.hideTab(tab);
+    return tab;
+  },
+
+  /* Firefox removes a tab group as soon as its last tab has left (a moment later, when it notices),
+   * so a folder whose last row leaves gets its holder at once, while that row is still on its way. */
+  setUpFolders() {
+    const container = gBrowser.tabContainer;
+    // Deleting a folder, or Firefox's own Ungroup, is meant to end it: no holder for those.
+    for (const type of ["TabGroupRemoveRequested", "TabGroupUngroup"]) {
+      container.addEventListener(type, e => {
+        e.target._arclaEnding = true;
+      });
+    }
+    container.addEventListener("TabGrouped", e => {
+      if (!this.isHolder(e.detail)) {
+        // After Firefox has finished moving the tab in.
+        const group = e.target;
+        Promise.resolve().then(() => this.dropHolders(group));
+      }
+    });
+    container.addEventListener("TabUngrouped", e => {
+      const tab = e.detail;
+      if (this.isHolder(tab)) {
+        // Ungrouped along with the folder's rows: it is nothing outside a folder.
+        Promise.resolve().then(() => {
+          if (!tab.group && tab.isConnected && !tab.closing) {
+            gBrowser.removeTab(tab, { animate: false });
+          }
+        });
+      } else {
+        this.keepFolder(e.target, tab);
+      }
+    });
+    container.addEventListener("TabClose", e => {
+      const tab = e.target;
+      const into = e.detail?.adoptedBy;
+      if (into) {
+        // Moved to another window (a folder moved with its tabs, or a tab dragged across): nothing to
+        // keep here. A holder that goes along stays one there.
+        if (this.isHolder(tab)) {
+          into.setAttribute(this.TAB_HOLDER, "true");
+          into.setAttribute(this.TAB_PLACEHOLDER, "true");
+          SessionStore.setCustomTabValue(into, this.TAB_HOLDER, "1");
+          SessionStore.setCustomTabValue(into, this.TAB_PLACEHOLDER, "1");
+          const other = into.ownerGlobal;
+          other.setTimeout(() => {
+            if (into.isConnected && !into.selected) {
+              other.gBrowser.hideTab(into);
+              other.Arcla?.dropHolders(into.group);
+            }
+          }, 0);
+        }
+        return;
+      }
+      if (tab.group && !this.isHolder(tab)) {
+        this.keepFolder(tab.group, tab);
+      }
+    });
+    // Firefox falls back to a hidden tab when no other is left to show: never to a holder.
+    container.addEventListener("TabSelect", e => {
+      const tab = e.target;
+      if (!this.isHolder(tab)) {
+        return;
+      }
+      const space = this.spaceOf(tab) || this.activeId;
+      const other = this.tabsIn(space).find(
+        t => t != tab && !t.hidden && !this.isHolder(t) && !t.closing && !t.hasAttribute("arcla-gh-signin")
+      );
+      this._switching = true;
+      try {
+        gBrowser.selectedTab = other || this.openBlankTab(space);
+      } finally {
+        this._switching = false;
+      }
+      gBrowser.hideTab(tab);
+    });
+  },
+
+  /* The last row is leaving `group`: give the folder its holder so it stays, empty. */
+  keepFolder(group, leaving) {
+    if (!group?.isConnected || group._arclaEnding || group.tabs.some(t => t != leaving && !t.closing)) {
+      return;
+    }
+    const space = (leaving && this.spaceOf(leaving)) || group.tabs.map(t => this.spaceOf(t)).find(Boolean) || this.activeId;
+    const holder = this.makeHolder(space);
+    this._ordering = true;
+    try {
+      group.addTabs([holder]);
+    } finally {
+      this._ordering = false;
+    }
+  },
+
+  /* A folder with a real row in it does not need its holder. */
+  dropHolders(group) {
+    if (!group?.isConnected || !group.tabs.some(t => !this.isHolder(t) && !t.closing)) {
+      return;
+    }
+    for (const tab of group.tabs.filter(t => this.isHolder(t) && !t.closing)) {
+      gBrowser.removeTab(tab, { animate: false });
+    }
+  },
+
+  /* The folder's name becomes a text box in place, as in Arc: Enter or a click elsewhere keeps the
+   * new name, Escape the old one. */
+  editFolderName(group) {
+    const box = group.querySelector(".tab-group-label-container");
+    if (!box || box.querySelector(".arcla-folder-name")) {
+      return;
+    }
+    group.collapsed = false;
+    const old = group.label;
+    const input = this.el("input", { class: "arcla-folder-name", type: "text", maxlength: "60" });
+    input.value = old;
+    let done = false;
+    const finish = keep => {
+      if (done) {
+        return;
+      }
+      done = true;
+      const name = input.value.trim();
+      if (keep && name) {
+        group.label = name;
+        this.onFolderRenamed?.(group);
+      } else if (!old) {
+        group.label = "New Folder";
+      }
+      input.remove();
+      group.removeAttribute("arcla-editing");
+    };
+    // The name row would take these as a click on itself (open, close, drag).
+    for (const type of ["mousedown", "mouseup", "click", "dblclick", "dragstart", "contextmenu"]) {
+      input.addEventListener(type, e => e.stopPropagation());
+    }
+    input.addEventListener("keydown", e => {
+      e.stopPropagation();
+      if (e.key == "Enter") {
+        e.preventDefault();
+        finish(true);
+      } else if (e.key == "Escape") {
+        e.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener("blur", () => finish(true));
+    group.setAttribute("arcla-editing", "true");
+    box.append(input);
+    // Once the folder is drawn (it may have only just been made).
+    requestAnimationFrame(() => {
+      if (!done) {
+        input.focus();
+        input.select();
+      }
+    });
+    this._editingFolder = input;
+    return input;
+  },
+
+  /* ---------- Right-click menu and drop zones: building the sidebar by hand ---------- */
+
+  /* Arcla's own entries at the top of Firefox's tab menu; Firefox's pin and group entries are hidden. */
+  setUpTabMenu() {
+    const menu = document.getElementById("tabContextMenu");
+    if (!menu) {
+      return;
+    }
+    const item = (id, run) => {
+      const mi = document.createXULElement("menuitem");
+      mi.id = id;
+      mi.addEventListener("command", () => {
+        const tab = TabContextMenu.contextTab;
+        if (tab) {
+          // What an entry does goes by the tab that was right-clicked, as its label does.
+          run(tab.multiselected ? gBrowser.selectedTabs : [tab], tab);
+        }
+      });
+      return mi;
+    };
+    const sep = document.createXULElement("menuseparator");
+    sep.id = "arcla-ctx-sep";
+    menu.prepend(
+      item("arcla-ctx-favorite", (tabs, tab) => this.setFavorite(tabs, !tab.pinned)),
+      item("arcla-ctx-pin", (tabs, tab) => {
+        const on = !this.isRowPinned(tab); // once: the first change can be to this very tab
+        tabs.forEach(t => this.setPinned(t, on));
+      }),
+      item("arcla-ctx-folder", tabs => this.newFolder(tabs)),
+      item("arcla-ctx-unfolder", tabs => tabs.forEach(t => t.group && gBrowser.ungroupTab(t))),
+      sep
+    );
+    menu.addEventListener("popupshowing", e => {
+      if (e.target == menu && TabContextMenu.contextTab) {
+        this.updateTabMenu(TabContextMenu.contextTab);
+      }
+    });
+  },
+
+  updateTabMenu(tab) {
+    const set = (id, label, hidden) => {
+      const mi = document.getElementById(id);
+      mi.setAttribute("label", label);
+      mi.hidden = hidden;
+    };
+    set("arcla-ctx-favorite", tab.pinned ? "Remove from Favorites" : "Add to Favorites", false);
+    set("arcla-ctx-pin", this.isRowPinned(tab) ? "Unpin" : "Pin", tab.pinned || !!tab.group);
+    set("arcla-ctx-folder", "Move to New Folder", tab.pinned || !!tab.group);
+    set("arcla-ctx-unfolder", "Remove from Folder", !tab.group);
+  },
+
+  /* With `at`, new favorites take that place among the favorites (as shown while dragging). */
+  setFavorite(tabs, on, at) {
+    const favs = gBrowser.tabs.filter(t => t.pinned && !t.hidden && !t.closing && !tabs.includes(t));
+    const before = on && at != null ? favs[at] : null;
+    for (const tab of tabs) {
+      if (on && !tab.pinned) {
+        gBrowser.pinTab(tab);
+        if (before) {
+          gBrowser.moveTabBefore(tab, before);
+        }
+      } else if (!on && tab.pinned) {
+        // Firefox puts it at the top of the list, among the pinned rows: it is an ordinary tab again.
+        this._ordering = true;
+        try {
+          gBrowser.unpinTab(tab);
+        } finally {
+          this._ordering = false;
+        }
+        this.setPinned(tab, false);
+      }
+    }
+    this.scheduleApply();
+  },
+
+  /* While a tab is dragged, two drop zones appear: over the favorites (or, with none yet, over the
+   * space name) and over the divider. They are overlays, so nothing in the list shifts under the
+   * pointer. Dropping on them makes the tab a favorite or a pinned row. */
+  setUpTabDrops() {
+    const TAB_TYPE = "application/x-moz-tabbrowser-tab";
+    const side = document.getElementById("sidebar-container");
+    // Firefox turns a tab dragged near the top of the list into one of its pinned tabs (a favorite
+    // here) while there are none. In Arcla the top of the list is the pinned rows; favorites are
+    // made on the drop zone.
+    const dnd = gBrowser.tabContainer.tabDragAndDrop;
+    if (dnd?._checkWithinPinnedContainerBounds) {
+      dnd._checkWithinPinnedContainerBounds = () => {};
+    }
+    // Firefox's own shuffle of the favorites grid moves tiles by their width alone, without the
+    // gaps between them, and wraps them by a row's height without its gap: tiles landed on top of
+    // each other. Arcla moves them itself, from the places they were drawn in (moveFavTile).
+    if (dnd?._animateExpandedPinnedTabMove) {
+      dnd._animateExpandedPinnedTabMove = e => this.moveFavTile(e);
+    }
+    // Firefox finds the place for a dragged row from the row its top edge is over, and keeps the
+    // last place while that edge is over nothing. Its list box starts at the favorites here, so a row
+    // could be carried above the first row, where it is over nothing: the first row never made way,
+    // and the row was only put first after it was let go. Like the start of Firefox's own strip, the
+    // first row's place is as high as a dragged row goes.
+    if (dnd?._animateTabMove) {
+      const animate = dnd._animateTabMove.bind(dnd);
+      dnd._animateTabMove = e => animate(this.keepBelowFirstRow(this.holdOverFolder(e)));
+    }
+    const zone = (id, text, drop) => {
+      const z = this.el("div", { id, class: "arcla-drop", text });
+      z.hidden = true;
+      z.addEventListener("dragover", e => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        z.setAttribute("over", "true");
+        z.onover?.();
+      });
+      z.addEventListener("dragleave", e => {
+        if (!z.contains(e.relatedTarget)) {
+          z.removeAttribute("over");
+          z.onout?.();
+        }
+      });
+      z.addEventListener("drop", e => {
+        e.preventDefault();
+        e.stopPropagation();
+        // Without this Firefox takes the drag as dropped outside the tabs and opens a new window.
+        e.dataTransfer.dropEffect = "move";
+        const tabs = this._dragTabs || [];
+        const at = this._favAt;
+        this.endTabDrag();
+        drop(
+          tabs.filter(t => t.isConnected && !t.closing),
+          at
+        );
+      });
+      side.append(z);
+      return z;
+    };
+    // A dashed tile among the favorites shows the place the dragged tab would take (placeFavDrop).
+    this.favDrop = zone("arcla-fav-drop", "", (tabs, at) => this.setFavorite(tabs, true, at));
+    this.favTile = this.el("div", { class: "tile" });
+    this.favDrop.append(this.favTile);
+    this.favDrop.onover = () => this.setFavGrow(true);
+    this.favDrop.onout = () => this.setFavGrow(false);
+    // The favorites part where the pointer is, to show the place the tab will take.
+    this.favDrop.addEventListener("dragover", e => this.placeFavDrop(this.favIndexAt(e.clientX, e.clientY)));
+    // What follows the pointer is the row itself (or its tile), not a thumbnail of the page. Firefox
+    // sets a drag image of its own in its dragstart handler (a picture of the page, a white box until
+    // the picture is ready, or the folder's label) and then, on Windows and macOS, swaps in the page
+    // picture with updateDragImage once it has been taken, which overrode anything set after it. So
+    // before Firefox's handler runs, this drag's own setDragImage is made to set an empty image and
+    // its updateDragImage to do nothing. What Firefox asked for is kept in _dragImages for the tests.
+    this.noDragImage = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+    this.noDragImage.width = this.noDragImage.height = 1;
+    window.addEventListener(
+      "dragstart",
+      e => {
+        const dt = e.dataTransfer;
+        if (!dt || !(e.target instanceof Node) || !gBrowser.tabContainer.contains(e.target)) {
+          return;
+        }
+        const name = el => (el ? `${el.localName}${el.id ? "#" + el.id : ""} ${el.width ?? ""}x${el.height ?? ""}` : String(el));
+        const log = (this._dragImages = []);
+        const set = dt.setDragImage.bind(dt);
+        Object.defineProperty(dt, "setDragImage", {
+          configurable: true,
+          value: el => {
+            log.push(["set", name(el), "empty"]);
+            set(this.noDragImage, 0, 0);
+          },
+        });
+        Object.defineProperty(dt, "updateDragImage", {
+          configurable: true,
+          value: el => log.push(["update", name(el), "ignored"]),
+        });
+        set(this.noDragImage, 0, 0);
+      },
+      true
+    );
+    this.pinDrop = zone("arcla-pin-drop", "Pin", tabs => {
+      for (const tab of tabs) {
+        if (tab.pinned) {
+          gBrowser.unpinTab(tab);
+          this.setSpace(tab, this.activeId);
+        }
+        if (tab.group) {
+          gBrowser.ungroupTab(tab);
+        }
+        this.setPinned(tab, true);
+      }
+      this.scheduleApply();
+    });
+
+    gBrowser.tabContainer.addEventListener("dragstart", e => {
+      // A drag that starts on the title has the text itself as its target, not an element.
+      const from = e.target.nodeType == Node.ELEMENT_NODE ? e.target : e.target.parentElement;
+      const tab = from?.closest(".tabbrowser-tab");
+      if (!tab || !e.dataTransfer?.types.includes(TAB_TYPE)) {
+        return;
+      }
+      this._dragTabs = tab.multiselected ? gBrowser.selectedTabs : [tab];
+      this.watchTabDrag();
+      this.fillFavTile(tab);
+      // A favorite: note where every tile is drawn, before Firefox takes the dragged one out of the
+      // grid (on the first dragover). These places are the slots the tiles move between.
+      this._favDrag = null;
+      if (tab.pinned) {
+        const tiles = gBrowser.tabs.filter(t => t.pinned && !t.hidden && !t.closing);
+        const r = tab.getBoundingClientRect();
+        this._favDrag = {
+          tab,
+          tiles,
+          slots: tiles.map(t => t.getBoundingClientRect()),
+          from: tiles.indexOf(tab),
+          at: tiles.indexOf(tab),
+          grabX: e.clientX - r.x,
+          grabY: e.clientY - r.y,
+        };
+      }
+      // Before Firefox measures the rows (on the first dragover): see the gap rules in arcla.css.
+      this._midFrozen = this.divider.getBoundingClientRect().top;
+      if (this._dragTabs.includes(this._gapTab)) {
+        const next = this.tabsIn(this.activeId).find(
+          t =>
+            !this.isRowPinned(t) &&
+            !t.hidden &&
+            !t.hasAttribute("arcla-blank") &&
+            !t.hasAttribute(this.TAB_PLACEHOLDER) &&
+            !this._dragTabs.includes(t)
+        );
+        next?.setAttribute("arcla-gap-next", "true");
+      }
+      this.scheduleMid();
+      // After Firefox has started the drag: changing the document inside dragstart can cancel it.
+      // Firefox can cancel the drag right after dragstart (a tiny move, a click), and then no
+      // dragend comes: nothing is shown unless the drag is really on by then.
+      clearTimeout(this._dropZonesTimer);
+      this._dropZonesTimer = setTimeout(() => {
+        if (!this._dragTabs) {
+          return;
+        }
+        if (!this.dragSession()) {
+          this.endTabDrag();
+          return;
+        }
+        if (!tab.pinned) {
+          this.placeFavDrop();
+        }
+        // With rows already pinned, a tab is pinned by dropping it between them. The slot on the
+        // divider is for when there is nothing to drop between (and for a favorite on its way down).
+        const anyPinned = this.tabsIn(this.activeId).some(t => this.isRowPinned(t) && !this._dragTabs.includes(t));
+        if (tab.pinned || (!this.isRowPinned(tab) && !anyPinned)) {
+          this.pinDrop.hidden = false;
+          this.placePinDrop();
+        }
+      }, 0);
+    });
+    // Over a folder the tab goes into it. Firefox's drag code decides by the dragged row's edge and
+    // not the pointer, so it misses a closed folder and the folder's name row: Arcla decides here, by
+    // the pointer, and shows it (see setFolderDrop).
+    window.addEventListener(
+      "dragover",
+      e => {
+        if (this._dragTabs) {
+          this.setFolderDrop(e.target.closest?.(".arcla-drop") ? null : this.folderDropAt(e.clientX, e.clientY));
+        }
+      },
+      true
+    );
+    for (const type of ["dragend", "drop"]) {
+      // After the zone's own drop handler, which still needs the dragged tabs.
+      window.addEventListener(
+        type,
+        e => {
+          const tabs = type == "drop" && !e.target.closest?.(".arcla-drop") ? this._dragTabs : null;
+          const y = e.clientY;
+          const folder = type == "drop" && this.folderDropAt(e.clientX, y);
+          // Where the divider is drawn as the tab is let go: above it the tab is pinned.
+          const side = document.getElementById("sidebar-container").getBoundingClientRect();
+          const line = this.divider.getBoundingClientRect();
+          const overSide = e.clientX >= side.left && e.clientX <= side.right;
+          const pinned = overSide && line.height ? y < line.top + line.height / 2 : null;
+          const groupsBefore = new Map((tabs || []).map(t => [t, t.group]));
+          // Where closed folders are drawn now: Firefox moves their rows back once it has dropped.
+          const closedAt = new Map(
+            (gBrowser.tabGroups || [])
+              .filter(g => g.collapsed)
+              .map(g => [g, g.querySelector(".tab-group-label-container").getBoundingClientRect()])
+          );
+          // Before Firefox measures the dragged row for its drop animation.
+          this.setFolderDrop(null);
+          // The tab was showing as a favorite tile when it was let go, but the drop itself went to
+          // something else (the list had just moved to make room): it still becomes a favorite.
+          const asFavorite = !!this._favGrow;
+          const at = this._favAt;
+          // A dragged favorite followed the pointer without delay; from here it slides into its place.
+          if (this._favDrag) {
+            this._favDrag.tab.style.transition = "";
+          }
+          setTimeout(() => {
+            if (tabs && asFavorite) {
+              this.setFavorite(
+                tabs.filter(t => t.isConnected && !t.closing),
+                true,
+                at
+              );
+            } else if (tabs && folder) {
+              this.dropIntoFolder(tabs, folder);
+            } else if (tabs) {
+              this.leaveClosedFolders(tabs, groupsBefore, closedAt, y);
+              // (A page can take the drop too: that moves nothing in the list.)
+              if (overSide) {
+                this.dropAboveFirstRow(tabs, y);
+              }
+              if (pinned != null) {
+                this.pinByDivider(tabs, pinned);
+              }
+            }
+            this.endTabDrag();
+          }, 0);
+        },
+        true
+      );
+    }
+  },
+
+  /* The place among the favorites (four to a row, 8 apart) that a tab dragged from the list would
+   * take, and around it and the grid the area that takes the drop. The place is `at` (where the
+   * pointer is over the favorites; the end of them until then): the favorites from there on move
+   * one place on to leave it open. When the row is full, or there are no favorites yet, one more
+   * place means a new row: the list moves down to make room for it while the pointer is over the
+   * favorites (setFavGrow), and until then the place is the end and is not drawn. */
+  placeFavDrop(at) {
+    const side = document.getElementById("sidebar-container").getBoundingClientRect();
+    const strip = document.getElementById("tabbrowser-tabs").getBoundingClientRect();
+    const favs = gBrowser.tabs.filter(t => t.pinned && !t.hidden && !t.closing);
+    const n = favs.length;
+    // Favorites fill their row; while a tab is dragged they move up to leave the next place free.
+    this._favRoom = true;
+    const cols = this.updateFavCols();
+    const width = (side.width - 16 - 8 * (cols - 1)) / cols;
+    const left = side.x + 8;
+    const top = n ? document.getElementById("pinned-tabs-container").getBoundingClientRect().top : strip.top + 10;
+    const rows = Math.ceil(n / 4);
+    const newRow = n % 4 == 0;
+    this._favGrowBy = !newRow ? 0 : n ? 52 : 54;
+    const grown = newRow && this._favGrow;
+    at = Math.max(0, Math.min(n, at ?? this._favAt ?? n));
+    if (newRow && !grown) {
+      at = n;
+    }
+    this._favAt = at;
+    const slot = i => ({ x: left + (i % cols) * (width + 8), y: top + Math.floor(i / cols) * 52 });
+    this.shiftTiles(favs.map((t, i) => [t, slot(i), slot(i < at ? i : i + 1)]));
+    // A new row shows its tile only once the pointer is over the favorites and the list has made
+    // room: there is nowhere to draw it before that (a squashed stub read as a glitch).
+    const tile = { ...slot(at), height: newRow && !grown ? 0 : 44 };
+    const zoneTop = top - 4;
+    // Collapsed, the drop area reaches half way down the space name so that it is easy to enter.
+    const zoneBottom = newRow && !grown ? this.spaceHead.getBoundingClientRect().top + 14 : slot(n).y + 44 + 4;
+    this._favSlots = { n: newRow && !grown ? n : n + 1, slot, width };
+    Object.assign(this.favDrop.style, {
+      left: left + "px",
+      width: side.width - 16 + "px",
+      top: zoneTop + "px",
+      height: zoneBottom - zoneTop + "px",
+    });
+    Object.assign(this.favTile.style, {
+      left: tile.x - left + "px",
+      top: tile.y - zoneTop + "px",
+      width: width + "px",
+      height: tile.height + "px",
+    });
+    this.favTile.hidden = !tile.height;
+    this.favDrop.hidden = false;
+  },
+
+  /* The dragover event Firefox moves a dragged row by, with the pointer held low enough that the
+   * row's top edge is no higher than the first row's place (where the first row is laid out, not
+   * where it has moved to make way). Higher up, a row is over the favorites' drop area anyway. */
+  keepBelowFirstRow(event) {
+    const dragged = event.dataTransfer?.mozGetDataAt("application/x-moz-tabbrowser-tab", 0);
+    const data = dragged?._dragData;
+    if (!data || dragged.pinned) {
+      return event;
+    }
+    const moving = new Set(data.movingTabs);
+    const box = e => (e.classList.contains("tab-group-label") ? e.closest(".tab-group-label-container") : e);
+    const first = gBrowser.tabContainer.dragAndDropElements
+      .filter(e => !moving.has(e) && !e.pinned)
+      .map(box)
+      .find(e => e?.getBoundingClientRect().height > 0);
+    if (!first) {
+      return event;
+    }
+    // (screenY, as Firefox uses it here, leaves out the moves made with transforms; the dragged row
+    // itself is held at its old place, which is the first row's when it was the first row.)
+    const lowest = data.screenY + Math.min(first.screenY, dragged.screenY) - dragged.screenY;
+    if (event.screenY >= lowest) {
+      return event;
+    }
+    return {
+      dataTransfer: event.dataTransfer,
+      target: event.target,
+      originalTarget: event.originalTarget,
+      clientX: event.clientX,
+      clientY: event.clientY + lowest - event.screenY,
+      screenX: event.screenX,
+      screenY: lowest,
+    };
+  },
+
+  /* Which place among the favorites (as laid out by placeFavDrop) is nearest the pointer. */
+  favIndexAt(x, y) {
+    const s = this._favSlots;
+    if (!s) {
+      return undefined;
+    }
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < s.n; i++) {
+      const p = s.slot(i);
+      const d = (x - p.x - s.width / 2) ** 2 + (y - p.y - 22) ** 2;
+      if (d < bestD) {
+        best = i;
+        bestD = d;
+      }
+    }
+    return best;
+  },
+
+  /* Move tiles from where they are laid out (`base`) to where they are to be shown (`to`), as
+   * [tile, base, to]. They slide along their row; when one has to go to another row, all of them
+   * move at once instead, since sliding there it would pass over the others. */
+  shiftTiles(moves) {
+    const shift = (this._tileShift ||= new Map());
+    const next = moves.map(([el, base, to]) => [el, to.x - base.x, to.y - base.y]);
+    const old = el => shift.get(el) || [0, 0];
+    const changed = next.filter(([el, dx, dy]) => Math.abs(old(el)[0] - dx) > 0.5 || Math.abs(old(el)[1] - dy) > 0.5);
+    if (!changed.length) {
+      return;
+    }
+    const jump = changed.some(([el, , dy]) => Math.abs(old(el)[1] - dy) > 0.5);
+    for (const [el, dx, dy] of jump ? next : changed) {
+      if (jump) {
+        el.style.transition = "none";
+      }
+      el.style.transform = Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 ? `translate(${dx}px, ${dy}px)` : "";
+      shift.set(el, [dx, dy]);
+    }
+    if (jump) {
+      next[0][0].getBoundingClientRect();
+      for (const [el] of next) {
+        el.style.transition = "";
+      }
+    }
+  },
+
+  /* A favorite dragged within the grid (Firefox calls this on every dragover): the tile follows the
+   * pointer, and the others move to the places they will have when it is dropped where the pointer
+   * is. The places are where the tiles were drawn when the drag started; Firefox keeps the tiles
+   * that stay laid out there while the dragged one is out of the grid. Below the grid, on its way
+   * to the list, the others stay where they were. */
+  moveFavTile(event) {
+    const d = this._favDrag;
+    const dragged = event.dataTransfer?.mozGetDataAt("application/x-moz-tabbrowser-tab", 0);
+    if (!d || dragged != d.tab || !dragged._dragData) {
+      return;
+    }
+    const side = document.getElementById("sidebar-container").getBoundingClientRect();
+    const own = d.slots[d.from];
+    const x = Math.min(Math.max(event.clientX - d.grabX, side.x + 8), side.right - 8 - own.width);
+    const y = Math.min(Math.max(event.clientY - d.grabY, d.slots[0].y), side.bottom - own.height);
+    dragged.style.transition = "none";
+    const now = dragged.getBoundingClientRect();
+    const m = new DOMMatrix(getComputedStyle(dragged).transform);
+    const dx = x - (now.x - m.m41);
+    const dy = y - (now.y - m.m42);
+    dragged.style.transform = `translate(${dx}px, ${dy}px)`;
+
+    const px = event.clientX;
+    const py = event.clientY;
+    const box = {
+      left: Math.min(...d.slots.map(r => r.left)) - 4,
+      right: Math.max(...d.slots.map(r => r.right)) + 4,
+      top: Math.min(...d.slots.map(r => r.top)) - 4,
+      bottom: Math.max(...d.slots.map(r => r.bottom)) + 4,
+    };
+    let at = d.from;
+    if (px >= box.left && px <= box.right && py >= box.top && py <= box.bottom) {
+      let bestD = Infinity;
+      d.slots.forEach((r, i) => {
+        const dist = (px - r.x - r.width / 2) ** 2 + (py - r.y - r.height / 2) ** 2;
+        if (dist < bestD) {
+          at = i;
+          bestD = dist;
+        }
+      });
+    }
+    d.at = at;
+    const rest = d.tiles.filter(t => t != dragged);
+    this.shiftTiles(rest.map((t, j) => [t, d.slots[d.tiles.indexOf(t)], d.slots[j < at ? j : j + 1]]));
+    // What Firefox's drop handler reads to put the tile in its new place.
+    const data = dragged._dragData;
+    data.animDropElementIndex = at;
+    data.dropElement = rest.length ? rest[Math.min(at, rest.length - 1)] : undefined;
+    data.dropBefore = rest.length ? at < rest.length : undefined;
+  },
+
+  /* Favorites fill their row, as in Arc: one is a wide tile, two are halves, four or more are
+   * quarters. While a tab is dragged towards them, one more place is kept free for it. */
+  updateFavCols() {
+    const n = gBrowser.tabs.filter(t => t.pinned && !t.hidden && !t.closing).length;
+    const cols = Math.max(1, Math.min(4, n + (this._favRoom ? 1 : 0)));
+    document.getElementById("pinned-tabs-container")?.style.setProperty("--arcla-fav-cols", cols);
+    return cols;
+  },
+
+  /* The pointer came over the favorites with a tab (or left again): the dragged row turns into
+   * its tile in the free place, and a full grid makes room for one more row. */
+  setFavGrow(on) {
+    if (!!this._favGrow == on) {
+      return;
+    }
+    this._favGrow = on;
+    if (!on) {
+      this._favAt = undefined; // away from the favorites: the open place goes back to their end
+    }
+    const by = this._favGrowBy || 0;
+    this.spaceHead.style.marginTop = on && by ? 12 + by + "px" : "";
+    if (by && this._midFrozen != null) {
+      this._midFrozen += on ? by : -by;
+    }
+    // The stub that hints at a new row is only worth showing once the pointer is there.
+    document.getElementById("tabbrowser-tabs").toggleAttribute("arcla-over-fav", on);
+    if (!this.favDrop.hidden) {
+      this.placeFavDrop();
+    }
+    this.scheduleMid();
+  },
+
+  /* What the tile shows while the dragged tab is over it: the tab's own icon, or its letter. */
+  fillFavTile(tab) {
+    const image = tab.getAttribute("image");
+    let icon;
+    // (A page still loading has its icon already, but not always a letter: an empty square showed.)
+    if (image && (!tab.hasAttribute("busy") || !tab.getAttribute("arcla-letter"))) {
+      icon = document.createElementNS("http://www.w3.org/1999/xhtml", "img");
+      icon.src = image;
+    } else {
+      icon = this.el("span", { class: "letter", text: tab.getAttribute("arcla-letter") || "" });
+      icon.style.background = `hsl(${tab.style.getPropertyValue("--arcla-letter-hue") || 250} 60% 40%)`;
+    }
+    this.favTile.replaceChildren(icon);
+  },
+
+  /* Firefox lets a dragged tab travel above the first row (its list starts at the favorites here),
+   * and a tab dropped up there overlaps no row, so Firefox leaves it where it was. Dropped above
+   * the middle of the first row, it becomes the first row. */
+  dropAboveFirstRow(tabs, y) {
+    const list = document.getElementById("tabbrowser-arrowscrollbox");
+    const first = [...list.children].find(e =>
+      e.localName == "tab-group"
+        ? e.tabs.some(t => this.spaceOf(t) == this.activeId)
+        : e.classList.contains("tabbrowser-tab") && !e.hidden && this.spaceOf(e) == this.activeId
+    );
+    const box = first?.localName == "tab-group" ? first.querySelector(".tab-group-label-container") : first;
+    const rect = box?.getBoundingClientRect();
+    const head = this.spaceHead.getBoundingClientRect();
+    if (!rect?.height || y < head.top || y > rect.top + rect.height / 2) {
+      return;
+    }
+    const above = first.localName == "tab-group" || this.isRowPinned(first);
+    for (const tab of tabs.filter(t => t.isConnected && !t.closing && !t.pinned && t != first).reverse()) {
+      if (tab.group) {
+        gBrowser.ungroupTab(tab);
+      }
+      this._ordering = true;
+      try {
+        gBrowser.moveTabBefore(tab, first);
+      } finally {
+        this._ordering = false;
+      }
+      this.setPinned(tab, above);
+    }
+  },
+
+  /* The folder a tab dragged to this point would go into, and the row it would go before (none: at
+   * the end). A folder takes the tab over its name row and its rows (the gaps between them
+   * included); a closed folder over its name row, as its first row. Rows are measured where they are
+   * drawn, so with rows parted for the dragged one the place is the open one. */
+  folderDropAt(x, y) {
+    const dragged = this._dragTabs;
+    const side = document.getElementById("sidebar-container").getBoundingClientRect();
+    if (!dragged?.length || dragged.some(t => t.pinned) || x < side.left || x > side.right) {
+      return null;
+    }
+    const drawn = e => {
+      const r = e.getBoundingClientRect();
+      return r.height ? r : null;
+    };
+    // A folder's name row is taken where it is laid out, not where Firefox has moved it to make way
+    // for the dragged row: a folder that is the first row moves down as a row is carried up to it,
+    // and would move out from under the pointer (while it is the target it stays: holdOverFolder).
+    const laidOut = e => {
+      const r = drawn(e);
+      if (!r) {
+        return null;
+      }
+      let dy = 0;
+      try {
+        dy = new DOMMatrixReadOnly(getComputedStyle(e).transform == "none" ? undefined : getComputedStyle(e).transform).m42;
+      } catch (ex) {}
+      return { top: r.top - dy, bottom: r.bottom - dy };
+    };
+    // A GitHub folder holds only what GitHub puts in it.
+    const groups = (gBrowser.tabGroups || []).filter(g => !g.hasAttribute("arcla-elsewhere") && !g.hasAttribute("arcla-github"));
+    for (const group of groups) {
+      const label = laidOut(group.querySelector(".tab-group-label-container"));
+      if (!label || y < label.top) {
+        continue;
+      }
+      const rows = group.collapsed
+        ? []
+        : group.tabs
+            .filter(t => !t.hidden && !dragged.includes(t))
+            .map(t => [t, drawn(t)])
+            .filter(([, r]) => r);
+      if (y <= label.bottom) {
+        const first = group.collapsed ? group.tabs.find(t => !dragged.includes(t)) : rows[0]?.[0];
+        return { group, before: first || null, top: label.bottom, onLabel: true };
+      }
+      if (group.collapsed) {
+        continue;
+      }
+      // Under the last row is outside the folder: there the tab is pinned after it (pinByDivider).
+      const last = Math.max(label.bottom, ...rows.map(([, r]) => r.bottom));
+      if (y <= last) {
+        const above = rows.filter(([, r]) => r.top + r.height / 2 <= y);
+        return {
+          group,
+          before: rows.find(([, r]) => r.top + r.height / 2 > y)?.[0] || null,
+          top: Math.max(label.bottom, ...above.map(([, r]) => r.bottom)),
+        };
+      }
+    }
+    return null;
+  },
+
+  /* While a dragged tab is over a folder, the folder's name row is lit, a closed folder shows open,
+   * and the dragged row takes the indent of the rows in the folder and is drawn where it will land:
+   * right under the name row or the folder's row above the pointer, so that neither is covered. */
+  setFolderDrop(target) {
+    const group = target?.group || null;
+    for (const g of gBrowser.tabGroups || []) {
+      g.toggleAttribute("arcla-drop-into", g == group);
+    }
+    for (const tab of gBrowser.tabs) {
+      tab.toggleAttribute("arcla-into-folder", !!group && !!this._dragTabs?.includes(tab));
+    }
+    this._folderTop = group ? target.top : null;
+    this._folderOnLabel = !!target?.onLabel;
+    cancelAnimationFrame(this._folderFrame);
+    if (!group) {
+      for (const tab of this._dragTabs || gBrowser.tabs) {
+        tab.style.removeProperty("translate");
+      }
+      return;
+    }
+    // After Firefox has placed the dragged row for this move (its handler runs after this one).
+    this._folderFrame = requestAnimationFrame(() => {
+      const tab = this._dragTabs?.[0];
+      if (this._folderTop == null || !tab) {
+        return;
+      }
+      const now = parseFloat(tab.style.getPropertyValue("translate").split(" ")[1]) || 0;
+      const by = this._folderTop + 1 - (tab.getBoundingClientRect().top - now);
+      for (const t of this._dragTabs) {
+        t.style.setProperty("translate", `0 ${Math.round(by)}px`);
+      }
+    });
+  },
+
+  /* The dragover event Firefox moves a dragged row by, while the pointer is over a folder's name row:
+   * as if the pointer were where the row is drawn (right under the name, setFolderDrop), so that
+   * Firefox makes way there, inside the folder, and does not move the name row out of the way. */
+  holdOverFolder(event) {
+    const dragged = event.dataTransfer?.mozGetDataAt("application/x-moz-tabbrowser-tab", 0);
+    const data = dragged?._dragData;
+    if (this._folderTop == null || !this._folderOnLabel || !data || dragged.pinned) {
+      return event;
+    }
+    // Firefox draws the row at its laid-out place moved by how far the pointer has moved.
+    const laidTop = dragged.screenY - window.mozInnerScreenY;
+    const screenY = data.screenY + (this._folderTop + 1 - laidTop);
+    return {
+      dataTransfer: event.dataTransfer,
+      target: event.target,
+      originalTarget: event.originalTarget,
+      clientX: event.clientX,
+      clientY: event.clientY + screenY - event.screenY,
+      screenX: event.screenX,
+      screenY,
+    };
+  },
+
+  /* Firefox puts a tab into a closed folder once it has been dragged over the folder's name for a
+   * moment, even when it is let go elsewhere. Arcla decides folders by the pointer (folderDropAt):
+   * a tab that was not let go over the folder comes back out, next to it on the side it was let go. */
+  leaveClosedFolders(tabs, groupsBefore, closedAt, y) {
+    for (const tab of tabs) {
+      const group = tab.group;
+      const label = closedAt.get(group);
+      if (!label || !group.collapsed || groupsBefore.get(tab) == group || !tab.isConnected) {
+        continue;
+      }
+      this._ordering = true;
+      try {
+        gBrowser.ungroupTab(tab);
+        if (y < label.top + label.height / 2) {
+          gBrowser.moveTabBefore(tab, group);
+        } else {
+          gBrowser.moveTabAfter(tab, group);
+        }
+      } finally {
+        this._ordering = false;
+      }
+    }
+  },
+
+  /* A tab let go above the divider is pinned and one let go below it is not, whatever is next to it:
+   * Firefox's order is the same for the last place above the divider and the first one below it,
+   * and a folder next to the tab is not a pinned tab that the rules in onTabMove could go by. */
+  pinByDivider(tabs, pinned) {
+    for (const tab of tabs) {
+      if (tab.isConnected && !tab.closing && !tab.pinned && !tab.group && this.isRowPinned(tab) != pinned) {
+        this.setPinned(tab, pinned);
+      }
+    }
+  },
+
+  /* Put dropped tabs into a folder, before a row of it or at its end. A closed folder opens: the
+   * dragged tab is the one on screen (pressing on a row selects it), and Firefox keeps that one in
+   * sight under a closed folder anyway, leaving it half open. */
+  dropIntoFolder(tabs, { group, before }) {
+    tabs = tabs.filter(t => t.isConnected && !t.closing && !t.pinned && t != before);
+    if (!group.isConnected || !tabs.length) {
+      return;
+    }
+    group.collapsed = false;
+    this._ordering = true;
+    try {
+      const outside = tabs.filter(t => t.group != group);
+      if (outside.length) {
+        group.addTabs(outside);
+      }
+      for (const tab of tabs) {
+        if (before?.group == group) {
+          gBrowser.moveTabBefore(tab, before);
+        } else if (group.tabs.at(-1) != tab) {
+          gBrowser.moveTabAfter(tab, group.tabs.at(-1));
+        }
+      }
+    } finally {
+      this._ordering = false;
+    }
+    this.scheduleApply();
+  },
+
+  /* The drag Firefox is running in this window, if any. */
+  dragSession() {
+    try {
+      return Cc["@mozilla.org/widget/dragservice;1"].getService(Ci.nsIDragService).getCurrentSession(window);
+    } catch (ex) {
+      return window.windowUtils.dragSession;
+    }
+  },
+
+  /* The slot for pinning, on the divider (its line through the slot's middle). It is drawn over the
+   * sidebar, so it is placed again whenever the divider moves (placeMid). */
+  placePinDrop() {
+    const s = document.getElementById("sidebar-container").getBoundingClientRect();
+    const d = this.divider.getBoundingClientRect();
+    Object.assign(this.pinDrop.style, {
+      left: s.x + 8 + "px",
+      width: s.width - 16 + "px",
+      top: d.y + d.height / 2 - 15 + "px",
+      height: "30px",
+    });
+  },
+
+  /* Firefox does not always send dragend: not when the dragged tab has left the window (closed, or
+   * dropped into another window) and not when it ends a drag it finds stale itself (its tab strip's
+   * stale-drag check ends the session without one). So, like Zen, a drag's state does not wait for
+   * it: it ends as soon as the pointer moves or a button is pressed or let go with no drag on, and a
+   * timer checks every half second. A real drag runs the system's drag loop, which takes the mouse:
+   * no mouse event reaches the window while it is on. */
+  watchTabDrag() {
+    if (!this._dragWatch) {
+      const check = () => {
+        if (this._dragTabs && !this.dragSession()) {
+          this.endTabDrag();
+        }
+      };
+      this._dragWatch = { check, timer: setInterval(check, 500) };
+      for (const type of ["mousemove", "mousedown", "mouseup"]) {
+        window.addEventListener(type, check, true);
+      }
+    }
+  },
+
+  endTabDrag() {
+    if (this._dragWatch) {
+      clearInterval(this._dragWatch.timer);
+      for (const type of ["mousemove", "mousedown", "mouseup"]) {
+        window.removeEventListener(type, this._dragWatch.check, true);
+      }
+      this._dragWatch = null;
+    }
+    clearTimeout(this._dropZonesTimer);
+    this.setFolderDrop(null);
+    this.setFavGrow(false);
+    // Tiles moved aside for a tab from the list go back (Firefox puts back the ones it moved itself:
+    // those of a dragged favorite, which it slides from there to their new places).
+    for (const [el] of this._tileShift || []) {
+      el.style.transition = "";
+      if (!this._favDrag) {
+        el.style.transform = "";
+      }
+    }
+    this._tileShift = null;
+    if (this._favDrag) {
+      this._favDrag.tab.style.transition = "";
+    }
+    this._favDrag = null;
+    this._favAt = undefined;
+    this._favSlots = null;
+    // All of it whether or not a drag was noted: this also runs after a drag that ended unseen.
+    const dragged = this._dragTabs;
+    this._dragTabs = null;
+    this._midFrozen = undefined;
+    for (const tab of gBrowser.tabs) {
+      tab.removeAttribute("arcla-gap-next");
+      // Firefox notes each row's place during a drag and forgets it in its own drop handler,
+      // which does not run for a drop on one of the zones: left behind, the notes make the
+      // next drag shift the wrong rows.
+      delete tab.currentIndex;
+    }
+    for (const label of document.getElementsByClassName("tab-group-label")) {
+      delete label.currentIndex;
+    }
+    document.getElementById("tabbrowser-tabs").removeAttribute("arcla-over-fav");
+    if (dragged) {
+      this.scheduleApply();
+      this.scheduleMid();
+    }
+    this._favRoom = false;
+    this.updateFavCols();
+    for (const z of [this.favDrop, this.pinDrop]) {
+      z.hidden = true;
+      z.removeAttribute("over");
+    }
+  },
+
+  /* Give a tab its space and pinned state, from the saved session when it has one. */
+  adoptTab(tab, fromSession) {
+    let space = "";
+    let pinned = "";
+    try {
+      space = SessionStore.getCustomTabValue(tab, this.TAB_SPACE);
+      pinned = SessionStore.getCustomTabValue(tab, this.TAB_PINNED);
+    } catch (e) {
+      // The tab is not known to the session store yet.
+    }
+    if (space && this.spaces.some(s => s.id == space)) {
+      tab.setAttribute(this.TAB_SPACE, space);
+    } else if (!tab.hasAttribute(this.TAB_SPACE) || !fromSession) {
+      this.setSpace(tab, this.activeId);
+    }
+    tab.toggleAttribute(this.TAB_PINNED, pinned == "1");
+    if (fromSession) {
+      let placeholder = "";
+      try {
+        placeholder = SessionStore.getCustomTabValue(tab, this.TAB_PLACEHOLDER);
+      } catch (e) {}
+      if (placeholder == "1") {
+        tab.setAttribute(this.TAB_PLACEHOLDER, "true");
+      }
+      let holder = "";
+      try {
+        holder = SessionStore.getCustomTabValue(tab, this.TAB_HOLDER);
+      } catch (e) {}
+      if (holder == "1") {
+        tab.setAttribute(this.TAB_HOLDER, "true");
+        gBrowser.hideTab(tab);
+      }
+    }
+    this.paintTab(tab);
+  },
+
+  spaceOf(tab) {
+    return tab.getAttribute(this.TAB_SPACE);
+  },
+
+  setSpace(tab, id) {
+    tab.setAttribute(this.TAB_SPACE, id);
+    SessionStore.setCustomTabValue(tab, this.TAB_SPACE, id);
+    this.paintTab(tab);
+  },
+
+  /* Above the divider: pinned rows and the tabs inside folders. */
+  isRowPinned(tab) {
+    return (tab.hasAttribute(this.TAB_PINNED) || !!tab.group) && !tab.pinned;
+  },
+
+  /* Tabs of a space, in order, leaving out favorites (which belong to every space). */
+  tabsIn(id) {
+    return gBrowser.tabs.filter(t => !t.pinned && !t.closing && this.spaceOf(t) == id);
+  },
+
+  scheduleApply() {
+    if (this._applyQueued) {
+      return;
+    }
+    this._applyQueued = true;
+    Promise.resolve().then(() => {
+      this._applyQueued = false;
+      this.applySpace();
+    });
+  },
+
+  /* Show the active space's tabs and hide everyone else's. */
+  applySpace() {
+    const id = this.activeId;
+    const selected = gBrowser.selectedTab;
+    if (!selected.pinned && this.spaceOf(selected) != id) {
+      // (Not a GitHub folder's sign-in row: bringing it up opens the sign-in page.)
+      const mine = this.tabsIn(id).filter(t => !this.isHolder(t) && !t.hasAttribute("arcla-gh-signin"));
+      const last = this.lastTab.get(id);
+      const target = mine.includes(last) ? last : mine[0];
+      this._switching = true;
+      try {
+        gBrowser.selectedTab = target || this.openBlankTab(id);
+      } finally {
+        this._switching = false;
+      }
+    }
+    for (const tab of gBrowser.tabs) {
+      if (tab.pinned || tab.closing) {
+        continue;
+      }
+      if (this.spaceOf(tab) == id && !this.isHolder(tab)) {
+        gBrowser.showTab(tab);
+      } else {
+        gBrowser.hideTab(tab);
+      }
+    }
+    // A folder belongs to the space of its tabs.
+    for (const group of gBrowser.tabGroups || []) {
+      group.toggleAttribute("arcla-elsewhere", !group.tabs.some(t => this.spaceOf(t) == id));
+    }
+    // A space with a real tab does not need its blank stand-in any more.
+    if (this.tabsIn(id).some(t => !t.hasAttribute(this.TAB_PLACEHOLDER))) {
+      this.dropPlaceholders(id, gBrowser.selectedTab);
+    }
+    this.orderPinned();
+    this.updateDivider();
+  },
+
+  /* Firefox always needs one tab on screen. An empty space gets a blank one that is not
+   * listed in the sidebar; it becomes an ordinary tab once it loads a page, and goes away
+   * when another tab is opened in the space. */
+  openBlankTab(spaceId) {
+    const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true });
+    this.setSpace(tab, spaceId);
+    this.setPlaceholder(tab, true);
+    return tab;
+  },
+
+  setPlaceholder(tab, on) {
+    tab.toggleAttribute(this.TAB_PLACEHOLDER, on);
+    SessionStore.setCustomTabValue(tab, this.TAB_PLACEHOLDER, on ? "1" : "");
+  },
+
+  dropPlaceholders(spaceId, except) {
+    for (const tab of this.tabsIn(spaceId)) {
+      if (tab != except && tab.hasAttribute(this.TAB_PLACEHOLDER) && !this.isHolder(tab)) {
+        gBrowser.removeTab(tab, { animate: false });
+      }
+    }
+  },
+
+  /* Pinned rows and folders stay ahead of the other rows of their space, so Firefox's tab order
+   * matches what is drawn. It has to: Firefox's drag code makes room for a dragged tab by shifting
+   * the rows that come between in its own order, and shifts the wrong ones when the two differ. */
+  orderPinned() {
+    const list = document.getElementById("tabbrowser-arrowscrollbox");
+    const isFolder = e => e.localName == "tab-group";
+    const items = () =>
+      [...list.children].filter(e =>
+        isFolder(e)
+          ? e.tabs.some(t => this.spaceOf(t) == this.activeId)
+          : e.classList.contains("tabbrowser-tab") && this.spaceOf(e) == this.activeId
+      );
+    // While a window is being restored a tab's pinned state is in the session before adoptTab has
+    // put it on the tab: read it there too, or a row pinned above a folder is sorted below it.
+    const saved = e => {
+      try {
+        return !e.group && !e.pinned && SessionStore.getCustomTabValue(e, this.TAB_PINNED) == "1";
+      } catch (ex) {
+        return false;
+      }
+    };
+    const above = e => isFolder(e) || this.isRowPinned(e) || saved(e);
+    const mine = items();
+    const sorted = [...mine.filter(above), ...mine.filter(e => !above(e))];
+    this._ordering = true;
+    try {
+      sorted.forEach((item, i) => {
+        const current = items();
+        if (current[i] != item) {
+          gBrowser.moveTabBefore(item, current[i]);
+        }
+      });
+    } finally {
+      this._ordering = false;
+    }
+  },
+
+  updateDivider() {
+    const mine = this.tabsIn(this.activeId);
+    const loose = mine.filter(
+      t => !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && !t.hasAttribute("arcla-blank")
+    );
+    const side = document.getElementById("sidebar-container");
+    side.toggleAttribute("arcla-has-tabs", !!loose.length);
+    // The first row below the divider keeps a gap above itself for the divider and New Tab.
+    const first = mine.find(
+      t => !this.isRowPinned(t) && !t.hidden && !t.hasAttribute(this.TAB_PLACEHOLDER) && !t.hasAttribute("arcla-blank")
+    );
+    for (const tab of gBrowser.tabs) {
+      tab.toggleAttribute("arcla-gap", tab == first);
+    }
+    side.toggleAttribute("arcla-gap", !!first);
+    this._gapTab = first;
+    this.scheduleMid();
+  },
+
+  /* The divider and New Tab are drawn in the gap above the first unpinned row, but stay inside
+   * Firefox's box at the end of the list (see arcla.css): move them up by the distance between. */
+  placeMid() {
+    const gap = this._gapTab;
+    const current = this._midTop || 0;
+    let top = 0;
+    if (gap?.isConnected && gap.hasAttribute("arcla-gap")) {
+      // The divider and New Tab stay right above the first unpinned row, also while rows part for a
+      // dragged tab (a row pinned or unpinned by the drag moves that first row up or down a place).
+      // While that first row is itself the one in the air, the next one stands in for it; with none,
+      // they stay where they were.
+      // (Firefox takes it out once the drag is under way, on its first dragover: until then it is
+      // still in its place.)
+      let anchor = gap;
+      let open = Infinity;
+      if (this._dragTabs?.includes(gap) && gap.hasAttribute("dragtarget")) {
+        anchor = gBrowser.tabs.find(t => t.hasAttribute("arcla-gap-next"));
+        // Over the favorites the list closes up where the row was, as it will once it is one.
+        if (!this._favGrow) {
+          open = this.openPlaceTop(anchor);
+        }
+      }
+      const box = anchor?.getBoundingClientRect();
+      // (A row that is not drawn has no place to follow.)
+      const target = box?.height ? Math.min(box.top, open) - 51 : (this._midFrozen ?? this.divider.getBoundingClientRect().top);
+      top = Math.round((current + target - this.divider.getBoundingClientRect().top) * 100) / 100;
+    }
+    if (top != current) {
+      this._midTop = top;
+      this.periphery.style.setProperty("--arcla-mid-top", top + "px");
+    }
+    if (this.pinDrop && !this.pinDrop.hidden) {
+      this.placePinDrop();
+    }
+  },
+
+  /* Where the place a dragged first row came from is drawn, while it is still open there. Firefox
+   * keeps it open: the rows after it are laid out a row higher (the dragged row is out of the
+   * layout) and drawn back down by a row with `top`. The place closes as the dragged row is
+   * carried past the rows below it (they move up into it) and moves up as it is carried among the
+   * rows above the divider (they move down by a row): then there is none here. Infinity for none. */
+  openPlaceTop(next) {
+    if (!next?.isConnected) {
+      return Infinity;
+    }
+    const moved = e => {
+      try {
+        const t = getComputedStyle(e).transform;
+        return new DOMMatrixReadOnly(t == "none" ? undefined : t).m42;
+      } catch (ex) {
+        return 0;
+      }
+    };
+    const laidOut = e => e.getBoundingClientRect().top - moved(e) - (parseFloat(e.style.top) || 0);
+    const place = laidOut(next);
+    const list = document.getElementById("tabbrowser-arrowscrollbox");
+    for (const e of list.querySelectorAll(".tabbrowser-tab, .tab-group-label-container")) {
+      if (!e.hasAttribute("dragtarget") && !e.hidden && moved(e) > 0 && laidOut(e) < place) {
+        return Infinity;
+      }
+    }
+    return place;
+  },
+
+  /* Rows open, close and move with short animations: follow them for a moment (all through a drag). */
+  scheduleMid(ms = 700) {
+    this._midUntil = Math.max(this._midUntil || 0, performance.now() + ms);
+    this.placeMid(); // now, not a frame later: a window that is covered gets few frames
+    if (this._midLoop) {
+      return;
+    }
+    const tick = () => {
+      this.placeMid();
+      this._midLoop = this._dragTabs || performance.now() < this._midUntil ? requestAnimationFrame(tick) : 0;
+    };
+    this._midLoop = requestAnimationFrame(tick);
+  },
+
+  /* A tab with no page in it (and none on the way) is not drawn as a row: see arcla.css. */
+  markBlank(tab) {
+    let blank = false;
+    try {
+      const browser = tab.linkedBrowser;
+      // A tab opened (or restored) blank loads its blank page too, which counts as loading but
+      // never as busy: only busy, or a page, makes it a row. Any other tab with a document on the
+      // way, or an address Firefox is about to load into it, is a row already.
+      const openedBlank = tab.hasAttribute("arcla-opened-blank");
+      blank =
+        !tab.pinned &&
+        // A row of a GitHub folder waits blank until it is clicked.
+        !tab.hasAttribute(this.TAB_GH) &&
+        !tab.hasAttribute("arcla-gh-signin") &&
+        isBlankPageURL(browser.currentURI.spec) &&
+        !this.pageControlsBlank(browser) &&
+        !tab.hasAttribute("busy") &&
+        !tab.hasAttribute("arcla-opening") &&
+        (this.restoring(tab)
+          ? this.restoresBlank(tab)
+          : openedBlank || (!browser.webProgress?.isLoadingDocument && !this.addressOnTheWay(browser)));
+    } catch (e) {}
+    if (tab.hasAttribute("arcla-blank") != blank) {
+      tab.toggleAttribute("arcla-blank", blank);
+      this.updateDivider();
+    }
+  },
+
+  /* about:blank is not always an empty page: one opened by a site's page belongs to that site, which
+   * can put anything in it. Firefox's own test, which its address bar uses too. */
+  pageControlsBlank(browser) {
+    const uri = browser.currentURI;
+    if (uri?.spec != "about:blank") {
+      return false;
+    }
+    // A tab waiting to be restored has no page yet, only what the session says of it (restoresBlank),
+    // and one that has not loaded anything has no principal.
+    const tab = gBrowser.getTabForBrowser(browser);
+    if ((tab && this.restoring(tab)) || (!browser.hasContentOpener && !browser.contentPrincipal)) {
+      return false;
+    }
+    return !BrowserUIUtils.checkEmptyPageOrigin(browser, uri);
+  },
+
+  /* A page with nothing in it: a new tab. */
+  isEmptyPage(browser) {
+    return isBlankPageURL(browser.currentURI.spec) && !this.pageControlsBlank(browser);
+  },
+
+  /* Firefox gives a tab opened on an address that address as its typed value before it starts the
+   * load, and keeps it until the page is there. (Typing in the search box sets it too, which is why
+   * a tab opened blank does not ask this.) */
+  addressOnTheWay(browser) {
+    const typed = browser.userTypedValue;
+    return !!typed && !isBlankPageURL(typed);
+  },
+
+  /* A tab waiting to be restored from the session, or being restored (reopened, duplicated, or the
+   * selected one at startup), shows about:blank whatever its page: whether it is blank is in its saved
+   * state. */
+  restoring(tab) {
+    try {
+      return tab.hasAttribute("pending") || SessionStore.isTabRestoring(tab);
+    } catch (e) {
+      return tab.hasAttribute("pending");
+    }
+  },
+
+  restoresBlank(tab) {
+    try {
+      const state = JSON.parse(SessionStore.getTabState(tab));
+      const entries = state.entries || [];
+      const entry = entries[(state.index || entries.length) - 1];
+      return !state.userTypedValue && (!entry || isBlankPageURL(entry.url));
+    } catch (e) {
+      return false;
+    }
+  },
+
+  /* As in Arc, a new tab that never got an address does not stay behind as a "New Tab" row:
+   * it closes when you go to another tab of the same space. */
+  closeIfBlank(tab) {
+    if (
+      !tab?.isConnected ||
+      tab.closing ||
+      tab.pinned ||
+      tab.group ||
+      this._switching ||
+      this.isRowPinned(tab) ||
+      tab.hasAttribute(this.TAB_PLACEHOLDER) ||
+      tab.hasAttribute("busy") ||
+      tab.hasAttribute("pending") ||
+      tab.selected ||
+      this.spaceOf(tab) != this.activeId ||
+      this.spaceOf(gBrowser.selectedTab) != this.activeId
+    ) {
+      return;
+    }
+    const browser = tab.linkedBrowser;
+    let blank = false;
+    try {
+      blank =
+        this.isEmptyPage(browser) &&
+        !browser.canGoBack &&
+        !browser.canGoForward &&
+        // Not on its way somewhere: nothing loading, nothing typed for it, and it was opened blank.
+        !browser.webProgress?.isLoadingDocument &&
+        !browser.userTypedValue &&
+        tab.hasAttribute("arcla-opened-blank");
+    } catch (e) {}
+    if (blank) {
+      gBrowser.removeTab(tab, { animate: false });
+    }
+  },
+
+  onTabSelect(tab) {
+    if (tab.pinned) {
+      return;
+    }
+    // In a long list the selected row is brought into view.
+    setTimeout(() => {
+      if (tab.isConnected && tab.selected && !tab.hidden) {
+        tab.scrollIntoView({ block: "nearest" });
+      }
+    }, 0);
+    const space = this.spaceOf(tab);
+    this.lastTab.set(space, tab);
+    // Something outside the sidebar brought up a tab from another space: follow it.
+    if (!this._switching && space != this.activeId && this.spaces.some(s => s.id == space)) {
+      this.switchSpace(space);
+    }
+  },
+
+  /* Dragging a row across the divider pins or unpins it. */
+  onTabMove(tab) {
+    if (this._ordering || tab.pinned || tab.group || this.spaceOf(tab) != this.activeId) {
+      return;
+    }
+    const mine = this.tabsIn(this.activeId).filter(t => !t.group);
+    const i = mine.indexOf(tab);
+    const before = mine[i - 1];
+    const after = mine[i + 1];
+    if (after && this.isRowPinned(after) && !this.isRowPinned(tab)) {
+      this.setPinned(tab, true);
+    } else if (before && !this.isRowPinned(before) && this.isRowPinned(tab)) {
+      this.setPinned(tab, false);
+    }
+  },
+
+  setPinned(tab, on) {
+    if (tab.pinned || tab.group) {
+      return;
+    }
+    tab.toggleAttribute(this.TAB_PINNED, on);
+    SessionStore.setCustomTabValue(tab, this.TAB_PINNED, on ? "1" : "");
+    this.orderPinned();
+    this.updateDivider();
+  },
+
+  togglePinned(tab = gBrowser.selectedTab) {
+    this.setPinned(tab, !this.isRowPinned(tab));
+  },
+
+  clearTabs() {
+    const loose = this.tabsIn(this.activeId).filter(t => !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER));
+    if (!loose.length) {
+      return;
+    }
+    // Keep something on screen: a pinned row if there is one, otherwise a fresh blank tab.
+    if (loose.includes(gBrowser.selectedTab)) {
+      const keep = this.tabsIn(this.activeId).find(
+        t => this.isRowPinned(t) && !this.isHolder(t) && !t.hasAttribute("arcla-gh-signin")
+      );
+      gBrowser.selectedTab = keep || this.openBlankTab(this.activeId);
+    }
+    gBrowser.removeTabs(loose, { animate: false });
+  },
+
+  /* ---------- Spaces ---------- */
+
+  switchSpace(id) {
+    if (!this.spaces.some(s => s.id == id) || id == this.activeId) {
+      return;
+    }
+    const from = this.spaces.findIndex(s => s.id == this.activeId);
+    const to = this.spaces.findIndex(s => s.id == id);
+    this.activeId = id;
+    this.saveState();
+    this.render();
+    this.applySpace();
+    const list = document.getElementById("tabbrowser-tabs");
+    list.removeAttribute("arcla-slide");
+    void list.offsetWidth;
+    list.setAttribute("arcla-slide", to > from ? "next" : "prev");
+  },
+
+  stepSpace(delta) {
+    const i = this.spaces.findIndex(s => s.id == this.activeId);
+    const next = this.spaces[(i + delta + this.spaces.length) % this.spaces.length];
+    this.switchSpace(next.id);
+  },
+
+  addSpace() {
+    const used = new Set(this.spaces.map(s => s.color));
+    const color = (this.THEMES.find(t => !used.has(t.id)) || this.THEMES[this.spaces.length % this.THEMES.length]).id;
+    const sp = this.newSpace("Space " + (this.spaces.length + 1), color);
+    this.spaces.push(sp);
+    this.switchSpace(sp.id);
+    this.openEditor(document.getElementById("arcla-space-more"));
+  },
+
+  deleteSpace(id) {
+    if (this.spaces.length < 2) {
+      return;
+    }
+    const i = this.spaces.findIndex(s => s.id == id);
+    const heir = this.spaces[i == 0 ? 1 : i - 1];
+    // Its tabs are kept: they move to the neighbouring space. The blank stand-in of an
+    // empty space is not a tab anyone opened; it is closed once the heir is on screen.
+    const blanks = [];
+    for (const tab of this.tabsIn(id)) {
+      if (tab.hasAttribute(this.TAB_PLACEHOLDER) && !this.isHolder(tab)) {
+        blanks.push(tab);
+      } else {
+        this.setSpace(tab, heir.id);
+      }
+    }
+    this.spaces.splice(i, 1);
+    this.lastTab.delete(id);
+    this.activeId = heir.id;
+    this.saveState();
+    this.render();
+    this.applySpace();
+    for (const tab of blanks) {
+      if (!tab.selected && !tab.closing) {
+        gBrowser.removeTab(tab, { animate: false });
+      }
+    }
+  },
+
+  openEditor(anchor) {
+    const el = this.el.bind(this);
+    const sp = this.activeSpace;
+    // Which half of the Look switch is showing. Choosing Theme alone changes nothing until a theme is picked.
+    let look = sp.theme ? "theme" : "colour";
+    const update = () => {
+      this.saveState();
+      this.render();
+      this.editor.setAttribute("look", look);
+      for (const b of this.editor.querySelectorAll("[data-color]")) {
+        b.classList.toggle("sel", !sp.theme && b.dataset.color == sp.color);
+      }
+      for (const b of this.editor.querySelectorAll("[data-mode]")) {
+        b.classList.toggle("sel", b.dataset.mode == sp.mode);
+      }
+      for (const b of this.editor.querySelectorAll("[data-look]")) {
+        b.classList.toggle("sel", b.dataset.look == look);
+      }
+      for (const b of this.editor.querySelectorAll("[data-theme]")) {
+        b.classList.toggle("sel", b.dataset.theme == sp.theme?.id);
+      }
+    };
+    const icon = el("input", { id: "arcla-sp-icon", type: "text", maxlength: "8", placeholder: "●", value: sp.icon });
+    const name = el("input", { id: "arcla-sp-name", type: "text", maxlength: "40", value: sp.name });
+    icon.addEventListener("input", () => {
+      sp.icon = icon.value.trim();
+      update();
+    });
+    name.addEventListener("input", () => {
+      sp.name = name.value.trim() || "Space";
+      update();
+    });
+    name.addEventListener("keydown", e => {
+      if (e.key == "Enter") {
+        this.editor.hidePopover();
+      }
+    });
+    const swatches = this.THEMES.map(t =>
+      el("button", {
+        class: "swatch",
+        "data-color": t.id,
+        title: t.id,
+        style: `background:${this.swatchColor(t)}`,
+        onclick: () => {
+          sp.color = t.id;
+          sp.theme = null;
+          look = "colour";
+          update();
+        },
+      })
+    );
+    const lookSwitch = [
+      ["colour", "Colour"],
+      ["theme", "Theme"],
+    ].map(([l, label]) =>
+      el("button", {
+        "data-look": l,
+        text: label,
+        onclick: () => {
+          look = l;
+          // Back on Colour the space takes the colour it kept all along; Theme waits for a theme to be picked.
+          if (l == "colour") {
+            sp.theme = null;
+          }
+          update();
+        },
+      })
+    );
+    const themeList = el("div", { class: "themes" });
+    const fillThemes = () => {
+      const chip = p => `background:linear-gradient(135deg, ${p.bg1}, ${p.bg2})`;
+      const themes = this.installedThemes || [];
+      themeList.replaceChildren(
+        ...themes.map(t =>
+          el(
+            "button",
+            {
+              class: "theme",
+              "data-theme": t.id,
+              title: t.name,
+              onclick: () => {
+                sp.theme = t;
+                update();
+              },
+            },
+            el("span", { class: "chip", style: chip(this.themePaletteOf({ theme: t })) }),
+            el("span", { class: "name", text: t.name }),
+            el("span", { class: "tick" })
+          )
+        ),
+        ...(this.installedThemes && !themes.length ? [el("div", { class: "none", text: "No themes with colours installed" })] : [])
+      );
+      update();
+    };
+    this._editorThemes = () => {
+      if (this.editor.matches(":popover-open")) {
+        fillThemes();
+      }
+    };
+    const getMore = el("button", { class: "more", text: "Get more themes", onclick: () => this.openThemesPage() });
+    const modes = [
+      ["auto", "Auto"],
+      ["light", "Light"],
+      ["dark", "Dark"],
+    ].map(([m, label]) =>
+      el("button", {
+        "data-mode": m,
+        text: label,
+        onclick: () => {
+          sp.mode = m;
+          update();
+        },
+      })
+    );
+    this.editor.replaceChildren(
+      el("label", { text: "Space" }),
+      el("div", { class: "pop-row" }, icon, name),
+      el("label", { text: "Look" }),
+      el("div", { class: "seg look" }, ...lookSwitch),
+      el(
+        "div",
+        { class: "look-colour" },
+        el("div", { class: "swatches" }, ...swatches),
+        el("label", { text: "Appearance" }),
+        el("div", { class: "seg" }, ...modes)
+      ),
+      el("div", { class: "look-theme" }, themeList, getMore)
+    );
+    fillThemes();
+    if (this.spaces.length > 1) {
+      this.editor.append(
+        el("button", {
+          class: "pop-danger",
+          text: "Delete Space",
+          onclick: () => {
+            this.editor.hidePopover();
+            this.deleteSpace(sp.id);
+          },
+        })
+      );
+    }
+    update();
+    const r = anchor.getBoundingClientRect();
+    this.editor.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 268)) + "px";
+    this.editor.style.top = r.bottom + 6 + "px";
+    this.editor.showPopover();
+    name.select();
+  },
+
+  /* ---------- The sidebar's own right-click menu ---------- */
+
+  /* Right-click on an empty part of the sidebar: new tab, folder, GitHub folder, space. */
+  setUpSidebarMenu() {
+    const popup = (this.sidebarMenu = document.createXULElement("menupopup"));
+    popup.id = "arcla-sidebar-menu";
+    const item = (label, run, id) => {
+      const mi = document.createXULElement("menuitem");
+      mi.setAttribute("label", label);
+      if (id) {
+        mi.id = id;
+      }
+      mi.addEventListener("command", run);
+      return mi;
+    };
+    const gh = document.createXULElement("menu");
+    gh.id = "arcla-sidebar-github";
+    gh.setAttribute("label", "New GitHub folder");
+    const ghPopup = document.createXULElement("menupopup");
+    ghPopup.append(
+      item("Pull requests", () => this.newGitHubFolder("pulls"), "arcla-sidebar-github-pulls"),
+      item("Issues assigned to me", () => this.newGitHubFolder("issues"), "arcla-sidebar-github-issues")
+    );
+    gh.append(ghPopup);
+    popup.append(
+      item("New Tab", () => BrowserCommands.openTab(), "arcla-sidebar-newtab"),
+      item("New Folder", () => this.newEmptyFolder(), "arcla-sidebar-folder"),
+      gh,
+      document.createXULElement("menuseparator"),
+      item("New Space", () => this.addSpace(), "arcla-sidebar-space")
+    );
+    document.getElementById("mainPopupSet").append(popup);
+
+    const side = document.getElementById("sidebar-container");
+    side.addEventListener(
+      "contextmenu",
+      e => {
+        const t = e.composedTarget || e.target;
+        const on = t.closest?.(
+          ".tabbrowser-tab, tab-group, #urlbar-container, #nav-bar, toolbarbutton, button, input, #arcla-space-head, #arcla-bottom"
+        );
+        if (on) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        popup.openPopupAtScreen(e.screenX, e.screenY, true, e);
+      },
+      true
+    );
+  },
+
+  /* ---------- GitHub folders ----------
+   * A folder above the divider that fills itself from github.com with the login already in the
+   * browser: no token. The way of asking github.com follows Zen Browser's live folders
+   * (src/zen/live-folders/ZenLiveFolder.sys.mjs and providers/GithubLiveFolder.sys.mjs, MPL-2.0 like
+   * Firefox): the request is made as the site itself, so its cookies go with it; /pulls answers JSON
+   * to "Accept: application/json", the older HTML list otherwise; 404 means not signed in; any other
+   * failure leaves the folder as it was.
+   *
+   * Each row is a tab that loads only when clicked. A folder's options, the repositories seen and what
+   * was last seen of each row are kept in arcla.github.folders, by the tab group's id (which the
+   * session keeps); a row's tab carries its pull request's id in the session (TAB_GH). */
+
+  PREF_GH_BASE: "arcla.github.base",
+  PREF_GH_FOLDERS: "arcla.github.folders",
+  TAB_GH: "arcla-gh",
+  TAB_GH_WAS: "arcla-gh-was",
+  GH_INTERVALS: [5, 15, 30, 60],
+
+  get ghBase() {
+    let base = Services.prefs.getStringPref(this.PREF_GH_BASE, "https://github.com");
+    try {
+      const u = new URL(base);
+      base = u.protocol == "https:" || u.protocol == "http:" ? u.origin : "https://github.com";
+    } catch (e) {
+      base = "https://github.com";
+    }
+    return base;
+  },
+
+  setUpGitHub() {
+    this.ghState = {};
+    // A private window's folders live and go with it: nothing of them is written to the profile.
+    this.ghPrivate = PrivateBrowsingUtils.isWindowPrivate(window);
+    try {
+      const saved = this.ghPrivate ? {} : JSON.parse(Services.prefs.getStringPref(this.PREF_GH_FOLDERS, "{}"));
+      if (saved && typeof saved == "object" && !Array.isArray(saved)) {
+        this.ghState = saved;
+      }
+    } catch (e) {
+      console.error("Arcla: saved GitHub folders were unreadable", e);
+    }
+    this.buildGitHubMenu();
+    const container = gBrowser.tabContainer;
+    const adopt = () => {
+      for (const tab of gBrowser.tabs) {
+        this.adoptGitHubTab(tab);
+      }
+      this.markGitHubFolders();
+    };
+    adopt();
+    window.addEventListener("SSWindowRestored", adopt);
+    container.addEventListener("SSTabRestoring", e => {
+      this.adoptGitHubTab(e.target);
+      this.markGitHubFolders();
+    });
+    container.addEventListener("TabSelect", e => {
+      const tab = e.target;
+      const prev = e.detail?.previousTab;
+      if (tab.hasAttribute("arcla-gh-signin")) {
+        // Once Firefox is done bringing the row up. Not when the tab on screen was closed and Firefox
+        // chose this row to show instead: nobody asked to sign in (a click on it still does, below).
+        // Firefox brings the next tab up before it marks the old one as closing, so look only then.
+        Promise.resolve().then(() => {
+          if (tab.selected && !(prev && (prev.closing || !prev.isConnected))) {
+            this.openGitHubSignIn(tab);
+          }
+        });
+        return;
+      }
+      if (tab.hasAttribute(this.TAB_GH)) {
+        this.ghSeen(tab);
+      }
+      // A merged or closed pull request stayed while it was on screen.
+      if (prev?.hasAttribute("arcla-gh-gone") && prev.isConnected && !prev.closing) {
+        this.ghRemove(prev);
+      }
+      // Leaving a pull request's row asks again: you may have merged, closed or changed it on its
+      // page, which does not move the page (as Arc does). Not more than once every 10 seconds.
+      // After a failed try the longer waits of ghRefreshIfDue hold.
+      const left = prev?.isConnected && !prev.closing && prev.hasAttribute(this.TAB_GH) ? prev.group : null;
+      const leftState = left?.hasAttribute("arcla-github") && this.ghState[left.id];
+      if (leftState && !leftState.failures && Date.now() - (leftState.lastAttempt || 0) > 10 * 1000) {
+        this.ghRefresh(left);
+      }
+    });
+    // The sign-in row is on screen already (see above), so a click on it selects nothing.
+    container.addEventListener("click", e => {
+      const row = e.button == 0 && e.target.closest?.(".tabbrowser-tab[arcla-gh-signin]");
+      if (row && row.selected) {
+        this.openGitHubSignIn(row);
+      }
+    });
+    container.addEventListener("TabGroupExpand", e => {
+      if (e.target.hasAttribute("arcla-github")) {
+        this.ghRefreshIfDue(e.target);
+      }
+    });
+    // Nothing goes into a GitHub folder but its own rows: a tab Firefox's drag put there comes out
+    // right after it (outside, under the folder).
+    container.addEventListener("TabGrouped", e => {
+      const group = e.target;
+      const tab = e.detail;
+      const foreign = () => !tab.hasAttribute(this.TAB_GH) && !tab.hasAttribute("arcla-gh-signin") && !this.isHolder(tab);
+      if (group.hasAttribute("arcla-github") && foreign()) {
+        setTimeout(() => {
+          if (tab.group == group && !tab.closing && foreign()) {
+            this._ordering = true;
+            try {
+              gBrowser.ungroupTab(tab);
+            } finally {
+              this._ordering = false;
+            }
+            this.setPinned(tab, true);
+            this.scheduleApply();
+          }
+        }, 0);
+      }
+    });
+    // A row taken out of its folder is an ordinary tab from then on.
+    container.addEventListener("TabUngrouped", e => {
+      const tab = e.detail;
+      if (e.target.hasAttribute("arcla-github") && tab.hasAttribute(this.TAB_GH) && !tab.closing && !this._ghRemoving) {
+        const id = tab.getAttribute(this.TAB_GH);
+        tab.removeAttribute(this.TAB_GH);
+        tab.removeAttribute("arcla-gh-new");
+        tab.removeAttribute("arcla-gh-gone");
+        SessionStore.setCustomTabValue(tab, this.TAB_GH, "");
+        SessionStore.setCustomTabValue(tab, this.TAB_GH_WAS, id);
+        tab.setAttribute(this.TAB_GH_WAS, id);
+        this.updateLetter(tab);
+        this.ghCount(e.target);
+      }
+    });
+    // A row keeps its pull request's title once its page is loaded (the page's own title repeats
+    // the repository, the number and "GitHub").
+    container.addEventListener("TabAttrModified", e => {
+      const tab = e.target;
+      if (e.detail.changed.includes("label") && tab.hasAttribute(this.TAB_GH)) {
+        this.ghKeepTitle(tab);
+      }
+    });
+    // A row closed by hand stays away until its pull request changes again.
+    container.addEventListener("TabClose", e => {
+      const tab = e.target;
+      const group = tab.group;
+      if (!group?.hasAttribute("arcla-github") || !tab.hasAttribute(this.TAB_GH) || this._ghRemoving || group._arclaEnding) {
+        return;
+      }
+      const st = this.ghState[group.id];
+      const id = tab.getAttribute(this.TAB_GH);
+      if (st) {
+        st.dismissed ||= {};
+        st.dismissed[id] = st.items?.find(i => i.id == id)?.mark ?? "";
+        this.ghSave();
+      }
+      setTimeout(() => this.ghCount(group), 0);
+    });
+    container.addEventListener("TabGroupRemoved", e => {
+      const id = e.target.id;
+      // Removed by deleting it (not by its window closing, which keeps it in the session).
+      if (this.ghState[id] && e.target._arclaEnding && !window.closed) {
+        (this._ghDeleted ||= new Set()).add(id);
+        delete this.ghState[id];
+        this.ghSave();
+      }
+    });
+    // Signing in on the site fills a signed-out folder.
+    gBrowser.addTabsProgressListener({
+      onLocationChange: (browser, webProgress, request, uri) => {
+        if (!webProgress.isTopLevel) {
+          return;
+        }
+        let origin = "";
+        try {
+          origin = uri.prePath;
+        } catch (e) {}
+        if (origin == this.ghBase && this.ghFolders().some(g => this.ghState[g.id]?.signedOut)) {
+          clearTimeout(this._ghSignInTimer);
+          this._ghSignInTimer = setTimeout(() => {
+            for (const g of this.ghFolders()) {
+              if (this.ghState[g.id]?.signedOut) {
+                this.ghRefresh(g);
+              }
+            }
+          }, 1500);
+        }
+      },
+    });
+    // Each folder refreshes on its own interval; a minute's tick is enough to keep to it.
+    const tick = () => {
+      for (const g of this.ghFolders()) {
+        this.ghRefreshIfDue(g);
+      }
+    };
+    this._ghTimer = setInterval(tick, 60 * 1000);
+    setTimeout(tick, 3000);
+    window.addEventListener("unload", () => clearInterval(this._ghTimer), { once: true });
+    this.onFolderRenamed = group => {
+      const st = this.ghState[group.id];
+      if (st) {
+        st.name = group.label;
+        this.ghSave();
+      }
+    };
+  },
+
+  /* Every window keeps the folders of its own tab groups in the one preference: this window writes
+   * its own and those it deleted, and leaves the others as the preference has them now. */
+  ghSave() {
+    if (this.ghPrivate) {
+      return;
+    }
+    let saved = {};
+    try {
+      saved = JSON.parse(Services.prefs.getStringPref(this.PREF_GH_FOLDERS, "{}")) || {};
+    } catch (e) {}
+    const mine = new Set((gBrowser.tabGroups || []).map(g => g.id));
+    for (const id of [...mine, ...(this._ghDeleted || [])]) {
+      delete saved[id];
+    }
+    for (const id of mine) {
+      if (this.ghState[id]) {
+        saved[id] = this.ghState[id];
+      }
+    }
+    for (const id of Object.keys(saved)) {
+      if (!mine.has(id)) {
+        this.ghState[id] = saved[id];
+      }
+    }
+    Services.prefs.setStringPref(this.PREF_GH_FOLDERS, JSON.stringify(saved));
+  },
+
+  ghFolders() {
+    return (gBrowser.tabGroups || []).filter(g => g.isConnected && this.ghState[g.id]);
+  },
+
+  /* A tab from the session that is a row of a GitHub folder (or the sign-in row) gets its marks back. */
+  adoptGitHubTab(tab) {
+    let id = "";
+    let was = "";
+    let signin = "";
+    try {
+      id = SessionStore.getCustomTabValue(tab, this.TAB_GH);
+      was = SessionStore.getCustomTabValue(tab, this.TAB_GH_WAS);
+      signin = SessionStore.getCustomTabValue(tab, "arcla-gh-signin");
+    } catch (e) {}
+    if (id) {
+      tab.setAttribute(this.TAB_GH, id);
+      this.updateLetter(tab);
+    }
+    if (was) {
+      tab.setAttribute(this.TAB_GH_WAS, was);
+    }
+    if (signin == "1") {
+      tab.setAttribute("arcla-gh-signin", "true");
+      this.updateLetter(tab);
+    }
+  },
+
+  markGitHubFolders() {
+    for (const g of gBrowser.tabGroups || []) {
+      const st = this.ghState[g.id];
+      g.toggleAttribute("arcla-github", !!st);
+      if (st) {
+        g.setAttribute("arcla-github", st.kind || "pulls");
+        // Its rows' dots come from what was last seen of them.
+        for (const tab of g.tabs) {
+          const id = tab.getAttribute(this.TAB_GH);
+          if (id) {
+            tab.toggleAttribute("arcla-gh-new", !!st.items?.find(i => i.id == id)?.changed);
+          }
+        }
+        this.ghCount(g);
+      }
+    }
+  },
+
+  newGitHubFolder(kind = "pulls") {
+    const group = this.newEmptyFolder(kind == "issues" ? "Issues" : "Pull requests", { edit: false });
+    if (!group) {
+      return null;
+    }
+    this.ghState[group.id] = {
+      kind,
+      name: group.label,
+      options: { assigned: true, review: true, created: true, drafts: true },
+      hiddenRepos: [],
+      repos: [],
+      interval: 30,
+      lastRefresh: 0,
+      lastAttempt: 0,
+      items: [],
+      dismissed: {},
+    };
+    this.ghSave();
+    this.markGitHubFolders();
+    this.ghRefresh(group);
+    return group;
+  },
+
+  ghRefreshIfDue(group) {
+    const st = this.ghState[group.id];
+    if (!st || group._ghBusy) {
+      return;
+    }
+    const due = (st.interval || 30) * 60 * 1000;
+    // After a failed try, the next waits 1, 2, 4 … minutes, never longer than the interval.
+    const retry = st.failures ? Math.min(due, 60 * 1000 * 2 ** Math.min(st.failures - 1, 10)) : 0;
+    if (Date.now() - (st.lastRefresh || 0) >= due && Date.now() - (st.lastAttempt || 0) >= Math.max(55 * 1000, retry - 5000)) {
+      this.ghRefresh(group);
+    }
+  },
+
+  /* Ask github.com as the site itself, so the browser's own login goes with the request. Resolves to
+   * { status, text, type }; a request that never got an answer rejects. */
+  ghFetch(url, accept) {
+    const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
+    const uri = Services.io.newURI(url);
+    const principal = this.ghPrincipal(uri);
+    const channel = NetUtil.newChannel({
+      uri,
+      // As Zen found: a document load would take its principal from a page that is not there.
+      contentPolicyType: Ci.nsIContentPolicy.TYPE_SAVEAS_DOWNLOAD,
+      loadingPrincipal: principal,
+      triggeringPrincipal: principal,
+      securityFlags: Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_SEC_CONTEXT_IS_NULL | Ci.nsILoadInfo.SEC_COOKIES_INCLUDE,
+    }).QueryInterface(Ci.nsIHttpChannel);
+    channel.setRequestHeader("Accept", accept, false);
+    const max = 5 * 1024 * 1024;
+    return new Promise((resolve, reject) => {
+      const chunks = [];
+      let length = 0;
+      let status = 0;
+      let type = "";
+      channel.asyncOpen({
+        onStartRequest: req => {
+          try {
+            status = req.QueryInterface(Ci.nsIHttpChannel).responseStatus;
+            type = req.getResponseHeader("content-type");
+          } catch (e) {}
+        },
+        onDataAvailable: (req, stream, offset, count) => {
+          length += count;
+          if (length > max) {
+            req.cancel(Cr.NS_ERROR_FILE_TOO_BIG);
+            return;
+          }
+          chunks.push(new Uint8Array(NetUtil.readInputStream(stream, count)));
+        },
+        onStopRequest: (req, result) => {
+          if (!Components.isSuccessCode(result)) {
+            reject(new Error("GitHub request failed: " + result));
+            return;
+          }
+          const bytes = new Uint8Array(length);
+          let at = 0;
+          for (const c of chunks) {
+            bytes.set(c, at);
+            at += c.length;
+          }
+          let final = url;
+          try {
+            final = req.QueryInterface(Ci.nsIChannel).URI.spec;
+          } catch (e) {}
+          resolve({ status, type, final, text: new TextDecoder().decode(bytes) });
+        },
+      });
+    });
+  },
+
+  /* The site as itself, in this window's kind of browsing: a private window uses its private
+   * session's login, as its pages do. */
+  ghPrincipal(uri) {
+    const attrs = PrivateBrowsingUtils.isWindowPrivate(window) ? { privateBrowsingId: 1 } : {};
+    return Services.scriptSecurityManager.createContentPrincipal(uri, attrs);
+  },
+
+  /* The search for a folder: open, not archived, newest change first, with its options. */
+  ghQuery(st, which) {
+    const q = [st.kind == "issues" ? "is:issue" : "is:pr", "is:open", "archived:false", "sort:updated-desc"];
+    if (st.kind != "issues" && !st.options.drafts) {
+      q.push("draft:false");
+    }
+    for (const repo of st.hiddenRepos || []) {
+      q.push("-repo:" + repo);
+    }
+    if (st.kind == "issues") {
+      q.push("assignee:@me");
+      return q.join(" ");
+    }
+    const parts = this.ghWhich(st);
+    return q.join(" ") + " " + (which ? which : parts.length > 1 ? "(" + parts.join(" OR ") + ")" : parts[0]);
+  },
+
+  ghWhich(st) {
+    const o = st.options;
+    return [o.created && "author:@me", o.assigned && "assignee:@me", o.review && "user-review-requested:@me"].filter(Boolean);
+  },
+
+  /* What github.com answered, as rows: { id, repo, number, title, author, url, updated }. */
+  ghParse(text, kind, url) {
+    const base = new URL(url);
+    const item = (repo, number, title, author, href, updated, state = "open") => {
+      let link;
+      try {
+        link = new URL(href, base);
+      } catch (e) {
+        return null;
+      }
+      // Only pages of the site itself become tabs.
+      if (link.origin != base.origin || !repo || !number) {
+        return null;
+      }
+      return {
+        id: `${repo}#${number}`,
+        repo,
+        number: Number(number),
+        title: String(title || "").trim() || `${repo}#${number}`,
+        author: String(author || "").trim(),
+        url: link.href,
+        updated: updated ? String(updated) : "",
+        state: ["open", "draft", "merged", "closed"].includes(state) ? state : "open",
+      };
+    };
+    // A pull request's state as GitHub shows it (open, draft, merged, closed), from whichever of the
+    // usual fields the answer has.
+    const jsonState = pr => {
+      const st = String(pr.state || pr.status || "").toLowerCase();
+      if (pr.isMerged || pr.merged || st == "merged") {
+        return "merged";
+      }
+      if (st == "closed") {
+        return "closed";
+      }
+      return pr.isDraft || pr.draft || st == "draft" ? "draft" : "open";
+    };
+    // In the HTML list the state is the row's octicon (or its label).
+    const htmlState = row => {
+      const icon = row.querySelector("svg[class*='octicon-git-'], [aria-label$='ull request' i], [aria-label$='ull Request' i]");
+      const c = ((icon?.getAttribute("class") || "") + " " + (icon?.getAttribute("aria-label") || "")).toLowerCase();
+      return /merge/.test(c) ? "merged" : /closed/.test(c) ? "closed" : /draft/.test(c) ? "draft" : "open";
+    };
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch (e) {}
+    if (json) {
+      const results = json?.payload?.pullsDashboardSurfaceContentRoute?.results;
+      if (!Array.isArray(results)) {
+        throw new Error("GitHub answered JSON of an unknown shape");
+      }
+      const read = results
+        .map(pr =>
+          item(
+            pr.repoNameWithOwner,
+            pr.number,
+            pr.title,
+            pr.author?.displayLogin,
+            pr.permalink,
+            pr.updatedAt || pr.updated_at || pr.lastUpdatedAt || "",
+            jsonState(pr)
+          )
+        )
+        .filter(Boolean);
+      if (results.length && !read.length) {
+        throw new Error("GitHub answered JSON whose rows could not be read");
+      }
+      return { json: true, items: read };
+    }
+    const doc = new DOMParser().parseFromString(text, "text/html");
+    const items = [];
+    if (kind == "issues") {
+      for (const a of doc.querySelectorAll('a[data-testid="issue-listitem-title-link"]')) {
+        const m = new URL(a.getAttribute("href"), base).pathname.match(/^\/([^/]+\/[^/]+)\/(?:issues|pull)\/(\d+)/);
+        if (!m) {
+          continue;
+        }
+        const li = a.closest("li");
+        const author = li?.querySelector('[data-testid="author-filter-link"]')?.lastChild?.textContent;
+        const updated = li?.querySelector("relative-time[datetime], time[datetime]")?.getAttribute("datetime");
+        items.push(item(m[1], m[2], a.textContent, author, a.getAttribute("href"), updated));
+      }
+    } else {
+      for (const row of doc.querySelectorAll("div[id^=issue_]")) {
+        const a = row.querySelector("a[id^=issue_]");
+        if (!a) {
+          continue;
+        }
+        const m = new URL(a.getAttribute("href"), base).pathname.match(/^\/([^/]+\/[^/]+)\/pull\/(\d+)/);
+        const repo = a.previousElementSibling?.textContent.trim() || m?.[1];
+        const number = m?.[2] || row.querySelector(".opened-by")?.textContent.match(/#(\d+)/)?.[1];
+        const author = row.querySelector(".opened-by a")?.textContent;
+        const updated = row.querySelector("relative-time[datetime], time[datetime]")?.getAttribute("datetime");
+        items.push(item(repo, number, a.textContent, author, a.getAttribute("href"), updated, htmlState(row)));
+      }
+    }
+    const read = items.filter(Boolean);
+    // A page with no rows is an empty list only when it says so (GitHub's "blankslate"). Any other is a
+    // page this does not know (a notice, a single sign-on step, a new design): taken as an empty
+    // list it would close every row.
+    if (!read.length && (items.length || !doc.querySelector('[class*="blankslate" i]'))) {
+      throw new Error("GitHub answered a page that could not be read as a list");
+    }
+    return { json: false, items: read };
+  },
+
+  /* Sent on to another site (a company's sign-on page): what came back is not GitHub's answer. */
+  ghFromElsewhere(r) {
+    try {
+      return new URL(r.final).origin != new URL(this.ghBase).origin;
+    } catch (e) {
+      return true;
+    }
+  },
+
+  /* Ask for the folder's rows. Resolves to { status: "ok", items } | { status: "signin" } |
+   * { status: "failed", why }. */
+  async ghLoad(st) {
+    const base = this.ghBase;
+    const accept = "application/json,text/html";
+    if (st.kind != "issues" && !this.ghWhich(st).length) {
+      return { status: "ok", items: [] };
+    }
+    const ask = async query => {
+      const url = new URL(st.kind == "issues" ? "/issues/assigned" : "/pulls", base);
+      url.searchParams.set("q", query);
+      const r = await this.ghFetch(url.href, accept);
+      if (this.ghFromElsewhere(r)) {
+        throw new Error("GitHub sent the request on to another site");
+      }
+      // Sent to the sign-in page (an ended session) is not signed in either, not an empty list.
+      let path = "";
+      try {
+        path = new URL(r.final).pathname;
+      } catch (e) {}
+      if (r.status == 200 && /^\/(login|session|sessions)(\/|$)/.test(path)) {
+        return { ...r, status: 404, url: url.href };
+      }
+      return { ...r, url: url.href };
+    };
+    let r = await ask(this.ghQuery(st));
+    // The shape of the answer (never its content), so an empty folder can be told from an unread page.
+    try {
+      let json = null;
+      try {
+        json = JSON.parse(r.text);
+      } catch (e) {}
+      st.lastAnswer = {
+        status: r.status,
+        type: String(r.type || "").slice(0, 60),
+        path: new URL(r.final).pathname,
+        length: r.text.length,
+        keys: json ? Object.keys(json).slice(0, 20) : null,
+        payload: json?.payload ? Object.keys(json.payload).slice(0, 20) : null,
+        results: Array.isArray(json?.payload?.pullsDashboardSurfaceContentRoute?.results)
+          ? json.payload.pullsDashboardSurfaceContentRoute.results.length
+          : null,
+        htmlRows: json ? null : (r.text.match(/id="issue_\d+"/g) || []).length,
+        embedded: json ? null : (r.text.match(/data-target="react-app\.embeddedData"/g) || []).length,
+      };
+    } catch (e) {}
+    if (r.status == 404) {
+      return { status: "signin" };
+    }
+    if (r.status != 200) {
+      return { status: "failed", why: "HTTP " + r.status };
+    }
+    let parsed = this.ghParse(r.text, st.kind, r.url);
+    if (parsed.json || st.kind == "issues") {
+      return { status: "ok", items: parsed.items };
+    }
+    // The older HTML list does not take OR: one search for each kind of pull request.
+    const which = this.ghWhich(st);
+    if (which.length < 2) {
+      return { status: "ok", items: parsed.items };
+    }
+    const all = new Map();
+    for (const w of which) {
+      r = await ask(this.ghQuery(st, w));
+      if (r.status == 404) {
+        return { status: "signin" };
+      }
+      if (r.status != 200) {
+        return { status: "failed", why: "HTTP " + r.status };
+      }
+      for (const it of this.ghParse(r.text, st.kind, r.url).items) {
+        if (!all.has(it.id)) {
+          all.set(it.id, it);
+        }
+      }
+    }
+    // Newest first across the searches, when the list says when; otherwise in the order found.
+    const items = [...all.values()];
+    if (items.every(i => i.updated)) {
+      items.sort((a, b) => (a.updated < b.updated ? 1 : a.updated > b.updated ? -1 : 0));
+    }
+    return { status: "ok", items };
+  },
+
+  /* With `changed` (the folder's options are not those a refresh under way asked with) that refresh's
+   * answer is dropped and GitHub is asked again. */
+  async ghRefresh(group, { changed = false } = {}) {
+    const st = this.ghState[group.id];
+    if (!st || group._ghBusy) {
+      group._ghAgain ||= !!st && changed;
+      return;
+    }
+    group._ghBusy = true;
+    group._ghAgain = false;
+    st.lastAttempt = Date.now();
+    let result;
+    try {
+      result = await this.ghLoad(st);
+    } catch (e) {
+      console.error("Arcla: could not refresh a GitHub folder", e);
+      result = { status: "failed", why: String(e.message || e) };
+    } finally {
+      group._ghBusy = false;
+    }
+    if (!group.isConnected || this.ghState[group.id] != st) {
+      return;
+    }
+    if (group._ghAgain) {
+      this.ghRefresh(group);
+      return;
+    }
+    if (result.status == "failed") {
+      // The rows stay as they were.
+      st.lastError = result.why;
+      st.failures = (st.failures || 0) + 1;
+      this.ghSave();
+      group.dispatchEvent(new CustomEvent("ArclaGitHubRefreshed", { detail: result }));
+      return;
+    }
+    st.lastError = "";
+    st.failures = 0;
+    st.lastRefresh = Date.now();
+    st.signedOut = result.status == "signin";
+    if (st.signedOut) {
+      // What was seen of each row is kept for when you are signed in again.
+      this.ghRows(group, st, true);
+    } else {
+      this.ghFill(group, st, result.items, false);
+    }
+    this.ghSave();
+    group.dispatchEvent(new CustomEvent("ArclaGitHubRefreshed", { detail: { status: result.status } }));
+  },
+
+  /* What a row was when last looked at, to tell whether it changed: its time of last change when
+   * GitHub gives one, otherwise its place in the list (newest change first: a row that moved up past
+   * one it was below has changed since). */
+  ghFill(group, st, items, signin) {
+    const before = new Map((st.items || []).map(i => [i.id, i]));
+    const firstFill = !st.filled;
+    const oldOrder = (st.items || []).map(i => i.id);
+    const outside = new Set(
+      gBrowser.tabs.filter(t => !t.hasAttribute(this.TAB_GH) && t.hasAttribute(this.TAB_GH_WAS)).map(t => t.getAttribute(this.TAB_GH_WAS))
+    );
+    const next = [];
+    items.forEach((it, index) => {
+      const old = before.get(it.id);
+      let mark = it.updated;
+      let changed = false;
+      if (!old) {
+        // New since the folder last looked (not on its first fill).
+        changed = !firstFill;
+        mark = it.updated || "n" + Date.now();
+      } else if (it.updated) {
+        // Times of change compare with times of change only: a row last seen through an answer
+        // without them (its mark is a place in the list) takes this time as seen.
+        const timed = v => typeof v == "string" && /^\d{4}-/.test(v);
+        changed = old.changed || (timed(old.seen) && old.seen != it.updated);
+        mark = it.updated;
+      } else {
+        // Moved up past a row that it was below: changed since.
+        const was = oldOrder.indexOf(it.id);
+        const passed = items.slice(index + 1).some(o => oldOrder.indexOf(o.id) >= 0 && oldOrder.indexOf(o.id) < was);
+        changed = old.changed || passed;
+        mark = passed ? "r" + Date.now() : old.mark;
+      }
+      const seen = old ? old.seen : firstFill ? mark : null;
+      if (outside.has(it.id)) {
+        return; // taken out of the folder: an ordinary tab now
+      }
+      // Closed by hand: kept out of the folder (but remembered) until it changes again.
+      let dismissed = false;
+      if (st.dismissed?.[it.id] != null) {
+        if (st.dismissed[it.id] == mark) {
+          dismissed = true;
+        } else {
+          delete st.dismissed[it.id];
+          changed = true;
+        }
+      }
+      next.push({ ...it, mark, seen: changed ? seen : mark, changed, dismissed });
+    });
+    // Rows that are not in the answer any more (merged, closed) are gone too, from the list of those closed by hand.
+    for (const id of Object.keys(st.dismissed || {})) {
+      if (!items.some(i => i.id == id)) {
+        delete st.dismissed[id];
+      }
+    }
+    st.items = next;
+    // Not signed in is not a first look at the list: that comes once there is one.
+    st.filled = st.filled || !signin;
+    const repos = new Set([...(st.repos || []), ...items.map(i => i.repo)]);
+    st.repos = [...repos].sort((a, b) => a.localeCompare(b));
+    this.ghRows(group, st, signin);
+  },
+
+  /* Make the folder's tabs match st.items, newest first. */
+  ghRows(group, st, signin) {
+    const spaceId = this.spaceOf(group.tabs[0]) || this.activeId;
+    const want = signin ? [] : st.items.filter(i => !i.dismissed);
+    const byId = new Map();
+    this._ghRemoving = true;
+    try {
+      for (const tab of [...group.tabs]) {
+        if (tab.hasAttribute("arcla-gh-signin")) {
+          if (signin) {
+            byId.set("signin", tab);
+          } else if (tab.selected) {
+            tab.setAttribute("arcla-gh-gone", "true");
+          } else {
+            gBrowser.removeTab(tab, { animate: false });
+          }
+          continue;
+        }
+        const id = tab.getAttribute(this.TAB_GH);
+        if (!id) {
+          continue;
+        }
+        if (want.some(i => i.id == id) && !byId.has(id)) {
+          byId.set(id, tab);
+          tab.removeAttribute("arcla-gh-gone");
+        } else if (tab.selected) {
+          // Merged or closed while it is on screen: it goes once another tab is. Which of the two
+          // shows in its icon.
+          if (!tab.hasAttribute("arcla-gh-gone")) {
+            tab.setAttribute("arcla-gh-gone", "true");
+            this.ghWhyGone(tab, st);
+          }
+        } else {
+          gBrowser.removeTab(tab, { animate: false });
+        }
+      }
+      const rows = [];
+      if (signin) {
+        let tab = byId.get("signin");
+        if (!tab) {
+          tab = this.ghTab(group, spaceId, "about:blank", "Sign in to GitHub", "arcla-gh-signin", "1");
+        }
+        rows.push(tab);
+      }
+      for (const it of want) {
+        let tab = byId.get(it.id);
+        if (!tab) {
+          tab = this.ghTab(group, spaceId, it.url, it.title, this.TAB_GH, it.id);
+        } else {
+          this.ghKeepTitle(tab); // the title may have changed on GitHub
+        }
+        tab.toggleAttribute("arcla-gh-new", !!it.changed);
+        tab.arclaGhTitle = it.title;
+        tab.setAttribute("arcla-gh-state", it.state || "open");
+        tab.setAttribute("tooltiptext", `${it.title}\n${it.id}${it.author ? " · " + it.author : ""}`);
+        rows.push(tab);
+      }
+      // In the order of the list.
+      this._ordering = true;
+      try {
+        let prev = null;
+        for (const tab of rows) {
+          if (prev) {
+            if (tab.previousElementSibling != prev) {
+              gBrowser.moveTabAfter(tab, prev);
+            }
+          } else if (group.tabs[0] != tab) {
+            gBrowser.moveTabBefore(tab, group.tabs[0]);
+          }
+          prev = tab;
+        }
+      } finally {
+        this._ordering = false;
+      }
+    } finally {
+      this._ghRemoving = false;
+    }
+    // Rows that went (or none to begin with) leave the holder in charge; new ones replace it.
+    if (group.isConnected) {
+      if (!group.tabs.some(t => !t.closing)) {
+        this.keepFolder(group, null);
+      }
+      this.dropHolders(group);
+    }
+    this.ghCount(group);
+    this.scheduleApply();
+  },
+
+  /* A pull request on screen left the list: ask GitHub (one search of that repository's merged pull
+   * requests) whether it was merged; otherwise it was closed (or its repository unticked: then it
+   * keeps its icon). */
+  async ghWhyGone(tab, st) {
+    const id = tab.getAttribute(this.TAB_GH);
+    const repo = id?.split("#")[0];
+    if (!repo || st.kind == "issues" || (st.hiddenRepos || []).includes(repo)) {
+      return;
+    }
+    try {
+      const url = new URL("/pulls", this.ghBase);
+      url.searchParams.set("q", `is:pr is:merged archived:false sort:updated-desc repo:${repo}`);
+      const r = await this.ghFetch(url.href, "application/json,text/html");
+      if (r.status != 200 || this.ghFromElsewhere(r) || !tab.isConnected || !tab.hasAttribute("arcla-gh-gone")) {
+        return;
+      }
+      const merged = this.ghParse(r.text, "pulls", url.href).items.some(i => i.id == id);
+      tab.setAttribute("arcla-gh-state", merged ? "merged" : "closed");
+    } catch (e) {
+      console.error("Arcla: could not tell whether a pull request was merged", e);
+    }
+  },
+
+  /* A row: a tab that loads its page only when it is clicked. It is marked (`mark`, also in the
+   * session) before it goes into the folder, which takes in nothing else. */
+  ghTab(group, spaceId, url, title, mark, value) {
+    const principal = this.ghPrincipal(Services.io.newURI(this.ghBase));
+    const tab = gBrowser.addTab(url, {
+      createLazyBrowser: true,
+      lazyTabTitle: title,
+      triggeringPrincipal: principal,
+      skipAnimation: true,
+    });
+    tab.setAttribute(mark, value);
+    SessionStore.setCustomTabValue(tab, mark, value);
+    this.updateLetter(tab);
+    this.setSpace(tab, spaceId);
+    this._ordering = true;
+    try {
+      group.addTabs([tab]);
+    } finally {
+      this._ordering = false;
+    }
+    return tab;
+  },
+
+  ghKeepTitle(tab) {
+    const st = tab.group && this.ghState[tab.group.id];
+    const it = st?.items?.find(i => i.id == tab.getAttribute(this.TAB_GH));
+    if (!it) {
+      return; // on its way out: whatever page it shows names it
+    }
+    const title = it.title;
+    let onIt = false;
+    try {
+      const spec = tab.linkedBrowser.currentURI.spec;
+      // The pull request's page or one under it (/files, ?w=1, #…), not /pull/401 for /pull/40.
+      onIt = isBlankPageURL(spec) || (spec.startsWith(it.url) && /^($|[/?#])/.test(spec.slice(it.url.length)));
+    } catch (e) {}
+    if (title && onIt && tab.label != title) {
+      this.setTabLabel(tab, title);
+    }
+  },
+
+  /* Firefox's own way of naming a tab is private; this public door to it only names the tab. */
+  setTabLabel(tab, label) {
+    if (gBrowser.setTabLabelForAuthPrompts) {
+      gBrowser.setTabLabelForAuthPrompts(tab, label);
+    } else {
+      tab.setAttribute("label", label);
+    }
+  },
+
+  /* Not signed in: the folder's one row opens the site's sign-in page in a tab of its own, under the
+   * divider, and the row itself stays as it is. */
+  openGitHubSignIn(row) {
+    const url = new URL("/login", this.ghBase).href;
+    const principal = this.ghPrincipal(Services.io.newURI(this.ghBase));
+    const tab = gBrowser.addTab(url, { triggeringPrincipal: principal, skipAnimation: true });
+    this.setSpace(tab, this.spaceOf(row) || this.activeId);
+    gBrowser.selectedTab = tab;
+  },
+
+  /* Opening a row clears its dot. */
+  ghSeen(tab) {
+    const group = tab.group;
+    const st = group && this.ghState[group.id];
+    const id = tab.getAttribute(this.TAB_GH);
+    const it = st?.items?.find(i => i.id == id);
+    if (it && it.changed) {
+      it.changed = false;
+      it.seen = it.mark;
+      this.ghSave();
+    }
+    tab.removeAttribute("arcla-gh-new");
+    if (group) {
+      this.ghCount(group);
+    }
+  },
+
+  ghRemove(tab) {
+    const group = tab.group;
+    this._ghRemoving = true;
+    try {
+      gBrowser.removeTab(tab, { animate: false });
+    } finally {
+      this._ghRemoving = false;
+    }
+    if (group) {
+      setTimeout(() => this.ghCount(group), 0);
+    }
+  },
+
+  /* The number of changed rows, on the folder's name row. */
+  ghCount(group) {
+    const label = group?.querySelector(".tab-group-label");
+    if (!label) {
+      return;
+    }
+    const n = group.tabs.filter(t => t.hasAttribute("arcla-gh-new") && !t.closing).length;
+    if (n) {
+      label.setAttribute("arcla-count", String(n));
+    } else {
+      label.removeAttribute("arcla-count");
+    }
+  },
+
+  /* ---------- A GitHub folder's right-click menu ---------- */
+
+  buildGitHubMenu() {
+    const popup = (this.ghMenu = document.createXULElement("menupopup"));
+    popup.id = "arcla-github-menu";
+    const item = (id, label, run, type) => {
+      const mi = document.createXULElement("menuitem");
+      mi.id = id;
+      mi.setAttribute("label", label);
+      if (type) {
+        mi.setAttribute("type", type);
+      }
+      if (run) {
+        mi.addEventListener("command", run);
+      }
+      return mi;
+    };
+    const sub = (id, label) => {
+      const menu = document.createXULElement("menu");
+      menu.id = id;
+      menu.setAttribute("label", label);
+      const p = document.createXULElement("menupopup");
+      menu.append(p);
+      return [menu, p];
+    };
+    const option = key => () => {
+      const st = this.ghState[this._ghMenuGroup?.id];
+      if (st) {
+        st.options[key] = !st.options[key];
+        this.ghSave();
+        this.ghRefresh(this._ghMenuGroup, { changed: true });
+      }
+    };
+    const [repos, reposPopup] = sub("arcla-gh-repos", "Repositories");
+    const [every, everyPopup] = sub("arcla-gh-every", "Refresh every 30 minutes");
+    this.ghReposPopup = reposPopup;
+    for (const min of this.GH_INTERVALS) {
+      everyPopup.append(
+        item(`arcla-gh-every-${min}`, `${min} minutes`, () => {
+          const st = this.ghState[this._ghMenuGroup?.id];
+          if (st) {
+            st.interval = min;
+            this.ghSave();
+          }
+        }, "radio")
+      );
+    }
+    const sep = () => document.createXULElement("menuseparator");
+    popup.append(
+      item("arcla-gh-assigned", "Assigned to me", option("assigned"), "checkbox"),
+      item("arcla-gh-review", "My review requests", option("review"), "checkbox"),
+      item("arcla-gh-created", "Created by me", option("created"), "checkbox"),
+      item("arcla-gh-drafts", "Include drafts", option("drafts"), "checkbox"),
+      sep(),
+      repos,
+      every,
+      sep(),
+      item("arcla-gh-refresh", "Refresh now", () => this._ghMenuGroup && this.ghRefresh(this._ghMenuGroup)),
+      item("arcla-gh-last", "Last refreshed", null),
+      sep(),
+      item("arcla-gh-rename", "Rename", () => this._ghMenuGroup && this.editFolderName(this._ghMenuGroup)),
+      item("arcla-gh-delete", "Delete folder", () => this._ghMenuGroup && this.deleteFolder(this._ghMenuGroup))
+    );
+    popup.querySelector("#arcla-gh-last").setAttribute("disabled", "true");
+    popup.addEventListener("popupshowing", e => {
+      if (e.target == popup) {
+        this.updateGitHubMenu();
+      }
+    });
+    popup.addEventListener("popuphidden", e => {
+      if (e.target == popup) {
+        this._ghMenuGroup?.removeAttribute("arcla-menu-open");
+      }
+    });
+    document.getElementById("mainPopupSet").append(popup);
+
+    // Right-click on a GitHub folder's name opens this menu instead of Firefox's group editor.
+    gBrowser.tabContainer.addEventListener(
+      "contextmenu",
+      e => {
+        const t = e.composedTarget || e.target;
+        const box = t.closest?.(".tab-group-label-container");
+        const group = box?.closest("tab-group");
+        if (!group || !this.ghState[group.id]) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        this.openGitHubMenu(group, e.screenX, e.screenY);
+      },
+      true
+    );
+  },
+
+  openGitHubMenu(group, x, y) {
+    this._ghMenuGroup = group;
+    group.setAttribute("arcla-menu-open", "true");
+    if (x == null) {
+      this.ghMenu.openPopup(group.querySelector(".tab-group-label-container"), "after_end", 0, 0, true);
+    } else {
+      this.ghMenu.openPopupAtScreen(x, y, true);
+    }
+  },
+
+  updateGitHubMenu() {
+    const group = this._ghMenuGroup;
+    const st = group && this.ghState[group.id];
+    if (!st) {
+      return;
+    }
+    const $ = id => this.ghMenu.querySelector("#" + id);
+    const pulls = st.kind != "issues";
+    for (const [id, key] of [
+      ["arcla-gh-assigned", "assigned"],
+      ["arcla-gh-review", "review"],
+      ["arcla-gh-created", "created"],
+      ["arcla-gh-drafts", "drafts"],
+    ]) {
+      $(id).setAttribute("checked", st.options[key] ? "true" : "false");
+      $(id).hidden = !pulls;
+    }
+    this.ghMenu.querySelector("menuseparator").hidden = !pulls;
+    $("arcla-gh-every").setAttribute("label", `Refresh every ${st.interval || 30} minutes`);
+    for (const min of this.GH_INTERVALS) {
+      $(`arcla-gh-every-${min}`).setAttribute("checked", (st.interval || 30) == min ? "true" : "false");
+    }
+    const ago = ms => {
+      const min = Math.floor(ms / 60000);
+      return min < 1 ? "just now" : min == 1 ? "1 min ago" : min < 60 ? `${min} min ago` : `${Math.floor(min / 60)} h ago`;
+    };
+    $("arcla-gh-last").setAttribute(
+      "label",
+      st.lastError
+        ? `Could not refresh${st.lastRefresh ? " · last refreshed " + ago(Date.now() - st.lastRefresh) : ""}`
+        : st.lastRefresh
+          ? `Last refreshed ${ago(Date.now() - st.lastRefresh)}`
+          : "Not refreshed yet"
+    );
+    // Every repository seen in the folder; unticked ones are left out of the search.
+    const hidden = new Set(st.hiddenRepos || []);
+    const repos = [...new Set([...(st.repos || []), ...hidden])].sort((a, b) => a.localeCompare(b));
+    this.ghReposPopup.replaceChildren(
+      ...(repos.length
+        ? repos.map(repo => {
+            const mi = document.createXULElement("menuitem");
+            mi.setAttribute("type", "checkbox");
+            mi.setAttribute("label", repo);
+            mi.setAttribute("checked", hidden.has(repo) ? "false" : "true");
+            mi.setAttribute("closemenu", "none");
+            mi.addEventListener("command", () => {
+              const h = new Set(st.hiddenRepos || []);
+              if (h.has(repo)) {
+                h.delete(repo);
+              } else {
+                h.add(repo);
+              }
+              st.hiddenRepos = [...h];
+              this.ghSave();
+              this.ghRefresh(group, { changed: true });
+            });
+            return mi;
+          })
+        : [
+            (() => {
+              const mi = document.createXULElement("menuitem");
+              mi.setAttribute("label", "None yet");
+              mi.setAttribute("disabled", "true");
+              return mi;
+            })(),
+          ])
+    );
+  },
+
+  /* Firefox asks first if a page in it has something unsaved (a half-written comment); the folder's
+   * settings go once it is gone (TabGroupRemoved). */
+  deleteFolder(group) {
+    gBrowser.removeTabGroup(group, { animate: false });
+  },
+
+  /* ---------- Command bar ---------- */
+
+  /* Firefox's address bar is the command bar. It opens in the middle of the page for a new tab,
+   * and in the address pill itself when editing the address of a page, as in Arc. */
+  setUpCommandBar() {
+    const root = document.documentElement;
+    const place = () => {
+      const blank = this.isEmptyPage(gBrowser.selectedBrowser);
+      root.setAttribute("arcla-cmd", blank ? "center" : "anchored");
+      // Editing a page's address happens in the pill itself: the bar opens exactly over it.
+      const pill = document.getElementById("urlbar-container").getBoundingClientRect();
+      if (pill.width) {
+        // Whole pixels, so the box's lines are sharp on every side.
+        root.style.setProperty("--arcla-pill-top", Math.round(pill.top) + "px");
+        root.style.setProperty("--arcla-pill-left", Math.round(pill.left) + "px");
+        root.style.setProperty("--arcla-pill-width", Math.round(pill.width) + "px");
+      }
+      this.updatePill();
+    };
+    gBrowser.tabContainer.addEventListener("TabAttrModified", e => {
+      if (e.target.selected && e.detail.changed.includes("label")) {
+        this.updatePill();
+      }
+    });
+    // Whenever Firefox sets its own address: for another site's sign-in prompt it does so with no
+    // change of location, before the prompt opens and after it closes.
+    gURLBar.inputField.addEventListener("SetURI", () => this.updatePill());
+    gURLBar.inputField.addEventListener("focus", place, true);
+    // Firefox keeps the bar focused across a tab switch, so focus alone is not enough.
+    gBrowser.tabContainer.addEventListener("TabSelect", place);
+    gBrowser.addProgressListener({
+      onLocationChange: webProgress => {
+        if (webProgress.isTopLevel) {
+          place();
+        }
+      },
+      // Content without https can load long after the page.
+      onSecurityChange: () => this.updatePill(),
+      QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
+    });
+    place();
+  },
+
+  /* What the address pill says while it is not being edited: as in Arc, the site's name and nothing
+   * else (no scheme, no "www.", no path, no icon). A page that is not served over https says so in
+   * words, since the icon that used to say it is gone, and so does an https page that Firefox warns
+   * about (connectionWarning). Firefox's own pages show their address (about:preferences). Nothing
+   * shows its title: a page picks its own, and could pick another site's name; an about:blank that
+   * belongs to a page says about:blank, whatever follows it in the address. Clicking the pill shows
+   * the whole address to edit, as before.
+   * (While another site's sign-in prompt is open, currentURI is that site's address.) */
+  updatePill() {
+    const browser = gBrowser.selectedBrowser;
+    const uri = browser.currentURI;
+    const siteOf = u => {
+      try {
+        return u.displayHost.replace(/^www\./, "");
+      } catch (e) {
+        return "";
+      }
+    };
+    const host = siteOf(uri);
+    let text = "";
+    if (this.isEmptyPage(browser)) {
+      text = "";
+    } else if (uri.schemeIs("https") && host) {
+      text = this.fitSite(this.connectionWarning(browser) ? "Not secure · " : "", host);
+    } else if (uri.schemeIs("http") && host) {
+      text = this.fitSite("Not secure · ", host);
+    } else if (uri.schemeIs("blob")) {
+      // Made by a site's script: the site is in the address after "blob:".
+      let site = "";
+      try {
+        site = siteOf(Services.io.newURI(uri.spec.slice("blob:".length)));
+      } catch (e) {}
+      text = this.fitSite("blob: ", site);
+    } else if (uri.schemeIs("about") && !uri.spec.startsWith("about:reader")) {
+      text = uri.spec.split(/[?#]/)[0];
+    } else if (uri.schemeIs("about")) {
+      let site = "";
+      try {
+        site = siteOf(Services.io.newURI(new URLSearchParams(uri.spec.split("?")[1]).get("url")));
+      } catch (e) {}
+      text = this.fitSite("Reader · ", site);
+    } else if (uri.schemeIs("file")) {
+      let name = uri.spec.split(/[?#]/)[0].split("/").pop();
+      try {
+        name = decodeURIComponent(name);
+      } catch (e) {}
+      text = "File · " + name;
+    } else if (uri.schemeIs("moz-extension")) {
+      text = "Extension · " + (WebExtensionPolicy.getByURI(uri)?.name || "");
+    } else {
+      text = uri.scheme + ":";
+    }
+    const root = document.documentElement;
+    root.style.setProperty("--arcla-pill-text", JSON.stringify(text));
+    root.toggleAttribute("arcla-pill-empty", !text);
+    document.getElementById("urlbar").setAttribute("arcla-pill", text);
+  },
+
+  /* Whether Firefox warns about the connection of the https page on screen: a certificate that the
+   * user accepted or has yet to (its error page), weak encryption, or content that came without
+   * https. Only what Firefox says is wrong counts: a page that is still loading, or could not be
+   * reached, has no connection to warn about. The state is the page's, read when it is needed. */
+  connectionWarning(browser) {
+    if (browser.currentAuthPromptURI) {
+      return false; // the state is the page's under the prompt, not that of the site that asks
+    }
+    const page = browser.documentURI;
+    if (page?.schemeIs("about") && ["certerror", "neterror", "httpsonlyerror", "blocked"].includes(page.filePath)) {
+      // As in Firefox (_isCertErrorPage in browser-siteIdentity.js).
+      return (
+        page.filePath == "certerror" ||
+        (page.filePath == "neterror" && new URLSearchParams(page.query).get("e") == "nssFailure2")
+      );
+    }
+    const wpl = Ci.nsIWebProgressListener;
+    const wrong =
+      wpl.STATE_IS_BROKEN |
+      wpl.STATE_CERT_USER_OVERRIDDEN |
+      wpl.STATE_LOADED_MIXED_ACTIVE_CONTENT |
+      wpl.STATE_LOADED_MIXED_DISPLAY_CONTENT;
+    return !!((browser.securityUI?.state || 0) & wrong);
+  },
+
+  /* A site's name that does not fit the pill loses its start, not its end: who runs a site is at the
+   * end of its name (accounts.google.com.example.org is example.org's). */
+  fitSite(prefix, site) {
+    const pill = document.getElementById("urlbar-container");
+    const room = pill.getBoundingClientRect().width - 26; // 12 on each side, and 2 to spare
+    const ctx = (this._pillMeasure ||= document.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d"));
+    ctx.font = `13px ${getComputedStyle(pill).fontFamily}`;
+    let shown = prefix + site;
+    for (let cut = 1; room > 0 && cut < site.length && ctx.measureText(shown).width > room; cut++) {
+      shown = prefix + "…" + site.slice(cut);
+    }
+    return shown;
+  },
+
+  /* ---------- Keys ---------- */
+
+  setUpKeys() {
+    window.addEventListener(
+      "keydown",
+      e => {
+        const accel = AppConstants.platform == "macosx" ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+        if (!accel || e.shiftKey) {
+          return;
+        }
+        let handled = true;
+        if (e.altKey && e.key == "ArrowRight") {
+          this.stepSpace(1);
+        } else if (e.altKey && e.key == "ArrowLeft") {
+          this.stepSpace(-1);
+        } else if (!e.altKey && e.key.toLowerCase() == "d") {
+          this.togglePinned();
+        } else if (!e.altKey && e.key.toLowerCase() == "s") {
+          this.toggleSidebar();
+        } else {
+          handled = false;
+        }
+        if (handled) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      },
+      true
+    );
+  },
+};
+
+if (window.gBrowserInit?.delayedStartupFinished) {
+  Arcla.init();
+} else {
+  const onStartup = subject => {
+    if (subject == window) {
+      Services.obs.removeObserver(onStartup, "browser-delayed-startup-finished");
+      Arcla.init();
+    }
+  };
+  Services.obs.addObserver(onStartup, "browser-delayed-startup-finished");
+}
