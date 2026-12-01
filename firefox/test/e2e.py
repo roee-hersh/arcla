@@ -356,6 +356,9 @@ def main():
             time.sleep(0.3)
         sidebar = round(m.js("return document.getElementById('sidebar-container').getBoundingClientRect().width"))
         s = Session(m, args.out)
+        # These drags stop at every step to look at everything on screen, long enough to mean "make a split
+        # view" when that is over the middle of a row. split.py tests that, with the real times.
+        m.js("Arcla.SPLIT_LIT_MS = Arcla.SPLIT_READY_MS = 1e6")
 
         s.step("Open six pages from the New Tab row")
         for title in ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"]:
