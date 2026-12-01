@@ -1375,7 +1375,8 @@ var Arcla = {
       e => {
         if (this._dragTabs) {
           const zone = e.target.closest?.(".arcla-drop");
-          this.trackSplitDrop(zone ? null : e.clientX, e.clientY);
+          // (A copy, with Ctrl or Option held, is Firefox's to place: the tab itself does not move.)
+          this.trackSplitDrop(zone || e.dataTransfer.dropEffect == "copy" ? null : e.clientX, e.clientY);
           const folder = zone || this._split?.shown ? null : this.folderDropAt(e.clientX, e.clientY);
           this.setFolderDrop(folder);
           if (!folder) {
@@ -1392,7 +1393,13 @@ var Arcla = {
       window.addEventListener(
         type,
         e => {
-          const split = type == "drop" && !e.target.closest?.(".arcla-drop") && this._split?.shown == "ready" ? this._split.over : null;
+          const split =
+            type == "drop" &&
+            e.dataTransfer.dropEffect != "copy" &&
+            !e.target.closest?.(".arcla-drop") &&
+            this._split?.shown == "ready"
+              ? this._split.over
+              : null;
           if (split && this._dragTabs) {
             // Arcla's drop, not Firefox's, which would move the tab in the list.
             e.preventDefault();
@@ -1408,6 +1415,7 @@ var Arcla = {
           const tabs = type == "drop" && !e.target.closest?.(".arcla-drop") ? this._dragTabs : null;
           const y = e.clientY;
           const folder = type == "drop" && this.folderDropAt(e.clientX, y);
+          const held = this.heldRow; // (gone once the drag has ended, below)
           // Where the divider is drawn as the tab is let go: above it the tab is pinned.
           const side = document.getElementById("sidebar-container").getBoundingClientRect();
           const line = this.divider.getBoundingClientRect();
@@ -1443,7 +1451,7 @@ var Arcla = {
               this.leaveClosedFolders(tabs, groupsBefore, closedAt, y);
               // (A page can take the drop too: that moves nothing in the list.)
               if (overSide) {
-                this.dropAboveFirstRow(tabs, y);
+                this.dropAboveFirstRow(tabs, y, held);
               }
               if (pinned != null) {
                 this.pinByDivider(tabs, pinned);
@@ -1695,7 +1703,7 @@ var Arcla = {
   /* Firefox lets a dragged tab travel above the first row (its list starts at the favorites here),
    * and a tab dropped up there overlaps no row, so Firefox leaves it where it was. Dropped above
    * the middle of the first row, it becomes the first row. */
-  dropAboveFirstRow(tabs, y) {
+  dropAboveFirstRow(tabs, y, held) {
     const list = document.getElementById("tabbrowser-arrowscrollbox");
     const first = [...list.children].find(e =>
       e.localName == "tab-group"
@@ -1705,7 +1713,9 @@ var Arcla = {
     const box = first?.localName == "tab-group" ? first.querySelector(".tab-group-label-container") : first;
     const rect = box?.getBoundingClientRect();
     const head = this.spaceHead.getBoundingClientRect();
-    if (!rect?.height || y < head.top || y > rect.top + rect.height / 2) {
+    // Over the first row the place is beside it on the side the pointer came from, as shown.
+    const goesFirst = held && held.tab == first ? held.down : y <= rect?.top + rect?.height / 2;
+    if (!rect?.height || y < head.top || !goesFirst) {
       return;
     }
     const above = first.localName == "tab-group" || this.isRowPinned(first);
@@ -1772,10 +1782,13 @@ var Arcla = {
       // Under the last row is outside the folder: there the tab is pinned after it (pinByDivider).
       const last = Math.max(label.bottom, ...rows.map(([, r]) => r.bottom));
       if (y <= last) {
-        const above = rows.filter(([, r]) => r.top + r.height / 2 <= y);
+        // Over a row the place is beside it on the side the pointer came from, as everywhere (heldBy).
+        const held = this.heldRow;
+        const isAbove = ([row, r]) => (held && held.tab == row ? !held.down : r.top + r.height / 2 <= y);
+        const above = rows.filter(isAbove);
         return {
           group,
-          before: rows.find(([, r]) => r.top + r.height / 2 > y)?.[0] || null,
+          before: rows.find(row => !isAbove(row))?.[0] || null,
           top: Math.max(label.bottom, ...above.map(([, r]) => r.bottom)),
         };
       }
@@ -1983,10 +1996,14 @@ var Arcla = {
    * it is or is sliding to, not where it is drawn on the way there. */
   splitRowAt(x, y) {
     const side = document.getElementById("sidebar-container").getBoundingClientRect();
+    // (Rows scrolled out of view still have their places, over or under the list.)
+    const list = gBrowser.tabContainer.arrowScrollbox.scrollbox.getBoundingClientRect();
     if (
       x == null ||
       x < side.left ||
       x > side.right ||
+      y < list.top ||
+      y >= list.bottom ||
       this._dragTabs?.length != 1 ||
       !this.canSplit(this._dragTabs[0]) ||
       !Services.prefs.getBoolPref("browser.tabs.splitView.enabled", false)
@@ -2086,10 +2103,11 @@ var Arcla = {
       )
     );
     const side = document.getElementById("sidebar-container").getBoundingClientRect();
-    const left = side.left + (s.over.group ? 24 : 8);
+    const indent = s.over.group ? 24 : 8;
+    const rtl = getComputedStyle(s.over).direction == "rtl";
     Object.assign(this.splitDrop.style, {
-      left: left + "px",
-      width: side.right - 8 - left + "px",
+      left: side.left + (rtl ? 8 : indent) + "px",
+      width: side.width - 8 - indent + "px",
       top: s.at.top + 1 + "px",
     });
     this.splitDrop.hidden = false;
@@ -2112,6 +2130,14 @@ var Arcla = {
       }
     }
     s.over = s.shown = null;
+  },
+
+  /* The row that waits under the pointer, and whether the pointer came to it from above (`down`): the
+   * place for a drop is before it then, and after it otherwise. Everything that shows a place or drops
+   * something there goes by this, not by the middle of the row. */
+  get heldRow() {
+    const s = this._split;
+    return s?.at ? { tab: s.at.tab, down: s.down } : null;
   },
 
   /* While the pointer is on its way over a row: how far from where Firefox would draw the dragged row the
@@ -2604,12 +2630,19 @@ var Arcla = {
       // still in its place.)
       let anchor = gap;
       let open = Infinity;
+      const held = this.heldRow;
       if (this.isDragged(gap) && gap.hasAttribute("dragtarget")) {
         anchor = this.allRows().find(row => row.hasAttribute("arcla-gap-next"));
         // Over the favorites the list closes up where the row was, as it will once it is one.
-        if (!this._favGrow) {
+        // Over the last pinned row, coming from below, the place is after it but above the line, where the
+        // pointer is: the same place in the list, with the line under it.
+        if (!this._favGrow && !(held && !held.down && this.isRowPinned(held.tab))) {
           open = this.openPlaceTop(anchor);
         }
+      } else if (held?.down && held.tab == gap) {
+        // And over the first unpinned one, coming from above, it is before that row and under the line.
+        const box = gap.getBoundingClientRect();
+        open = box.top - box.height;
       }
       const box = anchor?.getBoundingClientRect();
       // (A row that is not drawn has no place to follow.)

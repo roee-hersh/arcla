@@ -587,6 +587,138 @@ def main():
             m.js(f"gBrowser.removeTab({TAB % label}, {{ animate: false }})")
         time.sleep(0.8)
 
+        step("Where a row waits, the place shown is the place dropped: first row, line, folder, also while lit")
+        m.js("for (const g of [...gBrowser.tabGroups]) gBrowser.removeTabGroup(g, { animate: false })")
+        m.js("gBrowser.selectedTab = gBrowser.addTrustedTab('about:robots')")
+        m.js("for (const t of gBrowser.tabs.filter(t => !t.selected)) gBrowser.removeTab(t, { animate: false })")
+        time.sleep(1.0)
+        names = ["P1", "P2", "U1", "U2", "F1", "F2", "F3"]
+        for title in names:
+            open_page(m, title)
+        m.js("gBrowser.removeTab(gBrowser.tabs.find(t => t.linkedBrowser.currentURI.spec == 'about:robots'), { animate: false })")
+        m.js("Arcla.newEmptyFolder('Box', { edit: false }); gBrowser.tabGroups[0].addTabs(['F1', 'F2', 'F3'].map(l => gBrowser.tabs.find(t => t.label == l)))")
+
+        def reset(m, folder=True):
+            m.js("""
+              const [folder] = arguments;
+              const tab = l => gBrowser.tabs.find(t => t.label == l);
+              const group = gBrowser.tabGroups[0];
+              for (const l of ["P1", "P2", "U1", "U2"]) if (tab(l).group) gBrowser.ungroupTab(tab(l));
+              for (const l of ["F1", "F2", "F3"]) { if (tab(l).group != group) group.addTabs([tab(l)]); }
+              for (const l of ["F1", "F2", "F3"]) gBrowser.moveTabAfter(tab(l), group.tabs.at(-1));
+              for (const l of ["P1", "P2"]) Arcla.setPinned(tab(l), true);
+              for (const l of ["U1", "U2"]) Arcla.setPinned(tab(l), false);
+              Arcla._ordering = true;
+              gBrowser.moveTabBefore(tab("P1"), tab("P2"));
+              gBrowser.moveTabBefore(tab("U1"), tab("U2"));
+              if (folder) gBrowser.moveTabBefore(group, tab("P1")); else gBrowser.moveTabAfter(group, tab("P2"));
+              Arcla._ordering = false;
+              Arcla.scheduleApply();
+            """, folder)
+            time.sleep(0.9)
+        box = ["Box/", "F1", "F2", "F3"]
+
+        def waits(m, dragged, over, off, want, pinned, folder="", first="folder", tag=""):
+            """Drag a tab to `off` px from the middle of a row that waits; what is shown does not change on the drop."""
+            reset(m, folder=first == "folder")
+            drawn(m, (box if first == "folder" else []) + ["P1", "P2"] + ([] if first == "folder" else box) + ["line", "new", "U1", "U2"])
+            x, y, _ = m.js(POINT, dragged)
+            with Drag(m, x - 60, y) as d:
+                down = m.js(POINT, over)[1] > y
+                for _ in range(40):
+                    goal = m.js(POINT, over)[1] + off
+                    left = goal - d.y
+                    if abs(left) < 1:
+                        break
+                    d.to(d.x, d.y + max(-9, min(9, left)), steps=1, pause=0.01)
+                time.sleep(0.6)
+                held_now = m.js("return Arcla.heldRow && [Arcla.heldRow.tab.label, Arcla.heldRow.down]")
+                check(held_now == [over, down], f"{dragged} over {over}: the row that waits is {held_now}")
+                shown = {name: top for name, top, _ in m.js(DRAWN) if name != dragged}
+                shot(m, "waits-" + (tag or f"{dragged}-{over}"))
+                d.drop()
+            time.sleep(1.0)
+            m.js("window.synthesizeMouseEvent('mousemove', window.innerWidth - 200, window.innerHeight - 200, {}, {})")
+            got = m.js(DRAWN)
+            check([g[0] for g in got] == want, f"{dragged} dropped over {over} ({off}): {[g[0] for g in got]}, expected {want}")
+            moved = {name: (shown[name], top) for name, top, _ in got if name != dragged and abs(shown[name] - top) > 1}
+            check(not moved, f"{dragged} dropped over {over} ({off}) moved (shown, after): {moved}")
+            state(m, {dragged: (pinned, folder, False)})
+            clean(m)
+
+        for lit_ms in (1e6, 150):
+            m.js("Arcla.SPLIT_LIT_MS = arguments[0]; Arcla.SPLIT_READY_MS = 1e6", lit_ms)
+            tag = "lit" if lit_ms == 150 else ""
+            for off in (-5, 5):
+                # The first row of the list, from below: after it.
+                waits(m, "U1", "P1", off, ["P1", "U1", "P2"] + box + ["line", "new", "U2"], True, first="rows", tag=tag and f"first-{off}-lit")
+                # Rows of a folder, from above and from below.
+                waits(m, "F1", "F2", off, ["Box/", "F1", "F2", "F3", "P1", "P2", "line", "new", "U1", "U2"], True, "Box")
+                waits(m, "P1", "F2", off, ["Box/", "F1", "F2", "P1", "F3", "P2", "line", "new", "U1", "U2"], True, "Box", tag=tag and f"folder-{off}-lit")
+                # The last pinned row from below the line, and the first unpinned one from above it.
+                waits(m, "U1", "P2", off, box + ["P1", "P2", "U1", "line", "new", "U2"], True, tag=tag and f"up-{off}-lit")
+                waits(m, "U2", "P2", off, box + ["P1", "P2", "U2", "line", "new", "U1"], True)
+                waits(m, "P2", "U1", off, box + ["P1", "line", "new", "P2", "U1", "U2"], False, tag=tag and f"down-{off}-lit")
+                waits(m, "P1", "U1", off, box + ["P2", "line", "new", "P1", "U1", "U2"], False)
+        m.js("Arcla.SPLIT_LIT_MS = 150; Arcla.SPLIT_READY_MS = 500")
+
+        step("Ctrl held, for a copy: no split is shown or made")
+        reset(m)
+        x, y, _ = m.js(POINT, "U2")
+        with Drag(m, x - 60, y) as d:
+            m.js("""
+              window._copy = e => { e.dataTransfer.dropEffect = "copy"; window._effects = (window._effects || new Set()).add(e.dataTransfer.dropEffect); };
+              // Before Arcla's own listener on the window.
+              document.defaultView.windowRoot.addEventListener("dragover", window._copy, true);
+              document.defaultView.windowRoot.addEventListener("drop", window._copy, true);
+            """)
+            for _ in range(3):
+                d.to(d.x, m.js(POINT, "U1")[1], steps=2)
+            time.sleep(0.8)
+            h = held(m)
+            row = m.js("return [Arcla.heldRow, [...(window._effects || [])]]")
+            d.drop()
+            m.js("for (const type of ['dragover', 'drop']) document.defaultView.windowRoot.removeEventListener(type, window._copy, true)")
+        time.sleep(1.2)
+        check(row == [None, ["copy"]], f"the row that waits, and the drop effect: {row}")
+        check(h == {"target": [], "drag": [], "preview": None}, f"a copy held over U1 shows {h}")
+        check(m.js("return !document.querySelector('tab-split-view-wrapper')"), "a copy made a split")
+        copies = m.js("return gBrowser.tabs.filter(t => t.label == 'U2').length")
+        print("   tabs called U2 after the copy:", copies, flush=True)
+        check(copies == 2, f"the tab was not copied: {copies} tabs called U2")
+        m.js("const t = gBrowser.tabs.filter(t => t.label == 'U2'); if (t.length > 1) gBrowser.removeTab(t.at(-1), { animate: false })")
+        time.sleep(0.6)
+
+        step("A row scrolled out of view is not a place to drop on")
+        for i in range(28):
+            m.js("gBrowser.addTrustedTab(arguments[0])", PAGE % (f"Many {i}", f"Many {i}"))
+        time.sleep(1.5)
+        m.js("gBrowser.tabs.at(-1).scrollIntoView({ block: 'end', behavior: 'instant' })")
+        time.sleep(0.8)
+        hidden = m.js("""
+          const list = gBrowser.tabContainer.arrowScrollbox.scrollbox.getBoundingClientRect();
+          const side = document.getElementById("sidebar-container").getBoundingClientRect();
+          Arcla._dragTabs = [gBrowser.tabs.at(-1)];
+          const rows = gBrowser.tabs.filter(t => t != gBrowser.tabs.at(-1) && Arcla.canSplit(t)).map(t => [t, t.getBoundingClientRect()]).filter(([, r]) => r.height);
+          const above = rows.filter(([, r]) => r.bottom < list.top).map(([t, r]) => Arcla.splitRowAt(side.x + 100, r.top + r.height / 2)?.tab.label || null);
+          const inView = rows.filter(([, r]) => r.top > list.top && r.bottom < list.bottom).map(([t, r]) => Arcla.splitRowAt(side.x + 100, r.top + r.height / 2)?.tab == t);
+          Arcla._dragTabs = null;
+          return [above, inView];
+        """)
+        check(hidden[0] and not any(hidden[0]), f"rows above the visible part: {hidden[0]}")
+        check(hidden[1] and all(hidden[1]), f"rows in view: {hidden[1]}")
+        m.js("for (const t of gBrowser.tabs.filter(t => /^Many/.test(t.label))) gBrowser.removeTab(t, { animate: false })")
+        # Back to what the steps below start from.
+        for title in ("India", "Calendar", "Reddit", "Kilo", "Juliet"):
+            open_page(m, title)
+        m.js("for (const g of [...gBrowser.tabGroups]) gBrowser.removeTabGroup(g, { animate: false })")
+        m.js("for (const t of gBrowser.tabs.filter(t => /^[PUF][0-9]$/.test(t.label))) gBrowser.removeTab(t, { animate: false })")
+        time.sleep(0.8)
+        m.js(f"Arcla.setPinned({TAB % 'Calendar'}, true)")
+        alt_click(m, "Calendar", "Juliet")
+        m.js(f"Arcla.newEmptyFolder('Work', {{ edit: false }}); gBrowser.tabGroups[0].addTabs([{TAB % 'Reddit'}])")
+        time.sleep(0.8)
+
         step("Not with a split, several tabs, or a GitHub folder's rows; and not when Firefox's split view is off")
         can = m.js(f"""
           const [a, b] = [{TAB % 'India'}, {TAB % 'Calendar'}];
