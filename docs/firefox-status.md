@@ -157,6 +157,26 @@ built (design: "Folders" and "A GitHub folder" in [`firefox-design.md`](firefox-
 - Found along the way, not from this change: a restored tab that has not loaded yet shows Firefox's globe, not its
   letter tile (the letter rule leaves out `[pending]` tabs).
 
+### 2026-12-01: a split view keeps its place in the sidebar
+
+The maintainer saw a split view (Firefox's own) drawn above the line, as if pinned, with New Tab over the folder
+above it. `split.py` reproduced it: the split is one element that holds both tabs, and Arcla's rules for pinned
+rows, the line, New Tab's room and dragging only knew tabs and folders. Now the whole row follows them, both tabs
+are pinned or neither is, and the two pages are drawn apart, the one in use outlined. Agreed first as a drawing,
+`docs/firefox/19-split-view.png`; its steps 1 and 2 (making one by dragging) are a change of their own.
+
+- An independent read of the whole change (this part and the drag) found eight bugs and no security problem. Four
+  were in this part and are fixed here: a split dragged by its edge or by the gap between its tabs skipped
+  Arcla's rules, Firefox's folder entries were in its menu beside Arcla's, a blank half could stay open with no
+  row after separating, and Add Split View on a GitHub folder's sign-in row could leave a hidden pinned tab. A
+  fifth, the pinned state of a split lost in some restores, was found by reading and not reproduced; it is
+  guarded against, and the guard is tested. `split.py` has steps for all of them.
+- Run on a Firefox 161.0 preview copy of this code: `split.py` (22 steps), `smoke.py`, `design.py` (52),
+  `edges.py` (20 boxes), `blank.py`, `appearance.py`, `look.py`, `github.py`, `pill.py` and `e2e.py` passed, one run
+  each, and `test_preview.py` (12).
+- Not verified: a real mouse, a Mac, a compiled build, right-to-left, high contrast, a split moved to another
+  window and then restored, and reopening a closed split.
+
 ### 2026-12-01: code review and security review before the merge into `main`
 
 **No compiled build has these fixes yet: the Arcla 0.1.0 release has every bug below.** It also has no Google Safe
