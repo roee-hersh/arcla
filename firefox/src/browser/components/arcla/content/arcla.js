@@ -51,6 +51,7 @@ var Arcla = {
     this.setUpTabMenu();
     this.setUpTabDrops();
     this.setUpFolders();
+    this.setUpSplits();
     this.setUpSidebarMenu();
     this.setUpGitHub();
     this.setUpCommandBar();
@@ -898,7 +899,7 @@ var Arcla = {
   /* A folder is a Firefox tab group, started from the tab on screen or from the given tabs (those
    * that can go into one). */
   newFolder(tabs = [gBrowser.selectedTab]) {
-    tabs = tabs.filter(t => !t.pinned && !t.hasAttribute(this.TAB_PLACEHOLDER) && !t.group);
+    tabs = this.withOtherHalves(tabs).filter(t => !t.pinned && !t.hasAttribute(this.TAB_PLACEHOLDER) && !t.group);
     if (!tabs.length) {
       const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true });
       this.setSpace(tab, this.activeId);
@@ -906,10 +907,10 @@ var Arcla = {
     }
     // At the top of the pinned section.
     const first = this.tabsIn(this.activeId).find(t => !tabs.includes(t) && !t.group && this.isRowPinned(t));
-    const group = gBrowser.addTabGroup(tabs, {
+    const group = gBrowser.addTabGroup(this.rowsOf(tabs), {
       label: "New Folder",
       color: "grey",
-      insertBefore: first || tabs[0],
+      insertBefore: this.rowOf(first || tabs[0]),
       showCreateUI: true,
     });
     this.scheduleApply();
@@ -924,7 +925,7 @@ var Arcla = {
     this._ordering = true;
     let group;
     try {
-      group = gBrowser.addTabGroup([holder], { label, color: "grey", insertBefore: first || holder });
+      group = gBrowser.addTabGroup([holder], { label, color: "grey", insertBefore: this.rowOf(first || holder) });
     } finally {
       this._ordering = false;
     }
@@ -1134,12 +1135,16 @@ var Arcla = {
         tabs.forEach(t => this.setPinned(t, on));
       }),
       item("arcla-ctx-folder", tabs => this.newFolder(tabs)),
-      item("arcla-ctx-unfolder", tabs => tabs.forEach(t => t.group && gBrowser.ungroupTab(t))),
+      item("arcla-ctx-unfolder", tabs => this.rowsOf(tabs).forEach(row => this.ungroup(row))),
       sep
     );
     menu.addEventListener("popupshowing", e => {
       if (e.target == menu && TabContextMenu.contextTab) {
         this.updateTabMenu(TabContextMenu.contextTab);
+        // A GitHub folder's sign-in row is not a page to put next to another one (see arcla.css).
+        const tab = TabContextMenu.contextTab;
+        const tabs = tab.multiselected ? gBrowser.selectedTabs : [tab];
+        menu.toggleAttribute("arcla-no-split", tabs.some(t => t.hasAttribute("arcla-gh-signin")));
       }
     });
   },
@@ -1150,7 +1155,7 @@ var Arcla = {
       mi.setAttribute("label", label);
       mi.hidden = hidden;
     };
-    set("arcla-ctx-favorite", tab.pinned ? "Remove from Favorites" : "Add to Favorites", false);
+    set("arcla-ctx-favorite", tab.pinned ? "Remove from Favorites" : "Add to Favorites", !!tab.splitview);
     set("arcla-ctx-pin", this.isRowPinned(tab) ? "Unpin" : "Pin", tab.pinned || !!tab.group);
     set("arcla-ctx-folder", "Move to New Folder", tab.pinned || !!tab.group);
     set("arcla-ctx-unfolder", "Remove from Folder", !tab.group);
@@ -1158,6 +1163,8 @@ var Arcla = {
 
   /* With `at`, new favorites take that place among the favorites (as shown while dragging). */
   setFavorite(tabs, on, at) {
+    // Firefox's pinned tabs (the favorites) cannot be in a split view.
+    tabs = tabs.filter(t => !t.splitview);
     const favs = gBrowser.tabs.filter(t => t.pinned && !t.hidden && !t.closing && !tabs.includes(t));
     const before = on && at != null ? favs[at] : null;
     for (const tab of tabs) {
@@ -1287,9 +1294,7 @@ var Arcla = {
           gBrowser.unpinTab(tab);
           this.setSpace(tab, this.activeId);
         }
-        if (tab.group) {
-          gBrowser.ungroupTab(tab);
-        }
+        this.ungroup(this.rowOf(tab));
         this.setPinned(tab, true);
       }
       this.scheduleApply();
@@ -1298,11 +1303,14 @@ var Arcla = {
     gBrowser.tabContainer.addEventListener("dragstart", e => {
       // A drag that starts on the title has the text itself as its target, not an element.
       const from = e.target.nodeType == Node.ELEMENT_NODE ? e.target : e.target.parentElement;
-      const tab = from?.closest(".tabbrowser-tab");
+      // (On the edge of a split, or between its two tabs, the split itself.)
+      const row = from?.closest(".tabbrowser-tab, tab-split-view-wrapper");
+      const tab = this.isSplit(row) ? row.tabs.find(t => t.selected) || row.tabs[0] : row;
       if (!tab || !e.dataTransfer?.types.includes(TAB_TYPE)) {
         return;
       }
-      this._dragTabs = tab.multiselected ? gBrowser.selectedTabs : [tab];
+      // A split view is dragged whole, by either half.
+      this._dragTabs = this.withOtherHalves(tab.multiselected ? gBrowser.selectedTabs : [tab]);
       this.watchTabDrag();
       this.fillFavTile(tab);
       // A favorite: note where every tile is drawn, before Firefox takes the dragged one out of the
@@ -1323,7 +1331,7 @@ var Arcla = {
       }
       // Before Firefox measures the rows (on the first dragover): see the gap rules in arcla.css.
       this._midFrozen = this.divider.getBoundingClientRect().top;
-      if (this._dragTabs.includes(this._gapTab)) {
+      if (this.isDragged(this._gapRow)) {
         const next = this.tabsIn(this.activeId).find(
           t =>
             !this.isRowPinned(t) &&
@@ -1332,7 +1340,7 @@ var Arcla = {
             !t.hasAttribute(this.TAB_PLACEHOLDER) &&
             !this._dragTabs.includes(t)
         );
-        next?.setAttribute("arcla-gap-next", "true");
+        this.rowOf(next)?.setAttribute("arcla-gap-next", "true");
       }
       this.scheduleMid();
       // After Firefox has started the drag: changing the document inside dragstart can cancel it.
@@ -1347,7 +1355,7 @@ var Arcla = {
           this.endTabDrag();
           return;
         }
-        if (!tab.pinned) {
+        if (!tab.pinned && !this._dragTabs.some(t => t.splitview)) {
           this.placeFavDrop();
         }
         // With rows already pinned, a tab is pinned by dropping it between them. The slot on the
@@ -1666,7 +1674,7 @@ var Arcla = {
     const first = [...list.children].find(e =>
       e.localName == "tab-group"
         ? e.tabs.some(t => this.spaceOf(t) == this.activeId)
-        : e.classList.contains("tabbrowser-tab") && !e.hidden && this.spaceOf(e) == this.activeId
+        : this.isRow(e) && !e.hidden && this.tabsOf(e).some(t => this.spaceOf(t) == this.activeId)
     );
     const box = first?.localName == "tab-group" ? first.querySelector(".tab-group-label-container") : first;
     const rect = box?.getBoundingClientRect();
@@ -1675,17 +1683,16 @@ var Arcla = {
       return;
     }
     const above = first.localName == "tab-group" || this.isRowPinned(first);
-    for (const tab of tabs.filter(t => t.isConnected && !t.closing && !t.pinned && t != first).reverse()) {
-      if (tab.group) {
-        gBrowser.ungroupTab(tab);
-      }
+    const rows = this.rowsOf(tabs.filter(t => t.isConnected && !t.closing && !t.pinned));
+    for (const row of rows.filter(r => r != first).reverse()) {
+      this.ungroup(row);
       this._ordering = true;
       try {
-        gBrowser.moveTabBefore(tab, first);
+        gBrowser.moveTabBefore(row, first);
       } finally {
         this._ordering = false;
       }
-      this.setPinned(tab, above);
+      this.setPinned(this.tabsOf(row)[0], above);
     }
   },
 
@@ -1726,12 +1733,11 @@ var Arcla = {
       }
       const rows = group.collapsed
         ? []
-        : group.tabs
-            .filter(t => !t.hidden && !dragged.includes(t))
-            .map(t => [t, drawn(t)])
+        : this.rowsOf(group.tabs.filter(t => !t.hidden && !dragged.includes(t)))
+            .map(row => [row, drawn(row)])
             .filter(([, r]) => r);
       if (y <= label.bottom) {
-        const first = group.collapsed ? group.tabs.find(t => !dragged.includes(t)) : rows[0]?.[0];
+        const first = group.collapsed ? this.rowOf(group.tabs.find(t => !dragged.includes(t))) : rows[0]?.[0];
         return { group, before: first || null, top: label.bottom, onLabel: true };
       }
       if (group.collapsed) {
@@ -1759,28 +1765,28 @@ var Arcla = {
     for (const g of gBrowser.tabGroups || []) {
       g.toggleAttribute("arcla-drop-into", g == group);
     }
-    for (const tab of gBrowser.tabs) {
-      tab.toggleAttribute("arcla-into-folder", !!group && !!this._dragTabs?.includes(tab));
+    for (const row of this.allRows()) {
+      row.toggleAttribute("arcla-into-folder", !!group && this.isDragged(row));
     }
     this._folderTop = group ? target.top : null;
     this._folderOnLabel = !!target?.onLabel;
     cancelAnimationFrame(this._folderFrame);
     if (!group) {
-      for (const tab of this._dragTabs || gBrowser.tabs) {
-        tab.style.removeProperty("translate");
+      for (const row of this._dragTabs ? this.rowsOf(this._dragTabs) : this.allRows()) {
+        row.style.removeProperty("translate");
       }
       return;
     }
     // After Firefox has placed the dragged row for this move (its handler runs after this one).
     this._folderFrame = requestAnimationFrame(() => {
-      const tab = this._dragTabs?.[0];
-      if (this._folderTop == null || !tab) {
+      const row = this.rowOf(this._dragTabs?.[0]);
+      if (this._folderTop == null || !row) {
         return;
       }
-      const now = parseFloat(tab.style.getPropertyValue("translate").split(" ")[1]) || 0;
-      const by = this._folderTop + 1 - (tab.getBoundingClientRect().top - now);
-      for (const t of this._dragTabs) {
-        t.style.setProperty("translate", `0 ${Math.round(by)}px`);
+      const now = parseFloat(row.style.getPropertyValue("translate").split(" ")[1]) || 0;
+      const by = this._folderTop + 1 - (row.getBoundingClientRect().top - now);
+      for (const r of this.rowsOf(this._dragTabs)) {
+        r.style.setProperty("translate", `0 ${Math.round(by)}px`);
       }
     });
   },
@@ -1812,19 +1818,20 @@ var Arcla = {
    * moment, even when it is let go elsewhere. Arcla decides folders by the pointer (folderDropAt):
    * a tab that was not let go over the folder comes back out, next to it on the side it was let go. */
   leaveClosedFolders(tabs, groupsBefore, closedAt, y) {
-    for (const tab of tabs) {
-      const group = tab.group;
+    for (const row of this.rowsOf(tabs)) {
+      const tab = this.tabsOf(row)[0];
+      const group = tab?.group;
       const label = closedAt.get(group);
       if (!label || !group.collapsed || groupsBefore.get(tab) == group || !tab.isConnected) {
         continue;
       }
       this._ordering = true;
       try {
-        gBrowser.ungroupTab(tab);
+        this.ungroup(row);
         if (y < label.top + label.height / 2) {
-          gBrowser.moveTabBefore(tab, group);
+          gBrowser.moveTabBefore(row, group);
         } else {
-          gBrowser.moveTabAfter(tab, group);
+          gBrowser.moveTabAfter(row, group);
         }
       } finally {
         this._ordering = false;
@@ -1847,22 +1854,23 @@ var Arcla = {
    * dragged tab is the one on screen (pressing on a row selects it), and Firefox keeps that one in
    * sight under a closed folder anyway, leaving it half open. */
   dropIntoFolder(tabs, { group, before }) {
-    tabs = tabs.filter(t => t.isConnected && !t.closing && !t.pinned && t != before);
-    if (!group.isConnected || !tabs.length) {
+    const rows = this.rowsOf(tabs.filter(t => t.isConnected && !t.closing && !t.pinned)).filter(row => row != before);
+    if (!group.isConnected || !rows.length) {
       return;
     }
     group.collapsed = false;
     this._ordering = true;
     try {
-      const outside = tabs.filter(t => t.group != group);
+      const outside = rows.filter(row => row.group != group);
       if (outside.length) {
         group.addTabs(outside);
       }
-      for (const tab of tabs) {
+      for (const row of rows) {
+        const last = this.rowOf(group.tabs.at(-1));
         if (before?.group == group) {
-          gBrowser.moveTabBefore(tab, before);
-        } else if (group.tabs.at(-1) != tab) {
-          gBrowser.moveTabAfter(tab, group.tabs.at(-1));
+          gBrowser.moveTabBefore(row, before);
+        } else if (last != row) {
+          gBrowser.moveTabAfter(row, last);
         }
       }
     } finally {
@@ -1943,6 +1951,10 @@ var Arcla = {
     const dragged = this._dragTabs;
     this._dragTabs = null;
     this._midFrozen = undefined;
+    for (const row of this.splits()) {
+      row.removeAttribute("arcla-gap-next");
+      delete row.currentIndex;
+    }
     for (const tab of gBrowser.tabs) {
       tab.removeAttribute("arcla-gap-next");
       // Firefox notes each row's place during a drag and forgets it in its own drop handler,
@@ -2012,9 +2024,178 @@ var Arcla = {
     this.paintTab(tab);
   },
 
-  /* Above the divider: pinned rows and the tabs inside folders. */
-  isRowPinned(tab) {
-    return (tab.hasAttribute(this.TAB_PINNED) || !!tab.group) && !tab.pinned;
+  /* ---------- Split views ----------
+   * Two tabs side by side are Firefox's own. Both are in one element (tab-split-view-wrapper), which is
+   * one row of the list: it is what Firefox moves, and what Arcla orders, measures and leaves room
+   * above. Its two tabs are always in the same space and both pinned or both not; the element has
+   * the pinned mark too, for arcla.css. */
+
+  isSplit(e) {
+    return e?.localName == "tab-split-view-wrapper";
+  },
+
+  isRow(e) {
+    return this.isSplit(e) || !!e?.classList?.contains("tabbrowser-tab");
+  },
+
+  /* The row a tab is drawn in: its split, or the tab itself. */
+  rowOf(tab) {
+    return tab?.splitview || tab;
+  },
+
+  rowsOf(tabs) {
+    return [...new Set(tabs.map(t => this.rowOf(t)))];
+  },
+
+  tabsOf(row) {
+    return this.isSplit(row) ? row.tabs : [row];
+  },
+
+  withOtherHalves(tabs) {
+    return [...new Set(tabs.flatMap(t => this.tabsOf(this.rowOf(t))))];
+  },
+
+  splits() {
+    return [...document.querySelectorAll("#tabbrowser-tabs tab-split-view-wrapper")];
+  },
+
+  allRows() {
+    return [...gBrowser.tabs, ...this.splits()];
+  },
+
+  isDragged(row) {
+    return !!row && !!this._dragTabs && this.tabsOf(row).some(t => this._dragTabs.includes(t));
+  },
+
+  /* Take a row out of its folder, if it is in one. */
+  ungroup(row) {
+    if (!this.tabsOf(row)[0]?.group) {
+      return;
+    }
+    if (this.isSplit(row)) {
+      gBrowser.ungroupSplitView(row);
+    } else {
+      gBrowser.ungroupTab(row);
+    }
+  },
+
+  setUpSplits() {
+    const container = gBrowser.tabContainer;
+    // Sent once Firefox has put both tabs in. The first one is the tab whose place the split takes
+    // (the one on screen, for Firefox's menus, shortcut and Alt+click): the other one follows it.
+    container.addEventListener("SplitViewCreated", () => this.adoptSplits());
+    // A tab of it was replaced by another one.
+    container.addEventListener("SplitViewTabChange", e => {
+      if (e.target._arclaTabs) {
+        this.matchSplit(e.target);
+      }
+    });
+    // Separated, or one half closed (also sent when a split is only moved). A blank tab was shown as a
+    // half, but is no row: it is a New Tab like any other again, not pinned and not in a folder, and as
+    // it may have been left already, it closes now unless it is on screen.
+    container.addEventListener("SplitViewRemoved", () => {
+      setTimeout(() => {
+        for (const tab of [...this._halves]) {
+          if (tab.splitview) {
+            continue;
+          }
+          this._halves.delete(tab);
+          if (!tab.isConnected || tab.closing) {
+            continue;
+          }
+          this.markBlank(tab);
+          if (tab.hasAttribute("arcla-blank")) {
+            this.ungroup(tab);
+            this.markPinned(tab, false);
+            this.closeIfBlank(tab);
+          }
+        }
+        this.scheduleApply();
+      }, 0);
+    });
+  },
+
+  _halves: new Set(), // the tabs that are, or just were, half of a split
+
+  /* Splits not seen before: just made, or (`restored`) brought back with their tabs' own state. */
+  adoptSplits(restored = false) {
+    for (const row of this.splits()) {
+      if (row._arclaTabs || !row.tabs.length) {
+        continue;
+      }
+      row._arclaTabs = new WeakSet(restored ? row.tabs : [row.tabs[0]]);
+      for (const tab of row.tabs) {
+        this._halves.add(tab);
+      }
+      if (!restored) {
+        this.matchSplit(row);
+      }
+    }
+  },
+
+  /* Give a tab new to the split the space and pinned state of the one that was there. */
+  matchSplit(row) {
+    const tabs = row.tabs;
+    const lead = tabs.find(t => row._arclaTabs.has(t)) || tabs[0];
+    // (With no tab new to it there is nothing to match. While a session is being restored the tabs do not have
+    // their pinned mark back yet, and it would be saved as they are.)
+    if (!lead || tabs.length < 2 || tabs.every(t => row._arclaTabs.has(t))) {
+      return;
+    }
+    const signin = tabs.find(t => t.hasAttribute("arcla-gh-signin"));
+    if (signin) {
+      // A GitHub folder's sign-in row is not a page: it goes back to being only a row.
+      row.unsplitTabs();
+      gBrowser.removeTab(signin, { animate: false });
+      for (const group of this.ghFolders()) {
+        this.ghRefresh(group);
+      }
+      return;
+    }
+    const pinned = !!row.group || lead.hasAttribute(this.TAB_PINNED);
+    if (row.group?.hasAttribute("arcla-github")) {
+      // A GitHub folder holds only its own rows. Taken out, they are ordinary tabs (setUpGitHub).
+      this._ordering = true;
+      try {
+        this.ungroup(row);
+      } finally {
+        this._ordering = false;
+      }
+    }
+    for (const tab of tabs) {
+      row._arclaTabs.add(tab);
+      this._halves.add(tab);
+      if (tab.hasAttribute(this.TAB_PLACEHOLDER)) {
+        this.setPlaceholder(tab, false);
+      }
+      if (tab != lead && this.spaceOf(tab) != this.spaceOf(lead)) {
+        this.setSpace(tab, this.spaceOf(lead));
+      }
+      this.markBlank(tab);
+    }
+    if (row.group) {
+      this.markPinned(row, lead.hasAttribute(this.TAB_PINNED));
+    } else {
+      this.markPinned(row, pinned);
+    }
+    this.scheduleApply();
+  },
+
+  /* Note whether a row is pinned, on every tab of it (also in the session). */
+  markPinned(row, on) {
+    for (const tab of this.tabsOf(row)) {
+      tab.toggleAttribute(this.TAB_PINNED, on);
+      SessionStore.setCustomTabValue(tab, this.TAB_PINNED, on ? "1" : "");
+    }
+    if (this.isSplit(row)) {
+      row.toggleAttribute(this.TAB_PINNED, on);
+    }
+  },
+
+  /* Above the divider: pinned rows and the rows inside folders. */
+  isRowPinned(row) {
+    const tab = this.tabsOf(row)[0];
+    return !!tab && (tab.hasAttribute(this.TAB_PINNED) || !!tab.group) && !tab.pinned;
   },
 
   /* Tabs of a space, in order, leaving out favorites (which belong to every space). */
@@ -2035,6 +2216,7 @@ var Arcla = {
 
   /* Show the active space's tabs and hide everyone else's. */
   applySpace() {
+    this.adoptSplits(true); // those just made have been seen by now (SplitViewCreated)
     const id = this.activeId;
     const selected = gBrowser.selectedTab;
     if (!selected.pinned && this.spaceOf(selected) != id) {
@@ -2102,15 +2284,13 @@ var Arcla = {
     const isFolder = e => e.localName == "tab-group";
     const items = () =>
       [...list.children].filter(e =>
-        isFolder(e)
-          ? e.tabs.some(t => this.spaceOf(t) == this.activeId)
-          : e.classList.contains("tabbrowser-tab") && this.spaceOf(e) == this.activeId
+        (isFolder(e) || this.isRow(e)) && (isFolder(e) ? e.tabs : this.tabsOf(e)).some(t => this.spaceOf(t) == this.activeId)
       );
     // While a window is being restored a tab's pinned state is in the session before adoptTab has
     // put it on the tab: read it there too, or a row pinned above a folder is sorted below it.
     const saved = e => {
       try {
-        return !e.group && !e.pinned && SessionStore.getCustomTabValue(e, this.TAB_PINNED) == "1";
+        return !e.group && !e.pinned && SessionStore.getCustomTabValue(this.tabsOf(e)[0], this.TAB_PINNED) == "1";
       } catch (ex) {
         return false;
       }
@@ -2142,18 +2322,22 @@ var Arcla = {
     const first = mine.find(
       t => !this.isRowPinned(t) && !t.hidden && !t.hasAttribute(this.TAB_PLACEHOLDER) && !t.hasAttribute("arcla-blank")
     );
-    for (const tab of gBrowser.tabs) {
-      tab.toggleAttribute("arcla-gap", tab == first);
+    const gap = this.rowOf(first);
+    for (const row of this.allRows()) {
+      row.toggleAttribute("arcla-gap", row == gap);
     }
-    side.toggleAttribute("arcla-gap", !!first);
-    this._gapTab = first;
+    for (const row of this.splits()) {
+      row.toggleAttribute(this.TAB_PINNED, !!row.tabs[0]?.hasAttribute(this.TAB_PINNED));
+    }
+    side.toggleAttribute("arcla-gap", !!gap);
+    this._gapRow = gap;
     this.scheduleMid();
   },
 
   /* The divider and New Tab are drawn in the gap above the first unpinned row, but stay inside
    * Firefox's box at the end of the list (see arcla.css): move them up by the distance between. */
   placeMid() {
-    const gap = this._gapTab;
+    const gap = this._gapRow;
     const current = this._midTop || 0;
     let top = 0;
     if (gap?.isConnected && gap.hasAttribute("arcla-gap")) {
@@ -2165,8 +2349,8 @@ var Arcla = {
       // still in its place.)
       let anchor = gap;
       let open = Infinity;
-      if (this._dragTabs?.includes(gap) && gap.hasAttribute("dragtarget")) {
-        anchor = gBrowser.tabs.find(t => t.hasAttribute("arcla-gap-next"));
+      if (this.isDragged(gap) && gap.hasAttribute("dragtarget")) {
+        anchor = this.allRows().find(row => row.hasAttribute("arcla-gap-next"));
         // Over the favorites the list closes up where the row was, as it will once it is one.
         if (!this._favGrow) {
           open = this.openPlaceTop(anchor);
@@ -2206,7 +2390,7 @@ var Arcla = {
     const laidOut = e => e.getBoundingClientRect().top - moved(e) - (parseFloat(e.style.top) || 0);
     const place = laidOut(next);
     const list = document.getElementById("tabbrowser-arrowscrollbox");
-    for (const e of list.querySelectorAll(".tabbrowser-tab, .tab-group-label-container")) {
+    for (const e of list.querySelectorAll(".tabbrowser-tab, .tab-group-label-container, tab-split-view-wrapper")) {
       if (!e.hasAttribute("dragtarget") && !e.hidden && moved(e) > 0 && laidOut(e) < place) {
         return Infinity;
       }
@@ -2239,6 +2423,7 @@ var Arcla = {
       const openedBlank = tab.hasAttribute("arcla-opened-blank");
       blank =
         !tab.pinned &&
+        !tab.splitview && // half of a row that is there anyway
         // A row of a GitHub folder waits blank until it is clicked.
         !tab.hasAttribute(this.TAB_GH) &&
         !tab.hasAttribute("arcla-gh-signin") &&
@@ -2315,6 +2500,7 @@ var Arcla = {
       tab.closing ||
       tab.pinned ||
       tab.group ||
+      tab.splitview ||
       this._switching ||
       this.isRowPinned(tab) ||
       tab.hasAttribute(this.TAB_PLACEHOLDER) ||
@@ -2366,8 +2552,12 @@ var Arcla = {
     if (this._ordering || tab.pinned || tab.group || this.spaceOf(tab) != this.activeId) {
       return;
     }
-    const mine = this.tabsIn(this.activeId).filter(t => !t.group);
-    const i = mine.indexOf(tab);
+    // While Firefox is still putting a split together its place says nothing yet (see adoptSplits).
+    if (tab.splitview && !tab.splitview._arclaTabs) {
+      return;
+    }
+    const mine = this.rowsOf(this.tabsIn(this.activeId).filter(t => !t.group));
+    const i = mine.indexOf(this.rowOf(tab));
     const before = mine[i - 1];
     const after = mine[i + 1];
     if (after && this.isRowPinned(after) && !this.isRowPinned(tab)) {
@@ -2381,8 +2571,7 @@ var Arcla = {
     if (tab.pinned || tab.group) {
       return;
     }
-    tab.toggleAttribute(this.TAB_PINNED, on);
-    SessionStore.setCustomTabValue(tab, this.TAB_PINNED, on ? "1" : "");
+    this.markPinned(this.rowOf(tab), on);
     this.orderPinned();
     this.updateDivider();
   },
@@ -2656,7 +2845,7 @@ var Arcla = {
       e => {
         const t = e.composedTarget || e.target;
         const on = t.closest?.(
-          ".tabbrowser-tab, tab-group, #urlbar-container, #nav-bar, toolbarbutton, button, input, #arcla-space-head, #arcla-bottom"
+          ".tabbrowser-tab, tab-split-view-wrapper, tab-group, #urlbar-container, #nav-bar, toolbarbutton, button, input, #arcla-space-head, #arcla-bottom"
         );
         if (on) {
           return;
@@ -2777,7 +2966,7 @@ var Arcla = {
           if (tab.group == group && !tab.closing && foreign()) {
             this._ordering = true;
             try {
-              gBrowser.ungroupTab(tab);
+              this.ungroup(this.rowOf(tab));
             } finally {
               this._ordering = false;
             }

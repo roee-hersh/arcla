@@ -181,6 +181,25 @@ How a theme becomes a space's colours (`themePalette` in `arcla.js`), from its m
   row, never selected, never counted, and comes back hidden after a restart. It goes once a real tab is in the
   folder and comes back when the last one leaves.)
 
+## Split view (agreed 2026-12-01; drawing: `docs/firefox/19-split-view.png`)
+
+Two pages side by side are Firefox's own split view. Arcla decides where it is in the sidebar and what it looks like.
+
+- **Where:** making a split never pins anything by itself. It takes the place of one tab, and both tabs get that
+  tab's state: above the line, below it, or in its folder. With Firefox's menus, shortcut or
+  Alt+click that is the tab on screen (with "Add Split View" on another tab, that tab).
+- **Row:** 240 x 32 like any row (16 further in, and narrower, in a folder), white at 22%, corners 8. Its two tabs are
+  2 in from its edges and 2 apart, 28 high, corners 6; the selected one is white at 70%. No line between them.
+- **Pages:** each has its own corners (10) and edge, with the window's colour between them. The one in use has a
+  2 px outline in the space's accent colour. Not in fullscreen.
+- **Making one by dragging** (steps 1 and 2 of the drawing) is not in yet; Firefox's own ways are.
+- **Moving:** either half drags the whole row: across the line (both tabs pinned or both not), into or out of a
+  folder. Pin, Move to New Folder and Remove from Folder act on both tabs.
+- **Separating or closing one half:** the tabs left stay in the same place, also in the last row of a folder.
+- **Not in a split:** favorites (Add to Favorites is not offered for a tab in one). A GitHub folder's row put in a
+  split leaves its folder; its sign-in row cannot be put in one.
+- **Sizes of text:** in the default width each half has room for a short name; a wider sidebar shows more.
+
 ## A GitHub folder (agreed 2026-11-29; drawing: `docs/firefox/17-github-folder.png`)
 
 Agreed by the maintainer on 2026-11-29, as drawn. A folder above the divider that fills itself with your open
