@@ -186,18 +186,23 @@ How a theme becomes a space's colours (`themePalette` in `arcla.js`), from its m
 Two pages side by side are Firefox's own split view. Arcla decides where it is in the sidebar and what it looks like.
 
 - **Where:** making a split never pins anything by itself. It takes the place of one tab, and both tabs get that
-  tab's state: above the line, below it, or in its folder. With Firefox's menus, shortcut or
-  Alt+click that is the tab on screen (with "Add Split View" on another tab, that tab).
+  tab's state: above the line, below it, or in its folder. That is the tab that was dropped onto; with Firefox's
+  menus, shortcut or Alt+click it is the tab on screen (with "Add Split View" on another tab, that tab).
 - **Row:** 240 x 32 like any row (16 further in, and narrower, in a folder), white at 22%, corners 8. Its two tabs are
   2 in from its edges and 2 apart, 28 high, corners 6; the selected one is white at 70%. No line between them.
 - **Pages:** each has its own corners (10) and edge, with the window's colour between them. The one in use has a
   2 px outline in the space's accent colour. Not in fullscreen.
-- **Making one by dragging** (steps 1 and 2 of the drawing) is not in yet; Firefox's own ways are.
+- **Making one by dragging:** the top and bottom 9 px of a row mean "between rows", where a drop moves the tab. In
+  the middle, with the pointer held still (within 4 px): after 150 ms the row under it is lit and the dragged tab
+  takes only the right half, just under the row's name; after 500 ms both give way to the split as it will be,
+  outlined, and a drop makes it. Moving off the row closes it. The tab dropped onto is on the left; the dragged
+  one is on the right and is selected. So that there is a row to hold over, a row moves aside for a dragged tab
+  only once the pointer is past its middle part.
 - **Moving:** either half drags the whole row: across the line (both tabs pinned or both not), into or out of a
   folder. Pin, Move to New Folder and Remove from Folder act on both tabs.
 - **Separating or closing one half:** the tabs left stay in the same place, also in the last row of a folder.
-- **Not in a split:** favorites (Add to Favorites is not offered for a tab in one). A GitHub folder's row put in a
-  split leaves its folder; its sign-in row cannot be put in one.
+- **Not by dragging:** favorites, a GitHub folder's rows, several selected tabs, a third tab. Add to Favorites is not
+  offered for a tab in a split. A GitHub folder's row put in a split by Firefox's own ways leaves its folder.
 - **Sizes of text:** in the default width each half has room for a short name; a wider sidebar shows more.
 
 ## A GitHub folder (agreed 2026-11-29; drawing: `docs/firefox/17-github-folder.png`)

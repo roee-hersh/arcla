@@ -1213,7 +1213,7 @@ var Arcla = {
     // first row's place is as high as a dragged row goes.
     if (dnd?._animateTabMove) {
       const animate = dnd._animateTabMove.bind(dnd);
-      dnd._animateTabMove = e => animate(this.keepBelowFirstRow(this.holdOverFolder(e)));
+      dnd._animateTabMove = e => animate(this.keepBelowFirstRow(this.holdOverFolder(this.holdOverTab(e))));
     }
     const zone = (id, text, drop) => {
       const z = this.el("div", { id, class: "arcla-drop", text });
@@ -1374,16 +1374,37 @@ var Arcla = {
       "dragover",
       e => {
         if (this._dragTabs) {
-          this.setFolderDrop(e.target.closest?.(".arcla-drop") ? null : this.folderDropAt(e.clientX, e.clientY));
+          const zone = e.target.closest?.(".arcla-drop");
+          this.trackSplitDrop(zone ? null : e.clientX, e.clientY);
+          const folder = zone || this._split?.shown ? null : this.folderDropAt(e.clientX, e.clientY);
+          this.setFolderDrop(folder);
+          if (!folder) {
+            this.placeOverTab(e.clientY);
+          }
         }
       },
       true
     );
+    // Out of the window: no more dragover comes to say that the pointer is not over the tab.
+    window.addEventListener("dragleave", e => !e.relatedTarget && this.clearSplitDrop(), true);
     for (const type of ["dragend", "drop"]) {
       // After the zone's own drop handler, which still needs the dragged tabs.
       window.addEventListener(
         type,
         e => {
+          const split = type == "drop" && !e.target.closest?.(".arcla-drop") && this._split?.shown == "ready" ? this._split.over : null;
+          if (split && this._dragTabs) {
+            // Arcla's drop, not Firefox's, which would move the tab in the list.
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = "move";
+            const [dragged] = this._dragTabs;
+            setTimeout(() => {
+              this.endTabDrag();
+              this.makeSplit(split, dragged);
+            }, 0);
+            return;
+          }
           const tabs = type == "drop" && !e.target.closest?.(".arcla-drop") ? this._dragTabs : null;
           const y = e.clientY;
           const folder = type == "drop" && this.folderDropAt(e.clientX, y);
@@ -1653,6 +1674,11 @@ var Arcla = {
 
   /* What the tile shows while the dragged tab is over it: the tab's own icon, or its letter. */
   fillFavTile(tab) {
+    this.favTile.replaceChildren(this.iconOf(tab));
+  },
+
+  /* A copy of a tab's icon, or of its letter. */
+  iconOf(tab) {
     const image = tab.getAttribute("image");
     let icon;
     // (A page still loading has its icon already, but not always a letter: an empty square showed.)
@@ -1663,7 +1689,7 @@ var Arcla = {
       icon = this.el("span", { class: "letter", text: tab.getAttribute("arcla-letter") || "" });
       icon.style.background = `hsl(${tab.style.getPropertyValue("--arcla-letter-hue") || 250} 60% 40%)`;
     }
-    this.favTile.replaceChildren(icon);
+    return icon;
   },
 
   /* Firefox lets a dragged tab travel above the first row (its list starts at the favorites here),
@@ -1921,7 +1947,236 @@ var Arcla = {
     }
   },
 
+  /* ---------- Dropping a tab on another one: a split view ----------
+   * Between two rows a dragged tab is moved, as ever. Held still over the middle of a row it makes a
+   * split with it (docs/firefox/19-split-view.png): first that row is lit and the dragged one gets small,
+   * so that both names can be read; then the split shows as it will be, and a drop makes it.
+   *
+   * Firefox moves a row out of the way as soon as the dragged one covers enough of it, so the pointer would
+   * never be over a row for long. Arcla has it wait until the pointer is past the row's middle, on the
+   * side it was going to: Firefox is told that the dragged row is right beside that one, on the side
+   * it came from (holdOverTab), so that this is the place that is open and where a drop puts it. It
+   * is drawn at the pointer all the same (placeOverTab). */
+
+  SPLIT_EDGE: 9, // px at a row's top and bottom that are "between rows"
+  SPLIT_STILL: 4, // px the pointer can move and still be held still
+  SPLIT_LIT_MS: 150,
+  SPLIT_READY_MS: 500,
+
+  canSplit(tab) {
+    return (
+      !!tab?.isConnected &&
+      !tab.closing &&
+      !tab.hidden &&
+      !tab.pinned &&
+      !tab.splitview &&
+      !this.isHolder(tab) &&
+      !tab.hasAttribute(this.TAB_PLACEHOLDER) &&
+      // A GitHub folder's rows are GitHub's.
+      !tab.hasAttribute(this.TAB_GH) &&
+      !tab.hasAttribute("arcla-gh-signin") &&
+      this.spaceOf(tab) == this.activeId
+    );
+  },
+
+  /* The row at this height that the dragged tab could make a split with, as { tab, top, bottom }: where
+   * it is or is sliding to, not where it is drawn on the way there. */
+  splitRowAt(x, y) {
+    const side = document.getElementById("sidebar-container").getBoundingClientRect();
+    if (
+      x == null ||
+      x < side.left ||
+      x > side.right ||
+      this._dragTabs?.length != 1 ||
+      !this.canSplit(this._dragTabs[0]) ||
+      !Services.prefs.getBoolPref("browser.tabs.splitView.enabled", false)
+    ) {
+      return null;
+    }
+    const shift = transform => {
+      try {
+        return new DOMMatrixReadOnly(!transform || transform == "none" ? undefined : transform).m42;
+      } catch (ex) {
+        return 0;
+      }
+    };
+    for (const tab of gBrowser.tabs) {
+      if (tab == this._dragTabs[0] || !this.canSplit(tab)) {
+        continue;
+      }
+      const r = tab.getBoundingClientRect();
+      const by = shift(tab.style.transform) - shift(getComputedStyle(tab).transform);
+      if (r.height && y >= r.top + by && y < r.bottom + by) {
+        return { tab, top: r.top + by, bottom: r.bottom + by };
+      }
+    }
+    return null;
+  },
+
+  /* Called for every move of a drag, before Firefox's own handler. */
+  trackSplitDrop(x, y) {
+    const s = (this._split ||= { y });
+    const at = this.splitRowAt(x, y);
+    const from = s.y;
+    s.y = y;
+    if (at?.tab != s.passed) {
+      s.passed = null;
+    }
+    if (!at || s.passed) {
+      s.at = null;
+      this.clearSplitDrop();
+      return;
+    }
+    if (at.tab != s.at?.tab) {
+      s.down = from < at.top || (from < at.bottom && y < (at.top + at.bottom) / 2);
+    }
+    s.at = at;
+    if (s.shown == "ready" && s.over == at.tab) {
+      return; // until the pointer is off that row
+    }
+    if (s.down ? y > at.bottom - this.SPLIT_EDGE : y < at.top + this.SPLIT_EDGE) {
+      s.passed = at.tab;
+      s.at = null;
+      this.clearSplitDrop();
+      return;
+    }
+    if (y < at.top + this.SPLIT_EDGE || y > at.bottom - this.SPLIT_EDGE) {
+      this.clearSplitDrop();
+      return;
+    }
+    if (s.over == at.tab && Math.hypot(x - s.restX, y - s.restY) <= this.SPLIT_STILL) {
+      return; // held still: the timers below run on
+    }
+    if (s.over != at.tab) {
+      this.clearSplitDrop();
+    }
+    clearTimeout(s.litTimer);
+    clearTimeout(s.readyTimer);
+    Object.assign(s, { over: at.tab, restX: x, restY: y });
+    const show = shown => {
+      if (this._split == s && s.over == at.tab && this.dragSession() && this.canSplit(at.tab) && this.canSplit(this._dragTabs?.[0])) {
+        this.showSplitDrop(shown);
+      }
+    };
+    if (!s.shown) {
+      s.litTimer = setTimeout(() => show("lit"), this.SPLIT_LIT_MS);
+    }
+    s.readyTimer = setTimeout(() => show("ready"), this.SPLIT_READY_MS);
+  },
+
+  /* "lit": the row is lit and the dragged tab small. "ready": the split as it will be. */
+  showSplitDrop(shown) {
+    const s = this._split;
+    const [dragged] = this._dragTabs;
+    s.shown = shown;
+    this.setFolderDrop(null);
+    s.over.setAttribute("arcla-split-target", shown);
+    dragged.setAttribute("arcla-split-drag", shown);
+    this.placeOverTab(s.y);
+    if (shown != "ready") {
+      return;
+    }
+    if (!this.splitDrop) {
+      this.splitDrop = this.el("div", { id: "arcla-split-drop" });
+      document.getElementById("sidebar-container").append(this.splitDrop);
+    }
+    this.splitDrop.replaceChildren(
+      ...[s.over, dragged].map(tab =>
+        this.el("div", { class: "half" }, this.iconOf(tab), this.el("span", { class: "name", text: tab.label }))
+      )
+    );
+    const side = document.getElementById("sidebar-container").getBoundingClientRect();
+    const left = side.left + (s.over.group ? 24 : 8);
+    Object.assign(this.splitDrop.style, {
+      left: left + "px",
+      width: side.right - 8 - left + "px",
+      top: s.at.top + 1 + "px",
+    });
+    this.splitDrop.hidden = false;
+  },
+
+  clearSplitDrop() {
+    const s = this._split;
+    if (!s) {
+      return;
+    }
+    clearTimeout(s.litTimer);
+    clearTimeout(s.readyTimer);
+    if (s.shown) {
+      for (const tab of gBrowser.tabs) {
+        tab.removeAttribute("arcla-split-target");
+        tab.removeAttribute("arcla-split-drag");
+      }
+      if (this.splitDrop) {
+        this.splitDrop.hidden = true;
+      }
+    }
+    s.over = s.shown = null;
+  },
+
+  /* While the pointer is on its way over a row: how far from where Firefox would draw the dragged row the
+   * place beside that row is. (Firefox draws it at its laid-out place, moved by how far the pointer
+   * has moved. The place is a whole row away, not where the pointer came in: there the row before can
+   * still be half covered and not have made way.) */
+  heldBy(y) {
+    const at = this._split?.at;
+    const dragged = this._dragTabs?.[0];
+    const data = dragged?._dragData;
+    if (!at || !data) {
+      return null;
+    }
+    const place = this._split.down ? at.top - (at.bottom - at.top) : at.bottom;
+    const drawn = dragged.screenY - window.mozInnerScreenY + (y + window.mozInnerScreenY - data.screenY);
+    return place - drawn;
+  },
+
+  /* The dragover event Firefox moves a dragged row by, while the pointer is on its way over a row. */
+  holdOverTab(event) {
+    const by = this.heldBy(event.clientY);
+    if (by == null) {
+      return event;
+    }
+    return {
+      dataTransfer: event.dataTransfer,
+      target: event.target,
+      originalTarget: event.originalTarget,
+      clientX: event.clientX,
+      clientY: event.clientY + by,
+      screenX: event.screenX,
+      screenY: event.screenY + by,
+    };
+  },
+
+  /* Draw the dragged row at the pointer while Firefox is held back; small, right under the name of the
+   * row it is over, while that one is lit. */
+  placeOverTab(y) {
+    const s = this._split;
+    const by = this.heldBy(y);
+    if (by == null) {
+      return;
+    }
+    const height = s.at.bottom - s.at.top;
+    const down = s.shown ? (s.down ? 2 * height : 0) - 11 : -by;
+    this._dragTabs[0].style.setProperty("translate", `0 ${Math.round(down)}px`);
+  },
+
+  /* The split takes the place of `target`, which is on the left; the dragged tab is selected. */
+  makeSplit(target, dragged) {
+    if (target == dragged || !this.canSplit(target) || !this.canSplit(dragged)) {
+      return;
+    }
+    // Firefox ends a drag (on dragend, still to come) by putting back the rows of the list, and in the split
+    // these two are not rows any more: they would stay where the drag had moved them to.
+    const dnd = gBrowser.tabContainer.tabDragAndDrop;
+    dnd?.finishAnimateTabMove?.();
+    dnd?._resetTabsAfterDrop?.(dragged);
+    gBrowser.addTabSplitView([target, dragged], { insertBefore: target });
+    gBrowser.selectedTab = dragged;
+  },
+
   endTabDrag() {
+    this.clearSplitDrop();
+    this._split = null;
     if (this._dragWatch) {
       clearInterval(this._dragWatch.timer);
       for (const type of ["mousemove", "mousedown", "mouseup"]) {
