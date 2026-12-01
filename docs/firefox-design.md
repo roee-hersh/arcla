@@ -197,12 +197,14 @@ Two pages side by side are Firefox's own split view. Arcla decides where it is i
   takes only the right half, just under the row's name; after 500 ms both give way to the split as it will be,
   outlined, and a drop makes it. Moving off the row closes it. The tab dropped onto is on the left; the dragged
   one is on the right and is selected. So that there is a row to hold over, a row moves aside for a dragged tab
-  only once the pointer is past its middle part.
+  only once the pointer is past its middle part; until then the place shown, the line and a drop all go by
+  the place beside that row, on the side the pointer came from.
 - **Moving:** either half drags the whole row: across the line (both tabs pinned or both not), into or out of a
   folder. Pin, Move to New Folder and Remove from Folder act on both tabs.
 - **Separating or closing one half:** the tabs left stay in the same place, also in the last row of a folder.
 - **Not by dragging:** favorites, a GitHub folder's rows, several selected tabs, a third tab. Add to Favorites is not
-  offered for a tab in a split. A GitHub folder's row put in a split by Firefox's own ways leaves its folder.
+  offered for a tab in a split. A GitHub folder's row put in a split by Firefox's own ways leaves its folder;
+  its sign-in row cannot be put in one. A copy (Ctrl or Option held) makes no split.
 - **Sizes of text:** in the default width each half has room for a short name; a wider sidebar shows more.
 
 ## A GitHub folder (agreed 2026-11-29; drawing: `docs/firefox/17-github-folder.png`)

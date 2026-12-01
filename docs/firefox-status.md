@@ -157,6 +157,25 @@ built (design: "Folders" and "A GitHub folder" in [`firefox-design.md`](firefox-
 - Found along the way, not from this change: a restored tab that has not loaded yet shows Firefox's globe, not its
   letter tile (the letter rule leaves out `[pending]` tabs).
 
+### 2026-12-01: dropping a tab on another one makes a split view
+
+Steps 1 and 2 of `docs/firefox/19-split-view.png`. Firefox moves a row aside as soon as a dragged one covers
+enough of it, so the pointer never stays over a row. Arcla now tells Firefox that the dragged row is beside the
+one under the pointer until the pointer is past its middle part. **That changes how reordering feels, which only a
+real mouse can judge**: if it makes splits by accident, change the times, or take this change out on its own.
+
+- `e2e.py` caught a first version that left no room for a tab dragged into a folder. Its drags stop at every
+  step, which would now make splits, so it sets the hold time very long; `split.py` uses the real times.
+- The independent review found three bugs in this part, all fixed: the place shown and the place dropped could
+  differ, a copy (Ctrl or Option) became a split, and rows scrolled out of view were places to drop on. With the
+  code from before the fixes, 28 drags in `split.py` showed 6 drops in the wrong place, and 18 after which a row or
+  the line jumped; with them, none. Found by those drags: the line also jumped when a pinned tab was dropped on
+  the first row below it. The fixes themselves were not reviewed independently.
+- Run on a Firefox 161.0 preview copy of this code: `split.py` (33 steps), `smoke.py`, `design.py` (52),
+  `edges.py` (20 boxes), `blank.py`, `appearance.py`, `look.py`, `github.py`, `pill.py` and `e2e.py` passed, one run
+  each, and `test_preview.py` (12).
+- Not verified: a real mouse, a Mac, a compiled build, right-to-left and display scaling.
+
 ### 2026-12-01: a split view keeps its place in the sidebar
 
 The maintainer saw a split view (Firefox's own) drawn above the line, as if pinned, with New Tab over the folder
