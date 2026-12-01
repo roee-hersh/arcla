@@ -157,6 +157,24 @@ built (design: "Folders" and "A GitHub folder" in [`firefox-design.md`](firefox-
 - Found along the way, not from this change: a restored tab that has not loaded yet shows Firefox's globe, not its
   letter tile (the letter rule leaves out `[pending]` tabs).
 
+### 2026-12-02: pictures of Firefox's themes in the README
+
+`readme_shots.py` takes them, unedited, in a throwaway profile: invented `.example` sites on this PC, over real
+https with a certificate only that profile trusts. They are of a Firefox 161.0 preview copy, not a compiled build.
+Taking them showed two bugs, fixed here:
+
+- The label Firefox puts on the page of a split that is not in use was white in a dark space. It has the space's
+  colours now; `split.py` checks its lightness and contrast in a dark and a light space.
+- A white line round the page's corners, seen on dark pages: the colour under the page showed through. That colour
+  now starts 1 px in from the page's edges; what is left is a slight softening of the corner's pixels. (Without it
+  at all, a page that was still loading showed the window's colour. Seen in pictures of a new tab, a page with no
+  colours and one still loading, in a light and a dark space.) `split.py` checks where the colour is.
+- Run on a Firefox 161.0 preview copy: `split.py`, `look.py`, `appearance.py`, `design.py` (52), `edges.py` (20
+  boxes), `smoke.py`, `blank.py`, `pill.py`, `github.py`, `e2e.py` and `test_preview.py` (12) passed, one run each.
+  After that the colour under the page was made to fill the whole area in a page's fullscreen, without the 1 px;
+  that was checked by the styles alone, not by looking at a page in fullscreen.
+- Not verified: a compiled build, a Mac, high contrast, other display scales (the pictures are at 150%).
+
 ### 2026-12-01: dropping a tab on another one makes a split view
 
 Steps 1 and 2 of `docs/firefox/19-split-view.png`. Firefox moves a row aside as soon as a dragged one covers
