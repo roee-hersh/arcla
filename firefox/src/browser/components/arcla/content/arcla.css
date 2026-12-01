@@ -867,7 +867,10 @@
   #context_unpinSelectedTabs,
   #context_moveTabToNewGroup,
   #context_moveTabToGroup,
-  #context_ungroupTab {
+  #context_ungroupTab,
+  #context_moveSplitViewToNewGroup,
+  #context_ungroupSplitView,
+  #tabContextMenu[arcla-no-split] #context_moveTabToSplitView {
     display: none !important;
   }
 

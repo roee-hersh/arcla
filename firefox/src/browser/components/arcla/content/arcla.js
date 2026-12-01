@@ -1141,6 +1141,10 @@ var Arcla = {
     menu.addEventListener("popupshowing", e => {
       if (e.target == menu && TabContextMenu.contextTab) {
         this.updateTabMenu(TabContextMenu.contextTab);
+        // A GitHub folder's sign-in row is not a page to put next to another one (see arcla.css).
+        const tab = TabContextMenu.contextTab;
+        const tabs = tab.multiselected ? gBrowser.selectedTabs : [tab];
+        menu.toggleAttribute("arcla-no-split", tabs.some(t => t.hasAttribute("arcla-gh-signin")));
       }
     });
   },
@@ -1299,7 +1303,9 @@ var Arcla = {
     gBrowser.tabContainer.addEventListener("dragstart", e => {
       // A drag that starts on the title has the text itself as its target, not an element.
       const from = e.target.nodeType == Node.ELEMENT_NODE ? e.target : e.target.parentElement;
-      const tab = from?.closest(".tabbrowser-tab");
+      // (On the edge of a split, or between its two tabs, the split itself.)
+      const row = from?.closest(".tabbrowser-tab, tab-split-view-wrapper");
+      const tab = this.isSplit(row) ? row.tabs.find(t => t.selected) || row.tabs[0] : row;
       if (!tab || !e.dataTransfer?.types.includes(TAB_TYPE)) {
         return;
       }
@@ -2084,14 +2090,32 @@ var Arcla = {
         this.matchSplit(e.target);
       }
     });
-    // Separated, or one half closed: a blank tab that was shown as a half is not a row.
+    // Separated, or one half closed (also sent when a split is only moved). A blank tab was shown as a
+    // half, but is no row: it is a New Tab like any other again, not pinned and not in a folder, and as
+    // it may have been left already, it closes now unless it is on screen.
     container.addEventListener("SplitViewRemoved", () => {
-      for (const tab of gBrowser.tabs) {
-        this.markBlank(tab);
-      }
-      this.scheduleApply();
+      setTimeout(() => {
+        for (const tab of [...this._halves]) {
+          if (tab.splitview) {
+            continue;
+          }
+          this._halves.delete(tab);
+          if (!tab.isConnected || tab.closing) {
+            continue;
+          }
+          this.markBlank(tab);
+          if (tab.hasAttribute("arcla-blank")) {
+            this.ungroup(tab);
+            this.markPinned(tab, false);
+            this.closeIfBlank(tab);
+          }
+        }
+        this.scheduleApply();
+      }, 0);
     });
   },
+
+  _halves: new Set(), // the tabs that are, or just were, half of a split
 
   /* Splits not seen before: just made, or (`restored`) brought back with their tabs' own state. */
   adoptSplits(restored = false) {
@@ -2100,22 +2124,9 @@ var Arcla = {
         continue;
       }
       row._arclaTabs = new WeakSet(restored ? row.tabs : [row.tabs[0]]);
-      // Firefox puts separated tabs before whatever follows the split, or at the end of the whole list
-      // when nothing does, as for the last row of a folder: out of the folder. Give it something
-      // to put them before.
-      const separate = row.unsplitTabs;
-      row.unsplitTabs = trigger => {
-        const end = row.group && !row.nextElementSibling ? document.createXULElement("box") : null;
-        if (end) {
-          end.hidden = true;
-          row.after(end);
-        }
-        try {
-          separate.call(row, trigger);
-        } finally {
-          end?.remove();
-        }
-      };
+      for (const tab of row.tabs) {
+        this._halves.add(tab);
+      }
       if (!restored) {
         this.matchSplit(row);
       }
@@ -2126,7 +2137,9 @@ var Arcla = {
   matchSplit(row) {
     const tabs = row.tabs;
     const lead = tabs.find(t => row._arclaTabs.has(t)) || tabs[0];
-    if (!lead || tabs.length < 2) {
+    // (With no tab new to it there is nothing to match. While a session is being restored the tabs do not have
+    // their pinned mark back yet, and it would be saved as they are.)
+    if (!lead || tabs.length < 2 || tabs.every(t => row._arclaTabs.has(t))) {
       return;
     }
     const signin = tabs.find(t => t.hasAttribute("arcla-gh-signin"));
@@ -2151,6 +2164,7 @@ var Arcla = {
     }
     for (const tab of tabs) {
       row._arclaTabs.add(tab);
+      this._halves.add(tab);
       if (tab.hasAttribute(this.TAB_PLACEHOLDER)) {
         this.setPlaceholder(tab, false);
       }
@@ -2831,7 +2845,7 @@ var Arcla = {
       e => {
         const t = e.composedTarget || e.target;
         const on = t.closest?.(
-          ".tabbrowser-tab, tab-group, #urlbar-container, #nav-bar, toolbarbutton, button, input, #arcla-space-head, #arcla-bottom"
+          ".tabbrowser-tab, tab-split-view-wrapper, tab-group, #urlbar-container, #nav-bar, toolbarbutton, button, input, #arcla-space-head, #arcla-bottom"
         );
         if (on) {
           return;

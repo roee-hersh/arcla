@@ -20,7 +20,7 @@ sys.path.insert(0, HERE)
 from marionette import launch, close  # noqa: E402
 from dev import ARCLA_PREFS, inject  # noqa: E402
 from drag import Drag  # noqa: E402
-from e2e import DRAG_MARKS, PAGE  # noqa: E402
+from e2e import CLICK, DRAG_MARKS, PAGE  # noqa: E402
 
 # What is drawn in the sidebar, top to bottom: [name, top, height]. A split is "A+B"; "line" is the
 # divider, "new" the New Tab row, and a folder's name has a slash after it.
@@ -64,7 +64,7 @@ def main():
     n = {"step": 0, "name": ""}
 
     def start():
-        proc, m, _ = launch(args.binary, prefs=ARCLA_PREFS if args.inject else None, profile=profile)
+        proc, m, _ = launch(args.binary, prefs={**(ARCLA_PREFS if args.inject else {}), "arcla.github.base": "http://localhost:9"}, profile=profile)  # never github.com
         try:
             m.chrome()
             m.wait("return window.gBrowserInit?.delayedStartupFinished", what="startup")
@@ -136,13 +136,19 @@ def main():
         m.js(f"TabContextMenu.contextTab = {TAB % label}; Arcla.updateTabMenu(TabContextMenu.contextTab); document.getElementById(arguments[0]).doCommand();", item)
         time.sleep(0.4)
 
-    def drag(m, name, to, where, tag, during=None):
-        """Drag a row (by its name as drawn) to above, below or onto another one."""
-        x, y, _ = m.js(POINT, name)
-        with Drag(m, x - 60, y) as d:
+    def drag(m, name, to, where, tag, during=None, grab="row"):
+        """Drag a row (by its name as drawn) to above, below or onto another one. A split can be
+        grabbed by the gap between its tabs ("gap") or by its bottom edge ("edge")."""
+        x, y, h = m.js(POINT, name)
+        gx, gy = {"row": (x - 60, y), "gap": (x, y), "edge": (x - 60, y + h / 2 - 2)}[grab]
+        if grab != "row":
+            on = m.js("return document.elementFromPoint(arguments[0], arguments[1])?.localName", gx, gy)
+            check(on == "tab-split-view-wrapper", f"grabbing by the {grab}: the pointer is on {on}")
+        with Drag(m, gx, gy) as d:
             for _ in range(4):  # rows part for the dragged one: follow the target
                 tx, ty, th = m.js(POINT, to)
-                d.to(d.x, ty + {"above": -th * 0.45, "below": th * 0.45, "onto": 0}[where], steps=5)
+                # (Firefox goes by where the dragged row is, not the pointer: allow for where it was grabbed.)
+                d.to(d.x, ty + gy - y + {"above": -th * 0.45, "below": th * 0.45, "onto": 0}[where], steps=5)
             shot(m, tag + "-drag")
             if during:
                 during(d)
@@ -239,6 +245,78 @@ def main():
         drag(m, "Hacker News+Reddit", "YouTube", "below", "to-unpinned")
         drawn(m, ["Docs", "Calendar", "line", "new", "YouTube", "Hacker News+Reddit"], "dragged-down")
         state(m, {"Hacker News": (False, "", True), "Reddit": (False, "", True)})
+
+        step("Dragged by its edge and by the gap between its tabs, it follows the same rules")
+        drag(m, "Hacker News+Reddit", "Calendar", "above", "by-the-gap", grab="gap")
+        drawn(m, ["Docs", "Hacker News+Reddit", "Calendar", "line", "new", "YouTube"])
+        state(m, {"Hacker News": (True, "", True), "Reddit": (True, "", True)})
+        drag(m, "Hacker News+Reddit", "YouTube", "below", "by-the-edge", grab="edge")
+        drawn(m, ["Docs", "Calendar", "line", "new", "YouTube", "Hacker News+Reddit"])
+        state(m, {"Hacker News": (False, "", True), "Reddit": (False, "", True)})
+
+        step("Its right-click menu has Arcla's folder entries, not Firefox's as well")
+        def tab_menu(m, label):
+            """Right-click a tab: the entries that show."""
+            x, y = m.js(f"const r = {TAB % label}.getBoundingClientRect(); return [r.x + 40, r.y + r.height / 2]")
+            m.js(CLICK, x, y, 2)
+            m.wait("return document.getElementById('tabContextMenu').state == 'open'", what=f"the menu of {label}")
+            got = m.js("return [TabContextMenu.contextTab.label, [...document.getElementById('tabContextMenu').children].filter(i => i.getBoundingClientRect().height > 0).map(i => i.id)]")
+            m.js("document.getElementById('tabContextMenu').hidePopup()")
+            time.sleep(0.5)
+            check(got[0] == label, f"the menu is for {got[0]!r}, not {label!r}")
+            return got[1]
+        shown = tab_menu(m, "Reddit")
+        check("arcla-ctx-folder" in shown and not {"context_moveSplitViewToNewGroup", "context_ungroupSplitView", "context_moveTabToGroup"} & set(shown),
+              f"the menu of a split shows {shown}")
+        check("context_moveTabToSplitView" in tab_menu(m, "YouTube"), "Add Split View is not offered for an ordinary tab")
+        m.js(f"{TAB % 'YouTube'}.setAttribute('arcla-gh-signin', 'true')")
+        check("context_moveTabToSplitView" not in tab_menu(m, "YouTube"), "Add Split View is offered for a sign-in row")
+        m.js(f"{TAB % 'YouTube'}.removeAttribute('arcla-gh-signin')")
+        for row in m.js("return gBrowser.tabs.filter(t => t.linkedBrowser.currentURI.spec.endsWith('/login')).map(t => t.label)"):
+            print("   (a sign-in page opened:", row, ")", flush=True)
+            m.js("gBrowser.removeTab(gBrowser.tabs.find(t => t.linkedBrowser.currentURI.spec.endsWith('/login')), { animate: false })")
+
+        step("A blank half does not stay behind, with no row, when the split is separated")
+        for how in ("", "pinned", "folder"):
+            m.js(f"gBrowser.selectedTab = {TAB % 'YouTube'}")
+            before = m.js("return gBrowser.tabs.filter(t => !Arcla.isHolder(t)).length")
+            m.js(f"""
+              const blank = gBrowser.addTrustedTab("about:blank", {{ skipAnimation: true }});
+              window._blank = blank;
+              gBrowser.selectedTab = blank;
+            """)
+            time.sleep(0.6)
+            m.js(f"gBrowser.addTabSplitView([window._blank, {TAB % 'YouTube'}], {{ insertBefore: window._blank }}); gBrowser.selectedTab = {TAB % 'YouTube'}")
+            time.sleep(0.7)
+            check(m.js("return window._blank.isConnected && window._blank.getBoundingClientRect().width > 50"), "the blank half is not shown")
+            if how == "pinned":
+                m.js(f"Arcla.setPinned({TAB % 'YouTube'}, true)")
+            elif how == "folder":
+                command(m, "YouTube", "arcla-ctx-folder")
+                m.js("for (const p of document.querySelectorAll('panel')) { if (p.state == 'open') p.hidePopup(); }")
+            separate(m, "YouTube")
+            time.sleep(0.8)
+            left = m.js("return [window._blank.isConnected && !window._blank.closing, gBrowser.tabs.filter(t => !Arcla.isHolder(t)).length]")
+            check(left == [False, before], f"after separating ({how or 'plain'}): the blank tab is still open {left[0]}, tabs {before} -> {left[1]}")
+            if how == "folder":
+                m.js(f"gBrowser.ungroupTab({TAB % 'YouTube'})")
+                time.sleep(0.4)
+                m.js("gBrowser.removeTabGroup(gBrowser.tabGroups.find(g => g.label == 'New Folder'))")
+                m.wait("return !gBrowser.tabGroups.length", what="the folder deleted")
+            m.js(f"Arcla.setPinned({TAB % 'YouTube'}, false)")
+        m.js(f"gBrowser.moveTabBefore({TAB % 'YouTube'}, {TAB % 'Hacker News'}.splitview)")
+        drawn(m, ["Docs", "Calendar", "line", "new", "YouTube", "Hacker News+Reddit"])
+
+        step("A change event for a split whose tabs it already has changes nothing (a session being restored)")
+        kept = m.js(f"""
+          const row = {TAB % 'Reddit'}.splitview;
+          SessionStore.setCustomTabValue(row.tabs[0], "arcla-pinned", "1");
+          row.dispatchEvent(new CustomEvent("SplitViewTabChange", {{ bubbles: true }}));
+          const value = SessionStore.getCustomTabValue(row.tabs[0], "arcla-pinned");
+          SessionStore.setCustomTabValue(row.tabs[0], "arcla-pinned", "");
+          return value;
+        """)
+        check(kept == "1", f"the saved pinned state was overwritten: {kept!r}")
 
         step("Drag another tab past a split, and the first row below the line past the line")
         drag(m, "YouTube", "Hacker News+Reddit", "below", "past-split")
