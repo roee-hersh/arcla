@@ -94,7 +94,7 @@ and `smoke.py` skips its second-window step.
 | Script | In CI | Runs on CI |
 |---|---|---|
 | `test_preview.py` | yes | a few seconds |
-| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest) |
+| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest) |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
 | `appearance.py` | no: fails every time on Linux, in two ways | In two runs of three the tabs of the Dark space were not back after the restart within the test's 20 seconds ("the Dark space's restored tabs"). In the third, six results in the search box of a Dark space over a light system had blue text (53, 132, 228) on (42, 42, 48), a contrast of 3.8:1, under the 4.5:1 the test asks. Neither was looked into; both need a Linux machine. It passes on Windows. |
 | `window.py` | no | Moves the real mouse; Windows only. |
@@ -201,6 +201,41 @@ drawn as a card; behind it is a still picture of the page it opened over (`drawS
 - Found along the way: `ownerGlobal` no longer exists in Firefox 161 (issue #37, not fixed here).
 - Not verified: the real mouse and keyboard, a compiled build, a Mac, a Peek open across a restart (it comes back
   as an ordinary tab, by reading the code), right-to-left.
+
+### 2026-12-02: each space's logins
+
+Design: `docs/firefox/21-space-logins.png`, agreed by the maintainer; `docs/firefox-design.md`, "Logins per space".
+Issue #25. Each space's cookies and site storage are a Firefox container; spaces can share one.
+
+What changed: `arcla.js` (section "Logins"; the space menu's Logins row; Move to Space in a tab's menu; the question
+before Delete Space; favorites shown by logins; the GitHub folder fetches with its space's logins), `arcla.css`,
+`firefox-branding.js` (`privacy.userContext.enabled` locked off: Firefox closes every container tab and deletes the
+containers' data when that setting goes from on to off), a new test `firefox/test/logins.py` (also in CI), and two
+changed expectations: `smoke.py` 8c answers the new question, and `e2e.py` step 35 checks that a new space (its own
+logins) shows none of the first space's favorites, and that they are back in the first space.
+
+Run on Windows 11 on a preview copy of stock Firefox 161.0 (`preview.py`), headless (`MOZ_HEADLESS=1`, 1440 x 900)
+unless said otherwise:
+
+- `logins.py`: all 11 steps pass, also with a window. It serves its own pages on 127.0.0.1, one of which sets a cookie
+  and one shows it: a new space starts signed out, a cookie set there stays there, Ctrl+T and a link clicked in a page
+  keep the space's logins, favorites go with the logins, a space with a pinned row, a folder, a split in that folder
+  and a favorite of its own shares another's logins and every tab comes back in place with its title, Move to Space,
+  back to Own finds the old logins and favorite, deleting asks (Cancel keeps it), Delete moves the tabs and removes
+  the container, a space that shares is deleted without a question, a new window starts with its space's logins, and
+  after a restart every tab has its space and logins back.
+- `smoke.py`, `blank.py`, `edges.py`, `look.py`, `github.py`, `pill.py`: pass. `e2e.py`: passes with a window; headless,
+  one run passed and one failed step 6 (a drag with no dragend: the divider 4 px off), a drag-timing step this
+  change does not touch.
+- `split.py`: passes with a window; headless it stopped with a Marionette time-out, so it was run with a window.
+- After rebasing on the Arc import (#42): `logins.py`, `smoke.py` and `arc.py` pass headless. The import now opens
+  each tab with its own space's logins (Firefox's own, where Arc's cookies go), not those of the space on screen;
+  `arc.py` does its second import from a space with its own logins and checks this.
+
+Found and fixed while testing: deleting a space left its blank stand-in tab selected in the heir, moved to Firefox's
+own logins, instead of closing it. Not looked at: Firefox's own "Open Link in New Container Tab" and container
+extensions (Firefox's container setting is locked off, so its menus do not show); what a space's tabs do when two
+windows change the same space's logins at the same moment.
 
 ### 2026-11-29: a drag's "Pin" slot left on screen, under the divider line
 

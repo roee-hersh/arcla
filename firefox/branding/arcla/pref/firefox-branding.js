@@ -52,3 +52,7 @@ pref("browser.ctrlTab.sortByRecentlyUsed", true);
 // A video playing in a tab moves to a picture-in-picture window when you switch to another tab
 // or space, and back when you return, as in Arc. Firefox's setting is under General > Browsing.
 pref("media.videocontrols.picture-in-picture.enable-when-switching-tabs.enabled", true);
+
+// Each space's logins are a Firefox container (arcla.js, "Logins"). Firefox's own Container Tabs setting stays
+// off and cannot be changed: turning it off closes every container tab and deletes the containers' cookies.
+pref("privacy.userContext.enabled", false, locked);
