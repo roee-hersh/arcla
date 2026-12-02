@@ -443,6 +443,102 @@ A link opened in Peek floats over the page it came from, as in Arc, instead of o
   **Open in split view:** that tab on the left and the Peek on the right, as one split in that tab's place.
 - A Peek open when Arcla quits comes back as an ordinary tab.
 
+## AI panel (agreed and built 2026-12-02; look B chosen 2026-12-02, issue #46; first drawing: `docs/firefox/23-ai-panel.png`, as built: `docs/firefox/themes/ai-panel.png` and `ai-panel-dark.png`)
+
+The provider's own chat site (claude.ai, chatgpt.com, gemini.google.com, copilot.microsoft.com, chat.mistral.ai) in
+a panel beside the page, on the person's own account. They sign in once on the provider's page; Arcla never sees,
+fills in or stores a password. Signing in to a Claude, ChatGPT or Gemini plan from a third-party app to call the
+models directly is not offered to apps like Arcla, which is why the panel is the provider's own site. API keys are
+optional, separate billing, and never asked for (see "Later").
+
+**What Firefox 161 already has** (`browser/components/genai`, prefs `browser.ml.chat.*`), and what Arcla takes from
+it. Firefox's chatbot lives in Firefox's sidebar, which in Arcla is the tab list, so Arcla has its own panel and
+reuses Firefox's parts underneath:
+
+| Firefox 161 | Arcla |
+|---|---|
+| `chat.html`: a remote `<browser>` loading the provider's page, with a provider `<select>`, a ⋯ menu and a Summarize button in its footer; shown in Firefox's sidebar | Arcla's own right-side card with a remote `<browser>` per space (so each can have the space's container): Arcla's header, and Arcla's start screen before the first question. |
+| `GenAI.chatProviders`: Claude, ChatGPT, Copilot, Gemini, HuggingChat, Le Chat, localhost, Scout; `browser.ml.chat.provider` | Their addresses, icons, prompt limits and ways of taking a prompt, for Claude, ChatGPT, Gemini, Copilot and Le Chat; the provider is stored with each space (below). |
+| Context menu "Ask an AI chatbot" with prompts from `browser.ml.chat.prompts.*` (summarize, explain, quiz, proofread); tab menu "Summarize page" | Arcla's four items at the top of the page menu (below), in place of Firefox's, which is hidden. |
+| Selection shortcut: a small button over selected text (`browser.ml.chat.shortcuts`), opening a prompt list | Firefox's detection of the selection, shown as an Arcla popover with Explain, Ask…, Copy and ⋯ (Don't show this popup, pref `arcla.ai.selectionPopup`). |
+| Summarize sends "summarize the webpage at <url>" | Sends the page's readable text instead (below). |
+| Auto-submit into the provider's box (`GenAIChild` `AutoSubmit`) for Claude and ChatGPT; Gemini's prompt header; `?q=` for Copilot and Le Chat | Used for every ask. Ask… sends the page or selection with "read it, then answer my questions about it", so the provider is ready for the question. |
+| Shortcut Ctrl+Alt+X (Ctrl+X on macOS) toggles the chatbot sidebar | Toggles the panel. |
+
+**Panel** (look B, chosen from three drawn for issue #46). A card docked on the right: corners 16, a soft two-layer
+shadow in a very dark shade of the accent (in dark spaces a 1px border and a deeper black shadow; a hairline border
+where the space is nearly as pale as the card), 8 from the page and from the window's right and bottom edges, top
+aligned with the page. 400 wide in a 1440 window; its left edge drags from 320 to 640, kept (pref `arcla.ai.width`).
+The page narrows; nothing is covered, so the page and the answer can be read together. Header: a pill with the
+provider's round logo, its name, the space's name (whose login it is) and a chevron (menu: other providers, No AI in
+this space); on the right New chat, Open in a tab, Close. Colours follow the space: the card is light or dark with
+it, and its accent (the space's colour, or its Firefox theme's own, the first real colour among the theme's tab line,
+highlights and icons) fills the send button, draws the suggestions' icons, and tints the sparkle tile and the selected
+chip. Everything is worked out from the accent, nothing per theme: the fill is deepened or lightened until it shows
+on the card (3:1), the arrow on it is white or a near-black shade of it, whichever reads, and the tint's text is a
+shade of the accent at 4.5:1. A part the accent cannot make readable stays neutral grey. `ai.py` checks the ratios
+in light, dark and theme spaces.
+
+**Start screen** (Arcla's, before the first question of a chat): a sparkle tile, "Ask about" and the page's title in
+a serif face, then **Summarize this page**, **The key facts, in three bullets** and **What should I know about it?**.
+At the bottom a box, "Ask <provider> anything…", with two chips, **This page** (on) and **Selection** (the text last
+selected in the tab), and a round send button in the space's accent; under it "Your own <provider> account · Arcla
+never sees your password". On a tab that is not a web page it says "Ask <provider>" and offers only the box. The
+first question goes to the provider the same way every ask does (below); from then on the conversation is the
+provider's own page under Arcla's header, with the provider's own box for follow-ups, and New chat brings the start
+screen back. Arcla does not type follow-ups into the provider's page: that would work only where Firefox's
+auto-submit knows the page (Claude, ChatGPT) and would break when a provider changes its site. The provider's page
+loads behind the start screen; if it goes to a sign-in page or another site, the start screen gives way so the person
+can sign in. The right-click menu, the selection popup and the command bar go straight to the provider's page.
+The panel stays open across the space's tabs
+with the same conversation; closing it keeps the conversation for next time. Light or dark follows the space, for
+the bar and for the provider's page (its `prefersColorSchemeOverride`, as for tabs). Not shown in fullscreen, and
+not in private windows. Open or closed is kept across a restart.
+
+**Opening it.** A sparkle button in the sidebar's top row (left of the sidebar button; right of it on macOS, where
+the window buttons are on the left, and when the sidebar is hidden), Ctrl+Alt+X (Ctrl+X on macOS), or the command
+bar: typing `ask …` offers "Ask <provider>: …" just below the first result (Firefox lets only its own results take
+the first place), which opens the panel and sends the question; typing the start of "Summarize this page" or "Ask
+about this page" offers those, and they act on the tab that was on screen.
+
+**First run** (drawing 2): the first time the panel opens in a space, a list of providers with their addresses, and
+one line: "You sign in on their page; Arcla never sees your password." Picking one loads its page; if not signed in,
+the provider's own sign-in page shows (drawing 2a), with its address and padlock in a strip under the top bar while
+it is on a sign-in page or any page not on the provider's own site. Arcla does nothing on that page.
+
+**Asking.**
+- Right-click on a page: **Ask about this page**, **Summarize page**; with text selected, **Explain selection** and
+  **Ask about selection…** first. Firefox's own items stay below them.
+- The popup over selected text: Explain, Ask…, Copy, ⋯ (Don't show this popup).
+- Everything sends at once. Ask… sends the page or selection asking the provider to read it, and the question is
+  typed in the provider's own box next.
+- "This page" means the page's readable text (from Firefox's `PageExtractor`, which also feeds its own page summaries),
+  trimmed to the provider's limit (`maxLength`), with its title and address. So pages behind a login work too.
+  Nothing is sent until one of these is clicked; Firefox's own pages, `file:` pages and private windows offer none
+  of these items.
+
+**Spaces** (drawing 5 and 1c). Each space has, in its space menu (… → edit), an **AI panel** choice (Choose when first opened,
+any provider, or None, which hides the button, panel and menu items in that space). The panel's `<browser>` gets the
+space's container (`usercontextid`, from the space-logins work), so each space keeps its own login to the provider:
+a personal Claude in Personal and a work ChatGPT in Work. Switching spaces switches the panel: provider, login,
+conversation, open or closed. Spaces without a container share the default login. Stored with the space
+(`arcla.spaces`), not in `browser.ml.chat.provider`.
+
+**Safety.** No passwords, tokens or keys are asked for, read or stored. The panel's page is an ordinary remote
+content browser with the provider's own origin; Arcla only loads the provider's start address and uses Firefox's
+`AutoSubmit` to put a prompt in the box. The page text is sent only on a click, only to the panel on screen.
+
+**Tests:** `firefox/test/ai.py` with local stand-in pages for the providers (no real AI site):
+panel opens and closes by button, shortcut and command bar; sizes as above; first-run list; Summarize and Explain
+deliver the right text to the stand-in; the selection popup and menu items; two spaces with different providers
+and containers; no AI in a space; a private window; a restart.
+
+**Later (outline only, not in this build).**
+- Tab tidying on the PC: a small local model (Firefox's own on-device ML, which names tab groups today) to rename
+  tabs, group today's tabs into folders and suggest what to archive. Nothing leaves the PC; off until turned on.
+- Optional API key, per space, separate billing: things the chat site cannot do (AI answers in the command bar,
+  a bigger model for tidying). Never asked for; Arcla works fully without one; kept in Firefox's password store.
+
 ## Not in the design yet
 
 The colours of dark spaces, hover states and the hidden-sidebar state keep what they had; they follow the same
