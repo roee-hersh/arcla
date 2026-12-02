@@ -94,7 +94,7 @@ and `smoke.py` skips its second-window step.
 | Script | In CI | Runs on CI |
 |---|---|---|
 | `test_preview.py` | yes | a few seconds |
-| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest) |
+| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest) |
 | `sync.py` | yes, since 2026-12-02 | two browsers at once; added with Sync (see below) |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
 | `appearance.py` | no: fails every time on Linux, in two ways | In two runs of three the tabs of the Dark space were not back after the restart within the test's 20 seconds ("the Dark space's restored tabs"). In the third, six results in the search box of a Dark space over a light system had blue text (53, 132, 228) on (42, 42, 48), a contrast of 3.8:1, under the 4.5:1 the test asks. Neither was looked into; both need a Linux machine. It passes on Windows. |
@@ -180,6 +180,28 @@ Firefox does not import them from Chromium browsers. Arc's folder is only read, 
     `arcla-arc-import.json` in the profile.
 - Not verified: a real Arc installation (there is none on this PC), and macOS (the Keychain key and the
   AES-CBC cookie path were checked only by reading the code).
+
+### 2026-12-02: Peek
+
+Arc's Peek (`docs/firefox/20-peek.png`, issue #29): Shift+click on a link, or a link from a favorite, pinned row or
+folder row to another site, opens it floating over the page. Firefox's own "link preview" was looked at first: it
+is an AI summary card, not the live page, and is left as it is. The Peek is a real tab, kept out of the sidebar and
+drawn as a card; behind it is a still picture of the page it opened over (`drawSnapshot`).
+
+- How it hooks in: Shift+click through `window.openLinkIn` (only clicks in a page pass the page's browser along);
+  links from pinned tabs through Firefox's own "app tab" mark, now also set on Arcla's pinned and folder rows, and
+  `BrowserDOMWindow` (its class, wrapped once: the window's `browserDOMWindow` is only an XPConnect wrapper, and
+  putting anything in front of it stopped every new tab a page opens). Esc is asked back from the page
+  (`requestReplyFromRemoteContent`), so a page that uses Esc itself keeps it.
+- `peek.py` (17 steps) on a Firefox 161.0 preview copy: passed 5 times; once it timed out waiting for its first
+  page before any Peek step, and passed when run again. Headless (`MOZ_HEADLESS=1`, 1440 x 900) it gives the same
+  result. Not yet run on CI at the time of writing: it was added to the CI list with this change.
+- Also run on the preview copy after the review fixes: `test_preview.py`, `smoke.py`, `e2e.py`, `blank.py`,
+  `edges.py`, `look.py`, `split.py`, `pill.py`, `design.py` (52), `appearance.py` passed. `github.py` timed out
+  waiting for its first page once, in a run of all eleven back to back, and passed when run again.
+- Found along the way: `ownerGlobal` no longer exists in Firefox 161 (issue #37, not fixed here).
+- Not verified: the real mouse and keyboard, a compiled build, a Mac, a Peek open across a restart (it comes back
+  as an ordinary tab, by reading the code), right-to-left.
 
 ### 2026-12-02: spaces, pinned tabs, folders and favorites sync between computers
 

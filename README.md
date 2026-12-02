@@ -34,6 +34,7 @@ Each space can have its own look: one of Arcla's colours, or a Firefox theme. Ho
 - **Import from Arc** – in one step, on a Mac or Windows: each Arc space with its name, emoji and nearest colour, its pinned tabs, folders and split views, the favourites and, if you like, today's tabs; plus history, saved passwords and cookies (so you stay signed in). A new Arcla offers it on its first start when Arc is on the computer; later it is in the sidebar's right-click menu. Arc is only read, never changed, and a second import brings only what is new. Easels, Boosts and notes stay in Arc.
 - **Picture-in-picture by itself** – a video playing in a tab moves to a small window of its own when you switch to another tab or space, and back when you return (Firefox's setting, on by default in Arcla).
 - **Copy the link** – `Ctrl+Shift+C` copies the page's address and says so in a small note in the corner of the page.
+- **Peek** – Shift+click a link and it opens floating over the page instead of in a new window. In a favorite or a pinned tab, a link to another site opens there too. `Esc`, a click beside it or its close button closes it; its buttons keep it as a tab right under the one you were on (nothing reloads) or as a split view with it.
 - **Sync** – spaces, pinned tabs, folders and favorites follow you to your other computers through Firefox Sync (sign in with a Mozilla account in Settings › Sync; "Spaces and pinned tabs" in its list). Changes merge item by item, and the later change wins; tabs below the line stay on each computer. The sidebar's right-click menu says when it last synced. With more than one window, the first window's are the ones synced.
 - **Everything else is Firefox's**: history, downloads, extensions, settings, and syncing them.
 
@@ -47,8 +48,11 @@ Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere):
 | Go to space 1 to 9 | `Ctrl+1` … `Ctrl+9` (in Firefox these pick a tab) |
 | Copy the page's link | `Ctrl+Shift+C` (Firefox's Inspector is still on `F12` and `Ctrl+Shift+I`) |
 | The tab used last, and back | `Ctrl+Tab` goes through the space's tabs in the order they were used, not their order in the sidebar |
+| In a Peek: close it, or keep it as a tab | `Esc`, `Ctrl+Enter` |
 
 Like Arc's, these keys are Arcla's even inside a page: a web page that uses `Ctrl+Shift+C` (a terminal in the browser, for example) or `Ctrl+1` … `Ctrl+9` for itself does not get them.
+
+`Shift+click` on a link opens it in Peek, not in a new window.
 
 ## Layout
 

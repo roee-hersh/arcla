@@ -52,6 +52,7 @@ var Arcla = {
     this.setUpTabDrops();
     this.setUpFolders();
     this.setUpSplits();
+    this.setUpPeek();
     this.setUpSidebarMenu();
     this.setUpArcImport();
     this.setUpGitHub();
@@ -2479,6 +2480,7 @@ var Arcla = {
     if (this.isSplit(row)) {
       row.toggleAttribute(this.TAB_PINNED, on);
     }
+    this.tabsOf(row).forEach(t => this.markAppTab(t));
     this.sync?.noteChange();
   },
 
@@ -2827,7 +2829,7 @@ var Arcla = {
   },
 
   onTabSelect(tab) {
-    if (tab.pinned) {
+    if (tab.pinned || tab.hasAttribute(this.TAB_PEEK)) {
       return;
     }
     // In a long list the selected row is brought into view.
@@ -5650,6 +5652,372 @@ var Arcla = {
       shown = prefix + "…" + site.slice(cut);
     }
     return shown;
+  },
+
+  /* ---------- Peek (agreed 2026-12-02; drawing: docs/firefox/20-peek.png) ----------
+   *
+   * A link opened in Peek is a real tab, selected, but not listed in the sidebar: its page is drawn as
+   * a card over a still picture of the tab it came from, which stays lit in the sidebar. Being a tab,
+   * it has Back, Forward and the address pill, and "Open as tab" only has to list it: nothing reloads.
+   * It opens by Firefox's own means (openLinkIn, the browser window's new-tab handler), so the link is
+   * loaded with the page's principal, referrer and container exactly as a new tab would be. */
+  TAB_PEEK: "arcla-peek",
+  PEEK_OUT_MS: 140,
+  PEEK_GROW_MS: 200,
+
+  setUpPeek() {
+    // Shift+click on a link in a page: Firefox would open a new window. Only a click in a page passes
+    // the page's browser along (ClickHandlerParent); menus, bookmarks and the address bar do not.
+    const openLinkIn = window.openLinkIn;
+    window.openLinkIn = (url, where, params) => {
+      const from = params?.openerBrowser;
+      if (where == "window" && from && gBrowser.getTabForBrowser(from)) {
+        return this.openPeek(from, () => openLinkIn(url, "tab", { ...params, inBackground: false, relatedToCurrent: true }));
+      }
+      return openLinkIn(url, where, params);
+    };
+
+    // A link in a favorite or a pinned row that leads to another site. Firefox already sends those to a
+    // new tab for its pinned tabs (nsDocShell::ShouldOpenInBlankTarget, "app tabs"); Arcla's pinned rows
+    // are marked the same way (markAppTab). The new tab is asked of the window's browserDOMWindow, which
+    // scripts only see through XPConnect: its class (one for all windows) is wrapped, once, and each
+    // window's Arcla decides for its own tabs.
+    try {
+      const { BrowserDOMWindow } = ChromeUtils.importESModule("resource:///modules/BrowserDOMWindow.sys.mjs");
+      const proto = BrowserDOMWindow.prototype;
+      if (!proto.arclaPeek) {
+        proto.arclaPeek = true;
+        for (const name of ["openURIInFrame", "createContentWindowInFrame"]) {
+          const original = proto[name];
+          proto[name] = function (uri, params, where, flags, frameName) {
+            const open = () => original.call(this, uri, params, where, flags, frameName);
+            const arcla = this.win?.Arcla;
+            if (arcla?._ready && where == Ci.nsIBrowserDOMWindow.OPEN_NEWTAB && !(flags & Ci.nsIBrowserDOMWindow.OPEN_EXTERNAL)) {
+              const from = params?.openerBrowser;
+              if (from?.ownerDocument == this.win.document && arcla.peeksLink(from, uri)) {
+                return arcla.openPeek(from, open);
+              }
+            }
+            return open();
+          };
+        }
+      }
+    } catch (ex) {
+      console.error(ex);
+    }
+    for (const tab of gBrowser.tabs) {
+      this.markAppTab(tab);
+    }
+    const container = gBrowser.tabContainer;
+    // (Firefox marks a page's browser afresh, as a pinned tab or not, each time it puts one in.)
+    // (TabGrouped and TabUngrouped come from the folder, with the tab as their detail.)
+    for (const type of ["TabBrowserInserted", "SSTabRestored", "TabGrouped", "TabUngrouped", "TabPinned", "TabUnpinned"]) {
+      container.addEventListener(type, e => this.markAppTab(e.target.localName == "tab-group" ? e.detail : e.target));
+    }
+    gBrowser.addTabsProgressListener({
+      onLocationChange: (browser, webProgress) => {
+        const tab = gBrowser.getTabForBrowser(browser);
+        if (!webProgress.isTopLevel || !tab) {
+          return;
+        }
+        this.markAppTab(tab);
+        if (tab == this.peekTab()) {
+          this.fillPeekBar();
+        }
+      },
+    });
+    container.addEventListener("TabAttrModified", e => {
+      if (e.target == this.peekTab() && e.detail.changed.some(a => a == "image" || a == "label")) {
+        this.fillPeekBar();
+      }
+    });
+
+    // Anything else brought up closes the Peek: a row picked in the sidebar, another Peek, a tab
+    // opened from inside it.
+    container.addEventListener("TabSelect", e => {
+      const previous = e.detail?.previousTab;
+      // A moment later: when the Peek is itself being closed, Firefox brings up the next tab before it
+      // marks the Peek as closing.
+      if (previous?.hasAttribute(this.TAB_PEEK)) {
+        Promise.resolve().then(() => {
+          if (previous.isConnected && !previous.closing && !previous.selected && previous.hasAttribute(this.TAB_PEEK)) {
+            gBrowser.removeTab(previous, { animate: false });
+          }
+        });
+      }
+      this.showPeek();
+    });
+    container.addEventListener("TabClose", e => {
+      if (e.target.hasAttribute(this.TAB_PEEK)) {
+        Promise.resolve().then(() => this.showPeek());
+      }
+    });
+
+    const tabbox = document.getElementById("tabbrowser-tabbox");
+    const button = (id, label, act) =>
+      this.el("button", { id, class: "arcla-peek-button", title: label, "aria-label": label, onclick: e => { e.stopPropagation(); act(); } });
+    this.peekSite = this.el("span", { class: "arcla-peek-site" });
+    this.peekPath = this.el("span", { class: "arcla-peek-path" });
+    this.peekIcon = this.el("span", { class: "arcla-peek-icon" });
+    this.peekBar = this.el(
+      "div",
+      { id: "arcla-peek-bar" },
+      this.peekIcon,
+      this.el("span", { class: "arcla-peek-address" }, this.peekSite, this.peekPath),
+      button("arcla-peek-split", "Open in split view", () => this.keepPeek(true)),
+      button("arcla-peek-expand", "Open as tab", () => this.keepPeek(false)),
+      button("arcla-peek-close", "Close", () => this.closePeek())
+    );
+    this.peekPicture = this.el("canvas", { id: "arcla-peek-picture" });
+    this.peekBack = this.el("div", { id: "arcla-peek-back", onclick: () => this.closePeek() }, this.peekPicture);
+    this.peekCard = this.el("div", { id: "arcla-peek-card" });
+    tabbox.prepend(this.peekBack, this.peekCard);
+    tabbox.append(this.peekBar);
+
+    window.addEventListener("keydown", e => this.onPeekKey(e));
+  },
+
+  /* The tab shown in Peek, if any. */
+  peekTab() {
+    const tab = gBrowser.selectedTab;
+    return tab?.hasAttribute(this.TAB_PEEK) && !tab.closing ? tab : null;
+  },
+
+  /* A favorite, or a row above the line (pinned or in a folder), whose new tab for this address opens in
+   * Peek: one to another site. Firefox only sends a link of these tabs to a new tab when it leads
+   * elsewhere, but a link the page itself marks for a new tab comes here too; one to the same site stays a tab. */
+  peeksLink(browser, uri) {
+    const tab = browser && gBrowser.getTabForBrowser(browser);
+    if (!tab || !(tab.pinned || this.isRowPinned(tab)) || tab.hasAttribute(this.TAB_PEEK)) {
+      return false;
+    }
+    if (!uri) {
+      return true; // a page that keeps hold of the window it opens; its address comes later
+    }
+    const host = u => {
+      try {
+        return u.host.replace(/^www\./, "");
+      } catch (ex) {
+        return "";
+      }
+    };
+    return !!host(uri) && host(uri) != host(browser.currentURI);
+  },
+
+  /* Firefox's "app tab" mark, which makes a page send links to other sites to a new tab: on favorites
+   * (Firefox's own pinned tabs) and on Arcla's rows above the line. */
+  markAppTab(tab) {
+    const bc = tab?.linkedBrowser?.browsingContext;
+    if (!bc || tab.closing) {
+      return;
+    }
+    // (Not a Peek, even one Firefox has put in the folder of the tab it came from: its links stay in it.)
+    const on = !tab.hasAttribute(this.TAB_PEEK) && (tab.pinned || this.isRowPinned(tab));
+    if (bc.isAppTab != on) {
+      bc.isAppTab = on;
+    }
+  },
+
+  /* Opens a Peek over the tab of `fromBrowser`, by `open`, which makes a tab the way Firefox would.
+   * From inside a Peek the new one takes its place, over the same tab. */
+  openPeek(fromBrowser, open) {
+    let from = gBrowser.getTabForBrowser(fromBrowser);
+    if (from?.hasAttribute(this.TAB_PEEK)) {
+      from = from._arclaPeekFrom || from;
+    }
+    // A still picture of the page it opens over, taken while that page is still on screen. (A Peek that
+    // replaces another keeps the picture it has.)
+    if (!this.peekTab()) {
+      this.takePeekPicture(from);
+    }
+    let made = null;
+    const mark = e => {
+      made = e.target;
+      made.setAttribute(this.TAB_PEEK, "");
+      made._arclaPeekFrom = from;
+    };
+    // (Before Arcla's own TabOpen handlers, which file the tab in the sidebar.)
+    gBrowser.tabContainer.addEventListener("TabOpen", mark, { capture: true, once: true });
+    let result;
+    try {
+      result = open();
+    } finally {
+      gBrowser.tabContainer.removeEventListener("TabOpen", mark, { capture: true });
+    }
+    if (made && !made.closing) {
+      made.owner = from; // closing it goes back there
+      this.setSpace(made, from.pinned ? this.activeId : this.spaceOf(from));
+      if (gBrowser.selectedTab != made) {
+        gBrowser.selectedTab = made;
+      }
+      this.showPeek({ opening: true });
+    }
+    return result;
+  },
+
+  async takePeekPicture(tab) {
+    const canvas = this.peekPicture;
+    const browser = tab?.linkedBrowser;
+    const ticket = (this._peekPictureTicket = (this._peekPictureTicket || 0) + 1);
+    canvas.width = canvas.height = 0;
+    try {
+      const wg = browser?.browsingContext?.currentWindowGlobal;
+      if (!wg) {
+        return;
+      }
+      const image = await wg.drawSnapshot(null, window.devicePixelRatio, "white");
+      if (ticket != this._peekPictureTicket) {
+        return;
+      }
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.getContext("2d").drawImage(image, 0, 0);
+      image.close?.();
+    } catch (ex) {
+      // No picture (a page that has not drawn yet, or one that is gone): the dimmed window colour shows.
+    }
+  },
+
+  /* Draws the window for the tab on screen: as a Peek or not. */
+  showPeek({ opening = false } = {}) {
+    const root = document.documentElement;
+    const peek = this.peekTab();
+    for (const tab of document.querySelectorAll(".tabbrowser-tab[arcla-peek-from]")) {
+      if (tab != peek?._arclaPeekFrom) {
+        tab.removeAttribute("arcla-peek-from");
+      }
+    }
+    if (!peek) {
+      root.removeAttribute("arcla-peek");
+      root.removeAttribute("arcla-peek-closing");
+      this._peekPictureTicket = (this._peekPictureTicket || 0) + 1;
+      this.peekPicture.width = this.peekPicture.height = 0;
+      return;
+    }
+    peek._arclaPeekFrom?.setAttribute("arcla-peek-from", "");
+    root.setAttribute("arcla-peek", opening ? "opening" : "open");
+    root.removeAttribute("arcla-peek-closing");
+    if (opening) {
+      clearTimeout(this._peekOpened);
+      this._peekOpened = setTimeout(() => root.getAttribute("arcla-peek") == "opening" && root.setAttribute("arcla-peek", "open"), 400);
+    }
+    this.peekBar.querySelector("#arcla-peek-split").hidden = !this.canSplit(peek._arclaPeekFrom);
+    this.fillPeekBar();
+  },
+
+  fillPeekBar() {
+    const peek = this.peekTab();
+    if (!peek) {
+      return;
+    }
+    let site = "";
+    let rest = "";
+    try {
+      const uri = peek.linkedBrowser.currentURI;
+      if (/^https?$/.test(uri.scheme)) {
+        site = uri.host.replace(/^www\./, "");
+        rest = uri.pathQueryRef == "/" ? "" : uri.pathQueryRef;
+      } else {
+        site = uri.spec;
+      }
+    } catch (ex) {}
+    this.peekSite.textContent = site;
+    this.peekPath.textContent = rest;
+    this.peekIcon.replaceChildren(this.iconOf(peek));
+  },
+
+  /* Esc closes it; Ctrl+Enter keeps it as a tab. Not while typing in the sidebar, and a key the page
+   * used itself (to close its own box, say) stays the page's: for a page, only Firefox's second look at
+   * a key the page has finished with counts. */
+  onPeekKey(e) {
+    if (!this.peekTab() || e.defaultPrevented || document.documentElement.hasAttribute("inDOMFullscreen")) {
+      return;
+    }
+    const accel = AppConstants.platform == "macosx" ? e.metaKey : e.ctrlKey;
+    const close = e.key == "Escape" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
+    const keep = e.key == "Enter" && accel && !e.shiftKey && !e.altKey;
+    if (!close && !keep) {
+      return;
+    }
+    const browser = gBrowser.selectedBrowser;
+    if (e.target == browser && browser.isRemoteBrowser) {
+      // Firefox sees a key before the page does. Ask for it back once the page is done with it: it only
+      // comes back if the page left it alone.
+      if (!e.isReplyEventFromRemoteContent) {
+        if (!e.isWaitingReplyFromRemoteContent) {
+          e.requestReplyFromRemoteContent();
+        }
+        return;
+      }
+    } else if (e.target.closest?.("#sidebar-box, #navigator-toolbox, input, textarea, panel, menupopup")) {
+      return;
+    }
+    if (close) {
+      this.closePeek();
+    } else {
+      this.keepPeek(false);
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  },
+
+  /* Shrinks the Peek away and closes it; the tab it was over comes back. */
+  closePeek() {
+    const peek = this.peekTab();
+    const root = document.documentElement;
+    if (!peek || root.hasAttribute("arcla-peek-closing")) {
+      return;
+    }
+    root.setAttribute("arcla-peek-closing", "true");
+    setTimeout(() => {
+      root.removeAttribute("arcla-peek-closing");
+      if (peek.isConnected && !peek.closing && peek.hasAttribute(this.TAB_PEEK)) {
+        const from = peek._arclaPeekFrom;
+        if (from?.isConnected && !from.closing) {
+          gBrowser.selectedTab = from; // which closes it (TabSelect)
+        }
+        if (peek.isConnected && !peek.closing) {
+          gBrowser.removeTab(peek, { animate: false });
+        }
+      }
+    }, this.PEEK_OUT_MS);
+  },
+
+  /* Keeps the Peek: as a row right under the tab it was over, or with that tab as a split view. */
+  keepPeek(split) {
+    const peek = this.peekTab();
+    if (!peek) {
+      return;
+    }
+    const from = peek._arclaPeekFrom;
+    const root = document.documentElement;
+    root.setAttribute("arcla-peek-grow", "true");
+    setTimeout(() => root.removeAttribute("arcla-peek-grow"), this.PEEK_GROW_MS + 50);
+    peek.removeAttribute(this.TAB_PEEK);
+    delete peek._arclaPeekFrom;
+    this.showPeek();
+    // Under the tab it came from, in its place: pinned row, folder or the list below the line. A favorite
+    // has no place in the list: the tab goes to the top of the list below the line.
+    // (Under a split view Firefox has already put it right after the split; a move next to one of its
+    // halves would aim inside it.)
+    if (from?.isConnected && !from.pinned && !from.closing) {
+      if (!from.splitview && from.nextElementSibling != peek) {
+        gBrowser.moveTabAfter(peek, from);
+      }
+      if (from.group && peek.group != from.group) {
+        gBrowser.moveTabToExistingGroup?.(peek, from.group);
+      }
+      if (!from.group && this.isRowPinned(from) != this.isRowPinned(peek)) {
+        this.markPinned(peek, this.isRowPinned(from));
+      }
+    }
+    this.markAppTab(peek);
+    this.onTabSelect(peek);
+    if (split && this.canSplit(from) && this.canSplit(peek)) {
+      gBrowser.addTabSplitView([from, peek], { insertBefore: from });
+      gBrowser.selectedTab = peek;
+    }
+    this.scheduleApply();
   },
 
   /* ---------- Swipe between spaces ----------
