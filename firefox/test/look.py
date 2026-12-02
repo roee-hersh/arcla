@@ -223,7 +223,7 @@ def main():
         open_menu(m)
         s = m.js(STATE)
         r.check(s["switch"] == ["Colour*", "Theme"], f"switch {s['switch']}")
-        r.check(s["labels"] == ["Space", "Look", "Appearance"], f"labels {s['labels']}")
+        r.check(s["labels"] == ["Space", "Look", "Appearance", "AI panel"], f"labels {s['labels']}")
         r.check(s["dots"] and s["appearance"] and not s["list"] and not s["more"], f"Colour half shows {s}")
         r.check(s["look"] == "colour" and s["colour"] == "lavender", s)
         r.shot(m, "01-menu-colour")
@@ -233,7 +233,7 @@ def main():
         s = m.js(STATE)
         r.check(s["switch"] == ["Colour", "Theme*"], f"switch {s['switch']}")
         r.check(s["list"] and s["more"] and not s["dots"] and not s["appearance"], f"Theme half shows {s}")
-        r.check(s["labels"] == ["Space", "Look"], f"labels {s['labels']}")
+        r.check(s["labels"] == ["Space", "Look", "AI panel"], f"labels {s['labels']}")
         for name in ["Test Sun", "Test Night", "Test Poppy", "Firefox Alpenglow", "Light", "Dark"]:
             r.check(name in s["themes"], f"{name!r} missing from {s['themes']}")
         r.check(not any(t.startswith("Default") or t.startswith("System") for t in s["themes"]), f"the system theme is listed: {s['themes']}")

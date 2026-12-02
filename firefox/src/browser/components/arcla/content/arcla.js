@@ -5586,8 +5586,10 @@ var Arcla = {
         host = uri.hostPort;
       } catch (e) {}
       const signIn = /(^|\/)(log-?in|sign-?in|auth|oauth)([/?#.]|$)/i.test(uri.pathQueryRef || "");
-      show = !!host && (host != home.host || signIn);
-      text = host + (uri.filePath && uri.filePath != "/" ? uri.filePath : "");
+      // A page with no host (blob:, data:) is never the provider's own: its address shows too.
+      const blank = uri.spec == "about:blank";
+      show = !blank && (!host || host != home.host || signIn);
+      text = host ? host + (uri.filePath && uri.filePath != "/" ? uri.filePath : "") : uri.spec.slice(0, 80);
       this.aiWhere.classList.toggle("secure", uri.schemeIs("https"));
     }
     this.aiWhere.hidden = !show;
