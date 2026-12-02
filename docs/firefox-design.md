@@ -307,7 +307,9 @@ A link opened in Peek floats over the page it came from, as in Arc, instead of o
 
 - **Opens:** Shift+click on a link in a page (Firefox would open a new window). In a favorite or a pinned row (or a
   row in a folder), a plain click on a link to another site (another host; `www.` does not count), and a link
-  such a page sends to a new tab when it leads elsewhere; a link to the same site opens as before. Firefox's own
+  such a page sends to a new tab when it leads elsewhere; a link to the same site opens as before. (A window such a
+  page opens and keeps hold of, `window.open` without `noopener`, opens in Peek even on the same site: Firefox
+  only says where it goes after it is open.) Firefox's own
   "link preview" (an AI summary card on a long press) is a different thing and stays as it is.
 - **Card:** 56 in from the page's left and right, 28 from its top and bottom (`[312, 64, 1064, 800]` in a
   1440 x 900 window, with the page at `[256, 36, 1176, 856]`), corners 12, one large soft shadow. A bar 36 high in
@@ -323,8 +325,10 @@ A link opened in Peek floats over the page it came from, as in Arc, instead of o
   the close button, Ctrl+W, or picking another tab. Nothing is left in the sidebar.
 - **Inside it:** links open inside it, with Back and Forward. Shift+click there opens a new Peek in its place,
   over the same tab. A link it sends to a new tab opens one, and the Peek closes.
-- **Open as tab** (or Ctrl+Enter): the same page, not loaded again, becomes a row right under the tab it was over,
-  in its place (pinned, in its folder, or below the line); over a favorite, at the top of the list below the line.
+- **Open as tab** (or Ctrl+Enter, when the page does not mark that key as used; a page that sends a message on
+  Ctrl+Enter without doing so keeps the Peek too): the same page, not loaded again, becomes a row right under the
+  tab it was over, in its place (pinned, in its folder, or below the line); over a split view, right after the
+  split; over a favorite, at the top of the list below the line.
   **Open in split view:** that tab on the left and the Peek on the right, as one split in that tab's place.
 - A Peek open when Arcla quits comes back as an ordinary tab.
 

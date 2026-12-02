@@ -5100,8 +5100,9 @@ var Arcla = {
     }
     const container = gBrowser.tabContainer;
     // (Firefox marks a page's browser afresh, as a pinned tab or not, each time it puts one in.)
+    // (TabGrouped and TabUngrouped come from the folder, with the tab as their detail.)
     for (const type of ["TabBrowserInserted", "SSTabRestored", "TabGrouped", "TabUngrouped", "TabPinned", "TabUnpinned"]) {
-      container.addEventListener(type, e => this.markAppTab(e.target));
+      container.addEventListener(type, e => this.markAppTab(e.target.localName == "tab-group" ? e.detail : e.target));
     }
     gBrowser.addTabsProgressListener({
       onLocationChange: (browser, webProgress) => {
@@ -5200,7 +5201,8 @@ var Arcla = {
     if (!bc || tab.closing) {
       return;
     }
-    const on = tab.pinned || this.isRowPinned(tab);
+    // (Not a Peek, even one Firefox has put in the folder of the tab it came from: its links stay in it.)
+    const on = !tab.hasAttribute(this.TAB_PEEK) && (tab.pinned || this.isRowPinned(tab));
     if (bc.isAppTab != on) {
       bc.isAppTab = on;
     }
@@ -5386,11 +5388,11 @@ var Arcla = {
     this.showPeek();
     // Under the tab it came from, in its place: pinned row, folder or the list below the line. A favorite
     // has no place in the list: the tab goes to the top of the list below the line.
+    // (Under a split view Firefox has already put it right after the split; a move next to one of its
+    // halves would aim inside it.)
     if (from?.isConnected && !from.pinned && !from.closing) {
-      const row = this.rowOf(from);
-      const last = this.tabsOf(row).at(-1);
-      if (last != peek) {
-        gBrowser.moveTabAfter(peek, last);
+      if (!from.splitview && from.nextElementSibling != peek) {
+        gBrowser.moveTabAfter(peek, from);
       }
       if (from.group && peek.group != from.group) {
         gBrowser.moveTabToExistingGroup?.(peek, from.group);
@@ -5399,6 +5401,7 @@ var Arcla = {
         this.markPinned(peek, this.isRowPinned(from));
       }
     }
+    this.markAppTab(peek);
     this.onTabSelect(peek);
     if (split && this.canSplit(from) && this.canSplit(peek)) {
       gBrowser.addTabSplitView([from, peek], { insertBefore: from });
