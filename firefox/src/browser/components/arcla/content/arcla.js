@@ -6,7 +6,7 @@
  *   - pinned tabs: rows kept above the divider. (Firefox's own "pinned" tabs are
  *     the favorites grid, shared by all spaces.)
  *   - the pieces of the sidebar Firefox does not have: space header, divider with
- *     Clear, space switcher.
+ *     Clear, space switcher, the Archive (tabs closed by auto-archive or Clear).
  */
 "use strict";
 
@@ -44,6 +44,7 @@ var Arcla = {
     document.documentElement.setAttribute("arcla", "true");
 
     this.loadState();
+    this.setUpLogins();
     this.trackLayout();
     this.setUpToolbar();
     this.buildSidebar();
@@ -52,10 +53,17 @@ var Arcla = {
     this.setUpTabDrops();
     this.setUpFolders();
     this.setUpSplits();
+    this.setUpPeek();
     this.setUpSidebarMenu();
+    this.setUpArcImport();
+    this.setUpArchive();
     this.setUpGitHub();
+    this.setUpSync();
     this.setUpCommandBar();
+    this.setUpAI();
     this.setUpKeys();
+    this.setUpUpdates();
+    this.setUpSwipe();
 
     this.setUpAppearance();
     this.watchThemes();
@@ -68,6 +76,8 @@ var Arcla = {
   /* ---------- State ---------- */
 
   loadState() {
+    // A profile that has never saved its spaces is a new Arcla (see setUpArcImport).
+    this._freshProfile = !Services.prefs.prefHasUserValue(this.PREF_SPACES);
     this.loadSpaces();
     const active = Services.prefs.getStringPref(this.PREF_ACTIVE, "");
     this.activeId = this.spaces.some(s => s.id == active) ? active : this.spaces[0].id;
@@ -94,15 +104,25 @@ var Arcla = {
         color: this.THEMES.some(t => t.id == s.color) ? s.color : "lavender",
         mode: ["auto", "light", "dark"].includes(s.mode) ? s.mode : "auto",
         theme: this.validTheme(s.theme),
+        // The AI panel's provider: a key of AI_PROVIDERS, "none" (no AI in this space) or "" (not chosen yet).
+        ai: s.ai == "none" || Object.hasOwn(this.AI_PROVIDERS, s.ai ?? "") ? s.ai : "",
+        archiveAfter: this.ARCHIVE_HOURS.includes(s.archiveAfter) ? s.archiveAfter : 12,
+        // Its logins: the Firefox container its tabs open in (0 is Firefox's own), and the one made for
+        // it, kept while it shares another space's so that going back to Own finds them again.
+        container: this.validContainer(s.container),
+        own: s.own == null ? null : this.validContainer(s.own),
       }));
     if (!this.spaces.length) {
       this.spaces = [this.newSpace("Personal", "lavender")];
+      // The space a new Arcla starts with; an import from Arc replaces it while it is still empty.
+      this._starterSpace = this.spaces[0].id;
     }
   },
 
   saveState() {
     this._saved = JSON.stringify(this.spaces);
     Services.prefs.setStringPref(this.PREF_SPACES, this._saved);
+    this.sync?.noteChange();
     // The active space belongs to the window and is saved with its session; the
     // preference only decides where a brand new window starts.
     Services.prefs.setStringPref(this.PREF_ACTIVE, this.activeId);
@@ -129,23 +149,45 @@ var Arcla = {
     if (Services.prefs.getStringPref(this.PREF_SPACES, "[]") == this._saved) {
       return; // our own write
     }
+    const before = new Map(this.spaces.map(s => [s.id, s.container]));
+    const owns = this.spaces.map(s => s.own);
     this.loadSpaces();
     this._saved = JSON.stringify(this.spaces);
     if (!this.spaces.some(s => s.id == this.activeId)) {
       this.activeId = this.spaces[0].id;
     }
-    // Tabs of a space deleted elsewhere join the space on screen.
+    // Tabs of a space deleted elsewhere join the space on screen, with its logins.
+    const moved = [];
     for (const tab of gBrowser.tabs) {
-      if (!this.spaces.some(s => s.id == this.spaceOf(tab))) {
+      const id = this.spaceOf(tab);
+      if (!tab.pinned && !this.spaces.some(s => s.id == id)) {
         this.setSpace(tab, this.activeId);
+        if ((tab.userContextId || 0) == before.get(id)) {
+          moved.push(tab);
+        }
       }
     }
     this.render();
+    // Spaces whose logins were changed elsewhere: their tabs here follow.
+    this.followLogins(before, owns);
+    const container = this.activeSpace.container;
+    this.reopen(moved.filter(t => !t.closing && (t.userContextId || 0) != container).map(t => [t, container]));
     this.applySpace();
   },
 
-  newSpace(name, color) {
-    return { id: "s" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), name, icon: "", color, mode: "auto", theme: null };
+  newSpace(name, color, container = 0) {
+    return {
+      id: "s" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36),
+      name,
+      icon: "",
+      color,
+      mode: "auto",
+      theme: null,
+      container,
+      own: container || null,
+      archiveAfter: 12,
+      ai: "",
+    };
   },
 
   get activeSpace() {
@@ -263,7 +305,7 @@ var Arcla = {
       "div",
       { id: "arcla-divider" },
       el("span", { class: "line" }),
-      el("button", { id: "arcla-clear", title: "Close all unpinned tabs", text: "Clear", onclick: () => this.clearTabs() })
+      el("button", { id: "arcla-clear", title: "Archive all unpinned tabs", text: "Clear", onclick: () => this.clearTabs() })
     );
     periphery.prepend(this.divider);
     this.periphery = periphery;
@@ -273,6 +315,7 @@ var Arcla = {
     this.bottom = el(
       "div",
       { id: "arcla-bottom" },
+      el("button", { id: "arcla-archive-btn", class: "arcla-icon-btn", title: "Archived Tabs", onclick: () => this.toggleArchive() }),
       el("span", { class: "grow" }),
       this.dots,
       el("span", { class: "grow" }),
@@ -316,6 +359,7 @@ var Arcla = {
       )
     );
     this.applyTheme();
+    this.renderArchive?.();
   },
 
   /* ---------- Light or dark ----------
@@ -450,6 +494,7 @@ var Arcla = {
     for (const tab of gBrowser.tabs) {
       this.paintTab(tab);
     }
+    this.aiPaint();
     const root = document.documentElement;
     const set = (k, v) => root.style.setProperty(k, v);
     root.setAttribute("arcla-mode", dark ? "dark" : "light");
@@ -480,6 +525,7 @@ var Arcla = {
       set("--arcla-active-bg", "rgba(255, 255, 255, 0.7)");
       set("--arcla-accent", `hsl(${t.h} ${Math.max(t.s * 0.8, 8)}% 52%)`);
     }
+    this.aiColors();
   },
 
   swatchColor(t) {
@@ -529,6 +575,8 @@ var Arcla = {
       }
       out[k] = p[k];
     }
+    // The theme's own accent, however faint on the sidebar (palettes saved before it had none).
+    out.vivid = typeof p.vivid == "string" && this.PALETTE_COLOR.test(p.vivid) ? p.vivid : out.accent;
     out.dark = !!p.dark;
     return out;
   },
@@ -629,16 +677,19 @@ var Arcla = {
     // Light text means a dark space: Firefox's own parts (menus, scroll bars) are drawn dark to match.
     const dark = lum(fg) > lum(bg);
     const muted = nudge(mix(fg, bg, 0.3), 3.5, [dark ? LIGHT_TEXT : DARK_TEXT]);
-    const accent =
-      [c.tab_line, c.popup_highlight, c.icons_attention, c.toolbar_field_border_focus, c.icons]
-        .map(rgba)
-        .find(x => x && x.a > 0.5 && contrast(x, bg) >= 2) || fg;
+    const candidates = [c.tab_line, c.popup_highlight, c.icons_attention, c.toolbar_field_border_focus, c.icons].map(rgba);
+    const accent = candidates.find(x => x && x.a > 0.5 && contrast(x, bg) >= 2) || fg;
+    // The AI panel draws its accent on its own card, not on the sidebar, so it takes the theme's first
+    // real colour (not a grey) even where that is too faint on the sidebar (Alpenglow's lavender).
+    const chroma = x => Math.max(x.r, x.g, x.b) - Math.min(x.r, x.g, x.b);
+    const vivid = [...candidates, rgba(c.focus_outline), rgba(c.sidebar_highlight)].find(x => x && x.a > 0.5 && chroma(x) >= 40) || accent;
     return {
       bg1: fmt(bg1),
       bg2: fmt(bg2),
       fg: fmt(fg),
       muted: fmt(muted),
       accent: fmt({ ...accent, a: 1 }),
+      vivid: fmt({ ...vivid, a: 1 }),
       active: dark ? fmt(fg, 0.16) : "rgba(255, 255, 255, 0.7)",
       dark,
     };
@@ -783,7 +834,7 @@ var Arcla = {
       this.adoptTab(e.target, false);
       // Wait a turn: the tab that fills an empty space is marked just after it opens.
       Promise.resolve().then(() => {
-        if (!e.target.hasAttribute(this.TAB_PLACEHOLDER) && !e.target.closing) {
+        if (!e.target.hasAttribute(this.TAB_PLACEHOLDER) && !e.target.closing && !e.target._arclaSyncId) {
           this.dropPlaceholders(this.spaceOf(e.target), e.target);
         }
       });
@@ -942,7 +993,7 @@ var Arcla = {
 
   /* A blank tab that is never a row, never selected and never counted (see TAB_HOLDER). */
   makeHolder(spaceId) {
-    const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true });
+    const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true, userContextId: this.containerOf(spaceId) });
     tab.setAttribute(this.TAB_HOLDER, "true");
     SessionStore.setCustomTabValue(tab, this.TAB_HOLDER, "1");
     this.setPlaceholder(tab, true);
@@ -1136,6 +1187,7 @@ var Arcla = {
       }),
       item("arcla-ctx-folder", tabs => this.newFolder(tabs)),
       item("arcla-ctx-unfolder", tabs => this.rowsOf(tabs).forEach(row => this.ungroup(row))),
+      this.moveMenu(),
       sep
     );
     menu.addEventListener("popupshowing", e => {
@@ -1149,6 +1201,77 @@ var Arcla = {
     });
   },
 
+  /* "Move to Space": the other spaces, each a menu item. */
+  moveMenu() {
+    const menu = document.createXULElement("menu");
+    menu.id = "arcla-ctx-space";
+    menu.setAttribute("label", "Move to Space");
+    const popup = document.createXULElement("menupopup");
+    popup.id = "arcla-ctx-space-popup";
+    menu.append(popup);
+    popup.addEventListener("popupshowing", e => {
+      if (e.target != popup) {
+        return;
+      }
+      const tab = TabContextMenu.contextTab;
+      const from = tab && this.spaceOf(tab);
+      popup.replaceChildren(
+        ...this.spaces
+          .filter(s => s.id != from)
+          .map(s => {
+            const mi = document.createXULElement("menuitem");
+            mi.setAttribute("label", s.icon ? `${s.icon} ${s.name}` : s.name);
+            mi.dataset.space = s.id;
+            mi.addEventListener("command", () => {
+              const t = TabContextMenu.contextTab;
+              if (t) {
+                this.moveToSpace(t.multiselected ? gBrowser.selectedTabs : [t], s.id);
+              }
+            });
+            return mi;
+          })
+      );
+    });
+    return menu;
+  },
+
+  /* Tabs moved to another space land at the top of its unpinned tabs, out of any folder. With other
+   * logins there, they open again with those. Arcla stays on the space it is on. */
+  moveToSpace(tabs, id) {
+    const sp = this.spaces.find(s => s.id == id);
+    tabs = this.withOtherHalves(tabs).filter(t => !t.pinned && !t.closing && this.spaceOf(t) != id);
+    if (!sp || !tabs.length) {
+      return;
+    }
+    const top = this.tabsIn(id).find(t => !this.isRowPinned(t) && !this.isHolder(t));
+    this._ordering = true;
+    try {
+      for (const row of this.rowsOf(tabs)) {
+        this.ungroup(row);
+        this.markPinned(row, false);
+        for (const tab of this.tabsOf(row)) {
+          this.setSpace(tab, id);
+          if (tab.hasAttribute(this.TAB_PLACEHOLDER)) {
+            this.setPlaceholder(tab, false);
+          }
+        }
+        if (top && top != row && !this.tabsOf(row).includes(top)) {
+          gBrowser.moveTabBefore(row, this.rowOf(top));
+        } else if (!top) {
+          // A space with no unpinned tab yet: after its last one, below its pinned rows and folders.
+          const last = this.tabsIn(id).filter(t => !this.tabsOf(row).includes(t)).at(-1);
+          if (last) {
+            gBrowser.moveTabAfter(row, last.group || this.rowOf(last));
+          }
+        }
+      }
+    } finally {
+      this._ordering = false;
+    }
+    this.reopen(tabs.filter(t => (t.userContextId || 0) != sp.container).map(t => [t, sp.container]));
+    this.applySpace();
+  },
+
   updateTabMenu(tab) {
     const set = (id, label, hidden) => {
       const mi = document.getElementById(id);
@@ -1159,13 +1282,16 @@ var Arcla = {
     set("arcla-ctx-pin", this.isRowPinned(tab) ? "Unpin" : "Pin", tab.pinned || !!tab.group);
     set("arcla-ctx-folder", "Move to New Folder", tab.pinned || !!tab.group);
     set("arcla-ctx-unfolder", "Remove from Folder", !tab.group);
+    // A favorite belongs to its logins, not to a space; a GitHub folder's rows to their folder.
+    document.getElementById("arcla-ctx-space").hidden =
+      tab.pinned || this.spaces.length < 2 || (tab.multiselected ? gBrowser.selectedTabs : [tab]).some(t => t.pinned || t.group?.hasAttribute("arcla-github"));
   },
 
   /* With `at`, new favorites take that place among the favorites (as shown while dragging). */
   setFavorite(tabs, on, at) {
     // Firefox's pinned tabs (the favorites) cannot be in a split view.
     tabs = tabs.filter(t => !t.splitview);
-    const favs = gBrowser.tabs.filter(t => t.pinned && !t.hidden && !t.closing && !tabs.includes(t));
+    const favs = this.favsHere().filter(t => !tabs.includes(t));
     const before = on && at != null ? favs[at] : null;
     for (const tab of tabs) {
       if (on && !tab.pinned) {
@@ -1317,7 +1443,7 @@ var Arcla = {
       // grid (on the first dragover). These places are the slots the tiles move between.
       this._favDrag = null;
       if (tab.pinned) {
-        const tiles = gBrowser.tabs.filter(t => t.pinned && !t.hidden && !t.closing);
+        const tiles = this.favsHere();
         const r = tab.getBoundingClientRect();
         this._favDrag = {
           tab,
@@ -1474,7 +1600,7 @@ var Arcla = {
   placeFavDrop(at) {
     const side = document.getElementById("sidebar-container").getBoundingClientRect();
     const strip = document.getElementById("tabbrowser-tabs").getBoundingClientRect();
-    const favs = gBrowser.tabs.filter(t => t.pinned && !t.hidden && !t.closing);
+    const favs = this.favsHere();
     const n = favs.length;
     // Favorites fill their row; while a tab is dragged they move up to leave the next place free.
     this._favRoom = true;
@@ -1651,7 +1777,7 @@ var Arcla = {
   /* Favorites fill their row, as in Arc: one is a wide tile, two are halves, four or more are
    * quarters. While a tab is dragged towards them, one more place is kept free for it. */
   updateFavCols() {
-    const n = gBrowser.tabs.filter(t => t.pinned && !t.hidden && !t.closing).length;
+    const n = this.favsHere().length;
     const cols = Math.max(1, Math.min(4, n + (this._favRoom ? 1 : 0)));
     document.getElementById("pinned-tabs-container")?.style.setProperty("--arcla-fav-cols", cols);
     return cols;
@@ -2338,6 +2464,285 @@ var Arcla = {
     this.paintTab(tab);
   },
 
+  /* ---------- Logins ----------
+   * Each space's cookies and site storage are a Firefox container (a userContextId; 0 is Firefox's own).
+   * Spaces that share logins have the same one. History and bookmarks are not kept per container, so
+   * they stay shared. A tab's container is fixed when it is made: a tab that has to change logins is
+   * opened again in its place, with its history (reopen). Favorites belong to a set of logins, not to a
+   * space: a space shows the favorites of its own container. */
+
+  setUpLogins() {
+    this.checkContainers();
+    // A tab opened without a container named (New Tab, the command bar, an address from another app,
+    // Firefox's own Add Split View...) gets the one of the space it opens in. Links opened from a page
+    // already take the page's (Firefox: openerTab), and a restored tab names its own.
+    const addTab = gBrowser.addTab;
+    gBrowser.addTab = function (uri, params = {}) {
+      if (params.userContextId == null && !params.openerBrowser && !params.relatedToCurrent && !params.referrerInfo?.originalReferrer) {
+        const container = Arcla.activeSpace.container;
+        if (container) {
+          params = { ...params, userContextId: container };
+        }
+      }
+      return addTab.call(this, uri, params);
+    };
+    window.addEventListener("unload", () => (gBrowser.addTab = addTab), { once: true });
+    // A new window's first tab was made before Arcla was here: when the space it starts on has its own
+    // logins, that tab (blank, or the home page) opens again with them. A restored window names its own.
+    SessionStore.promiseAllWindowsRestored.then(() => {
+      const first = !window.closed && gBrowser.tabs.length == 1 && gBrowser.tabs[0];
+      if (
+        first &&
+        !first.pinned &&
+        !this.restoring(first) &&
+        (first.userContextId || 0) != this.containerOf(this.spaceOf(first)) &&
+        (first.linkedBrowser.browsingContext?.sessionHistory?.count ?? 0) <= 1
+      ) {
+        this.reopen([[first, this.containerOf(this.spaceOf(first))]]);
+      }
+    });
+  },
+
+  validContainer(id) {
+    return Number.isInteger(id) && id > 0 && id < 0x7fffffff ? id : 0;
+  },
+
+  containerOf(spaceId) {
+    return this.spaces.find(s => s.id == spaceId)?.container || 0;
+  },
+
+  /* The container (userContextId, 0 = Firefox's own) for a space object or id: for other parts of
+   * Arcla that load a site for a space (the AI panel). A change shows as a change of `arcla.spaces`. */
+  userContextIdOf(space) {
+    return this.containerOf(typeof space == "string" ? space : space?.id);
+  },
+
+  /* Whether a favorite is shown in this window's space. */
+  isFavHere(tab) {
+    return tab.pinned && !tab.closing && (tab.userContextId || 0) == this.activeSpace.container;
+  },
+
+  favsHere() {
+    return gBrowser.tabs.filter(t => this.isFavHere(t) && !t.hidden);
+  },
+
+  /* A new set of logins, named after the space it is made for. */
+  makeContainer(name) {
+    try {
+      return ContextualIdentityService.create(name || "Space", "fingerprint", "purple").userContextId;
+    } catch (e) {
+      console.error("Arcla: could not make a container", e);
+      return 0;
+    }
+  },
+
+  containerExists(id) {
+    return !id || !!ContextualIdentityService.getPublicIdentityFromId(id);
+  },
+
+  /* A container that is gone (its data cleared in Firefox's settings, say) is made again, empty, so a
+   * space never quietly falls back to another space's logins. Spaces that shared one share the new one. */
+  checkContainers() {
+    const made = new Map();
+    let changed = false;
+    for (const sp of this.spaces) {
+      for (const key of ["container", "own"]) {
+        const id = sp[key];
+        if (id && !this.containerExists(id)) {
+          if (!made.has(id)) {
+            made.set(id, this.makeContainer(sp.name));
+          }
+          sp[key] = made.get(id) || (key == "own" ? null : 0);
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      this.saveState();
+    }
+  },
+
+  /* Keep the name Firefox shows for a space's own container the same as the space's. */
+  nameContainer(sp) {
+    const id = sp.own;
+    const identity = id && ContextualIdentityService.getPublicIdentityFromId(id);
+    if (identity && identity.name != sp.name) {
+      try {
+        ContextualIdentityService.update(id, sp.name, identity.icon, identity.color);
+      } catch (e) {}
+    }
+  },
+
+  /* Remove containers no space uses any more (with their cookies and site data). Firefox's own logins stay. */
+  dropContainers(ids) {
+    for (const id of ids) {
+      if (id && !this.spaces.some(s => s.container == id || s.own == id)) {
+        try {
+          ContextualIdentityService.remove(id);
+        } catch (e) {
+          console.error("Arcla: could not remove a container", e);
+        }
+      }
+    }
+  },
+
+  /* Whose logins a space uses besides itself. */
+  sharers(sp) {
+    return this.spaces.filter(s => s != sp && s.container == sp.container);
+  },
+
+  /* Give a space its own logins (`to` null) or those of space `to`. Its open tabs follow. */
+  setLogins(sp, to) {
+    const before = sp.container;
+    if (to) {
+      sp.container = to.container;
+    } else if (this.sharers(sp).length) {
+      const own = sp.own && this.containerExists(sp.own) && !this.spaces.some(s => s != sp && s.container == sp.own);
+      if (!own) {
+        sp.own = this.makeContainer(sp.name);
+      }
+      sp.container = sp.own;
+    }
+    if (sp.container == before) {
+      return 0;
+    }
+    this.saveState();
+    // (The count the menu shows is of the space's own tabs, not of favorites that moved with them.)
+    return this.followLogins(new Map([[sp.id, before]])).tabs;
+  },
+
+  /* The spaces in `before` (id -> container it had) have other logins now: their tabs in this window that
+   * had the old ones open again with the new ones. Favorites whose logins no space has or keeps any more (in
+   * `before`, or the containers in `gone`) join the space on screen. Returns { tabs }: how many of the spaces' own tabs were opened again. */
+  followLogins(before, gone = []) {
+    const moves = [];
+    for (const tab of gBrowser.tabs) {
+      if (tab.closing) {
+        continue;
+      }
+      const had = tab.userContextId || 0;
+      if (tab.pinned) {
+        // (Logins a space keeps for going back to Own keep their favorites too, for then.)
+        if (had && !this.spaces.some(s => s.container == had || s.own == had) && [...before.values(), ...gone].includes(had)) {
+          moves.push([tab, this.activeSpace.container]);
+        }
+        continue;
+      }
+      const id = this.spaceOf(tab);
+      // (Not a tab of a space that is gone: the blank stand-in a deleted space leaves is closed, not moved.)
+      if (before.has(id) && before.get(id) == had && this.spaces.some(s => s.id == id) && this.containerOf(id) != had) {
+        moves.push([tab, this.containerOf(id)]);
+      }
+    }
+    const tabs = moves.filter(([t]) => !t.pinned).length;
+    this.reopen(moves);
+    return { tabs };
+  },
+
+  /* Open each [tab, container] again in that container, in the same place: same address and history,
+   * same space, favorite, pinned row, folder and split; the one on screen stays on screen. */
+  reopen(moves) {
+    if (!moves.length) {
+      return 0;
+    }
+    const to = new Map(moves);
+    const fresh = new Map();
+    const selected = gBrowser.selectedTab;
+    const splits = new Set();
+    this._ordering = true;
+    this._reopening = true;
+    try {
+      for (const [tab, container] of moves) {
+        if (tab.splitview) {
+          // Both halves go, or neither: a split's tabs are always in the same space.
+          const row = tab.splitview;
+          if (row.tabs.every(t => to.has(t))) {
+            splits.add(row);
+          }
+          continue;
+        }
+        fresh.set(tab, this.reopenTab(tab, container, tab));
+      }
+      for (const row of splits) {
+        const tabs = [...row.tabs];
+        const made = tabs.map(t => this.reopenTab(t, to.get(t), null));
+        // The new pair takes the old one's place, then the old one goes.
+        gBrowser.addTabSplitView(made, { insertBefore: tabs[0] });
+        // (In a folder too: a split put in place by Firefox is not in its group by itself.)
+        const group = row.group || tabs[0].group;
+        const split = made[0].splitview;
+        if (group && split && split.group != group) {
+          group.addTabs([split]);
+          gBrowser.moveTabBefore(split, row);
+        }
+        made.forEach((t, i) => fresh.set(tabs[i], t));
+      }
+      const now = fresh.get(selected);
+      if (now) {
+        this._switching = true;
+        try {
+          gBrowser.selectedTab = now;
+        } finally {
+          this._switching = false;
+        }
+      }
+      for (const [old, made] of fresh) {
+        for (const [space, last] of this.lastTab) {
+          if (last == old) {
+            this.lastTab.set(space, made);
+          }
+        }
+        if (old.splitview) {
+          old.splitview._arclaTabs = null;
+        }
+        gBrowser.removeTab(old, { animate: false, skipSessionStore: true, closeWindowWithLastTab: false });
+      }
+    } finally {
+      this._ordering = false;
+      this._reopening = false;
+    }
+    this.adoptSplits(true);
+    this.scheduleApply();
+    return fresh.size;
+  },
+
+  /* One tab opened again in `container`; placed before `before` when that is given. */
+  reopenTab(tab, container, before) {
+    let state = null;
+    try {
+      state = JSON.parse(SessionStore.getTabState(tab));
+    } catch (e) {}
+    if (!state?.entries?.length) {
+      let url = "about:blank";
+      try {
+        url = tab.linkedBrowser.currentURI.spec;
+      } catch (e) {}
+      state = { ...(state || {}), entries: [{ url, triggeringPrincipal_base64: E10SUtils.SERIALIZED_SYSTEMPRINCIPAL }], index: 1 };
+    }
+    state.userContextId = container;
+    // A tab that has not been loaded since a restart may have no title in its history: keep the one it shows.
+    const entry = state.entries[Math.max(0, Math.min(state.entries.length, state.index || state.entries.length) - 1)];
+    if (entry && !entry.title && tab.label && tab.label != entry.url) {
+      entry.title = tab.label;
+    }
+    const made = gBrowser.addTrustedTab(null, {
+      userContextId: container,
+      pinned: tab.pinned,
+      skipLoad: true,
+      skipAnimation: true,
+    });
+    if (before) {
+      gBrowser.moveTabBefore(made, before);
+    }
+    // The marks Arcla keeps on a tab come back from the state (its extData), on SSTabRestoring.
+    SessionStore.setTabState(made, state);
+    this.adoptTab(made, true);
+    if (tab.hidden) {
+      gBrowser.hideTab(made);
+    }
+    return made;
+  },
+
   /* ---------- Split views ----------
    * Two tabs side by side are Firefox's own. Both are in one element (tab-split-view-wrapper), which is
    * one row of the list: it is what Firefox moves, and what Arcla orders, measures and leaves room
@@ -2504,6 +2909,8 @@ var Arcla = {
     if (this.isSplit(row)) {
       row.toggleAttribute(this.TAB_PINNED, on);
     }
+    this.tabsOf(row).forEach(t => this.markAppTab(t));
+    this.sync?.noteChange();
   },
 
   /* Above the divider: pinned rows and the rows inside folders. */
@@ -2533,7 +2940,7 @@ var Arcla = {
     this.adoptSplits(true); // those just made have been seen by now (SplitViewCreated)
     const id = this.activeId;
     const selected = gBrowser.selectedTab;
-    if (!selected.pinned && this.spaceOf(selected) != id) {
+    if (selected.pinned ? !this.isFavHere(selected) : this.spaceOf(selected) != id) {
       // (Not a GitHub folder's sign-in row: bringing it up opens the sign-in page.)
       const mine = this.tabsIn(id).filter(t => !this.isHolder(t) && !t.hasAttribute("arcla-gh-signin"));
       const last = this.lastTab.get(id);
@@ -2547,6 +2954,8 @@ var Arcla = {
     }
     for (const tab of gBrowser.tabs) {
       if (tab.pinned || tab.closing) {
+        // Favorites of other logins: Firefox does not hide a pinned tab, so arcla.css does.
+        tab.toggleAttribute("arcla-fav-elsewhere", tab.pinned && !this.isFavHere(tab));
         continue;
       }
       if (this.spaceOf(tab) == id && !this.isHolder(tab)) {
@@ -2565,13 +2974,15 @@ var Arcla = {
     }
     this.orderPinned();
     this.updateDivider();
+    this.updateFavCols();
+    this.aiFollowSpace();
   },
 
   /* Firefox always needs one tab on screen. An empty space gets a blank one that is not
    * listed in the sidebar; it becomes an ordinary tab once it loads a page, and goes away
    * when another tab is opened in the space. */
   openBlankTab(spaceId) {
-    const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true });
+    const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true, userContextId: this.containerOf(spaceId) });
     this.setSpace(tab, spaceId);
     this.setPlaceholder(tab, true);
     return tab;
@@ -2851,7 +3262,14 @@ var Arcla = {
   },
 
   onTabSelect(tab) {
-    if (tab.pinned) {
+    if (tab.pinned || tab.hasAttribute(this.TAB_PEEK)) {
+      // A favorite of other logins brought up (Ctrl+Tab, say): go to a space that has them.
+      if (tab.pinned && !this._switching && !this.isFavHere(tab)) {
+        const there = this.spaces.find(s => s.container == (tab.userContextId || 0));
+        if (there) {
+          this.switchSpace(there.id);
+        }
+      }
       return;
     }
     // In a long list the selected row is brought into view.
@@ -2913,7 +3331,499 @@ var Arcla = {
       );
       gBrowser.selectedTab = keep || this.openBlankTab(this.activeId);
     }
-    gBrowser.removeTabs(loose, { animate: false });
+    // As in Arc, cleared tabs go to the Archive, so a Clear by mistake can be undone.
+    this.archiveTabs(loose, "clear");
+  },
+
+  /* ---------- Archive ----------
+   * As in Arc: tabs below the divider that have not been on screen for their space's time
+   * (archiveAfter, in hours) close by themselves and go to the Archive, where they can be found and
+   * opened again. Clear sends its tabs there too. Kept always: favorites, pinned rows, folders and
+   * what is in them, split views, the tab on screen, a tab playing sound and a page that would ask
+   * before it is left. "On screen" is Firefox's own tab.lastAccessed, which the session keeps.
+   *
+   * The Archive is one file in the profile (ARCHIVE_FILE, compressed JSON), shared by all windows:
+   * each window keeps a copy, every change is told to the others (ARCHIVE_TOPIC) and the window that
+   * made it writes the file. An entry keeps the tab's back/forward history from the session store
+   * (http and https pages only), without form contents, session storage or posted data. Private
+   * windows neither archive nor read it. Arcla.now() is the clock, so tests can move it on. */
+
+  ARCHIVE_FILE: "arcla-archive.jsonlz4",
+  ARCHIVE_TOPIC: "arcla-archive-changed",
+  ARCHIVE_HOURS: [12, 24, 168, 720],
+  ARCHIVE_KEEP_DAYS: 30,
+  ARCHIVE_MAX: 1000,
+  ARCHIVE_CHECK_MS: 5 * 60 * 1000,
+  ARCHIVE_SETTLE_MS: 60 * 1000, // after start and after waking, before the first check
+
+  now() {
+    return Date.now();
+  },
+
+  setUpArchive() {
+    this.archive = [];
+    this.archiveScope = "space";
+    this.archiveQuery = "";
+    this.archivePrivate = PrivateBrowsingUtils.isWindowPrivate(window);
+    document.documentElement.toggleAttribute("arcla-private", this.archivePrivate);
+    this.buildArchiveView();
+    document.getElementById("arcla-sidebar-archive")?.toggleAttribute("hidden", this.archivePrivate);
+    if (this.archivePrivate) {
+      return;
+    }
+    this._archiveOnClose = new WeakMap();
+    this._archiveRemovedWhileLoading = new Set();
+    gBrowser.tabContainer.addEventListener("TabClose", e => this.onArchivedTabClose(e.target));
+    this.archiveReady = this.loadArchive();
+    // A change just before quitting is still written.
+    const blocker = () => this._archiveWrite;
+    IOUtils.profileBeforeChange.addBlocker("Arcla: saving the Archive", blocker);
+
+    const changed = (subject, topic, data) => {
+      if (subject != window) {
+        this.applyArchiveChange(JSON.parse(data));
+      }
+    };
+    const wake = () => this.scheduleArchiveCheck(this.ARCHIVE_SETTLE_MS);
+    Services.obs.addObserver(changed, this.ARCHIVE_TOPIC);
+    Services.obs.addObserver(wake, "wake_notification");
+    this._archiveTimer = setInterval(() => this.archiveDue(), this.ARCHIVE_CHECK_MS);
+    this.scheduleArchiveCheck(this.ARCHIVE_SETTLE_MS);
+    window.addEventListener(
+      "unload",
+      () => {
+        Services.obs.removeObserver(changed, this.ARCHIVE_TOPIC);
+        Services.obs.removeObserver(wake, "wake_notification");
+        clearInterval(this._archiveTimer);
+        clearTimeout(this._archiveSoon);
+        // Once this window's last write is done it no longer needs to hold up the quit.
+        Promise.resolve(this._archiveWrite).finally(() => IOUtils.profileBeforeChange.removeBlocker(blocker));
+      },
+      { once: true }
+    );
+  },
+
+  scheduleArchiveCheck(ms) {
+    clearTimeout(this._archiveSoon);
+    this._archiveSoon = setTimeout(() => this.archiveDue(), ms);
+  },
+
+  get archivePath() {
+    return PathUtils.join(PathUtils.profileDir, this.ARCHIVE_FILE);
+  },
+
+  /* Another window's copy, if one is open; otherwise the file. */
+  async loadArchive() {
+    for (const w of Services.wm.getEnumerator("navigator:browser")) {
+      if (w != window && w.Arcla?._archiveLoaded && !w.Arcla.archivePrivate) {
+        this.archive = this.cleanArchive(structuredClone(w.Arcla.archive));
+        this._archiveLoaded = true;
+        return;
+      }
+    }
+    let saved = [];
+    try {
+      if (await IOUtils.exists(this.archivePath)) {
+        saved = await IOUtils.readJSON(this.archivePath, { decompress: true });
+      }
+    } catch (e) {
+      console.error("Arcla: the Archive was unreadable, starting empty", e);
+    }
+    // Changes other windows made while the file was being read win: theirs are newer.
+    const removed = this._archiveRemovedWhileLoading;
+    const fromFile = (Array.isArray(saved) ? saved : []).filter(e => !removed.has(e?.id));
+    this.archive = this.cleanArchive([...this.archive, ...fromFile]);
+    this._archiveLoaded = true;
+    removed.clear();
+    this.renderArchive();
+  },
+
+  /* Only well-formed entries of http(s) pages, newest first, none twice, at most ARCHIVE_MAX and none
+   * older than ARCHIVE_KEEP_DAYS. */
+  cleanArchive(list) {
+    const oldest = this.now() - this.ARCHIVE_KEEP_DAYS * 864e5;
+    const seen = new Set();
+    const out = [];
+    for (const e of list) {
+      const entry = this.validEntry(e);
+      if (entry && entry.at >= oldest && !seen.has(entry.id)) {
+        seen.add(entry.id);
+        out.push(entry);
+      }
+    }
+    out.sort((a, b) => b.at - a.at);
+    return out.slice(0, this.ARCHIVE_MAX);
+  },
+
+  isWebAddress(url) {
+    try {
+      const u = new URL(url);
+      return u.protocol == "https:" || u.protocol == "http:";
+    } catch (e) {
+      return false;
+    }
+  },
+
+  /* A history entry of the session store, kept to what is needed to go back to the page. */
+  cleanHistoryEntry(h) {
+    if (!h || typeof h.url != "string" || !this.isWebAddress(h.url)) {
+      return null;
+    }
+    const out = { url: h.url.slice(0, 8192), title: typeof h.title == "string" ? h.title.slice(0, 500) : "" };
+    for (const k of ["triggeringPrincipal_base64", "principalToInherit_base64", "partitionedPrincipalToInherit_base64", "csp", "referrerInfo", "hasUserInteraction"]) {
+      if (h[k] !== undefined && typeof h[k] != "object") {
+        out[k] = h[k];
+      }
+    }
+    return out;
+  },
+
+  validEntry(e) {
+    if (!e || typeof e != "object" || typeof e.id != "string" || !Number.isFinite(e.at)) {
+      return null;
+    }
+    const history = (Array.isArray(e.history) ? e.history : []).map(h => this.cleanHistoryEntry(h)).filter(Boolean).slice(-50);
+    if (!history.length) {
+      return null;
+    }
+    const index = Number.isInteger(e.index) ? Math.min(Math.max(e.index, 0), history.length - 1) : history.length - 1;
+    return {
+      id: e.id.slice(0, 40),
+      at: e.at,
+      space: typeof e.space == "string" ? e.space.slice(0, 40) : "",
+      spaceName: typeof e.spaceName == "string" ? e.spaceName.slice(0, 40) : "",
+      why: e.why == "clear" ? "clear" : "auto",
+      url: history[index].url,
+      title: (typeof e.title == "string" && e.title ? e.title : history[index].title || history[index].url).slice(0, 500),
+      history,
+      index,
+      userContextId: Number.isInteger(e.userContextId) && e.userContextId > 0 ? e.userContextId : 0,
+    };
+  },
+
+  /* The entry for a tab, or null for one with no web page in it (nothing to go back to). */
+  entryFor(tab, why) {
+    let state;
+    try {
+      state = JSON.parse(SessionStore.getTabState(tab));
+      // The session store reads a page's history a while after it changes; a tab that has loaded
+      // reads its own, which is always up to date. (A tab not loaded since the restart has none,
+      // and the session's copy is right.)
+      const bc = tab.linkedBrowser.browsingContext;
+      if (!tab.hasAttribute("pending") && bc?.sessionHistory?.count) {
+        const { SessionHistory } = ChromeUtils.importESModule("resource://gre/modules/sessionstore/SessionHistory.sys.mjs");
+        Object.assign(state, SessionHistory.collectFromParent(bc.currentURI?.spec, true, bc.sessionHistory));
+      }
+    } catch (e) {
+      return null;
+    }
+    const all = Array.isArray(state.entries) ? state.entries : [];
+    // The session's index counts from 1; leave out the entries that are not web pages.
+    const current = all[Math.min(Math.max((state.index || all.length) - 1, 0), all.length - 1)];
+    if (!current || !this.isWebAddress(current.url)) {
+      return null;
+    }
+    const kept = all.filter(h => h && this.isWebAddress(h.url));
+    const sp = this.spaces.find(s => s.id == this.spaceOf(tab));
+    return this.validEntry({
+      id: "a" + this.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36),
+      at: this.now(),
+      space: sp?.id || "",
+      spaceName: sp?.name || "",
+      why,
+      title: tab.label,
+      history: kept,
+      index: kept.indexOf(current),
+      userContextId: state.userContextId,
+    });
+  },
+
+  /* Close tabs into the Archive. Tabs with nothing to go back to just close. */
+  archiveTabs(tabs, why) {
+    tabs = tabs.filter(t => t && !t.closing);
+    if (!tabs.length) {
+      return;
+    }
+    if (!this.archivePrivate) {
+      // Read now (the page is still there) but added only when the tab really closes: a page that
+      // asks before it is left can be kept open.
+      for (const t of tabs) {
+        const entry = this.entryFor(t, why);
+        if (entry) {
+          this._archiveOnClose.set(t, entry);
+        }
+      }
+    }
+    gBrowser.removeTabs(tabs, { animate: false });
+  },
+
+  /* A tab closed by archiveTabs: its entry joins the Archive (those closing together, in one change). */
+  onArchivedTabClose(tab) {
+    const entry = this._archiveOnClose.get(tab);
+    if (!entry) {
+      return;
+    }
+    this._archiveOnClose.delete(tab);
+    (this._archiveClosing ||= []).push(entry);
+    if (this._archiveClosing.length == 1) {
+      Promise.resolve().then(() => {
+        const add = this._archiveClosing;
+        this._archiveClosing = null;
+        this.changeArchive({ add });
+      });
+    }
+  },
+
+  /* A change made here: applied, told to the other windows, saved. */
+  changeArchive(change) {
+    this.applyArchiveChange(change);
+    Services.obs.notifyObservers(window, this.ARCHIVE_TOPIC, JSON.stringify(change));
+    this.saveArchive();
+  },
+
+  applyArchiveChange({ add = [], remove = [] }) {
+    const gone = new Set(remove);
+    if (!this._archiveLoaded) {
+      remove.forEach(id => this._archiveRemovedWhileLoading.add(id));
+    }
+    this.archive = this.cleanArchive([...add, ...this.archive.filter(e => !gone.has(e.id))]);
+    this.renderArchive();
+  },
+
+  saveArchive() {
+    // One write at a time; a write asked for meanwhile saves the list as it is then.
+    this._archiveWrite = (this._archiveWrite || Promise.resolve())
+      .then(() => this.archiveReady)
+      .then(() => IOUtils.writeJSON(this.archivePath, this.archive, { compress: true, tmpPath: this.archivePath + ".tmp" }))
+      .catch(e => console.error("Arcla: could not save the Archive", e));
+    return this._archiveWrite;
+  },
+
+  /* Hours a space keeps an unused tab. */
+  archiveHours(spaceId) {
+    const h = this.spaces.find(s => s.id == spaceId)?.archiveAfter;
+    return this.ARCHIVE_HOURS.includes(h) ? h : 12;
+  },
+
+  /* Whether a tab is one auto-archive may close. */
+  canAutoArchive(tab) {
+    if (tab.pinned || tab.closing || tab.selected || tab.splitview || this.isRowPinned(tab)) {
+      return false;
+    }
+    if (this.isHolder(tab) || tab.hasAttribute(this.TAB_PLACEHOLDER) || tab.hasAttribute(this.TAB_GH) || tab.hasAttribute("arcla-gh-signin")) {
+      return false;
+    }
+    if (tab.hasAttribute("soundplaying") || tab.multiselected) {
+      return false;
+    }
+    // Only web pages: there is nothing to go back to in the others (Settings, a new tab), so they stay.
+    try {
+      return !tab.linkedBrowser.hasBeforeUnload && this.isWebAddress(tab.linkedBrowser.currentURI?.spec);
+    } catch (e) {
+      return false;
+    }
+  },
+
+  archiveDue() {
+    if (this.archivePrivate || !this._archiveLoaded || this._dragTabs) {
+      return;
+    }
+    const now = this.now();
+    const due = gBrowser.tabs.filter(t => {
+      if (!this.canAutoArchive(t)) {
+        return false;
+      }
+      const last = t.lastAccessed;
+      return Number.isFinite(last) && last > 0 && now - last >= this.archiveHours(this.spaceOf(t)) * 36e5;
+    });
+    if (!due.length) {
+      return;
+    }
+    this.archiveTabs(due, "auto");
+    this.updateDivider();
+  },
+
+  /* ---------- The Archive view: in the sidebar, in place of the space's rows ---------- */
+
+  buildArchiveView() {
+    const el = this.el.bind(this);
+    this.archiveSearch = el("input", {
+      id: "arcla-archive-search",
+      type: "search",
+      placeholder: "Search the Archive",
+      oninput: () => {
+        this.archiveQuery = this.archiveSearch.value;
+        this.renderArchive();
+      },
+    });
+    this.archiveScopes = el(
+      "div",
+      { class: "seg" },
+      ...[
+        ["space", ""],
+        ["all", "All spaces"],
+      ].map(([scope, text]) =>
+        el("button", {
+          "data-scope": scope,
+          text,
+          onclick: () => {
+            this.archiveScope = scope;
+            this.renderArchive();
+          },
+        })
+      )
+    );
+    this.archiveList = el("div", { id: "arcla-archive-list" });
+    this.archiveView = el(
+      "div",
+      { id: "arcla-archive", hidden: "true" },
+      el(
+        "div",
+        { class: "head" },
+        el("button", { id: "arcla-archive-back", class: "arcla-icon-btn small", title: "Back to tabs", onclick: () => this.toggleArchive(false) }),
+        el("span", { class: "title", text: "Archive" })
+      ),
+      el("div", { class: "search" }, this.archiveSearch),
+      this.archiveScopes,
+      this.archiveList
+    );
+    this.archiveView.addEventListener("keydown", e => {
+      if (e.key == "Escape") {
+        e.preventDefault();
+        this.toggleArchive(false);
+      }
+    });
+    const tabs = document.getElementById("tabbrowser-tabs");
+    tabs.insertBefore(this.archiveView, document.getElementById("tabbrowser-arrowscrollbox"));
+    // Another tab coming on screen (Ctrl+T, a link, Ctrl+Tab) brings the rows back, so the tab on
+    // screen is always in sight.
+    gBrowser.tabContainer.addEventListener("TabSelect", () => this.archiveOpen && this.toggleArchive(false));
+  },
+
+  get archiveOpen() {
+    return !!this.archiveView && !this.archiveView.hidden;
+  },
+
+  toggleArchive(open = !this.archiveOpen) {
+    if (this.archivePrivate) {
+      open = false;
+    }
+    this.archiveView.hidden = !open;
+    document.getElementById("tabbrowser-tabs").toggleAttribute("arcla-archive", open);
+    document.getElementById("arcla-archive-btn")?.toggleAttribute("open", open);
+    if (open) {
+      this.archiveQuery = this.archiveSearch.value = "";
+      this.renderArchive();
+      this.archiveSearch.focus();
+    }
+  },
+
+  dayLabel(at) {
+    const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const today = day(new Date(this.now()));
+    const that = day(new Date(at));
+    if (that == today) {
+      return "Today";
+    }
+    if (that == day(new Date(today - 12 * 36e5))) {
+      return "Yesterday";
+    }
+    const opts = { weekday: "long", day: "numeric", month: "long" };
+    if (new Date(at).getFullYear() != new Date(this.now()).getFullYear()) {
+      opts.year = "numeric";
+    }
+    return new Date(at).toLocaleDateString(undefined, opts);
+  },
+
+  /* What the Archive shows now: its scope and the search, newest first. */
+  archiveShown() {
+    const words = this.archiveQuery.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    return this.archive.filter(
+      e =>
+        (this.archiveScope == "all" || e.space == this.activeId) &&
+        words.every(w => e.title.toLocaleLowerCase().includes(w) || e.url.toLocaleLowerCase().includes(w))
+    );
+  },
+
+  renderArchive() {
+    if (!this.archiveOpen) {
+      return;
+    }
+    const el = this.el.bind(this);
+    for (const b of this.archiveScopes.children) {
+      if (b.dataset.scope == "space") {
+        b.textContent = this.activeSpace.name;
+      }
+      b.classList.toggle("sel", b.dataset.scope == this.archiveScope);
+    }
+    const shown = this.archiveShown();
+    const nodes = [];
+    let day = null;
+    for (const e of shown) {
+      const label = this.dayLabel(e.at);
+      if (label != day) {
+        day = label;
+        nodes.push(el("div", { class: "day", text: label }));
+      }
+      const sp = this.spaces.find(s => s.id == e.space);
+      const end =
+        this.archiveScope == "all"
+          ? el("span", { class: "space", text: sp?.icon ? `${sp.icon} ${sp.name}` : sp?.name || e.spaceName || "" })
+          : el("span", { class: "when", text: new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
+      const icon = el("img", { class: "icon", alt: "" });
+      icon.src = "page-icon:" + e.url;
+      nodes.push(
+        el(
+          "div",
+          { class: "row", "data-id": e.id, title: `${e.title}\n${e.url}`, onclick: () => this.reopenArchived(e.id) },
+          icon,
+          el("span", { class: "label", text: e.title }),
+          end,
+          el("button", {
+            class: "remove",
+            title: "Remove from the Archive",
+            onclick: ev => {
+              ev.stopPropagation();
+              this.changeArchive({ remove: [e.id] });
+            },
+          })
+        )
+      );
+    }
+    if (!shown.length) {
+      nodes.push(el("div", { class: "empty", text: this.archiveQuery ? "Nothing archived matches" : "Nothing archived yet" }));
+    }
+    this.archiveList.replaceChildren(...nodes);
+  },
+
+  /* Open an archived tab again: at the top of today's tabs in the space on screen, with its history. */
+  reopenArchived(id) {
+    const entry = this.archive.find(e => e.id == id);
+    if (!entry) {
+      return null;
+    }
+    const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true, userContextId: entry.userContextId });
+    this.setSpace(tab, this.activeId);
+    SessionStore.setTabState(
+      tab,
+      JSON.stringify({
+        entries: entry.history,
+        index: entry.index + 1,
+        userContextId: entry.userContextId,
+        extData: { [this.TAB_SPACE]: this.activeId },
+      })
+    );
+    const first = this.tabsIn(this.activeId).find(
+      t => t != tab && !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && !this.isHolder(t)
+    );
+    if (first) {
+      gBrowser.moveTabBefore(tab, this.rowOf(first));
+    }
+    gBrowser.selectedTab = tab;
+    this.changeArchive({ remove: [id] });
+    this.toggleArchive(false);
+    this.updateDivider();
+    return tab;
   },
 
   /* ---------- Spaces ---------- */
@@ -2943,26 +3853,38 @@ var Arcla = {
   addSpace() {
     const used = new Set(this.spaces.map(s => s.color));
     const color = (this.THEMES.find(t => !used.has(t.id)) || this.THEMES[this.spaces.length % this.THEMES.length]).id;
-    const sp = this.newSpace("Space " + (this.spaces.length + 1), color);
+    const name = "Space " + (this.spaces.length + 1);
+    // A new space starts with logins of its own, signed out everywhere (its menu can share another's).
+    const sp = this.newSpace(name, color, this.makeContainer(name));
     this.spaces.push(sp);
     this.switchSpace(sp.id);
     this.openEditor(document.getElementById("arcla-space-more"));
   },
 
-  deleteSpace(id) {
+  /* Deleting the last space with a set of logins deletes those logins too: ask first. */
+  deleteSpace(id, { confirmed = false } = {}) {
     if (this.spaces.length < 2) {
       return;
     }
     const i = this.spaces.findIndex(s => s.id == id);
+    const sp = this.spaces[i];
     const heir = this.spaces[i == 0 ? 1 : i - 1];
-    // Its tabs are kept: they move to the neighbouring space. The blank stand-in of an
+    if (!confirmed && sp.container && !this.sharers(sp).length) {
+      this.confirmDelete(sp, heir);
+      return;
+    }
+    // Its tabs are kept: they move to the neighbouring space, with its logins. The blank stand-in of an
     // empty space is not a tab anyone opened; it is closed once the heir is on screen.
     const blanks = [];
+    const moved = [];
     for (const tab of this.tabsIn(id)) {
       if (tab.hasAttribute(this.TAB_PLACEHOLDER) && !this.isHolder(tab)) {
         blanks.push(tab);
       } else {
         this.setSpace(tab, heir.id);
+        if ((tab.userContextId || 0) != heir.container) {
+          moved.push([tab, heir.container]);
+        }
       }
     }
     this.spaces.splice(i, 1);
@@ -2970,12 +3892,44 @@ var Arcla = {
     this.activeId = heir.id;
     this.saveState();
     this.render();
+    this.reopen(moved);
+    // Favorites with logins no space has now join the heir's.
+    this.followLogins(new Map([[id, sp.container]]), [sp.own]);
     this.applySpace();
     for (const tab of blanks) {
       if (!tab.selected && !tab.closing) {
         gBrowser.removeTab(tab, { animate: false });
       }
     }
+    this.dropContainers([sp.container, sp.own]);
+  },
+
+  confirmDelete(sp, heir) {
+    const el = this.el.bind(this);
+    if (!this.confirmBox) {
+      this.confirmBox = el("div", { id: "arcla-confirm", popover: "auto", role: "alertdialog" });
+      document.body.append(this.confirmBox);
+    }
+    const box = this.confirmBox;
+    const close = () => box.hidePopover();
+    const yes = el("button", {
+      class: "danger",
+      text: "Delete Space",
+      onclick: () => {
+        close();
+        this.deleteSpace(sp.id, { confirmed: true });
+      },
+    });
+    box.replaceChildren(
+      el("div", { class: "title", text: `Delete “${sp.name}”?` }),
+      el("div", {
+        class: "text",
+        text: `Its tabs move to ${heir.name} and open with ${heir.name}'s logins. ${sp.name}'s cookies and sign-ins are deleted.`,
+      }),
+      el("div", { class: "buttons" }, el("button", { text: "Cancel", onclick: close }), yes)
+    );
+    box.showPopover();
+    yes.focus();
   },
 
   openEditor(anchor) {
@@ -2983,6 +3937,11 @@ var Arcla = {
     const sp = this.activeSpace;
     // Which half of the Look switch is showing. Choosing Theme alone changes nothing until a theme is picked.
     let look = sp.theme ? "theme" : "colour";
+    // The Logins switch: Own, or Shared (with the spaces listed). Choosing Shared alone changes nothing until a
+    // space is picked.
+    let logins = this.sharers(sp).length ? "shared" : "own";
+    let reopened = 0;
+    const loginsNote = el("div", { class: "note" });
     const update = () => {
       this.saveState();
       this.render();
@@ -2999,6 +3958,26 @@ var Arcla = {
       for (const b of this.editor.querySelectorAll("[data-theme]")) {
         b.classList.toggle("sel", b.dataset.theme == sp.theme?.id);
       }
+      for (const b of this.editor.querySelectorAll("[data-archive]")) {
+        b.classList.toggle("sel", Number(b.dataset.archive) == sp.archiveAfter);
+      }
+      this.editor.setAttribute("logins", logins);
+      const shared = this.sharers(sp);
+      for (const b of this.editor.querySelectorAll("[data-logins]")) {
+        b.classList.toggle("sel", b.dataset.logins == logins);
+      }
+      for (const b of this.editor.querySelectorAll("[data-share]")) {
+        b.classList.toggle("sel", shared.some(s => s.id == b.dataset.share));
+      }
+      loginsNote.textContent =
+        logins == "own"
+          ? "Sites in this space have their own cookies and sign-ins. History and bookmarks are shared by all spaces."
+          : shared.length
+            ? `Signed in wherever ${shared.map(s => s.name).join(", ")} ${shared.length > 1 ? "are" : "is"}.`
+            : "Choose the space whose logins this one uses.";
+      if (reopened) {
+        loginsNote.textContent += ` ${reopened} open ${reopened == 1 ? "tab" : "tabs"} reloaded with these logins.`;
+      }
     };
     const icon = el("input", { id: "arcla-sp-icon", type: "text", maxlength: "8", placeholder: "●", value: sp.icon });
     const name = el("input", { id: "arcla-sp-name", type: "text", maxlength: "40", value: sp.name });
@@ -3008,6 +3987,7 @@ var Arcla = {
     });
     name.addEventListener("input", () => {
       sp.name = name.value.trim() || "Space";
+      this.nameContainer(sp);
       update();
     });
     name.addEventListener("keydown", e => {
@@ -3092,6 +4072,21 @@ var Arcla = {
         },
       })
     );
+    const archiveAfter = [
+      [12, "12 hours"],
+      [24, "24 hours"],
+      [168, "7 days"],
+      [720, "30 days"],
+    ].map(([h, label]) =>
+      el("button", {
+        "data-archive": h,
+        text: label,
+        onclick: () => {
+          sp.archiveAfter = h;
+          update();
+        },
+      })
+    );
     this.editor.replaceChildren(
       el("label", { text: "Space" }),
       el("div", { class: "pop-row" }, icon, name),
@@ -3104,9 +4099,71 @@ var Arcla = {
         el("label", { text: "Appearance" }),
         el("div", { class: "seg" }, ...modes)
       ),
-      el("div", { class: "look-theme" }, themeList, getMore)
+      el("div", { class: "look-theme" }, themeList, getMore),
+      el("label", { text: "Archive tabs after" }),
+      el("div", { class: "seg archive" }, ...archiveAfter),
+      el("div", { class: "hint", text: "Tabs below the line you have not used for this long go to the Archive." }),
+      el("label", { text: "AI panel" }),
+      el(
+        "select",
+        { id: "arcla-sp-ai", onchange: e => this.aiChoose(e.target.value, sp) },
+        el("option", { value: "", text: "Choose when first opened" }),
+        ...Object.entries(this.AI_PROVIDERS).map(([id, p]) => el("option", { value: id, text: p.name })),
+        el("option", { value: "none", text: "None" })
+      )
     );
+    this.editor.querySelector("#arcla-sp-ai").value = sp.ai;
     fillThemes();
+    const loginsSwitch = [
+      ["own", "Own"],
+      ["shared", "Shared"],
+    ].map(([l, label]) =>
+      el("button", {
+        "data-logins": l,
+        text: label,
+        onclick: () => {
+          logins = l;
+          if (l == "own") {
+            reopened += this.setLogins(sp, null);
+          }
+          update();
+        },
+      })
+    );
+    const others = this.spaces.filter(s => s != sp);
+    const shareList = el(
+      "div",
+      { class: "themes spaces" },
+      ...others.map(s =>
+        el(
+          "button",
+          {
+            class: "theme",
+            "data-share": s.id,
+            title: s.name,
+            onclick: () => {
+              reopened += this.setLogins(sp, s);
+              update();
+            },
+          },
+          el("span", { class: "dot", style: `background:${s.theme ? this.themePaletteOf(s).bg1 : this.swatchColor(this.THEMES.find(t => t.id == s.color) || this.THEMES[0])}` }),
+          el("span", { class: "name", text: s.icon ? `${s.icon} ${s.name}` : s.name }),
+          el("span", { class: "tick" })
+        )
+      )
+    );
+    if (others.length) {
+      this.editor.append(
+        el(
+          "div",
+          { class: "logins" },
+          el("label", { text: "Logins" }),
+          el("div", { class: "seg" }, ...loginsSwitch),
+          el("div", { class: "logins-shared" }, shareList),
+          loginsNote
+        )
+      );
+    }
     if (this.spaces.length > 1) {
       this.editor.append(
         el("button", {
@@ -3156,8 +4213,18 @@ var Arcla = {
       item("New Folder", () => this.newEmptyFolder(), "arcla-sidebar-folder"),
       gh,
       document.createXULElement("menuseparator"),
-      item("New Space", () => this.addSpace(), "arcla-sidebar-space")
+      item("New Space", () => this.addSpace(), "arcla-sidebar-space"),
+      item("Archived Tabs", () => this.toggleArchive(true), "arcla-sidebar-archive"),
+      document.createXULElement("menuseparator"),
+      item("", () => {}, "arcla-sidebar-sync-state"),
+      item("Sync Now", () => this.syncCommand(), "arcla-sidebar-sync")
     );
+    popup.querySelector("#arcla-sidebar-sync-state").setAttribute("disabled", "true");
+    popup.addEventListener("popupshowing", e => {
+      if (e.target == popup) {
+        this.updateSyncItems();
+      }
+    });
     document.getElementById("mainPopupSet").append(popup);
 
     const side = document.getElementById("sidebar-container");
@@ -3177,6 +4244,1314 @@ var Arcla = {
       },
       true
     );
+  },
+
+  /* ---------- Import from Arc (agreed 2026-12-02; drawing: docs/firefox/20-arc-import.png) ----------
+   * Arc's spaces, pinned tabs, folders, split views and favourites become Arcla's own; history, passwords
+   * and cookies come from Arc's Chromium profiles. Reading Arc's files is in arcla-arc.sys.mjs, next to
+   * this file; building the sidebar from what it read is here. Arc's files are never changed.
+   *
+   * What was imported is kept in the profile (arcla-arc-import.json): a second import brings only what
+   * is new in Arc, and leaves alone what was imported and then closed, moved or deleted here. */
+
+  // Where this file was loaded from, so the module beside it is found in a build and in a preview copy.
+  ARC_MODULE: new URL("arcla-arc.sys.mjs", Components.stack.filename.split(" -> ").pop()).href,
+  PREF_ARC_OFFER: "arcla.arc.offer",
+
+  arcModule() {
+    return ChromeUtils.importESModule(this.ARC_MODULE);
+  },
+
+  setUpArcImport() {
+    const el = this.el.bind(this);
+    this.arcSheet = el("div", { id: "arcla-arc", popover: "manual" });
+    this.arcSheet.addEventListener("keydown", e => {
+      if (e.key == "Escape" && !this._arcBusy) {
+        this.closeArcSheet();
+      }
+    });
+    document.body.append(this.arcSheet);
+
+    const item = document.createXULElement("menuitem");
+    item.id = "arcla-sidebar-arc";
+    item.setAttribute("label", "Import from Arc…");
+    item.addEventListener("command", () => this.startArcImport());
+    this.sidebarMenu.append(document.createXULElement("menuseparator"), item);
+    this.sidebarMenu.addEventListener("popupshowing", e => {
+      if (e.target != this.sidebarMenu) {
+        return;
+      }
+      // Greyed until Arc is found, which takes a moment the first time.
+      item.disabled = !this._arc;
+      this.arcModule()
+        .findArc()
+        .then(arc => {
+          this._arc = arc;
+          item.disabled = !arc;
+          item.setAttribute("label", arc ? "Import from Arc…" : "Import from Arc… (Arc not found)");
+        })
+        .catch(console.error);
+    });
+
+    // A new Arcla, on the computer of someone with Arc: offer it once, before anything else.
+    if (this._freshProfile && Services.prefs.getBoolPref(this.PREF_ARC_OFFER, true)) {
+      this.arcModule()
+        .findArc()
+        .then(arc => {
+          this._arc = arc;
+          if (arc && !window.closed && Services.prefs.getBoolPref(this.PREF_ARC_OFFER, true)) {
+            Services.prefs.setBoolPref(this.PREF_ARC_OFFER, false);
+            this.showArcOffer();
+          }
+        })
+        .catch(console.error);
+    }
+  },
+
+  openArcSheet(...children) {
+    this.arcSheet.replaceChildren(...children);
+    if (!this.arcSheet.matches(":popover-open")) {
+      this.arcSheet.showPopover();
+    }
+    (this.arcSheet.querySelector("button.pri") || this.arcSheet.querySelector("button"))?.focus();
+  },
+
+  closeArcSheet() {
+    if (this.arcSheet.matches(":popover-open")) {
+      this.arcSheet.hidePopover();
+    }
+  },
+
+  arcButtons(...buttons) {
+    return this.el(
+      "div",
+      { class: "btns" },
+      ...buttons.map(([text, run, pri]) => this.el("button", { class: pri ? "pri" : "", text, onclick: run }))
+    );
+  },
+
+  /* 1: the offer on a new Arcla's first window. */
+  showArcOffer() {
+    const el = this.el.bind(this);
+    this.openArcSheet(
+      el("div", { class: "logo" }),
+      el("h2", { text: "Moving from Arc?" }),
+      el("p", {
+        text: "Bring everything over in one step: your spaces with their names, colours and icons, pinned tabs, folders, favourites and split views, plus history, saved passwords and sign-ins.",
+      }),
+      el("p", { text: "Arc stays as it is. Nothing is changed or deleted there." }),
+      this.arcButtons(["Not now", () => this.closeArcSheet()], ["Import from Arc…", () => this.startArcImport(), true])
+    );
+  },
+
+  /* From the menu or the offer: read what Arc has, then let the user choose (3), after telling them about
+   * an earlier import (7) or a sidebar file that could not be read (8). */
+  async startArcImport() {
+    const el = this.el.bind(this);
+    // One import at a time: a second one would bring the same tabs again.
+    if (this._arcBusy) {
+      this.arcSheet.showPopover?.();
+      return;
+    }
+    const arc = this.arcModule();
+    let found, plan, state, profiles;
+    try {
+      found = await arc.findArc();
+      this._arc = found;
+      if (!found) {
+        this.openArcSheet(
+          el("h2", { text: "Arc was not found" }),
+          el("p", { text: "Arcla looks for Arc where it installs itself. Arc's data is not on this computer." }),
+          this.arcButtons(["Close", () => this.closeArcSheet(), true])
+        );
+        return;
+      }
+      plan = { readable: false, spaces: [], favorites: [], left: { other: 0 } };
+      if (found.sidebar) {
+        try {
+          plan = await arc.readSidebar(found.sidebar);
+        } catch (e) {
+          console.error("Arcla: could not read Arc's sidebar", e);
+        }
+      }
+      state = await arc.loadState();
+      profiles = found.userData ? await arc.arcProfiles(found.userData) : [];
+    } catch (e) {
+      console.error("Arcla: could not read Arc's data", e);
+      this.openArcSheet(
+        el("h2", { text: "Arc's data could not be read" }),
+        el("p", { text: String(e.message || e) }),
+        this.arcButtons(["Close", () => this.closeArcSheet(), true])
+      );
+      return;
+    }
+    const ctx = { arc, found, plan, state, profiles };
+    const choose = () => this.showArcChooser(ctx);
+    const date = state?.date ? new Date(state.date).toLocaleDateString(undefined, { day: "numeric", month: "long" }) : "";
+    if (!plan.readable && profiles.length) {
+      this.openArcSheet(
+        el("h2", { text: "Arc's sidebar could not be read" }),
+        el("p", { text: "This Arc saves its spaces in a way Arcla does not know yet. History, passwords and sign-ins can still be imported." }),
+        el("p", { text: "Please report it with the version of Arc in Arc › About Arc." }),
+        this.arcButtons(["Cancel", () => this.closeArcSheet()], ["Import the rest", choose, true])
+      );
+    } else if (!plan.readable) {
+      this.openArcSheet(
+        el("h2", { text: "Nothing to import" }),
+        el("p", { text: "Arc's folder is there, but neither its sidebar nor its browser data could be read." }),
+        this.arcButtons(["Close", () => this.closeArcSheet(), true])
+      );
+    } else if (state) {
+      this.openArcSheet(
+        el("h2", { text: date ? `Arc was imported on ${date}` : "Arc was imported before" }),
+        el("p", { text: "Import again to bring over what is new in Arc since then:" }),
+        el(
+          "ul",
+          {},
+          el("li", { text: "new spaces, and new pinned tabs, folders, splits and favourites in the spaces you have" }),
+          el("li", { text: "new passwords (ones already saved are skipped)" }),
+          el("li", { class: "minus", text: "tabs you closed or moved in Arcla stay closed or moved" })
+        ),
+        el("p", { text: "History is unticked this time: importing it twice would count visits twice." }),
+        this.arcButtons(["Cancel", () => this.closeArcSheet()], ["Choose what to import…", choose, true])
+      );
+    } else {
+      choose();
+    }
+  },
+
+  /* The space's colour among Arcla's eight: the nearest hue, or graphite for a colour that is nearly grey. */
+  nearestTheme(rgb) {
+    if (!rgb) {
+      return "lavender";
+    }
+    const [r, g, b] = rgb.map(v => v / 255);
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    const d = max - min;
+    const s = d == 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+    if (s < 0.15 || l < 0.08 || l > 0.96) {
+      return "graphite";
+    }
+    let h = max == r ? ((g - b) / d) % 6 : max == g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = (h * 60 + 360) % 360;
+    const dist = t => Math.min(Math.abs(t.h - h), 360 - Math.abs(t.h - h));
+    return this.THEMES.filter(t => t.id != "graphite").reduce((a, t) => (dist(t) < dist(a) ? t : a)).id;
+  },
+
+  /* What of a space is new since the last import. */
+  arcNew(items, ids) {
+    return items.flatMap(i => {
+      if (i.type == "folder") {
+        const inner = this.arcNew(i.items, ids);
+        return ids.has(i.arcId) ? inner : [{ ...i, items: inner }];
+      }
+      return ids.has(i.arcId) ? [] : [i];
+    });
+  },
+
+  /* 3: choose what comes over. */
+  showArcChooser(ctx) {
+    const el = this.el.bind(this);
+    const { arc, plan, state, profiles } = ctx;
+    const ids = state?.ids || new Set();
+    const again = !!state;
+    const checks = [];
+    const check = (label, count, on, extra = {}) => {
+      const box = el("input", { type: "checkbox" });
+      box.checked = on;
+      checks.push(box);
+      return [box, el("label", { class: "pick" }, box, ...(extra.swatch ? [extra.swatch] : []), el("span", { class: "name", text: label }), el("span", { class: "cnt", text: count }))];
+    };
+    const spaceRows = [];
+    const rows = [];
+    // A space imported before and since deleted here stays deleted; one still here gets what is new.
+    for (const sp of plan.spaces) {
+      const mine = state?.spaces[sp.arcId];
+      if (ids.has(sp.arcId) && !this.spaces.some(s => s.id == mine)) {
+        continue;
+      }
+      const n = arc.countItems(this.arcNew(sp.pinned, ids));
+      const parts = [`${n.tabs} pinned`];
+      if (n.folders) {
+        parts.push(`${n.folders} folder${n.folders == 1 ? "" : "s"}`);
+      }
+      if (n.splits) {
+        parts.push(`${n.splits} split${n.splits == 1 ? "" : "s"}`);
+      }
+      const swatch = el("span", { class: "sw", style: sp.rgb ? `background:rgb(${sp.rgb.join(",")})` : "" });
+      const [box, row] = check(`${sp.icon ? sp.icon + " " : ""}${sp.title}`, again && ids.has(sp.arcId) ? `${parts.join(" · ")} new` : parts.join(" · "), true, { swatch });
+      spaceRows.push([sp, box]);
+      rows.push(row);
+    }
+    const favs = plan.favorites.filter(f => !ids.has(f.arcId));
+    const unpinned = plan.spaces.reduce((sum, sp) => sum + arc.countItems(this.arcNew(sp.unpinned, ids)).tabs, 0);
+    const [favBox, favRow] = check("Favourites", String(favs.length), favs.length > 0);
+    const [todayBox, todayRow] = check("Today's unpinned tabs", String(unpinned), false);
+    const hasData = profiles.length > 0;
+    const logins = ChromeUtils.importESModule("moz-src:///browser/components/migration/ChromeMigrationUtils.sys.mjs")
+      .ChromeMigrationUtils.supportsLoginsForPlatform;
+    const [historyBox, historyRow] = check("History", "", hasData && !again);
+    const [passwordsBox, passwordsRow] = check("Saved passwords", "", hasData && logins);
+    const [cookiesBox, cookiesRow] = check("Stay signed in to sites (cookies)", "", hasData);
+    const go = el("button", { class: "pri", text: "Import" });
+    const update = () => {
+      go.disabled = !checks.some(c => c.checked && !c.disabled);
+    };
+    for (const c of checks) {
+      c.addEventListener("change", update);
+    }
+    favBox.disabled = !favs.length;
+    todayBox.disabled = !unpinned;
+    for (const b of [historyBox, passwordsBox, cookiesBox]) {
+      b.disabled = !hasData;
+    }
+    passwordsBox.disabled ||= !logins;
+    go.addEventListener("click", () =>
+      this.runArcImport(ctx, {
+        spaces: spaceRows.filter(([, b]) => b.checked).map(([sp]) => sp),
+        favorites: favBox.checked ? favs : [],
+        unpinned: todayBox.checked,
+        history: historyBox.checked,
+        passwords: passwordsBox.checked && logins,
+        cookies: cookiesBox.checked,
+      })
+    );
+    const children = [el("h2", { text: "Import from Arc" })];
+    if (plan.readable) {
+      children.push(el("div", { class: "sec", text: "Spaces" }), ...rows, favRow, todayRow);
+    }
+    if (hasData) {
+      children.push(el("div", { class: "sec", text: "From Arc's browser data" }), historyRow);
+      if (logins) {
+        children.push(passwordsRow);
+      }
+      children.push(cookiesRow);
+    }
+    children.push(el("div", { class: "btns" }, el("button", { text: "Cancel", onclick: () => this.closeArcSheet() }), go));
+    this.openArcSheet(...children);
+    update();
+  },
+
+  /* 4 and 5: import, a step at a time, then say what came over and what did not. */
+  async runArcImport(ctx, choice) {
+    const el = this.el.bind(this);
+    const { arc, found, state: before } = ctx;
+    const state = before || { date: 0, ids: new Set(), spaces: {}, folders: {} };
+    const steps = [];
+    const step = label => {
+      const row = el("div", { class: "st wait" }, el("span", { class: "mark" }), el("span", { class: "txt", text: label }));
+      steps.push(row);
+      return row;
+    };
+    const tabsStep = choice.spaces.length || choice.favorites.length ? step("Spaces and tabs") : null;
+    const historyStep = choice.history ? step("History") : null;
+    const passwordsStep = choice.passwords ? step("Passwords") : null;
+    const cookiesStep = choice.cookies ? step("Cookies") : null;
+    const bar = el("div", { class: "prog" }, el("i"));
+    this._arcStop = false;
+    this._arcBusy = true;
+    this.openArcSheet(el("h2", { text: "Importing from Arc…" }), bar, ...steps, this.arcButtons(["Stop", () => (this._arcStop = true)]));
+    let done = 0;
+    const finish = (row, ok, label, note) => {
+      row.className = "st " + (ok ? "ok" : "warn");
+      row.querySelector(".txt").textContent = label;
+      if (note) {
+        row.after(el("p", { class: "note", text: note }));
+      }
+      done++;
+      bar.firstChild.style.width = Math.round((100 * done) / steps.length) + "%";
+    };
+    const start = row => row && row.classList.add("now");
+    const results = [];
+    let firstSpace = null;
+    try {
+      if (tabsStep) {
+        start(tabsStep);
+        // Site icons, so the tabs, which come over unloaded, do not all show the same globe.
+        const urls = [];
+        const walk = list => {
+          for (const i of list) {
+            if (i.type == "tab") {
+              urls.push(i.url);
+            } else {
+              walk(i.type == "split" ? i.tabs : i.items);
+            }
+          }
+        };
+        choice.spaces.forEach(sp => walk(sp.pinned.concat(choice.unpinned ? sp.unpinned : [])));
+        walk(choice.favorites);
+        const iconProfiles = [...new Set([...choice.spaces.map(s => s.profile), ...choice.favorites.map(f => f.profile)])].filter(p => ctx.profiles.includes(p));
+        const icons = found.userData ? await arc.readIcons(found.userData, iconProfiles, urls) : {};
+        let n;
+        try {
+          n = await this.buildFromArc(choice, state, icons);
+        } finally {
+          // Even after a failure part-way: what was made is recorded, so importing again does not double it.
+          state.date = Date.now();
+          await arc.saveState(state);
+        }
+        firstSpace = n.firstSpace;
+        const parts = [`${n.spaces} space${n.spaces == 1 ? "" : "s"}`, `${n.tabs} tab${n.tabs == 1 ? "" : "s"}`];
+        if (n.folders) {
+          parts.push(`${n.folders} folder${n.folders == 1 ? "" : "s"}`);
+        }
+        if (n.splits) {
+          parts.push(`${n.splits} split view${n.splits == 1 ? "" : "s"}`);
+        }
+        if (n.favorites) {
+          parts.push(`${n.favorites} favourite${n.favorites == 1 ? "" : "s"}`);
+        }
+        finish(tabsStep, true, parts.join(", "));
+      }
+      // Browser data comes from every Arc profile a chosen space uses (all of them when no space was chosen).
+      let profiles = ctx.profiles;
+      const used = new Set([...choice.spaces.map(s => s.profile), ...choice.favorites.map(f => f.profile)]);
+      if (used.size) {
+        profiles = profiles.filter(p => used.has(p));
+      }
+      if ((historyStep || passwordsStep) && !this._arcStop) {
+        start(historyStep || passwordsStep);
+        const total = { history: 0, passwords: 0 };
+        const failed = { history: false, passwords: false };
+        for (const p of profiles) {
+          if (this._arcStop) {
+            break;
+          }
+          try {
+            const r = await arc.importBrowserData(p, { history: !!historyStep, passwords: !!passwordsStep });
+            for (const k of ["history", "passwords"]) {
+              if (r[k] === null && (k == "history" ? historyStep : passwordsStep)) {
+                failed[k] = true;
+              }
+              total[k] += r[k] || 0;
+            }
+          } catch (e) {
+            console.error("Arcla: Arc profile", p, e);
+            failed.history = failed.passwords = true;
+          }
+        }
+        if (historyStep) {
+          finish(historyStep, !failed.history, failed.history ? `History: ${total.history} pages, some could not be read` : `${total.history} history pages`);
+        }
+        if (passwordsStep) {
+          start(passwordsStep);
+          finish(
+            passwordsStep,
+            !failed.passwords,
+            failed.passwords ? `Passwords: ${total.passwords} imported, some could not be read` : `${total.passwords} password${total.passwords == 1 ? "" : "s"}`,
+            failed.passwords && AppConstants.platform == "macosx" ? "macOS asks for the key \"Arc Safe Storage\"; choose Allow to import passwords." : ""
+          );
+        }
+        if (state.date == 0) {
+          state.date = Date.now();
+        }
+        await arc.saveState(state);
+      }
+      if (cookiesStep && !this._arcStop) {
+        start(cookiesStep);
+        const total = { added: 0, kept: 0, unreadable: 0, appBound: 0 };
+        let busy = false;
+        for (const p of profiles) {
+          try {
+            const r = await arc.importCookies(found.userData, p);
+            for (const k in total) {
+              total[k] += r[k];
+            }
+          } catch (e) {
+            if (e instanceof arc.ArcBusyError) {
+              busy = true;
+            } else {
+              console.error("Arcla: Arc cookies", p, e);
+              total.unreadable++;
+            }
+          }
+        }
+        if (busy && !total.added) {
+          finish(cookiesStep, false, "Cookies: Arc is still open", "Quit Arc and choose Import from Arc… again to stay signed in. Everything else is done and will not be doubled.");
+        } else if (total.appBound && !total.added) {
+          finish(cookiesStep, false, "Cookies: Arc locks them to itself", "This Arc encrypts its cookies so that only Arc can read them. Sign in to your sites again in Arcla.");
+        } else {
+          const bad = total.unreadable + total.appBound;
+          finish(
+            cookiesStep,
+            !bad && !busy,
+            `${total.added} cookie${total.added == 1 ? "" : "s"}` + (bad ? `, ${bad} could not be read` : "") + (busy ? " (Arc is open: quit it and import again for the rest)" : "")
+          );
+        }
+      }
+      const left = ctx.plan.left.other;
+      if (tabsStep && left) {
+        results.push(el("p", { class: "note", text: `${left} thing${left == 1 ? "" : "s"} only Arc can open (easels, notes, arc:// pages) stayed in Arc.` }));
+      }
+      if (this._arcStop) {
+        results.push(el("p", { class: "note", text: "Stopped. What was imported is kept; import again for the rest." }));
+      }
+    } catch (e) {
+      console.error("Arcla: import from Arc failed", e);
+      results.push(el("p", { class: "note", text: "Something went wrong: " + (e.message || e) }));
+    } finally {
+      this._arcBusy = false;
+    }
+    for (const row of steps) {
+      if (!row.classList.contains("ok") && !row.classList.contains("warn")) {
+        row.className = "st skip";
+      }
+    }
+    const show = () => {
+      this.closeArcSheet();
+      if (firstSpace) {
+        this.switchSpace(firstSpace);
+      }
+    };
+    this.openArcSheet(
+      el("h2", { text: steps.some(r => r.classList.contains("ok")) ? "Arc is in Arcla" : "Import from Arc" }),
+      ...steps.flatMap(r => [r, ...(r.nextElementSibling?.classList.contains("note") ? [r.nextElementSibling] : [])]),
+      ...results,
+      this.arcButtons([firstSpace ? "Show my spaces" : "Close", show, true])
+    );
+    if (!steps.length) {
+      this.closeArcSheet();
+    }
+  },
+
+  /* Build the chosen spaces from Arc's plan. Spaces imported before (and still here) get only what is new.
+   * Resolves to the numbers brought over and the first space. */
+  async buildFromArc(choice, state, icons = {}) {
+    const n = { spaces: 0, tabs: 0, folders: 0, splits: 0, favorites: 0, firstSpace: null };
+    const ids = state.ids;
+    let opened = 0;
+    const breathe = async () => {
+      if (++opened % 25 == 0) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    };
+    const open = async (item, spaceId) => {
+      // The address comes from Arc's file, not from Arcla: it loads as one from nowhere in particular would,
+      // not with the browser's own (system) rights.
+      const tab = gBrowser.addTab(item.url, {
+        triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
+        createLazyBrowser: true,
+        lazyTabTitle: item.title,
+        skipAnimation: true,
+        inBackground: true,
+        // With the logins of the space it goes to, not of the one being looked at.
+        userContextId: this.containerOf(spaceId),
+      });
+      this.setSpace(tab, spaceId);
+      let icon = icons[item.url];
+      if (!icon) {
+        try {
+          icon = icons[new URL(item.url).origin];
+        } catch (e) {}
+      }
+      if (icon) {
+        gBrowser.setIcon(tab, icon);
+      }
+      ids.add(item.arcId);
+      n.tabs++;
+      await breathe();
+      return tab;
+    };
+    // A row (tab or split) of the given items, outside any folder; pinned or not.
+    const place = async (items, spaceId, pinned, folderName) => {
+      const rows = [];
+      const later = []; // folders inside this folder: their own folder, right after
+      for (const item of items) {
+        if (this._arcStop) {
+          break;
+        }
+        if (item.type == "tab") {
+          if (ids.has(item.arcId)) {
+            continue;
+          }
+          const tab = await open(item, spaceId);
+          if (pinned && !folderName) {
+            this.markPinned(tab, true);
+          }
+          rows.push(tab);
+        } else if (item.type == "split") {
+          if (ids.has(item.arcId) || item.tabs.some(t => ids.has(t.arcId))) {
+            continue;
+          }
+          const tabs = [];
+          for (const t of item.tabs) {
+            tabs.push(await open(t, spaceId));
+          }
+          ids.add(item.arcId);
+          for (const t of tabs) {
+            if (pinned && !folderName) {
+              this.markPinned(t, true);
+            }
+          }
+          gBrowser.addTabSplitView(tabs, { insertBefore: tabs[0] });
+          n.splits++;
+          rows.push(tabs[0]);
+        } else if (folderName) {
+          later.push(item);
+        } else {
+          await folder(item, spaceId, item.title);
+        }
+      }
+      for (const sub of later) {
+        await folder(sub, spaceId, `${folderName} › ${sub.title}`.slice(0, 200));
+      }
+      return rows;
+    };
+    const folder = async (item, spaceId, label) => {
+      // One imported before: what is new in it goes into it, if it is still here.
+      if (ids.has(item.arcId)) {
+        const group = gBrowser.tabGroups.find(g => g.id == state.folders[item.arcId]);
+        const rows = await place(item.items, spaceId, true, label);
+        if (group && rows.length) {
+          group.addTabs(this.rowsOf(rows));
+        } else {
+          for (const r of rows) {
+            this.markPinned(this.rowOf(r), true);
+          }
+        }
+        return;
+      }
+      ids.add(item.arcId);
+      // A folder with no tabs of its own (only folders inside, or nothing) is held in its place by a hidden
+      // blank tab, made first so the folder comes before the ones inside it.
+      const holder = item.items.some(i => i.type != "folder") ? null : this.makeHolder(spaceId);
+      const rows = await place(item.items, spaceId, true, label);
+      const tabs = rows.length ? rows : [holder || this.makeHolder(spaceId)];
+      if (holder && rows.length) {
+        gBrowser.removeTab(holder, { animate: false });
+      }
+      this._ordering = true;
+      let group;
+      try {
+        group = gBrowser.addTabGroup(this.rowsOf(tabs), { label, color: "grey", insertBefore: this.rowOf(tabs[0]) });
+      } finally {
+        this._ordering = false;
+      }
+      if (group) {
+        state.folders[item.arcId] = group.id;
+        // As tidy as Arc keeps them: closed until opened.
+        group.collapsed = true;
+        n.folders++;
+      }
+    };
+
+    for (const sp of choice.spaces) {
+      if (this._arcStop) {
+        break;
+      }
+      let space = this.spaces.find(s => s.id == state.spaces[sp.arcId]);
+      if (!space) {
+        space = this.newSpace(sp.title, this.nearestTheme(sp.rgb));
+        space.icon = sp.icon;
+        space.mode = sp.dark ? "dark" : "auto";
+        this.spaces.push(space);
+        state.spaces[sp.arcId] = space.id;
+        n.spaces++;
+        this.saveState();
+        this.render();
+      }
+      ids.add(sp.arcId);
+      n.firstSpace ??= space.id;
+      await place(sp.pinned, space.id, true, "");
+      if (choice.unpinned) {
+        await place(sp.unpinned, space.id, false, "");
+      }
+    }
+
+    // Favourites are Firefox's pinned tabs, shared by every space with the same logins. One already there is not added again.
+    const have = new Set(gBrowser.tabs.filter(t => t.pinned).map(t => t.linkedBrowser.currentURI?.spec));
+    for (const fav of choice.favorites) {
+      if (this._arcStop) {
+        break;
+      }
+      ids.add(fav.arcId);
+      if (have.has(fav.url)) {
+        continue;
+      }
+      have.add(fav.url);
+      const tab = await open(fav, this.activeId);
+      n.tabs--;
+      gBrowser.pinTab(tab);
+      n.favorites++;
+    }
+    // A new Arcla's own empty starting space is not wanted beside the ones from Arc.
+    const starter = this.spaces.find(s => s.id == this._starterSpace);
+    const empty = s => this.tabsIn(s.id).every(t => !t.group && (t.hasAttribute(this.TAB_PLACEHOLDER) || t.hasAttribute("arcla-blank")));
+    if (n.spaces && starter && empty(starter)) {
+      // Its blank tab goes with it rather than to the neighbouring space (see deleteSpace).
+      for (const t of this.tabsIn(starter.id)) {
+        this.setPlaceholder(t, true);
+      }
+      this.activeId = n.firstSpace;
+      this.deleteSpace(starter.id);
+    }
+    this._starterSpace = null;
+    this.saveState();
+    this.render();
+    this.applySpace();
+    return n;
+  },
+
+  /* ---------- Sync ----------
+   * Arcla's half of syncing (arcla-sync.sys.mjs has the Sync engine): what this window shows, as
+   * records, and records from another computer put into this window. Only the window opened first is
+   * synced (ArclaSync.ownerWindow). Records here are plain objects: {id, kind, ...} as in validRecord. */
+
+  TAB_SYNC: "arcla-sync-id",
+  SYNC_ID: /^[A-Za-z0-9_-]{1,64}$/,
+  FOLDER_COLORS: ["blue", "purple", "cyan", "orange", "yellow", "pink", "green", "red", "grey"],
+
+  setUpSync() {
+    try {
+      // Next to this file: chrome://browser/content/arcla/ in a build, the repository in a preview.
+      const here = Components.stack.filename.split(" -> ").pop().replace(/[^/]*$/, "");
+      this.syncModule = here + "arcla-sync.sys.mjs";
+      ({ ArclaSync: this.sync } = ChromeUtils.importESModule(this.syncModule));
+    } catch (e) {
+      console.error("Arcla: spaces cannot be synced", e);
+      return;
+    }
+    const note = () => this.sync.noteChange();
+    const container = gBrowser.tabContainer;
+    for (const type of [
+      "TabPinned",
+      "TabUnpinned",
+      "TabMove",
+      "TabGrouped",
+      "TabUngrouped",
+      "TabGroupCreate",
+      "TabGroupRemoved",
+      "TabGroupUpdate",
+      "TabGroupCollapse",
+      "TabGroupExpand",
+      "TabClose",
+      "SplitViewCreated",
+      "SplitViewRemoved",
+    ]) {
+      container.addEventListener(type, note);
+    }
+    gBrowser.addTabsProgressListener({
+      onLocationChange: (browser, webProgress) => {
+        const tab = webProgress.isTopLevel && gBrowser.getTabForBrowser(browser);
+        if (tab && (tab.pinned || this.isRowPinned(tab))) {
+          note();
+        }
+      },
+    });
+    this.sync.attach(window);
+  },
+
+  newSyncId() {
+    const bytes = crypto.getRandomValues(new Uint8Array(9));
+    return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_");
+  },
+
+  /* A tab's id in Sync, kept in its session. A duplicated tab comes with the same one: it gets its own. */
+  syncIdOf(tab, used) {
+    let id = tab._arclaSyncId;
+    if (!id) {
+      try {
+        id = SessionStore.getCustomTabValue(tab, this.TAB_SYNC);
+      } catch (e) {}
+    }
+    if (!id || !this.SYNC_ID.test(id) || used?.has(id)) {
+      id = this.newSyncId();
+    }
+    if (id != tab._arclaSyncId) {
+      tab._arclaSyncId = id;
+      try {
+        SessionStore.setCustomTabValue(tab, this.TAB_SYNC, id);
+      } catch (e) {}
+    }
+    used?.add(id);
+    return id;
+  },
+
+  syncTab(id) {
+    const known = gBrowser.tabs.find(t => t._arclaSyncId == id && !t.closing);
+    if (known) {
+      return known;
+    }
+    // A tab that is not synced now (below the line, say) still has its id in its session.
+    for (const tab of gBrowser.tabs) {
+      if (!tab._arclaSyncId && !tab.closing) {
+        try {
+          if (SessionStore.getCustomTabValue(tab, this.TAB_SYNC) == id) {
+            tab._arclaSyncId = id;
+            return tab;
+          }
+        } catch (e) {}
+      }
+    }
+    return null;
+  },
+
+  /* Not loaded in this session: a tab restored but never shown, or one made by Sync. */
+  syncIsAsleep(tab) {
+    return !tab.linkedPanel || tab.hasAttribute("pending");
+  },
+
+  /* id -> record of everything this window has that is synced. `snapshot` is what was last synced. */
+  syncProject(snapshot = {}) {
+    const out = new Map();
+    const used = new Set();
+    const before = id => {
+      try {
+        return snapshot[id] ? JSON.parse(snapshot[id]) : null;
+      } catch (e) {
+        return null;
+      }
+    };
+    this.spaces.forEach((sp, i) => {
+      if (this.SYNC_ID.test(sp.id)) {
+        out.set(sp.id, { kind: "space", name: sp.name, icon: sp.icon, color: sp.color, mode: sp.mode, theme: sp.theme || null, order: i });
+      }
+    });
+    // Only web pages are synced. A tab now on another kind of page keeps the address it was synced
+    // with. A page's title changes all the time (counts of new mail): it is taken again only with a
+    // new address.
+    const page = (tab, id) => {
+      let url = "";
+      try {
+        url = tab.linkedBrowser.currentURI.spec;
+      } catch (e) {}
+      const old = before(id);
+      if (!/^https?:/i.test(url) || url.length > 8192) {
+        return old?.url ? { url: old.url, title: old.title } : null;
+      }
+      return { url, title: old?.url == url ? old.title : (tab.label || "").slice(0, 1000) };
+    };
+    let fav = 0;
+    for (const tab of gBrowser.tabs) {
+      if (tab.pinned && !tab.closing) {
+        const id = this.syncIdOf(tab, used);
+        const p = page(tab, id);
+        if (p) {
+          out.set(id, { kind: "fav", space: this.syncLoginsSpace(tab, before(id)?.space), url: p.url, title: p.title, order: fav++ });
+        }
+      }
+    }
+    const counts = new Map();
+    const next = space => {
+      const n = counts.get(space) || 0;
+      counts.set(space, n + 1);
+      return n;
+    };
+    const addRow = (row, space, folder, order) => {
+      const tabs = this.tabsOf(row).filter(
+        t => !t.closing && !this.isHolder(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && !t.hasAttribute(this.TAB_GH) && !t.hasAttribute("arcla-gh-signin")
+      );
+      const ids = tabs.map(t => this.syncIdOf(t, used));
+      tabs.forEach((tab, i) => {
+        const p = page(tab, ids[i]);
+        if (p) {
+          const split = tabs.length == 2 ? ids[1 - i] : null;
+          out.set(ids[i], { kind: "pin", space, folder, url: p.url, title: p.title, order, split, half: split ? i : 0 });
+        }
+      });
+    };
+    for (const e of document.getElementById("tabbrowser-arrowscrollbox").children) {
+      if (e.localName == "tab-group") {
+        const space = e.tabs.map(t => this.spaceOf(t)).find(Boolean);
+        if (e.hasAttribute("arcla-github") || !space || !this.SYNC_ID.test(e.id)) {
+          continue;
+        }
+        out.set(e.id, { kind: "folder", space, name: e.label || "", color: e.color || "grey", collapsed: !!e.collapsed, order: next(space) });
+        let n = 0;
+        for (const row of this.rowsOf(e.tabs)) {
+          if (!this.isHolder(this.tabsOf(row)[0])) {
+            addRow(row, space, e.id, n++);
+          }
+        }
+      } else if (this.isRow(e) && !this.tabsOf(e)[0]?.pinned && this.isRowPinned(e)) {
+        const space = this.spaceOf(this.tabsOf(e)[0]);
+        if (space) {
+          addRow(e, space, null, next(space));
+        }
+      }
+    }
+    return out;
+  },
+
+  /* First sync on a computer with its own spaces: the local item that is the same as an incoming one
+   * (a space or folder of the same name, a pinned tab or favorite of the same address), if any.
+   * `synced(id)` says whether a local id is already one Sync knows. */
+  syncFindDupe(c, synced) {
+    const now = this.sync.project();
+    if (!now || now.has(c.id)) {
+      return null;
+    }
+    const same = (a, b) => String(a ?? "").trim().toLowerCase() == String(b ?? "").trim().toLowerCase();
+    // A favorite: one at the same address with the logins of the same space, if there is one.
+    if (c.kind == "fav" && c.space) {
+      for (const [id, item] of now) {
+        if (!synced(id) && item.kind == "fav" && item.url == c.url && item.space == c.space) {
+          return id;
+        }
+      }
+    }
+    for (const [id, item] of now) {
+      if (synced(id) || item.kind != c.kind) {
+        continue;
+      }
+      if (
+        (c.kind == "space" && same(item.name, c.name)) ||
+        (c.kind == "folder" && item.space == c.space && same(item.name, c.name)) ||
+        (c.kind == "pin" && item.space == c.space && item.url == c.url) ||
+        (c.kind == "fav" && item.url == c.url)
+      ) {
+        return id;
+      }
+    }
+    return null;
+  },
+
+  /* A local item takes the id of the same item from another computer. */
+  syncRenameId(from, to, kind, owner) {
+    if (!this.SYNC_ID.test(to)) {
+      return;
+    }
+    if (kind == "space") {
+      for (const tab of gBrowser.tabs) {
+        if (this.spaceOf(tab) == from) {
+          this.setSpace(tab, to);
+        }
+      }
+      if (this.lastTab.has(from)) {
+        this.lastTab.set(to, this.lastTab.get(from));
+        this.lastTab.delete(from);
+      }
+      const sp = this.spaces.find(s => s.id == from);
+      if (sp) {
+        sp.id = to;
+      }
+      if (this.activeId == from) {
+        this.activeId = to;
+      }
+      // The AI panel's page and its open state go with the space (AI panel).
+      if (this.aiBrowsers?.has(from)) {
+        this.aiBrowsers.set(to, this.aiBrowsers.get(from));
+        this.aiBrowsers.delete(from);
+      }
+      if (this.aiOpen?.delete(from)) {
+        this.aiOpen.add(to);
+        this.aiSaveOpen();
+      }
+      if (this._aiPending?.space == from) {
+        this._aiPending.space = to;
+      }
+      if (owner) {
+        this.saveState();
+      } else {
+        // The owner window saves the list; this one has the same list already.
+        this._saved = JSON.stringify(this.spaces);
+        try {
+          SessionStore.setCustomWindowValue(window, this.WINDOW_ACTIVE, this.activeId);
+        } catch (e) {}
+      }
+      this.render();
+    } else if (kind == "folder") {
+      const group = gBrowser.getTabGroupById(from);
+      if (group) {
+        group.id = to;
+      }
+    } else {
+      const tab = this.syncTab(from);
+      if (tab) {
+        tab._arclaSyncId = to;
+        SessionStore.setCustomTabValue(tab, this.TAB_SYNC, to);
+      }
+    }
+  },
+
+  /* A tab for a pinned row or favorite from another computer. It loads when it is first shown. */
+  syncNewTab(r, space) {
+    this._syncing = true;
+    let tab;
+    try {
+      tab = gBrowser.addTab(r.url, {
+        createLazyBrowser: true,
+        lazyTabTitle: r.title || r.url,
+        skipAnimation: true,
+        inBackground: true,
+        triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
+        // The logins of the space it is for, not of the one on screen (setUpLogins).
+        userContextId: this.containerOf(space),
+      });
+    } finally {
+      this._syncing = false;
+    }
+    this.setSpace(tab, space);
+    tab._arclaSyncId = r.id;
+    SessionStore.setCustomTabValue(tab, this.TAB_SYNC, r.id);
+    return tab;
+  },
+
+  /* A space whose logins a tab has: `wanted` if it does, else the space on screen if it does, else
+   * the first that does; null when none has them. */
+  syncLoginsSpace(tab, wanted) {
+    const c = tab.userContextId || 0;
+    const has = id => id && this.SYNC_ID.test(id) && this.containerOf(id) == c && this.spaces.some(s => s.id == id);
+    if (has(wanted)) {
+      return wanted;
+    }
+    if (has(this.activeId)) {
+      return this.activeId;
+    }
+    const found = this.spaces.find(s => has(s.id))?.id;
+    // A favorite waiting with a space's own logins while that space shares another's: that space.
+    return found || this.spaces.find(s => c && s.own == c && this.SYNC_ID.test(s.id))?.id || null;
+  },
+
+  /* A favorite with a space's own logins, kept while that space shares another's (Logins). */
+  syncWaiting(tab) {
+    const c = tab.userContextId || 0;
+    return !!c && !this.spaces.some(s => (s.container || 0) == c) && this.spaces.some(s => s.own == c);
+  },
+
+  /* Another computer's address for a tab. A tab whose page is loaded here keeps it. */
+  syncSetAddress(tab, r) {
+    if (!this.syncIsAsleep(tab) || tab.linkedBrowser.currentURI?.spec == r.url) {
+      return;
+    }
+    const { E10SUtils } = ChromeUtils.importESModule("resource://gre/modules/E10SUtils.sys.mjs");
+    let state = {};
+    try {
+      state = JSON.parse(SessionStore.getTabState(tab));
+    } catch (e) {}
+    state.entries = [
+      {
+        url: r.url,
+        title: r.title || r.url,
+        triggeringPrincipal_base64: E10SUtils.serializePrincipal(Services.scriptSecurityManager.createNullPrincipal({})),
+      },
+    ];
+    state.index = 1;
+    SessionStore.setTabState(tab, state);
+    // A tab that has never loaded answers its address from a copy made the first time it was asked
+    // (Tabbrowser's lazy browser): forget it, so the new address is read.
+    if (tab.linkedBrowser && "_cachedCurrentURI" in tab.linkedBrowser) {
+      tab.linkedBrowser._cachedCurrentURI = null;
+    }
+  },
+
+  /* Take a tab out of its split, if it is in one. */
+  syncUnsplit(tab) {
+    if (tab.splitview) {
+      this._ordering = true;
+      try {
+        tab.splitview.unsplitTabs();
+      } finally {
+        this._ordering = false;
+      }
+    }
+  },
+
+  /* Put records from another computer into this window. Returns the ids to try again later (what they
+   * are in is not here yet). Nothing that is loaded here is closed: a pinned tab or favorite deleted
+   * elsewhere moves below the line instead. */
+  syncApply(records) {
+    const failed = [];
+    const pre = this.sync.project() || new Map();
+    const order = new Map(records.filter(r => !r.deleted).map(r => [r.id, r]));
+    const keyOf = id => order.get(id)?.order ?? pre.get(id)?.order ?? 100000;
+    // At the same place, what came from the other computer goes first.
+    const byKey = (idA, idB) => keyOf(idA) - keyOf(idB) || order.has(idB) - order.has(idA);
+    const halfOf = id => order.get(id)?.half ?? pre.get(id)?.half ?? 0;
+    const known = id => this.spaces.some(s => s.id == id);
+    const byKind = kind => records.filter(r => r.kind == kind);
+    const spacesBefore = JSON.stringify(this.spaces);
+    // Tabs given another space here: with other logins there, they open again with those (Logins).
+    const moved = new Set();
+    // Favorites to open again with other logins, after everything else here (reopen orders tabs itself).
+    const relogin = [];
+
+    // Spaces.
+    for (const r of byKind("space")) {
+      let sp = this.spaces.find(s => s.id == r.id);
+      if (!sp) {
+        // With Firefox's own logins, as a space made before logins per space (Logins).
+        sp = { id: r.id, container: 0, own: null, ai: "" };
+        this.spaces.push(sp);
+      }
+      sp.name = r.name.slice(0, 40) || "Space";
+      sp.icon = r.icon.slice(0, 8);
+      sp.color = this.THEMES.some(t => t.id == r.color) ? r.color : "lavender";
+      sp.mode = ["auto", "light", "dark"].includes(r.mode) ? r.mode : "auto";
+      sp.theme = this.validTheme(r.theme);
+    }
+    for (const r of records) {
+      const i = this.spaces.findIndex(s => s.id == r.id);
+      if (!r.deleted || i < 0) {
+        continue;
+      }
+      if (this.spaces.length < 2) {
+        // The last space here stays; tried again once there is another one.
+        failed.push(r.id);
+        continue;
+      }
+      // What is left of it here joins the space next to it, as when a space is deleted here.
+      const heir = this.spaces[i == 0 ? 1 : i - 1];
+      for (const tab of this.tabsIn(r.id)) {
+        if (tab.hasAttribute(this.TAB_PLACEHOLDER) && !this.isHolder(tab) && !tab.selected) {
+          gBrowser.removeTab(tab, { animate: false });
+        } else {
+          this.setSpace(tab, heir.id);
+          moved.add(tab);
+        }
+      }
+      this.spaces.splice(i, 1);
+      this.lastTab.delete(r.id);
+      if (this.activeId == r.id) {
+        this.activeId = heir.id;
+      }
+    }
+    const spaceIndex = new Map(this.spaces.map((s, i) => [s.id, i]));
+    this.spaces.sort((a, b) => byKey(a.id, b.id) || spaceIndex.get(a.id) - spaceIndex.get(b.id));
+    if (JSON.stringify(this.spaces) != spacesBefore) {
+      this.saveState();
+      this.render();
+    }
+
+    this._ordering = true;
+    try {
+      // Splits that are not wanted any more come apart first.
+      for (const r of records) {
+        const tab = this.syncTab(r.id);
+        if (tab?.splitview && (r.deleted || r.kind != "pin" || !r.split || !tab.splitview.tabs.some(t => t._arclaSyncId == r.split))) {
+          this.syncUnsplit(tab);
+        }
+      }
+
+      // Favorites, each with the logins of the space it names (Logins: a favorite belongs to a set of
+      // logins). One that has other logins here opens again with those, in place.
+      for (const r of byKind("fav")) {
+        const space = known(r.space) ? r.space : this.activeId;
+        let tab = this.syncTab(r.id);
+        if (tab) {
+          this.syncUnsplit(tab);
+          if (tab.group) {
+            gBrowser.ungroupTab(tab);
+          }
+          // (Not one waiting with a space's own logins while that space shares another's.)
+          if (known(r.space) && (tab.userContextId || 0) != this.containerOf(space) && !this.syncWaiting(tab)) {
+            relogin.push([tab, this.containerOf(space)]);
+          }
+          this.syncSetAddress(tab, r);
+        } else {
+          tab = this.syncNewTab(r, space);
+        }
+        if (!tab.pinned) {
+          gBrowser.pinTab(tab);
+        }
+      }
+
+      // Folders.
+      for (const r of byKind("folder")) {
+        if (!known(r.space)) {
+          failed.push(r.id);
+          continue;
+        }
+        let group = gBrowser.getTabGroupById(r.id);
+        if (group?.hasAttribute("arcla-github")) {
+          continue;
+        }
+        const color = this.FOLDER_COLORS.includes(r.color) ? r.color : "grey";
+        if (!group) {
+          const holder = this.makeHolder(r.space);
+          group = gBrowser.addTabGroup([holder], { id: r.id, label: r.name, color, insertBefore: holder });
+        } else {
+          group.label = r.name;
+          group.color = color;
+          for (const tab of group.tabs) {
+            if (this.spaceOf(tab) != r.space) {
+              this.setSpace(tab, r.space);
+              moved.add(tab);
+            }
+          }
+        }
+        group.collapsed = r.collapsed;
+      }
+
+      // Pinned rows.
+      for (const r of byKind("pin")) {
+        const group = r.folder && gBrowser.getTabGroupById(r.folder);
+        if (!known(r.space) || (r.folder && (!group || group.hasAttribute("arcla-github")))) {
+          failed.push(r.id);
+          continue;
+        }
+        let tab = this.syncTab(r.id);
+        if (tab) {
+          if (tab.pinned) {
+            gBrowser.unpinTab(tab);
+          }
+          this.syncSetAddress(tab, r);
+        } else {
+          tab = this.syncNewTab(r, r.space);
+        }
+        for (const t of this.tabsOf(this.rowOf(tab))) {
+          if (this.spaceOf(t) != r.space) {
+            this.setSpace(t, r.space);
+            moved.add(t);
+          }
+        }
+        if (group && tab.group != group) {
+          this.syncUnsplit(tab);
+          gBrowser.moveTabToExistingGroup(tab, group);
+        } else if (!group && tab.group) {
+          this.ungroup(this.rowOf(tab));
+        }
+        this.markPinned(this.rowOf(tab), true);
+      }
+
+      // Deleted elsewhere.
+      for (const r of records) {
+        if (!r.deleted) {
+          continue;
+        }
+        const group = gBrowser.getTabGroupById(r.id);
+        if (group && !group.hasAttribute("arcla-github")) {
+          // Its rows are records of their own; what is still in it here leaves it.
+          group._arclaEnding = true;
+          for (const tab of group.tabs.filter(t => !this.isHolder(t))) {
+            if (this.syncIsAsleep(tab) && tab._arclaSyncId) {
+              gBrowser.removeTab(tab, { animate: false });
+            } else {
+              this.markPinned(this.rowOf(tab), false);
+            }
+          }
+          group.ungroupTabs();
+          continue;
+        }
+        const tab = this.syncTab(r.id);
+        if (!tab) {
+          continue;
+        }
+        if (this.syncIsAsleep(tab) && !tab.selected) {
+          gBrowser.removeTab(tab, { animate: false });
+        } else if (tab.pinned) {
+          // It joins the space on screen, or, with other logins, a space that has them.
+          this.setSpace(tab, this.syncLoginsSpace(tab) || this.activeId);
+          this.setFavorite([tab], false);
+        } else {
+          this.syncUnsplit(tab);
+          if (tab.group) {
+            gBrowser.ungroupTab(tab);
+          }
+          this.markPinned(tab, false);
+        }
+      }
+
+      // Order: favorites, then the rows and folders of each space, then the rows in each folder. Items
+      // not in this batch keep their place in the order they had.
+      const rowId = row => {
+        const tab = this.tabsOf(row).find(t => t._arclaSyncId) || this.tabsOf(row)[0];
+        return tab?._arclaSyncId;
+      };
+      const arrange = (items, id) => {
+        const index = new Map(items.map((e, i) => [e, i]));
+        const sorted = [...items].sort((a, b) => byKey(id(a), id(b)) || index.get(a) - index.get(b));
+        if (sorted.every((e, i) => e == items[i])) {
+          return;
+        }
+        for (let i = sorted.length - 2; i >= 0; i--) {
+          gBrowser.moveTabBefore(sorted[i], sorted[i + 1]);
+        }
+      };
+      arrange(
+        gBrowser.tabs.filter(t => t.pinned && !t.closing),
+        t => t._arclaSyncId
+      );
+      const list = document.getElementById("tabbrowser-arrowscrollbox");
+      for (const sp of this.spaces) {
+        const top = [...list.children].filter(e =>
+          e.localName == "tab-group"
+            ? !e.hasAttribute("arcla-github") && e.tabs.some(t => this.spaceOf(t) == sp.id)
+            : this.isRow(e) && !this.tabsOf(e)[0]?.pinned && this.spaceOf(this.tabsOf(e)[0]) == sp.id && this.isRowPinned(e)
+        );
+        arrange(top, e => (e.localName == "tab-group" ? e.id : rowId(e)));
+      }
+      for (const group of gBrowser.tabGroups || []) {
+        if (!group.hasAttribute("arcla-github")) {
+          arrange(
+            this.rowsOf(group.tabs).filter(row => !this.isHolder(this.tabsOf(row)[0])),
+            rowId
+          );
+        }
+      }
+
+      // Splits: two pinned rows that are side by side elsewhere.
+      for (const r of byKind("pin")) {
+        const tab = this.syncTab(r.id);
+        const other = r.split && this.syncTab(r.split);
+        if (!tab || !other || tab.pinned || other.pinned || tab.splitview || other.splitview || tab.group != other.group) {
+          continue;
+        }
+        const [left, right] = halfOf(r.id) == 0 ? [tab, other] : [other, tab];
+        gBrowser.addTabSplitView([left, right], { insertBefore: left });
+      }
+    } finally {
+      this._ordering = false;
+    }
+    const logins = t => this.containerOf(this.spaceOf(t));
+    const rows = [...moved].filter(
+      t => !t.closing && !t.pinned && !this.isHolder(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && (t.userContextId || 0) != logins(t)
+    );
+    this.reopen([...relogin.filter(([t]) => !t.closing), ...rows.map(t => [t, logins(t)])]);
+    this.render();
+    this.applySpace();
+    return failed;
+  },
+
+  /* Where Sync is, for the sidebar's menu: [state, command] (docs/firefox/22-sync.png, 2). */
+  syncState() {
+    const { UIState } = ChromeUtils.importESModule("resource://services-sync/UIState.sys.mjs");
+    const state = UIState.get();
+    if (state.status == UIState.STATUS_NOT_CONFIGURED) {
+      return ["Spaces are not synced", "Turn On Sync…", "prefs"];
+    }
+    if (state.status != UIState.STATUS_SIGNED_IN) {
+      return ["Sync needs you to sign in again", "Sync Settings…", "prefs"];
+    }
+    if (!Services.prefs.getBoolPref("services.sync.engine.arcla", true)) {
+      return ["Spaces are not synced", "Sync Settings…", "prefs"];
+    }
+    if (state.syncing) {
+      return ["Syncing…", "Sync Now", "sync"];
+    }
+    if (!state.lastSync) {
+      return ["Not synced yet", "Sync Now", "sync"];
+    }
+    const seconds = Math.round((state.lastSync - Date.now()) / 1000);
+    const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+    const when =
+      seconds > -60
+        ? "just now"
+        : seconds > -3600
+          ? rtf.format(Math.round(seconds / 60), "minute")
+          : seconds > -86400
+            ? rtf.format(Math.round(seconds / 3600), "hour")
+            : rtf.format(Math.round(seconds / 86400), "day");
+    return ["Synced " + when, "Sync Now", "sync"];
+  },
+
+  updateSyncItems() {
+    const [state, label, command] = this.syncState();
+    document.getElementById("arcla-sidebar-sync-state").setAttribute("label", state);
+    const item = document.getElementById("arcla-sidebar-sync");
+    item.setAttribute("label", label);
+    item.dataset.command = command;
+  },
+
+  syncCommand() {
+    const command = document.getElementById("arcla-sidebar-sync").dataset.command;
+    if (command == "sync") {
+      gSync.doSync();
+    } else {
+      gSync.openPrefs("arcla");
+    }
   },
 
   /* ---------- GitHub folders ----------
@@ -3495,10 +5870,10 @@ var Arcla = {
 
   /* Ask github.com as the site itself, so the browser's own login goes with the request. Resolves to
    * { status, text, type }; a request that never got an answer rejects. */
-  ghFetch(url, accept) {
+  ghFetch(url, accept, container = 0) {
     const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
     const uri = Services.io.newURI(url);
-    const principal = this.ghPrincipal(uri);
+    const principal = this.ghPrincipal(uri, container);
     const channel = NetUtil.newChannel({
       uri,
       // As Zen found: a document load would take its principal from a page that is not there.
@@ -3551,9 +5926,10 @@ var Arcla = {
   },
 
   /* The site as itself, in this window's kind of browsing: a private window uses its private
-   * session's login, as its pages do. */
-  ghPrincipal(uri) {
-    const attrs = PrivateBrowsingUtils.isWindowPrivate(window) ? { privateBrowsingId: 1 } : {};
+   * session's login, as its pages do. Otherwise the logins of the folder's space
+   * (`container`). */
+  ghPrincipal(uri, container = 0) {
+    const attrs = PrivateBrowsingUtils.isWindowPrivate(window) ? { privateBrowsingId: 1 } : container ? { userContextId: container } : {};
     return Services.scriptSecurityManager.createContentPrincipal(uri, attrs);
   },
 
@@ -3697,7 +6073,7 @@ var Arcla = {
 
   /* Ask for the folder's rows. Resolves to { status: "ok", items } | { status: "signin" } |
    * { status: "failed", why }. */
-  async ghLoad(st) {
+  async ghLoad(st, container = 0) {
     const base = this.ghBase;
     const accept = "application/json,text/html";
     if (st.kind != "issues" && !this.ghWhich(st).length) {
@@ -3706,7 +6082,7 @@ var Arcla = {
     const ask = async query => {
       const url = new URL(st.kind == "issues" ? "/issues/assigned" : "/pulls", base);
       url.searchParams.set("q", query);
-      const r = await this.ghFetch(url.href, accept);
+      const r = await this.ghFetch(url.href, accept, container);
       if (this.ghFromElsewhere(r)) {
         throw new Error("GitHub sent the request on to another site");
       }
@@ -3792,7 +6168,7 @@ var Arcla = {
     st.lastAttempt = Date.now();
     let result;
     try {
-      result = await this.ghLoad(st);
+      result = await this.ghLoad(st, this.containerOf(this.spaceOf(group.tabs[0]) || this.activeId));
     } catch (e) {
       console.error("Arcla: could not refresh a GitHub folder", e);
       result = { status: "failed", why: String(e.message || e) };
@@ -3990,7 +6366,7 @@ var Arcla = {
     try {
       const url = new URL("/pulls", this.ghBase);
       url.searchParams.set("q", `is:pr is:merged archived:false sort:updated-desc repo:${repo}`);
-      const r = await this.ghFetch(url.href, "application/json,text/html");
+      const r = await this.ghFetch(url.href, "application/json,text/html", tab.userContextId || 0);
       if (r.status != 200 || this.ghFromElsewhere(r) || !tab.isConnected || !tab.hasAttribute("arcla-gh-gone")) {
         return;
       }
@@ -4004,8 +6380,10 @@ var Arcla = {
   /* A row: a tab that loads its page only when it is clicked. It is marked (`mark`, also in the
    * session) before it goes into the folder, which takes in nothing else. */
   ghTab(group, spaceId, url, title, mark, value) {
-    const principal = this.ghPrincipal(Services.io.newURI(this.ghBase));
+    const container = this.containerOf(spaceId);
+    const principal = this.ghPrincipal(Services.io.newURI(this.ghBase), container);
     const tab = gBrowser.addTab(url, {
+      userContextId: container,
       createLazyBrowser: true,
       lazyTabTitle: title,
       triggeringPrincipal: principal,
@@ -4055,9 +6433,11 @@ var Arcla = {
    * divider, and the row itself stays as it is. */
   openGitHubSignIn(row) {
     const url = new URL("/login", this.ghBase).href;
-    const principal = this.ghPrincipal(Services.io.newURI(this.ghBase));
-    const tab = gBrowser.addTab(url, { triggeringPrincipal: principal, skipAnimation: true });
-    this.setSpace(tab, this.spaceOf(row) || this.activeId);
+    const space = this.spaceOf(row) || this.activeId;
+    const container = this.containerOf(space);
+    const principal = this.ghPrincipal(Services.io.newURI(this.ghBase), container);
+    const tab = gBrowser.addTab(url, { triggeringPrincipal: principal, userContextId: container, skipAnimation: true });
+    this.setSpace(tab, space);
     gBrowser.selectedTab = tab;
   },
 
@@ -4424,21 +6804,1877 @@ var Arcla = {
     return shown;
   },
 
+  /* ---------- Updates (docs/updates.md) ---------- */
+
+  // Where a build without Firefox's updater (macOS) learns of a new release, and where it may send people.
+  UPDATE_FEED: "https://github.com/roee-hersh/arcla/releases/latest/download/update-mac.xml",
+  UPDATE_PAGE: /^https:\/\/github\.com\/roee-hersh\/arcla\/releases\/tag\/arcla-\d+\.\d+\.\d+$/,
+  PREF_UPDATE_FEED: "arcla.update.feed", // a test's own feed; also turns on Arcla's own check
+  PREF_UPDATE_OFFER: "arcla.update.offer", // what the last own check found, shared by every window
+  PREF_UPDATE_CHECKED: "arcla.update.lastCheck", // seconds
+  UPDATE_EVERY: 12 * 3600,
+
+  /* The update card above the space switcher. On Windows Firefox's updater does the work and the
+   * card stands in for its prompts on the menu button; on macOS Arcla checks the feed itself and
+   * the card offers the release page. */
+  setUpUpdates() {
+    const el = this.el.bind(this);
+    this.updateTitle = el("span", { class: "title" });
+    this.updateDetail = el("div", { class: "detail" });
+    this.updateGo = el("button", { class: "go", onclick: () => this.updateShown?.action() });
+    this.updateCard = el(
+      "div",
+      { id: "arcla-update", hidden: "true" },
+      el("div", { class: "head" }, el("span", { class: "icon" }), this.updateTitle),
+      this.updateDetail,
+      el("div", { class: "actions" }, this.updateGo, el("button", { class: "later", text: "Later", onclick: () => this.laterUpdate() }))
+    );
+    this.bottom.before(this.updateCard);
+
+    if (this.updateFeed() || !AppConstants.MOZ_UPDATER) {
+      this.watchOwnUpdates();
+    } else {
+      this.watchFirefoxUpdates();
+    }
+  },
+
+  /* What to show, or null: { id, kind ("restart" or "download"), title, detail, go, action }. */
+  showUpdate(info) {
+    this.updateShown = info;
+    const shown = info && info.id != this._updateLater;
+    this.updateCard.toggleAttribute("hidden", !shown);
+    if (shown) {
+      this.updateCard.setAttribute("kind", info.kind);
+      this.updateTitle.textContent = info.title;
+      this.updateDetail.textContent = info.detail;
+      this.updateGo.textContent = info.go;
+    }
+  },
+
+  /* Later hides the card in this window until something new comes up; it is back at the next start. */
+  laterUpdate() {
+    this._updateLater = this.updateShown?.id;
+    this.showUpdate(this.updateShown);
+  },
+
+  /* "Arcla 0.1.2 · Firefox 161.0.2", the Firefox part only when that changes too. */
+  describeUpdate(version, firefox) {
+    if (!/^\d+\.\d+\.\d+$/.test(version || "")) {
+      return "A new version of Arcla";
+    }
+    const ff = firefox && firefox != Services.appinfo.version ? ` · Firefox ${firefox}` : "";
+    return `Arcla ${version}${ff}`;
+  },
+
+  watchFirefoxUpdates() {
+    const { AppMenuNotifications } = ChromeUtils.importESModule("resource://gre/modules/AppMenuNotifications.sys.mjs");
+    const KINDS = {
+      "update-restart": { kind: "restart", title: "Update ready", go: "Restart" },
+      "update-available": { kind: "download", title: "Update available", go: "Download" },
+      "update-manual": { kind: "download", title: "Update couldn't install", go: "Get it" },
+    };
+    const refresh = async () => {
+      const n = AppMenuNotifications.notifications.find(x => x.id in KINDS);
+      if (!n) {
+        this.showUpdate(null);
+        return;
+      }
+      if (!n.dismissed) {
+        // Firefox opens its own prompt on the menu button for a notification not yet dismissed. This
+        // leaves it the badge, and calls back here.
+        AppMenuNotifications.dismissNotification(n.id);
+        return;
+      }
+      let update = null;
+      try {
+        const um = Cc["@mozilla.org/updates/update-manager;1"].getService(Ci.nsIUpdateManager);
+        update = (await um.getReadyUpdate()) || (await um.getDownloadingUpdate());
+      } catch (e) {}
+      if (!AppMenuNotifications.notifications.includes(n)) {
+        return; // replaced while the update was being read
+      }
+      const k = KINDS[n.id];
+      this.showUpdate({
+        id: n.id + (update?.buildID || ""),
+        ...k,
+        detail: this.describeUpdate(update?.displayVersion, update?.appVersion),
+        action: () => AppMenuNotifications.callMainAction(window, n, false),
+      });
+    };
+    const observer = () => refresh().catch(e => console.error("Arcla: update card", e));
+    Services.obs.addObserver(observer, "appMenu-notifications");
+    window.addEventListener("unload", () => Services.obs.removeObserver(observer, "appMenu-notifications"), { once: true });
+    observer();
+  },
+
+  /* A test's feed (http only to this computer), or null. */
+  updateFeed() {
+    const url = Services.prefs.getStringPref(this.PREF_UPDATE_FEED, "");
+    return /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/)/.test(url) ? url : null;
+  },
+
+  watchOwnUpdates() {
+    const feed = this.updateFeed();
+    // Only Arcla's own builds check (not a preview copy made from stock Firefox), and not when a
+    // policy turns updates off, unless a test gave its own feed.
+    if (!feed && (!Services.prefs.getStringPref("arcla.version", "") || !Services.policies.isAllowed("appUpdate"))) {
+      return;
+    }
+    const refresh = () => {
+      let offer = null;
+      try {
+        offer = JSON.parse(Services.prefs.getStringPref(this.PREF_UPDATE_OFFER, "null"));
+      } catch (e) {}
+      if (!this.validOffer(offer) || !this.isNewer(offer)) {
+        this.showUpdate(null);
+        return;
+      }
+      this.showUpdate({
+        id: offer.build,
+        kind: "download",
+        title: "New Arcla version",
+        detail: this.describeUpdate(offer.version, offer.firefox),
+        go: "Download",
+        action: () => openTrustedLinkIn(offer.url, "tab"),
+      });
+    };
+    const check = () => this.checkOwnUpdates(feed || this.UPDATE_FEED).catch(e => console.error("Arcla: update check", e));
+    Services.prefs.addObserver(this.PREF_UPDATE_OFFER, refresh);
+    const first = setTimeout(check, feed ? 1000 : 15000);
+    const timer = setInterval(check, 3600 * 1000);
+    window.addEventListener(
+      "unload",
+      () => {
+        Services.prefs.removeObserver(this.PREF_UPDATE_OFFER, refresh);
+        clearTimeout(first);
+        clearInterval(timer);
+      },
+      { once: true }
+    );
+    refresh();
+  },
+
+  /* Reads the feed at most every 12 hours, whichever window gets there first. A failed read is tried
+   * again on the next hourly tick. */
+  async checkOwnUpdates(feed) {
+    const now = Math.floor(Date.now() / 1000);
+    const last = Services.prefs.getIntPref(this.PREF_UPDATE_CHECKED, 0);
+    if ((last <= now && now - last < this.UPDATE_EVERY) || this._updateChecking) {
+      return;
+    }
+    this._updateChecking = true;
+    let text = "";
+    try {
+      const res = await fetch(feed, { cache: "no-store", credentials: "omit" });
+      text = res.ok ? await res.text() : "";
+    } finally {
+      this._updateChecking = false;
+    }
+    if (!text || text.length > 65536) {
+      return;
+    }
+    Services.prefs.setIntPref(this.PREF_UPDATE_CHECKED, now);
+    const u = new DOMParser().parseFromString(text, "text/xml").querySelector("updates > update");
+    const offer = u && {
+      version: u.getAttribute("displayVersion"),
+      firefox: u.getAttribute("appVersion"),
+      build: u.getAttribute("buildID"),
+      url: u.getAttribute("detailsURL"),
+    };
+    if (this.validOffer(offer)) {
+      Services.prefs.setStringPref(this.PREF_UPDATE_OFFER, JSON.stringify(offer));
+    }
+  },
+
+  validOffer(o) {
+    return (
+      !!o &&
+      /^\d+\.\d+\.\d+$/.test(o.version) &&
+      /^\d+\.\d+(\.\d+)?$/.test(o.firefox) &&
+      /^\d{14}$/.test(o.build) &&
+      this.UPDATE_PAGE.test(o.url)
+    );
+  },
+
+  /* Newer Firefox, or the same Firefox built later (an Arcla-only release). */
+  isNewer(o) {
+    const c = Services.vc.compare(o.firefox, Services.appinfo.version);
+    return c > 0 || (c == 0 && o.build > Services.appinfo.appBuildID);
+  },
+
+  /* ---------- Peek (agreed 2026-12-02; drawing: docs/firefox/20-peek.png) ----------
+   *
+   * A link opened in Peek is a real tab, selected, but not listed in the sidebar: its page is drawn as
+   * a card over a still picture of the tab it came from, which stays lit in the sidebar. Being a tab,
+   * it has Back, Forward and the address pill, and "Open as tab" only has to list it: nothing reloads.
+   * It opens by Firefox's own means (openLinkIn, the browser window's new-tab handler), so the link is
+   * loaded with the page's principal, referrer and container exactly as a new tab would be. */
+  TAB_PEEK: "arcla-peek",
+  PEEK_OUT_MS: 140,
+  PEEK_GROW_MS: 200,
+
+  setUpPeek() {
+    // Shift+click on a link in a page: Firefox would open a new window. Only a click in a page passes
+    // the page's browser along (ClickHandlerParent); menus, bookmarks and the address bar do not.
+    const openLinkIn = window.openLinkIn;
+    window.openLinkIn = (url, where, params) => {
+      const from = params?.openerBrowser;
+      if (where == "window" && from && gBrowser.getTabForBrowser(from)) {
+        return this.openPeek(from, () => openLinkIn(url, "tab", { ...params, inBackground: false, relatedToCurrent: true }));
+      }
+      return openLinkIn(url, where, params);
+    };
+
+    // A link in a favorite or a pinned row that leads to another site. Firefox already sends those to a
+    // new tab for its pinned tabs (nsDocShell::ShouldOpenInBlankTarget, "app tabs"); Arcla's pinned rows
+    // are marked the same way (markAppTab). The new tab is asked of the window's browserDOMWindow, which
+    // scripts only see through XPConnect: its class (one for all windows) is wrapped, once, and each
+    // window's Arcla decides for its own tabs.
+    try {
+      const { BrowserDOMWindow } = ChromeUtils.importESModule("resource:///modules/BrowserDOMWindow.sys.mjs");
+      const proto = BrowserDOMWindow.prototype;
+      if (!proto.arclaPeek) {
+        proto.arclaPeek = true;
+        for (const name of ["openURIInFrame", "createContentWindowInFrame"]) {
+          const original = proto[name];
+          proto[name] = function (uri, params, where, flags, frameName) {
+            const open = () => original.call(this, uri, params, where, flags, frameName);
+            const arcla = this.win?.Arcla;
+            if (arcla?._ready && where == Ci.nsIBrowserDOMWindow.OPEN_NEWTAB && !(flags & Ci.nsIBrowserDOMWindow.OPEN_EXTERNAL)) {
+              const from = params?.openerBrowser;
+              if (from?.ownerDocument == this.win.document && arcla.peeksLink(from, uri)) {
+                return arcla.openPeek(from, open);
+              }
+            }
+            return open();
+          };
+        }
+      }
+    } catch (ex) {
+      console.error(ex);
+    }
+    for (const tab of gBrowser.tabs) {
+      this.markAppTab(tab);
+    }
+    const container = gBrowser.tabContainer;
+    // (Firefox marks a page's browser afresh, as a pinned tab or not, each time it puts one in.)
+    // (TabGrouped and TabUngrouped come from the folder, with the tab as their detail.)
+    for (const type of ["TabBrowserInserted", "SSTabRestored", "TabGrouped", "TabUngrouped", "TabPinned", "TabUnpinned"]) {
+      container.addEventListener(type, e => this.markAppTab(e.target.localName == "tab-group" ? e.detail : e.target));
+    }
+    gBrowser.addTabsProgressListener({
+      onLocationChange: (browser, webProgress) => {
+        const tab = gBrowser.getTabForBrowser(browser);
+        if (!webProgress.isTopLevel || !tab) {
+          return;
+        }
+        this.markAppTab(tab);
+        if (tab == this.peekTab()) {
+          this.fillPeekBar();
+        }
+      },
+    });
+    container.addEventListener("TabAttrModified", e => {
+      if (e.target == this.peekTab() && e.detail.changed.some(a => a == "image" || a == "label")) {
+        this.fillPeekBar();
+      }
+    });
+
+    // Anything else brought up closes the Peek: a row picked in the sidebar, another Peek, a tab
+    // opened from inside it.
+    container.addEventListener("TabSelect", e => {
+      const previous = e.detail?.previousTab;
+      // A moment later: when the Peek is itself being closed, Firefox brings up the next tab before it
+      // marks the Peek as closing.
+      if (previous?.hasAttribute(this.TAB_PEEK)) {
+        Promise.resolve().then(() => {
+          if (previous.isConnected && !previous.closing && !previous.selected && previous.hasAttribute(this.TAB_PEEK)) {
+            gBrowser.removeTab(previous, { animate: false });
+          }
+        });
+      }
+      this.showPeek();
+    });
+    container.addEventListener("TabClose", e => {
+      if (e.target.hasAttribute(this.TAB_PEEK)) {
+        Promise.resolve().then(() => this.showPeek());
+      }
+    });
+
+    const tabbox = document.getElementById("tabbrowser-tabbox");
+    const button = (id, label, act) =>
+      this.el("button", { id, class: "arcla-peek-button", title: label, "aria-label": label, onclick: e => { e.stopPropagation(); act(); } });
+    this.peekSite = this.el("span", { class: "arcla-peek-site" });
+    this.peekPath = this.el("span", { class: "arcla-peek-path" });
+    this.peekIcon = this.el("span", { class: "arcla-peek-icon" });
+    this.peekBar = this.el(
+      "div",
+      { id: "arcla-peek-bar" },
+      this.peekIcon,
+      this.el("span", { class: "arcla-peek-address" }, this.peekSite, this.peekPath),
+      button("arcla-peek-split", "Open in split view", () => this.keepPeek(true)),
+      button("arcla-peek-expand", "Open as tab", () => this.keepPeek(false)),
+      button("arcla-peek-close", "Close", () => this.closePeek())
+    );
+    this.peekPicture = this.el("canvas", { id: "arcla-peek-picture" });
+    this.peekBack = this.el("div", { id: "arcla-peek-back", onclick: () => this.closePeek() }, this.peekPicture);
+    this.peekCard = this.el("div", { id: "arcla-peek-card" });
+    tabbox.prepend(this.peekBack, this.peekCard);
+    tabbox.append(this.peekBar);
+
+    window.addEventListener("keydown", e => this.onPeekKey(e));
+  },
+
+  /* The tab shown in Peek, if any. */
+  peekTab() {
+    const tab = gBrowser.selectedTab;
+    return tab?.hasAttribute(this.TAB_PEEK) && !tab.closing ? tab : null;
+  },
+
+  /* A favorite, or a row above the line (pinned or in a folder), whose new tab for this address opens in
+   * Peek: one to another site. Firefox only sends a link of these tabs to a new tab when it leads
+   * elsewhere, but a link the page itself marks for a new tab comes here too; one to the same site stays a tab. */
+  peeksLink(browser, uri) {
+    const tab = browser && gBrowser.getTabForBrowser(browser);
+    if (!tab || !(tab.pinned || this.isRowPinned(tab)) || tab.hasAttribute(this.TAB_PEEK)) {
+      return false;
+    }
+    if (!uri) {
+      return true; // a page that keeps hold of the window it opens; its address comes later
+    }
+    const host = u => {
+      try {
+        return u.host.replace(/^www\./, "");
+      } catch (ex) {
+        return "";
+      }
+    };
+    return !!host(uri) && host(uri) != host(browser.currentURI);
+  },
+
+  /* Firefox's "app tab" mark, which makes a page send links to other sites to a new tab: on favorites
+   * (Firefox's own pinned tabs) and on Arcla's rows above the line. */
+  markAppTab(tab) {
+    const bc = tab?.linkedBrowser?.browsingContext;
+    if (!bc || tab.closing) {
+      return;
+    }
+    // (Not a Peek, even one Firefox has put in the folder of the tab it came from: its links stay in it.)
+    const on = !tab.hasAttribute(this.TAB_PEEK) && (tab.pinned || this.isRowPinned(tab));
+    if (bc.isAppTab != on) {
+      bc.isAppTab = on;
+    }
+  },
+
+  /* Opens a Peek over the tab of `fromBrowser`, by `open`, which makes a tab the way Firefox would.
+   * From inside a Peek the new one takes its place, over the same tab. */
+  openPeek(fromBrowser, open) {
+    let from = gBrowser.getTabForBrowser(fromBrowser);
+    if (from?.hasAttribute(this.TAB_PEEK)) {
+      from = from._arclaPeekFrom || from;
+    }
+    // A still picture of the page it opens over, taken while that page is still on screen. (A Peek that
+    // replaces another keeps the picture it has.)
+    if (!this.peekTab()) {
+      this.takePeekPicture(from);
+    }
+    let made = null;
+    const mark = e => {
+      made = e.target;
+      made.setAttribute(this.TAB_PEEK, "");
+      made._arclaPeekFrom = from;
+    };
+    // (Before Arcla's own TabOpen handlers, which file the tab in the sidebar.)
+    gBrowser.tabContainer.addEventListener("TabOpen", mark, { capture: true, once: true });
+    let result;
+    try {
+      result = open();
+    } finally {
+      gBrowser.tabContainer.removeEventListener("TabOpen", mark, { capture: true });
+    }
+    if (made && !made.closing) {
+      made.owner = from; // closing it goes back there
+      this.setSpace(made, from.pinned ? this.activeId : this.spaceOf(from));
+      if (gBrowser.selectedTab != made) {
+        gBrowser.selectedTab = made;
+      }
+      this.showPeek({ opening: true });
+    }
+    return result;
+  },
+
+  async takePeekPicture(tab) {
+    const canvas = this.peekPicture;
+    const browser = tab?.linkedBrowser;
+    const ticket = (this._peekPictureTicket = (this._peekPictureTicket || 0) + 1);
+    canvas.width = canvas.height = 0;
+    try {
+      const wg = browser?.browsingContext?.currentWindowGlobal;
+      if (!wg) {
+        return;
+      }
+      const image = await wg.drawSnapshot(null, window.devicePixelRatio, "white");
+      if (ticket != this._peekPictureTicket) {
+        return;
+      }
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.getContext("2d").drawImage(image, 0, 0);
+      image.close?.();
+    } catch (ex) {
+      // No picture (a page that has not drawn yet, or one that is gone): the dimmed window colour shows.
+    }
+  },
+
+  /* Draws the window for the tab on screen: as a Peek or not. */
+  showPeek({ opening = false } = {}) {
+    const root = document.documentElement;
+    const peek = this.peekTab();
+    for (const tab of document.querySelectorAll(".tabbrowser-tab[arcla-peek-from]")) {
+      if (tab != peek?._arclaPeekFrom) {
+        tab.removeAttribute("arcla-peek-from");
+      }
+    }
+    if (!peek) {
+      root.removeAttribute("arcla-peek");
+      root.removeAttribute("arcla-peek-closing");
+      this._peekPictureTicket = (this._peekPictureTicket || 0) + 1;
+      this.peekPicture.width = this.peekPicture.height = 0;
+      return;
+    }
+    peek._arclaPeekFrom?.setAttribute("arcla-peek-from", "");
+    root.setAttribute("arcla-peek", opening ? "opening" : "open");
+    root.removeAttribute("arcla-peek-closing");
+    if (opening) {
+      clearTimeout(this._peekOpened);
+      this._peekOpened = setTimeout(() => root.getAttribute("arcla-peek") == "opening" && root.setAttribute("arcla-peek", "open"), 400);
+    }
+    this.peekBar.querySelector("#arcla-peek-split").hidden = !this.canSplit(peek._arclaPeekFrom);
+    this.fillPeekBar();
+  },
+
+  fillPeekBar() {
+    const peek = this.peekTab();
+    if (!peek) {
+      return;
+    }
+    let site = "";
+    let rest = "";
+    try {
+      const uri = peek.linkedBrowser.currentURI;
+      if (/^https?$/.test(uri.scheme)) {
+        site = uri.host.replace(/^www\./, "");
+        rest = uri.pathQueryRef == "/" ? "" : uri.pathQueryRef;
+      } else {
+        site = uri.spec;
+      }
+    } catch (ex) {}
+    this.peekSite.textContent = site;
+    this.peekPath.textContent = rest;
+    this.peekIcon.replaceChildren(this.iconOf(peek));
+  },
+
+  /* Esc closes it; Ctrl+Enter keeps it as a tab. Not while typing in the sidebar, and a key the page
+   * used itself (to close its own box, say) stays the page's: for a page, only Firefox's second look at
+   * a key the page has finished with counts. */
+  onPeekKey(e) {
+    if (!this.peekTab() || e.defaultPrevented || document.documentElement.hasAttribute("inDOMFullscreen")) {
+      return;
+    }
+    const accel = AppConstants.platform == "macosx" ? e.metaKey : e.ctrlKey;
+    const close = e.key == "Escape" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
+    const keep = e.key == "Enter" && accel && !e.shiftKey && !e.altKey;
+    if (!close && !keep) {
+      return;
+    }
+    const browser = gBrowser.selectedBrowser;
+    if (e.target == browser && browser.isRemoteBrowser) {
+      // Firefox sees a key before the page does. Ask for it back once the page is done with it: it only
+      // comes back if the page left it alone.
+      if (!e.isReplyEventFromRemoteContent) {
+        if (!e.isWaitingReplyFromRemoteContent) {
+          e.requestReplyFromRemoteContent();
+        }
+        return;
+      }
+    } else if (e.target.closest?.("#sidebar-box, #navigator-toolbox, input, textarea, panel, menupopup")) {
+      return;
+    }
+    if (close) {
+      this.closePeek();
+    } else {
+      this.keepPeek(false);
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  },
+
+  /* Shrinks the Peek away and closes it; the tab it was over comes back. */
+  closePeek() {
+    const peek = this.peekTab();
+    const root = document.documentElement;
+    if (!peek || root.hasAttribute("arcla-peek-closing")) {
+      return;
+    }
+    root.setAttribute("arcla-peek-closing", "true");
+    setTimeout(() => {
+      root.removeAttribute("arcla-peek-closing");
+      if (peek.isConnected && !peek.closing && peek.hasAttribute(this.TAB_PEEK)) {
+        const from = peek._arclaPeekFrom;
+        if (from?.isConnected && !from.closing) {
+          gBrowser.selectedTab = from; // which closes it (TabSelect)
+        }
+        if (peek.isConnected && !peek.closing) {
+          gBrowser.removeTab(peek, { animate: false });
+        }
+      }
+    }, this.PEEK_OUT_MS);
+  },
+
+  /* Keeps the Peek: as a row right under the tab it was over, or with that tab as a split view. */
+  keepPeek(split) {
+    const peek = this.peekTab();
+    if (!peek) {
+      return;
+    }
+    const from = peek._arclaPeekFrom;
+    const root = document.documentElement;
+    root.setAttribute("arcla-peek-grow", "true");
+    setTimeout(() => root.removeAttribute("arcla-peek-grow"), this.PEEK_GROW_MS + 50);
+    peek.removeAttribute(this.TAB_PEEK);
+    delete peek._arclaPeekFrom;
+    this.showPeek();
+    // Under the tab it came from, in its place: pinned row, folder or the list below the line. A favorite
+    // has no place in the list: the tab goes to the top of the list below the line.
+    // (Under a split view Firefox has already put it right after the split; a move next to one of its
+    // halves would aim inside it.)
+    if (from?.isConnected && !from.pinned && !from.closing) {
+      if (!from.splitview && from.nextElementSibling != peek) {
+        gBrowser.moveTabAfter(peek, from);
+      }
+      if (from.group && peek.group != from.group) {
+        gBrowser.moveTabToExistingGroup?.(peek, from.group);
+      }
+      if (!from.group && this.isRowPinned(from) != this.isRowPinned(peek)) {
+        this.markPinned(peek, this.isRowPinned(from));
+      }
+    }
+    this.markAppTab(peek);
+    this.onTabSelect(peek);
+    if (split && this.canSplit(from) && this.canSplit(peek)) {
+      gBrowser.addTabSplitView([from, peek], { insertBefore: from });
+      gBrowser.selectedTab = peek;
+    }
+    this.scheduleApply();
+  },
+
+  /* ---------- Swipe between spaces ----------
+   * Two fingers sideways on the sidebar's touchpad move the space's header and tabs with them, and the
+   * name of the space they lead to slides in beside. Let go past a third of the sidebar, or with a
+   * flick, and that space opens; otherwise it springs back. There is no space before the first or after
+   * the last: the list only gives a little there. Favorites and the address pill stay put. Sideways
+   * scrolling is all that is read (wheel events, as a touchpad sends them); up and down still scroll
+   * the list, and a swipe over the page still goes back and forward. */
+
+  SWIPE_END_MS: 140, // no event for this long: the fingers have left the touchpad
+  SWIPE_FLICK: 0.6, // pixels per millisecond
+  SWIPE_FLICK_MIN: 24, // pixels: a flick shorter than this is a nudge, not a swipe
+
+  setUpSwipe() {
+    const area = document.getElementById("sidebar-container");
+    const tabs = document.getElementById("tabbrowser-tabs");
+    const clip = this.el("div", { id: "arcla-swipe-clip" }, this.el("div", { id: "arcla-swipe-ghost" }));
+    document.body.append(clip);
+    const ghost = clip.firstChild;
+    let swipe = null; // { dx, target, width, velocity, at }
+    let endTimer = 0;
+    let quietUntil = 0; // the rest of a gesture that has already switched (a touchpad's coasting)
+
+    const show = () => {
+      const { dx, target, width } = swipe;
+      // With a space that way the list follows the fingers; without one it only gives a little.
+      const x = target ? Math.max(-width, Math.min(width, dx)) : dx / (1 + Math.abs(dx) / 60);
+      tabs.setAttribute("arcla-swiping", "true");
+      tabs.style.setProperty("--arcla-swipe-x", `${x}px`);
+      tabs.style.setProperty("--arcla-swipe-fade", String(1 - 0.7 * Math.min(1, Math.abs(x) / width)));
+      clip.toggleAttribute("shown", !!target);
+      if (target) {
+        const head = this.spaceHead.getBoundingClientRect();
+        const box = area.getBoundingClientRect();
+        Object.assign(clip.style, { left: `${box.left}px`, top: `${head.top}px`, width: `${box.width}px`, height: `${head.height}px` });
+        ghost.textContent = (target.icon ? target.icon + " " : "") + target.name;
+        ghost.style.paddingInlineStart = `${head.left - box.left + 10}px`;
+        ghost.style.transform = `translateX(${(x < 0 ? width : -width) + x}px)`;
+        ghost.style.opacity = String(Math.min(1, (1.5 * Math.abs(x)) / width));
+      }
+    };
+    const finish = () => {
+      clearTimeout(endTimer);
+      if (!swipe) {
+        return;
+      }
+      const { dx, target, width, velocity } = swipe;
+      swipe = null;
+      clip.removeAttribute("shown");
+      const flick =
+        Math.abs(dx) > this.SWIPE_FLICK_MIN && Math.abs(velocity) > this.SWIPE_FLICK && Math.sign(velocity) == Math.sign(dx);
+      if (target && (Math.abs(dx) > width / 3 || flick)) {
+        quietUntil = Date.now() + 300;
+        tabs.removeAttribute("arcla-swiping");
+        tabs.style.removeProperty("--arcla-swipe-x");
+        tabs.style.removeProperty("--arcla-swipe-fade");
+        this.switchSpace(target.id); // slides the new space in from the side the fingers went
+        return;
+      }
+      // Spring back.
+      tabs.setAttribute("arcla-swiping", "back");
+      tabs.style.setProperty("--arcla-swipe-x", "0px");
+      tabs.style.setProperty("--arcla-swipe-fade", "1");
+      setTimeout(() => {
+        if (!swipe) {
+          tabs.removeAttribute("arcla-swiping");
+        }
+      }, 240);
+    };
+
+    area.addEventListener(
+      "wheel",
+      e => {
+        if (e.ctrlKey || e.metaKey) {
+          return; // zoom
+        }
+        const scale = e.deltaMode == WheelEvent.DOM_DELTA_LINE ? 30 : e.deltaMode == WheelEvent.DOM_DELTA_PAGE ? 300 : 1;
+        const deltaX = e.deltaX * scale;
+        if (!swipe) {
+          if (Math.abs(deltaX) <= Math.abs(e.deltaY * scale) || !deltaX) {
+            return; // up and down: the list scrolls as usual
+          }
+          if (Date.now() < quietUntil) {
+            quietUntil = Date.now() + 300;
+            e.preventDefault();
+            return;
+          }
+          const width = area.getBoundingClientRect().width || 240;
+          swipe = { dx: 0, target: null, width, velocity: 0, at: null };
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        // The speed is measured between events: the first one has nothing before it.
+        if (swipe.at != null) {
+          const dt = Math.max(1, e.timeStamp - swipe.at);
+          swipe.velocity = 0.7 * swipe.velocity + 0.3 * (-deltaX / dt);
+        }
+        swipe.at = e.timeStamp;
+        // Natural scrolling: fingers moving left send a positive deltaX, and the list moves left with them.
+        swipe.dx -= deltaX;
+        const i = this.spaces.findIndex(s => s.id == this.activeId);
+        swipe.target = swipe.dx < 0 ? this.spaces[i + 1] : swipe.dx > 0 ? this.spaces[i - 1] : null;
+        show();
+        clearTimeout(endTimer);
+        endTimer = setTimeout(finish, this.SWIPE_END_MS);
+      },
+      { capture: true, passive: false }
+    );
+  },
+
+  /* ---------- Copy the page's link ---------- */
+
+  copyLink() {
+    const browser = gBrowser.selectedBrowser;
+    let uri = browser.currentURI;
+    if (!uri || this.isEmptyPage(browser)) {
+      return;
+    }
+    // Never a password that was typed into the address.
+    if (uri.hasUserPass) {
+      uri = uri.mutate().setUserPass("").finalize();
+    }
+    // The encoded address, as Firefox's address bar copies it: a look-alike name stays visible as xn--...
+    // With the window's context, so a private window's copy is kept out of the system's clipboard history.
+    Cc["@mozilla.org/widget/clipboardhelper;1"]
+      .getService(Ci.nsIClipboardHelper)
+      .copyString(uri.spec, window.browsingContext.currentWindowContext);
+    this.toast("Copied link");
+  },
+
+  /* A small note in the top corner of the page that goes away by itself. It takes no clicks or focus. */
+  toast(text) {
+    let toast = document.getElementById("arcla-toast");
+    if (!toast) {
+      toast = this.el("div", { id: "arcla-toast", role: "status" }, this.el("span", { class: "icon" }), this.el("span", { class: "text" }));
+      document.body.append(toast);
+    }
+    toast.querySelector(".text").textContent = text;
+    const page = document.getElementById("tabbrowser-tabpanels").getBoundingClientRect();
+    toast.style.top = `${Math.round(page.top + 10)}px`;
+    toast.style.insetInlineEnd = `${Math.round(window.innerWidth - page.right + 10)}px`;
+    toast.removeAttribute("shown");
+    void toast.offsetWidth;
+    toast.setAttribute("shown", "true");
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => toast.removeAttribute("shown"), 1600);
+  },
+
+  /* ---------- AI panel (docs/firefox-design.md, "AI panel") ----------
+   * The provider's own chat site in a card on the right of the page, signed in on the provider's own
+   * page with the person's own account: Arcla never sees, fills in or keeps a password, token or key.
+   * Each space picks its provider and has its own <browser>, in the space's container, so each space
+   * keeps its own login and conversation. Asking hands the prompt over the way Firefox's own chatbot
+   * does (browser/components/genai): typed into the provider's box and sent (Firefox's GenAI actor),
+   * a request header (Gemini) or the address (?q=). The page's text comes from Firefox's
+   * PageExtractor; selected text from Firefox's selection shortcut (GenAIChild), shown as Arcla's popup. */
+
+  AI_PROVIDERS: {
+    claude: { name: "Claude", url: "https://claude.ai/new", send: "submit", max: 14150 },
+    chatgpt: { name: "ChatGPT", url: "https://chatgpt.com", send: "submit", max: 9350 },
+    gemini: { name: "Gemini", url: "https://gemini.google.com", send: "header", header: "X-Firefox-Gemini", max: 45000 },
+    copilot: { name: "Copilot", url: "https://copilot.microsoft.com/?form=MOZCMC", send: "query", max: 3260 },
+    lechat: { name: "Le Chat", url: "https://chat.mistral.ai/chat", send: "query", max: 13350 },
+  },
+  AI_ICONS: { claude: "claude", chatgpt: "chatgpt", gemini: "gemini", copilot: "copilot", lechat: "lechat" },
+  PREF_AI_URLS: "arcla.ai.urls", // {provider: address}; the tests point providers at local stand-ins
+  PREF_AI_WIDTH: "arcla.ai.width",
+  PREF_AI_POPUP: "arcla.ai.selectionPopup",
+  WINDOW_AI_OPEN: "arcla-ai-open",
+  AI_MIN_W: 320,
+  AI_MAX_W: 640,
+
+  aiIcon(id) {
+    return this.AI_ICONS[id]
+      ? `chrome://browser/content/genai/assets/brands/${this.AI_ICONS[id]}.svg`
+      : "chrome://global/skin/icons/highlights.svg";
+  },
+
+  /* The provider's start address: its own, unless the arcla.ai.urls preference names another (tests). */
+  aiUrl(id) {
+    try {
+      const urls = JSON.parse(Services.prefs.getStringPref(this.PREF_AI_URLS, "{}"));
+      const u = urls && typeof urls[id] == "string" && new URL(urls[id]);
+      if (u && (u.protocol == "https:" || u.protocol == "http:")) {
+        return u.href;
+      }
+    } catch (e) {}
+    return this.AI_PROVIDERS[id].url;
+  },
+
+  /* The container a space's logins live in (the space-logins work); 0 is Firefox's default. */
+  aiContainer(sp) {
+    const id = this.userContextIdOf?.(sp);
+    return Number.isInteger(id) && id > 0 ? id : 0;
+  },
+
+  setUpAI() {
+    if (PrivateBrowsingUtils.isWindowPrivate(window)) {
+      return; // no AI in private windows: their pages are not sent anywhere
+    }
+    const el = this.el.bind(this);
+    this.aiBrowsers = new Map(); // space id -> {browser, provider, container}
+    this.aiOpen = new Set(); // ids of the spaces whose panel is open in this window
+    // Which panels were open comes back with the window's session, which can arrive after this.
+    const restore = () => {
+      try {
+        const saved = JSON.parse(SessionStore.getCustomWindowValue(window, this.WINDOW_AI_OPEN) || "[]");
+        for (const id of Array.isArray(saved) ? saved : []) {
+          this.aiOpen.add(String(id));
+        }
+      } catch (e) {}
+      this.aiFollowSpace();
+    };
+    restore();
+    window.addEventListener("SSWindowRestored", restore);
+
+    // The button sits beside the sidebar button: before it at the end of the top row, after it where
+    // that button starts the row (macOS) or stands alone (sidebar hidden). It is not one of Firefox's
+    // toolbar items, which Firefox moves into its overflow menu when the row is full.
+    const button = el("button", {
+      id: "arcla-ai-button",
+      title: AppConstants.platform == "macosx" ? "AI panel (⌃X)" : "AI panel (Ctrl+Alt+X)",
+      onclick: () => this.aiToggle(),
+    });
+    document.body.append(button);
+    this.aiButton = button;
+    const place = () => this.aiPlaceButton();
+    new ResizeObserver(place).observe(document.getElementById("navigator-toolbox"));
+    new ResizeObserver(place).observe(document.getElementById("sidebar-container"));
+    // The sidebar button moves when the toolbar items before it change size or come and go.
+    const items = document.getElementById("nav-bar-customization-target");
+    if (items) {
+      const sizes = new ResizeObserver(place);
+      const watch = () => {
+        sizes.disconnect();
+        for (const item of items.children) {
+          sizes.observe(item);
+        }
+        place();
+      };
+      new MutationObserver(watch).observe(items, { childList: true });
+      watch();
+    }
+    new MutationObserver(place).observe(document.documentElement, { attributes: true, attributeFilter: ["arcla-sidebar", "inFullscreen", "inDOMFullscreen"] });
+    window.addEventListener("resize", () => {
+      place();
+      this.aiSetWidth(Services.prefs.getIntPref(this.PREF_AI_WIDTH, 400));
+    });
+    requestAnimationFrame(place);
+
+    const icon = (cls, title, run) => el("button", { class: "arcla-ai-btn " + cls, title, onclick: run });
+    this.aiWho = el("button", { id: "arcla-ai-who", onclick: e => this.aiProviderMenu(e.currentTarget) });
+    this.aiWhere = el("div", { id: "arcla-ai-where", hidden: "true" });
+    this.aiStack = el("div", { id: "arcla-ai-stack" });
+    this.aiPick = el("div", { id: "arcla-ai-pick", hidden: "true" });
+    this.aiWelcome = this.aiMakeWelcome();
+    this.aiStack.append(this.aiPick, this.aiWelcome);
+    const edge = el("div", { id: "arcla-ai-edge" });
+    this.aiBox = el(
+      "div",
+      { id: "arcla-ai", hidden: "true" },
+      edge,
+      el(
+        "div",
+        { id: "arcla-ai-head" },
+        this.aiWho,
+        el("span", { class: "grow" }),
+        icon("new", "New chat", () => this.aiNewChat()),
+        icon("tab", "Open in a tab", () => this.aiOpenInTab()),
+        icon("close", "Close", () => this.aiToggle(false))
+      ),
+      this.aiWhere,
+      this.aiStack
+    );
+    document.getElementById("browser").append(this.aiBox);
+    this.aiSetWidth(Services.prefs.getIntPref(this.PREF_AI_WIDTH, 400));
+    this.aiDragEdge(edge);
+
+    // The page's top margin differs by platform and with the sidebar hidden: the panel takes the page's.
+    const tabbox = document.getElementById("tabbrowser-tabbox");
+    const align = () => {
+      this.aiBox.style.marginTop = getComputedStyle(tabbox).marginTop;
+    };
+    new ResizeObserver(align).observe(tabbox);
+    align();
+
+    // A browsing context's colour scheme is not carried to the one that replaces it.
+    window.addEventListener(
+      "XULFrameLoaderCreated",
+      e => {
+        if (e.target.classList?.contains("arcla-ai-browser")) {
+          this.aiPaint();
+          this.aiWatch(e.target);
+        }
+      },
+      true
+    );
+    gBrowser.tabContainer.addEventListener("TabSelect", () => {
+      this.aiHideSelection();
+      this.aiUpdateWelcome();
+    });
+    gBrowser.addProgressListener({
+      onLocationChange: webProgress => {
+        if (webProgress.isTopLevel) {
+          this.aiUpdateWelcome();
+        }
+      },
+      QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
+    });
+
+    this.aiSetUpSelection();
+    this.aiSetUpContextMenu();
+    this.aiSetUpCommandBar();
+    this.aiFollowSpace();
+  },
+
+  aiPlaceButton() {
+    const sb = document.getElementById("sidebar-button")?.getBoundingClientRect();
+    const b = this.aiButton;
+    if (!sb?.width || document.documentElement.hasAttribute("inDOMFullscreen")) {
+      b.style.visibility = "hidden";
+      return;
+    }
+    b.style.visibility = "";
+    const after = AppConstants.platform == "macosx" || document.documentElement.getAttribute("arcla-sidebar") == "hidden";
+    b.style.left = Math.round(after ? sb.right + 2 : sb.left - 30) + "px";
+    b.style.top = Math.round(sb.top + (sb.height - 28) / 2) + "px";
+  },
+
+  aiSetWidth(w) {
+    const max = Math.min(this.AI_MAX_W, Math.max(this.AI_MIN_W, window.innerWidth - 640));
+    const width = Math.round(Math.max(this.AI_MIN_W, Math.min(max, w)));
+    this.aiBox.style.width = width + "px";
+    return width;
+  },
+
+  /* Dragging the panel's left edge sets its width, 320 to 640, kept for the next time. */
+  aiDragEdge(edge) {
+    edge.addEventListener("pointerdown", e => {
+      if (e.button != 0) {
+        return;
+      }
+      e.preventDefault();
+      edge.setPointerCapture(e.pointerId);
+      const startX = e.clientX;
+      const startW = this.aiBox.getBoundingClientRect().width;
+      document.documentElement.setAttribute("arcla-ai-resizing", "true");
+      const move = ev => this.aiSetWidth(startW + startX - ev.clientX);
+      const up = ev => {
+        edge.removeEventListener("pointermove", move);
+        edge.removeEventListener("pointerup", up);
+        edge.removeEventListener("lostpointercapture", up);
+        document.documentElement.removeAttribute("arcla-ai-resizing");
+        Services.prefs.setIntPref(this.PREF_AI_WIDTH, this.aiSetWidth(startW + startX - ev.clientX));
+      };
+      edge.addEventListener("pointermove", move);
+      edge.addEventListener("pointerup", up);
+      edge.addEventListener("lostpointercapture", up);
+    });
+  },
+
+  aiSaveOpen() {
+    try {
+      SessionStore.setCustomWindowValue(window, this.WINDOW_AI_OPEN, JSON.stringify([...this.aiOpen]));
+    } catch (e) {}
+  },
+
+  aiIsOpen() {
+    return !!this.aiBox && !this.aiBox.hidden;
+  },
+
+  aiToggle(open = !this.aiIsOpen()) {
+    if (!this.aiBox) {
+      return;
+    }
+    const sp = this.activeSpace;
+    if (open && sp.ai == "none") {
+      // A space without AI: opening it asks again which provider to use.
+      sp.ai = "";
+      this.saveState();
+    }
+    if (open) {
+      this.aiOpen.add(sp.id);
+    } else {
+      this.aiOpen.delete(sp.id);
+    }
+    this.aiSaveOpen();
+    this.aiFollowSpace();
+  },
+
+  /* Shows what the space on screen has: its provider, its browser, open or closed. */
+  aiFollowSpace() {
+    if (!this.aiBox) {
+      return;
+    }
+    const sp = this.activeSpace;
+    const root = document.documentElement;
+    root.toggleAttribute("arcla-ai-off", sp.ai == "none");
+    // Spaces that are gone, or whose provider or container changed, lose their browser.
+    for (const [id, entry] of this.aiBrowsers) {
+      const s = this.spaces.find(x => x.id == id);
+      if (!s || s.ai != entry.provider || this.aiContainer(s) != entry.container) {
+        entry.browser.remove();
+        this.aiBrowsers.delete(id);
+      }
+    }
+    for (const id of this.aiOpen) {
+      if (!this.spaces.some(s => s.id == id)) {
+        this.aiOpen.delete(id);
+      }
+    }
+    const open = sp.ai != "none" && this.aiOpen.has(sp.id);
+    // A question waiting for a provider is only for this space's panel while it stays open.
+    if (this._aiPending && (!open || this._aiPending.space != sp.id)) {
+      this._aiPending = null;
+    }
+    this.aiBox.hidden = !open;
+    root.toggleAttribute("arcla-ai-open", open);
+    this.aiButton.toggleAttribute("checked", open);
+    for (const [id, entry] of this.aiBrowsers) {
+      entry.browser.hidden = id != sp.id;
+    }
+    if (!open) {
+      return;
+    }
+    const chosen = Object.hasOwn(this.AI_PROVIDERS, sp.ai);
+    this.aiPick.hidden = chosen;
+    this.aiBox.toggleAttribute("picking", !chosen);
+    if (chosen) {
+      this.aiBrowserOf(sp);
+    } else {
+      this.aiFillPick();
+    }
+    this.aiUpdateHead();
+    this.aiUpdateWhere();
+    this.aiUpdateWelcome();
+  },
+
+  /* Before the first question in a chat, Arcla's own start: what to ask about this page, and a box
+   * to ask anything. The provider's page loads behind it; the question is handed to that page the
+   * way every ask is (aiSend), and from then on the conversation is the provider's own page. */
+  aiMakeWelcome() {
+    const el = this.el.bind(this);
+    const suggestion = (id, cls, label, run) =>
+      el("button", { id, class: "arcla-ai-suggest " + cls, onclick: run }, el("span", { class: "icon" }), el("span", { text: label }));
+    this.aiTitle = el("div", { id: "arcla-ai-title" });
+    this.aiAbout = el("div", { id: "arcla-ai-about", text: "Ask about" });
+    this.aiSuggest = el(
+      "div",
+      { id: "arcla-ai-suggestions" },
+      suggestion("arcla-ai-summarize", "summarize", "Summarize this page", () => this.aiAsk("summarize")),
+      suggestion("arcla-ai-facts", "facts", "The key facts, in three bullets", () =>
+        this.aiAsk("page", { question: "What are the key facts of this page? Three short bullets." })
+      ),
+      suggestion("arcla-ai-know", "know", "What should I know about it?", () =>
+        this.aiAsk("page", { question: "What should I know about this page? Anything surprising, missing or worth checking?" })
+      )
+    );
+    this.aiInput = el("input", { id: "arcla-ai-input", type: "text", "aria-label": "Your question" });
+    this.aiInput.addEventListener("keydown", e => {
+      if (e.key == "Enter" && !e.isComposing) {
+        e.preventDefault();
+        this.aiSendTyped();
+      }
+    });
+    this.aiInput.addEventListener("input", () => this.aiUpdateWelcome());
+    const chip = (id, label) =>
+      el("button", {
+        id,
+        class: "arcla-ai-with",
+        "aria-pressed": "false",
+        text: label,
+        onclick: e => {
+          const on = e.currentTarget.getAttribute("aria-pressed") != "true";
+          for (const c of [this.aiWithPage, this.aiWithSel]) {
+            c.setAttribute("aria-pressed", String(on && c == e.currentTarget));
+          }
+          this.aiInput.focus();
+        },
+      });
+    this.aiWithPage = chip("arcla-ai-with-page", "This page");
+    this.aiWithPage.setAttribute("aria-pressed", "true");
+    this.aiWithSel = chip("arcla-ai-with-sel", "Selection");
+    this.aiSendBtn = el("button", { id: "arcla-ai-send", title: "Send", onclick: () => this.aiSendTyped() });
+    this.aiNote = el("div", { id: "arcla-ai-note" });
+    return el(
+      "div",
+      { id: "arcla-ai-welcome", hidden: "true" },
+      el(
+        "div",
+        { id: "arcla-ai-hello" },
+        el("div", { id: "arcla-ai-hero" }, el("div", { class: "tile" }), this.aiAbout, this.aiTitle),
+        this.aiSuggest
+      ),
+      el(
+        "div",
+        { id: "arcla-ai-compose" },
+        el("div", { id: "arcla-ai-box" }, this.aiInput, el("div", { class: "row" }, this.aiWithPage, this.aiWithSel, this.aiSendBtn)),
+        this.aiNote
+      )
+    );
+  },
+
+  /* The question typed in Arcla's box, with the page or the selection if their chip is on. */
+  aiSendTyped() {
+    const question = this.aiInput.value.trim();
+    if (!question) {
+      return;
+    }
+    const withPage = this.aiWithPage.getAttribute("aria-pressed") == "true" && !this.aiWithPage.disabled;
+    const sel = this.aiWithSel.getAttribute("aria-pressed") == "true" && !this.aiWithSel.disabled && this._aiLastSel;
+    this.aiInput.value = "";
+    if (sel) {
+      this.aiAsk("selection", { text: sel.text, browser: sel.browser, question });
+    } else if (withPage) {
+      this.aiAsk("page", { question });
+    } else {
+      this.aiAsk("question", { text: question });
+    }
+  },
+
+  /* The space's browser, made the first time it is needed; it loads the provider's start page. */
+  aiBrowserOf(sp, { load = true } = {}) {
+    let entry = this.aiBrowsers.get(sp.id);
+    if (entry) {
+      return entry.browser;
+    }
+    const container = this.aiContainer(sp);
+    const b = document.createXULElement("browser");
+    b.className = "arcla-ai-browser";
+    b.setAttribute("type", "content");
+    b.setAttribute("remote", "true");
+    b.setAttribute("maychangeremoteness", "true");
+    b.setAttribute("disableglobalhistory", "true");
+    b.setAttribute("nodefaultsrc", "true");
+    b.setAttribute("messagemanagergroup", "browsers");
+    if (container) {
+      b.setAttribute("usercontextid", String(container));
+    }
+    b.hidden = sp.id != this.activeId;
+    entry = { browser: b, provider: sp.ai, container, welcome: true };
+    this.aiBrowsers.set(sp.id, entry);
+    this.aiStack.append(b);
+    this.aiPaint();
+    this.aiWatch(b);
+    if (load) {
+      this.aiLoad(b, sp, this.aiUrl(sp.ai));
+    }
+    return b;
+  },
+
+  aiLoad(b, sp, url, headers = null) {
+    const options = {
+      triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({ userContextId: this.aiContainer(sp) }),
+    };
+    if (headers) {
+      options.headers = headers;
+    }
+    b.fixupAndLoadURIString(url, options);
+  },
+
+  /* The panel's colours from the space's accent: its own colour, or its Firefox theme's (issue #46).
+   * The send button is filled with it, the sparkle tile and the selected chip sit on a pale tint of it,
+   * the suggestions' icons are drawn in it. Text on the tint keeps 4.5:1 and icons 3:1 (aimed a little
+   * higher, for rounding), whatever the accent; a part the accent cannot make readable stays neutral
+   * grey (the CSS fallbacks). AI_CARD is the card's colour in arcla.css (--ai-card). */
+  AI_CARD: { light: { r: 255, g: 255, b: 255, a: 1 }, dark: { r: 31, g: 29, b: 39, a: 1 } },
+  aiColors() {
+    const root = document.documentElement;
+    const parse = v => {
+      try {
+        return v ? InspectorUtils.colorToRGBA(v.trim()) : null;
+      } catch {
+        return null;
+      }
+    };
+    const mix = (x, y, t) => ({ r: x.r + (y.r - x.r) * t, g: x.g + (y.g - x.g) * t, b: x.b + (y.b - x.b) * t, a: 1 });
+    const lum = x => {
+      const ch = v => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * ch(x.r) + 0.7152 * ch(x.g) + 0.0722 * ch(x.b);
+    };
+    const contrast = (x, y) => {
+      const [a, b] = [lum(x), lum(y)].sort((p, q) => q - p);
+      return (a + 0.05) / (b + 0.05);
+    };
+    const rgb = (x, a) => {
+      const n = v => Math.max(0, Math.min(255, Math.round(v)));
+      return a == null ? `rgb(${n(x.r)}, ${n(x.g)}, ${n(x.b)})` : `rgba(${n(x.r)}, ${n(x.g)}, ${n(x.b)}, ${a})`;
+    };
+    // The smallest move of x toward `to` that reads at `min` on `on`; null if even `to` does not.
+    const toward = (x, to, on, min) => {
+      for (let t = 0; t <= 1.001; t += 0.05) {
+        const y = mix(x, to, t);
+        if (contrast(y, on) >= min) {
+          return y;
+        }
+      }
+      return null;
+    };
+    const WHITE = { r: 255, g: 255, b: 255, a: 1 };
+    const BLACK = { r: 0, g: 0, b: 0, a: 1 };
+    const dark = root.getAttribute("arcla-mode") == "dark";
+    const card = dark ? this.AI_CARD.dark : this.AI_CARD.light;
+    const out = {};
+    let accent = parse(this.themePaletteOf(this.activeSpace)?.vivid || root.style.getPropertyValue("--arcla-accent"));
+    if (accent) {
+      accent = { ...accent, a: 1 };
+      // Fill and icons: the accent, deepened (light card) or lightened (dark card) just enough to show.
+      let ink = toward(accent, dark ? WHITE : BLACK, card, 3.1);
+      // On a light card a white arrow on a deeper fill (the design's), as long as the colour stays its own.
+      const deep = ink && !dark && toward(ink, BLACK, WHITE, 4.6);
+      if (deep && contrast(deep, ink) < 2) {
+        ink = deep;
+      }
+      if (ink) {
+        out.accent = ink;
+        const onDark = mix(ink, BLACK, 0.8);
+        const on = [WHITE, onDark].reduce((p, q) => (contrast(q, ink) > contrast(p, ink) ? q : p));
+        if (contrast(on, ink) >= 3.1) {
+          out.onAccent = on;
+        }
+      }
+      const tint = mix(card, accent, dark ? 0.22 : 0.14);
+      const tintFg = toward(accent, dark ? WHITE : BLACK, tint, 4.6);
+      if (tintFg) {
+        out.tint = tint;
+        out.tintFg = tintFg;
+      }
+    }
+    const set = (k, v) => (v ? root.style.setProperty(k, v) : root.style.removeProperty(k));
+    // Send button and icons go neutral together, so the arrow never sits on a fill it was not chosen for.
+    const fill = out.accent && out.onAccent;
+    set("--arcla-ai-accent", fill && rgb(out.accent));
+    set("--arcla-ai-on-accent", fill && rgb(out.onAccent));
+    set("--arcla-ai-tint", out.tint && rgb(out.tint));
+    set("--arcla-ai-tint-fg", out.tintFg && rgb(out.tintFg));
+    // The card's shadow: dark spaces get a border and a deeper black shadow; light ones a soft
+    // shadow in a very dark shade of the accent, and a hairline where the space is nearly as pale as the card.
+    if (dark) {
+      set("--arcla-ai-shadow", "0 14px 34px rgba(0, 0, 0, 0.55)");
+      set("--arcla-ai-border", rgb(mix(card, WHITE, 0.14)));
+    } else {
+      const s = mix(accent || { r: 20, g: 20, b: 40, a: 1 }, BLACK, 0.65);
+      set("--arcla-ai-shadow", `0 1px 2px ${rgb(s, 0.1)}, 0 14px 34px ${rgb(s, 0.2)}`);
+      const bg = [parse(root.style.getPropertyValue("--arcla-bg1")), parse(root.style.getPropertyValue("--arcla-bg2"))].filter(Boolean);
+      const pale = bg.length && bg.every(x => contrast({ ...x, a: 1 }, card) < 1.25);
+      set("--arcla-ai-border", pale ? rgb(mix(card, BLACK, 0.11)) : "transparent");
+    }
+  },
+
+  /* Light or dark: each panel's page follows its own space, as tabs do. */
+  aiPaint() {
+    for (const [id, { browser }] of this.aiBrowsers || []) {
+      const sp = this.spaces.find(s => s.id == id);
+      if (!sp) {
+        continue;
+      }
+      const scheme = this.isDark(sp) ? "dark" : "light";
+      browser.style.colorScheme = scheme;
+      const bc = browser.browsingContext;
+      if (bc && !bc.isDiscarded && bc.prefersColorSchemeOverride != scheme) {
+        bc.prefersColorSchemeOverride = scheme;
+      }
+    }
+  },
+
+  /* The strip with the page's address while the panel is not on the provider's own chat. */
+  aiWatch(b) {
+    try {
+      b.webProgress?.addProgressListener(
+        {
+          onLocationChange: (wp, req, location, flags) => {
+            if (wp.isTopLevel) {
+              this.aiUpdateWhere();
+            }
+          },
+          QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
+        },
+        Ci.nsIWebProgress.NOTIFY_LOCATION
+      );
+    } catch (e) {}
+  },
+
+  aiCurrent() {
+    const entry = this.aiBrowsers?.get(this.activeId);
+    return entry && Object.hasOwn(this.AI_PROVIDERS, this.activeSpace.ai) ? entry.browser : null;
+  },
+
+  aiUpdateWhere() {
+    const b = this.aiCurrent();
+    let show = false;
+    let text = "";
+    if (b && this.aiPick.hidden) {
+      const uri = b.currentURI;
+      const home = new URL(this.aiUrl(this.activeSpace.ai));
+      let host = "";
+      try {
+        host = uri.hostPort;
+      } catch (e) {}
+      const signIn = /(^|\/)(log-?in|sign-?in|auth|oauth)([/?#.]|$)/i.test(uri.pathQueryRef || "");
+      // A page with no host (blob:, data:) is never the provider's own: its address shows too.
+      const blank = uri.spec == "about:blank";
+      show = !blank && (!host || host != home.host || signIn);
+      // Signing in, or a page of another site: the provider's page is what the person needs to see.
+      const entry = this.aiBrowsers.get(this.activeId);
+      if (show && entry?.welcome) {
+        entry.welcome = false;
+        this.aiUpdateWelcome();
+      }
+      text = host ? host + (uri.filePath && uri.filePath != "/" ? uri.filePath : "") : uri.spec.slice(0, 80);
+      this.aiWhere.classList.toggle("secure", uri.schemeIs("https"));
+    }
+    this.aiWhere.hidden = !show;
+    this.aiWhere.textContent = text;
+  },
+
+  aiUpdateHead() {
+    const sp = this.activeSpace;
+    const el = this.el.bind(this);
+    const p = this.AI_PROVIDERS[sp.ai];
+    this.aiWho.replaceChildren(
+      el("span", { class: "logo" }, el("img", { src: this.aiIcon(p ? sp.ai : "") })),
+      el("span", { class: "name", text: p ? p.name : "AI panel" }),
+      ...(p ? [el("span", { class: "acc", text: sp.name })] : []),
+      el("span", { class: "caret" })
+    );
+    this.aiWho.title = p ? `${p.name} in ${sp.name}: change the provider` : "Choose a provider";
+  },
+
+  /* Ask and Summarize work on web pages only. */
+  aiCanAsk(browser = gBrowser.selectedBrowser) {
+    const uri = browser?.currentURI;
+    return !!uri && (uri.schemeIs("https") || uri.schemeIs("http")) && !!gBrowser.getTabForBrowser(browser);
+  },
+
+  /* The start screen shows while the space's chat has had no question yet; it names the page on screen. */
+  aiUpdateWelcome() {
+    if (!this.aiBox) {
+      return;
+    }
+    const sp = this.activeSpace;
+    const p = this.AI_PROVIDERS[sp.ai];
+    const entry = this.aiBrowsers.get(sp.id);
+    const show = !!p && !!entry?.welcome && this.aiPick.hidden;
+    this.aiWelcome.hidden = !show;
+    this.aiBox.toggleAttribute("welcome", show);
+    if (!show) {
+      return;
+    }
+    const can = this.aiCanAsk();
+    const title = can ? (gBrowser.selectedBrowser.contentTitle || gBrowser.selectedBrowser.currentURI.spec).trim() : "";
+    this.aiAbout.hidden = !can;
+    this.aiTitle.textContent = can ? title : `Ask ${p.name}`;
+    this.aiSuggest.hidden = !can;
+    this.aiInput.placeholder = `Ask ${p.name} anything…`;
+    this.aiWithPage.disabled = !can;
+    const sel = this._aiLastSel;
+    this.aiWithSel.disabled = !(sel?.text && sel.browser == gBrowser.selectedBrowser);
+    this.aiSendBtn.disabled = !this.aiInput.value.trim();
+    this.aiNote.textContent = `Your own ${p.name} account · Arcla never sees your password`;
+  },
+
+  /* First run in a space: the providers, and one line on how signing in works. */
+  aiFillPick() {
+    const el = this.el.bind(this);
+    this.aiPick.replaceChildren(
+      el("h3", { text: "Chat beside your pages" }),
+      el("p", {
+        text: "Use your own Claude, ChatGPT or Gemini account. You sign in on their page; Arcla never sees your password.",
+      }),
+      ...Object.entries(this.AI_PROVIDERS).map(([id, p]) =>
+        el(
+          "button",
+          { class: "arcla-ai-prov", "data-provider": id, onclick: () => this.aiChoose(id) },
+          el("img", { src: this.aiIcon(id) }),
+          el("span", { class: "name", text: p.name }),
+          el("span", { class: "host", text: new URL(this.aiUrl(id)).host })
+        )
+      )
+    );
+  },
+
+  aiChoose(id, sp = this.activeSpace) {
+    if (id != "" && id != "none" && !Object.hasOwn(this.AI_PROVIDERS, id)) {
+      return;
+    }
+    sp.ai = id;
+    if (!this.aiBox) {
+      this.saveState(); // a private window has no panel, but its space menu still sets the space
+      return;
+    }
+    if (id == "none") {
+      this.aiOpen.delete(sp.id);
+      this.aiSaveOpen();
+    }
+    this.saveState();
+    this.aiFollowSpace();
+    const pending = this._aiPending;
+    if (pending?.space == sp.id && Object.hasOwn(this.AI_PROVIDERS, id) && this.aiIsOpen()) {
+      this._aiPending = null;
+      this.aiSend(sp, pending.req);
+    }
+  },
+
+  /* The provider chip's menu: the other providers, and no AI in this space. */
+  aiProviderMenu(anchor) {
+    let menu = document.getElementById("arcla-ai-menu");
+    if (!menu) {
+      menu = document.createXULElement("menupopup");
+      menu.id = "arcla-ai-menu";
+      document.getElementById("mainPopupSet").append(menu);
+    }
+    const sp = this.activeSpace;
+    const item = (label, id, image) => {
+      const mi = document.createXULElement("menuitem");
+      mi.setAttribute("label", label);
+      mi.setAttribute("type", "radio");
+      if (sp.ai == id) {
+        mi.setAttribute("checked", "true");
+      }
+      if (image) {
+        mi.className = "menuitem-iconic";
+        mi.setAttribute("image", image);
+      }
+      mi.addEventListener("command", () => this.aiChoose(id, sp));
+      return mi;
+    };
+    const sep = document.createXULElement("menuseparator");
+    menu.replaceChildren(
+      ...Object.entries(this.AI_PROVIDERS).map(([id, p]) => item(p.name, id, this.aiIcon(id))),
+      sep,
+      item("No AI in this space", "none")
+    );
+    menu.openPopup(anchor, "after_start", 0, 4);
+  },
+
+  aiNewChat() {
+    const sp = this.activeSpace;
+    if (Object.hasOwn(this.AI_PROVIDERS, sp.ai)) {
+      this.aiLoad(this.aiBrowserOf(sp, { load: false }), sp, this.aiUrl(sp.ai));
+      this.aiBrowsers.get(sp.id).welcome = true;
+      this.aiUpdateWelcome();
+      this.aiInput.focus();
+    }
+  },
+
+  /* The conversation in a tab of its own, in the space's container; the panel stays as it is. */
+  aiOpenInTab() {
+    const b = this.aiCurrent();
+    const uri = b?.currentURI;
+    if (!uri || !(uri.schemeIs("https") || uri.schemeIs("http"))) {
+      return;
+    }
+    const sp = this.activeSpace;
+    const userContextId = this.aiContainer(sp);
+    gBrowser.selectedTab = gBrowser.addTab(uri.spec, {
+      userContextId,
+      triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({ userContextId }),
+    });
+  },
+
+  /* The page's readable text, from Firefox's PageExtractor, as long as the provider takes. */
+  async aiPageText(browser, max) {
+    try {
+      const actor = browser.browsingContext?.currentWindowGlobal?.getActor("PageExtractor");
+      const result = await actor?.getText({ sufficientLength: max });
+      return (result?.text || "").trim();
+    } catch (e) {
+      return "";
+    }
+  },
+
+  /* What goes to the provider: a short instruction, the page's title and address, then the text,
+   * trimmed so the whole prompt fits what the provider accepts. */
+  aiPrompt({ kind, text = "", title = "", url = "", question = "" }, max) {
+    const lead = question || {
+      summarize: "Summarize this page in short, scannable bullet points. Keep the facts exact.",
+      page: "Here is the page I am reading. Read it, then answer my questions about it.",
+      explain: "Explain this in plain words:",
+      selection: "Here is a passage I selected on a page. Read it, then answer my questions about it.",
+      question: "",
+    }[kind];
+    if (kind == "question") {
+      return text.slice(0, max);
+    }
+    const source = [title && `Page: ${title}`, url].filter(Boolean).join("\n");
+    const parts = kind == "explain" ? [lead, "", source] : [lead, source, ""];
+    const room = Math.max(0, max - parts.join("\n\n").length);
+    const body = text.length > room ? text.slice(0, Math.max(0, room - 1)) + "…" : text;
+    if (kind == "explain") {
+      parts[1] = body;
+    } else {
+      parts[2] = body;
+    }
+    return parts.filter(Boolean).join("\n\n");
+  },
+
+  /* Ask the space's provider. kind: "summarize" or "page" (the page on screen), "explain" or
+   * "selection" (text), "question" (text as typed). Nothing is sent unless one of these was clicked. */
+  async aiAsk(kind, { text = "", browser = gBrowser.selectedBrowser, question = "" } = {}) {
+    if (!this.aiBox) {
+      return;
+    }
+    const sp = this.activeSpace;
+    const req = { kind, text: String(text || "").trim(), title: "", url: "", question: String(question || "").trim() };
+    if (kind != "question") {
+      if (!this.aiCanAsk(browser)) {
+        return;
+      }
+      req.title = browser.contentTitle || "";
+      req.url = browser.currentURI.spec;
+    }
+    if (kind == "summarize" || kind == "page") {
+      const max = this.AI_PROVIDERS[sp.ai]?.max || 14000;
+      req.text = await this.aiPageText(browser, max);
+      if (sp.id != this.activeId) {
+        return; // the space changed while the page was being read
+      }
+    }
+    if (!req.text && kind != "summarize" && kind != "page") {
+      return;
+    }
+    if (sp.ai == "none") {
+      sp.ai = "";
+      this.saveState();
+    }
+    this.aiOpen.add(sp.id);
+    this.aiSaveOpen();
+    this.aiFollowSpace();
+    if (!Object.hasOwn(this.AI_PROVIDERS, sp.ai)) {
+      this._aiPending = { space: sp.id, req }; // sent once this space's provider is chosen
+      return;
+    }
+    this.aiSend(sp, req);
+  },
+
+  aiSend(sp, req) {
+    const p = this.AI_PROVIDERS[sp.ai];
+    const prompt = this.aiPrompt(req, p.max);
+    const b = this.aiBrowserOf(sp, { load: false });
+    const url = new URL(this.aiUrl(sp.ai));
+    let headers = null;
+    if (p.send == "header") {
+      headers = Cc["@mozilla.org/io/string-input-stream;1"].createInstance(Ci.nsIStringInputStream);
+      headers.setByteStringData(`${p.header}: ${encodeURIComponent(prompt)}\r\n`);
+    } else if (p.send == "query") {
+      url.searchParams.set("q", prompt);
+    }
+    b.arclaSendId = (b.arclaSendId || 0) + 1;
+    this.aiBrowsers.get(sp.id).welcome = false;
+    if (sp.id == this.activeId) {
+      this.aiUpdateWelcome();
+    }
+    const before = b.browsingContext?.currentWindowGlobal;
+    this.aiLoad(b, sp, url.href, headers);
+    if (p.send == "submit") {
+      this.aiAutoSubmit(b, url.origin, prompt, b.arclaSendId, before);
+    }
+  },
+
+  /* Once the provider's new chat has loaded, Firefox's GenAI actor types the prompt into its box and
+   * presses Send, as Firefox's own chatbot does for Claude and ChatGPT. Only into a page of the
+   * provider's own origin, only for the latest question, and never into the page that was there before. */
+  aiAutoSubmit(b, origin, prompt, sendId, before) {
+    const started = Date.now();
+    const tryNow = () => {
+      if (sendId != b.arclaSendId || !b.isConnected || Date.now() - started > 20000) {
+        return;
+      }
+      const wgp = b.browsingContext?.currentWindowGlobal;
+      const ready =
+        wgp &&
+        wgp != before &&
+        !wgp.isInitialDocument &&
+        !b.webProgress?.isLoadingDocument &&
+        wgp.documentPrincipal?.originNoSuffix == origin;
+      if (!ready) {
+        setTimeout(tryNow, 100);
+        return;
+      }
+      try {
+        wgp.getActor("GenAI").sendAsyncMessage("AutoSubmit", { promptText: prompt });
+      } catch (e) {
+        console.error("Arcla: could not hand the question to the provider's page", e);
+      }
+    };
+    setTimeout(tryNow, 100);
+  },
+
+  /* ----- Selected text: a small popup, from Firefox's own selection shortcut ----- */
+
+  aiSetUpSelection() {
+    const el = this.el.bind(this);
+    const btn = (cls, label, run) =>
+      el("button", { class: cls, text: label, onmousedown: e => e.preventDefault(), onclick: run });
+    this.aiSel = el(
+      "div",
+      { id: "arcla-ai-sel", popover: "manual" },
+      btn("explain", "Explain", () => this.aiFromSelection("explain")),
+      btn("ask", "Ask…", () => this.aiFromSelection("selection")),
+      btn("copy", "Copy", () => {
+        Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(this._aiSelection?.text || "");
+        this.aiHideSelection();
+      }),
+      btn("more", "", () => this.aiSel.toggleAttribute("more")),
+      btn("hide", "Don't show this popup", () => {
+        Services.prefs.setBoolPref(this.PREF_AI_POPUP, false);
+        this.aiHideSelection();
+      })
+    );
+    this.aiSel.querySelector(".more").title = "More";
+    document.body.append(this.aiSel);
+    window.addEventListener(
+      "mousedown",
+      e => {
+        if (!this.aiSel.contains(e.target)) {
+          this.aiHideSelection();
+        }
+      },
+      true
+    );
+    this.aiHookShortcuts();
+    const rehook = () => this.aiHookShortcuts();
+    Services.obs.addObserver(rehook, "arcla-ai-rehook");
+    window.addEventListener(
+      "unload",
+      () => {
+        Services.obs.removeObserver(rehook, "arcla-ai-rehook");
+        const GenAI = this.aiGenAI();
+        if (GenAI?.arclaHookWindow == window) {
+          // Another window takes the hook over, so nothing keeps this closed window alive.
+          GenAI.handleShortcutsMessage = GenAI.arclaOriginal;
+          delete GenAI.arclaOriginal;
+          delete GenAI.arclaHookWindow;
+          Services.obs.notifyObservers(null, "arcla-ai-rehook");
+        }
+      },
+      { once: true }
+    );
+  },
+
+  aiGenAI() {
+    try {
+      return ChromeUtils.importESModule("moz-src:///browser/components/genai/GenAI.sys.mjs").GenAI;
+    } catch (e) {
+      return null;
+    }
+  },
+
+  /* Firefox's GenAI actor reports a selection in a page to GenAI.handleShortcutsMessage, which shows
+   * Firefox's own popup. In an Arcla window, Arcla's popup is shown instead. One hook for all
+   * windows, held by one open window at a time. */
+  aiHookShortcuts() {
+    const GenAI = this.aiGenAI();
+    if (!GenAI || GenAI.arclaHookWindow) {
+      return;
+    }
+    const original = GenAI.handleShortcutsMessage;
+    GenAI.arclaOriginal = original;
+    GenAI.arclaHookWindow = window;
+    GenAI.handleShortcutsMessage = function (name, data, browser, ...rest) {
+      const win = browser?.documentGlobal ?? browser?.ownerGlobal;
+      try {
+        if (win && !win.closed && win.Arcla?.aiOnSelection?.(name, data, browser)) {
+          return undefined;
+        }
+      } catch (e) {
+        console.error(e);
+      }
+      return original.call(this, name, data, browser, ...rest);
+    };
+  },
+
+  /* True when the message was for this window and is dealt with here. */
+  aiOnSelection(name, data, browser) {
+    if (!this.aiBox || !gBrowser.getTabForBrowser(browser)) {
+      return false;
+    }
+    if (name != "GenAI:ShowShortcuts") {
+      this.aiHideSelection();
+      // A click or a new selection in the page ends the old one; scrolling does not.
+      if (data != "scroll" && data != "resize" && this._aiLastSel?.browser == browser) {
+        this._aiLastSel = null;
+        this.aiUpdateWelcome();
+      }
+      return true;
+    }
+    const sp = this.activeSpace;
+    const text = String(data?.selection || "").trim();
+    // Kept for the Selection chip in the panel's own box, popup or not.
+    if (text) {
+      this._aiLastSel = { text, browser };
+      this.aiUpdateWelcome();
+    }
+    // The page's right-click menu can open before the selection is reported (on mouse-down on Linux);
+    // a popup shown then would close it.
+    const menu = document.getElementById("contentAreaContextMenu");
+    if (
+      !text ||
+      menu?.state == "open" ||
+      menu?.state == "showing" ||
+      sp.ai == "none" ||
+      !Services.prefs.getBoolPref(this.PREF_AI_POPUP, true) ||
+      browser != gBrowser.selectedBrowser ||
+      !this.aiCanAsk(browser)
+    ) {
+      this.aiHideSelection();
+      return true;
+    }
+    this._aiSelection = { text, browser };
+    const scale = window.devicePixelRatio;
+    const x = data.screenXDevPx / scale - window.mozInnerScreenX;
+    const y = data.screenYDevPx / scale - window.mozInnerScreenY;
+    this.aiSel.removeAttribute("more");
+    this.aiSel.showPopover();
+    const page = browser.getBoundingClientRect();
+    const w = this.aiSel.offsetWidth;
+    const h = this.aiSel.offsetHeight;
+    const left = Math.max(page.left + 4, Math.min(x - w / 2, page.right - w - 4));
+    const top = y - h - 24 >= page.top + 4 ? y - h - 24 : Math.min(y + 18, page.bottom - h - 4);
+    this.aiSel.style.left = Math.round(left) + "px";
+    this.aiSel.style.top = Math.round(top) + "px";
+    return true;
+  },
+
+  aiHideSelection() {
+    if (this.aiSel?.matches(":popover-open")) {
+      this.aiSel.hidePopover();
+    }
+  },
+
+  aiFromSelection(kind) {
+    const sel = this._aiSelection;
+    this.aiHideSelection();
+    if (sel?.text) {
+      this.aiAsk(kind, { text: sel.text, browser: sel.browser });
+    }
+  },
+
+  /* ----- The page's right-click menu ----- */
+
+  aiSetUpContextMenu() {
+    const menu = document.getElementById("contentAreaContextMenu");
+    if (!menu) {
+      return;
+    }
+    const item = (id, label, run) => {
+      const mi = document.createXULElement("menuitem");
+      mi.id = id;
+      mi.setAttribute("label", label);
+      mi.addEventListener("command", () => run(gContextMenu));
+      return mi;
+    };
+    const selection = cm => cm?.contentData?.selectionInfo?.fullText || cm?.selectedText || "";
+    const sep = document.createXULElement("menuseparator");
+    sep.id = "arcla-ai-ctx-sep";
+    const items = [
+      item("arcla-ai-ctx-explain", "Explain Selection", cm => this.aiAsk("explain", { text: selection(cm), browser: cm.browser })),
+      item("arcla-ai-ctx-ask-sel", "Ask About Selection…", cm => this.aiAsk("selection", { text: selection(cm), browser: cm.browser })),
+      item("arcla-ai-ctx-ask-page", "Ask About This Page", cm => this.aiAsk("page", { browser: cm.browser })),
+      item("arcla-ai-ctx-summarize", "Summarize Page", cm => this.aiAsk("summarize", { browser: cm.browser })),
+      sep,
+    ];
+    menu.prepend(...items);
+    menu.addEventListener("popupshowing", e => {
+      if (e.target != menu) {
+        return;
+      }
+      this.aiHideSelection();
+      const cm = gContextMenu;
+      const on = !!cm && this.activeSpace.ai != "none" && this.aiCanAsk(cm.browser) && !cm.onEditable;
+      const selected = on && !!cm.isTextSelected && !!selection(cm).trim();
+      items[0].hidden = !selected;
+      items[1].hidden = !selected;
+      items[2].hidden = !on || (cm.onLink && !selected) || cm.onImage;
+      items[3].hidden = items[2].hidden;
+      sep.hidden = items.slice(0, 4).every(i => i.hidden);
+    });
+  },
+
+  /* ----- The command bar: "ask …", Summarize this page, Ask about this page ----- */
+
+  aiSetUpCommandBar() {
+    let mods;
+    try {
+      mods = {
+        ...ChromeUtils.importESModule("moz-src:///browser/components/urlbar/UrlbarUtils.sys.mjs"),
+        ...ChromeUtils.importESModule("moz-src:///browser/components/urlbar/UrlbarProvidersManager.sys.mjs"),
+        UrlbarResult: ChromeUtils.importESModule("chrome://browser/content/urlbar/UrlbarResult.mjs").UrlbarResult,
+        UrlbarShared: ChromeUtils.importESModule("chrome://browser/content/urlbar/UrlbarShared.mjs").UrlbarShared,
+      };
+    } catch (e) {
+      console.error("Arcla: the command bar's AI results are not available", e);
+      return;
+    }
+    const { UrlbarProvider, ProvidersManager, UrlbarResult, UrlbarShared } = mods;
+    const arcla = this;
+    const actions = new WeakMap();
+    const name = "ArclaAI" + window.docShell.outerWindowID;
+    class ArclaAIProvider extends UrlbarProvider {
+      get name() {
+        return name;
+      }
+      get type() {
+        return UrlbarShared.PROVIDER_TYPE.PROFILE;
+      }
+      async isActive(queryContext, controller) {
+        return (
+          controller?.browserWindow == window &&
+          !window.closed &&
+          !queryContext.isPrivate &&
+          !queryContext.searchMode &&
+          arcla.activeSpace.ai != "none" &&
+          queryContext.trimmedSearchString.length >= 3
+        );
+      }
+      async startQuery(queryContext, addCallback) {
+        const q = queryContext.trimmedSearchString;
+        const low = q.toLowerCase();
+        const sp = arcla.activeSpace;
+        const p = arcla.AI_PROVIDERS[sp.ai];
+        const icon = arcla.aiIcon(p ? sp.ai : "");
+        const add = (title, action, index) => {
+          const result = new UrlbarResult({
+            type: UrlbarShared.RESULT_TYPE.AI_CHAT,
+            source: UrlbarShared.RESULT_SOURCE.OTHER_LOCAL,
+            suggestedIndex: index,
+            payload: { icon, query: queryContext.searchString, title },
+          });
+          actions.set(result, action);
+          addCallback(this, result);
+        };
+        const ask = /^ask\s+(\S.*)$/i.exec(q);
+        if (ask && !/^about this page$/i.test(ask[1])) {
+          add(`Ask ${p ? p.name : "AI"}: ${ask[1]}`, { kind: "question", text: ask[1] }, 1);
+        }
+        // The page items act on the page being edited in the pill, not on a new tab.
+        if (arcla.aiCanAsk() && !arcla.isEmptyPage(gBrowser.selectedBrowser)) {
+          if ("summarize this page".startsWith(low)) {
+            add("Summarize this page", { kind: "summarize" }, 1);
+          }
+          if ("ask about this page".startsWith(low)) {
+            add("Ask about this page", { kind: "page" }, 2);
+          }
+        }
+      }
+      onEngagement(queryContext, controller, details) {
+        const action = details?.result && actions.get(details.result);
+        if (!action) {
+          return;
+        }
+        const browser = gBrowser.selectedBrowser;
+        gURLBar.handleRevert();
+        gURLBar.view.close();
+        browser.focus();
+        arcla.aiAsk(action.kind, { text: action.text, browser });
+      }
+    }
+    const manager = ProvidersManager.getInstanceForSap("urlbar");
+    const provider = new ArclaAIProvider();
+    manager.registerProvider(provider);
+    window.addEventListener("unload", () => manager.unregisterProvider(provider), { once: true });
+  },
+
   /* ---------- Keys ---------- */
 
   setUpKeys() {
     window.addEventListener(
       "keydown",
       e => {
-        const accel = AppConstants.platform == "macosx" ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-        if (!accel || e.shiftKey) {
+        // The AI panel: Firefox's own chatbot shortcut, Ctrl+Alt+X (Ctrl+X on macOS).
+        const mac = AppConstants.platform == "macosx";
+        if (
+          e.code == "KeyX" &&
+          !e.shiftKey &&
+          !e.metaKey &&
+          e.ctrlKey &&
+          e.altKey != mac &&
+          !e.getModifierState("AltGraph") &&
+          this.aiBox
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.aiToggle();
+          return;
+        }
+        const accel = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+        if (!accel) {
           return;
         }
         let handled = true;
-        if (e.altKey && e.key == "ArrowRight") {
+        if (e.shiftKey) {
+          // Ctrl+Shift+C copies the page's link, as in Arc (Firefox's Inspector stays on F12 and Ctrl+Shift+I).
+          if (!e.altKey && e.code == "KeyC") {
+            this.copyLink();
+          } else {
+            handled = false;
+          }
+        } else if (e.altKey && e.key == "ArrowRight") {
           this.stepSpace(1);
         } else if (e.altKey && e.key == "ArrowLeft") {
           this.stepSpace(-1);
+        } else if (!e.altKey && /^(Digit|Numpad)[1-9]$/.test(e.code)) {
+          // Ctrl+1..9 picks a space by its place, as in Arc (Firefox uses them for tabs 1 to 8 and the last).
+          const sp = this.spaces[Number(e.code.slice(-1)) - 1];
+          if (sp) {
+            this.switchSpace(sp.id);
+          }
         } else if (!e.altKey && e.key.toLowerCase() == "d") {
           this.togglePinned();
         } else if (!e.altKey && e.key.toLowerCase() == "s") {

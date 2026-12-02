@@ -3,8 +3,13 @@
 pref("startup.homepage_override_url", "");
 pref("startup.homepage_welcome_url", "");
 pref("startup.homepage_welcome_url.additional", "");
-pref("app.update.url.manual", "https://github.com/roee-hersh/arcla");
-pref("app.update.url.details", "https://github.com/roee-hersh/arcla");
+// Updates (docs/updates.md): where to get a new version by hand when an update cannot be installed.
+pref("app.update.url.manual", "https://github.com/roee-hersh/arcla/releases/latest");
+pref("app.update.url.details", "https://github.com/roee-hersh/arcla/releases/latest");
+// Look for an update every 12 hours. (These prefs replace Firefox's branding ones, so each is set here.)
+pref("app.update.interval", 43200);
+// Offer a downloaded update at once, in the sidebar's update card, not four days later on the menu button.
+pref("app.update.badgeWaitTime", 0);
 // Pasting into the developer console asks for confirmation first, as in release Firefox.
 pref("devtools.selfxss.count", 0);
 
@@ -44,3 +49,15 @@ pref("browser.tabs.groups.enabled", true, locked);
 pref("browser.tabs.hoverPreview.enabled", false);
 // Dropping a tab on another tab would make an unnamed folder of the two; folders are made on purpose.
 pref("browser.tabs.dragDrop.createGroup.enabled", false, locked);
+
+// Ctrl+Tab goes to the tab used last, then the one before, as in Arc. Tabs of other spaces are
+// hidden, and Firefox leaves hidden tabs out of this list, so it stays in the space on screen.
+pref("browser.ctrlTab.sortByRecentlyUsed", true);
+
+// A video playing in a tab moves to a picture-in-picture window when you switch to another tab
+// or space, and back when you return, as in Arc. Firefox's setting is under General > Browsing.
+pref("media.videocontrols.picture-in-picture.enable-when-switching-tabs.enabled", true);
+
+// Each space's logins are a Firefox container (arcla.js, "Logins"). Firefox's own Container Tabs setting stays
+// off and cannot be changed: turning it off closes every container tab and deletes the containers' cookies.
+pref("privacy.userContext.enabled", false, locked);

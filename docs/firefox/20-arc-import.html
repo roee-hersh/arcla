@@ -1,0 +1,197 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Import from Arc</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 36px 36px; font: 13px "Segoe UI", system-ui, sans-serif; color: #1f1d2b; background: #fff; width: 1600px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 340px); gap: 40px 40px; }
+  h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; }
+  .cap { color: #4c4a58; font-size: 11.5px; line-height: 1.5; height: 54px; margin: 0 0 10px; }
+  .win { position: relative; width: 340px; height: 404px; border-radius: 6px; background: linear-gradient(180deg, #d4c8f3, #d9c4ee); overflow: hidden; }
+  .win.blue { background: linear-gradient(180deg, #c3dbf3, #c6d2f2); }
+  .side { position: absolute; left: 8px; top: 8px; width: 240px; bottom: 8px; }
+  .page { position: absolute; left: 256px; top: 36px; right: 8px; bottom: 8px; background: #fff; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .page .bar { margin: 10px 8px 0; height: 6px; border-radius: 3px; background: #c43b3b; width: 46px; }
+  .page .ln { margin: 6px 8px 0; height: 3px; background: #e2e1ea; border-radius: 2px; }
+  .nav { height: 28px; display: flex; gap: 14px; align-items: center; padding-left: 8px; color: #5c5670; font-size: 14px; }
+  .pill { margin-top: 2px; height: 36px; border-radius: 8px; background: rgba(255,255,255,.22); padding: 9px 10px; color: #2a2340; }
+  .favs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 14px; }
+  .fav { height: 40px; border-radius: 8px; background: rgba(255,255,255,.22); display: flex; align-items: center; justify-content: center; }
+  .ic { width: 16px; height: 16px; border-radius: 4px; color: #fff; font-size: 9.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .sname { font-size: 12px; font-weight: 600; color: #4e4669; padding: 0 10px 8px; }
+  .row { height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; color: #2a2340; }
+  .row.sel { background: rgba(255,255,255,.7); }
+  .row.in { padding-left: 26px; }
+  .split { height: 32px; border-radius: 8px; background: rgba(255,255,255,.22); display: flex; gap: 2px; padding: 2px; }
+  .split .h { flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
+  .div { display: flex; align-items: center; gap: 6px; margin: 2px 10px 4px; color: #6d6585; font-size: 10.5px; }
+  .div:before { content: ""; flex: 1; height: 1px; background: rgba(60,40,110,.18); }
+  .bottom { position: absolute; left: 8px; bottom: 8px; width: 240px; height: 28px; display: flex; justify-content: center; gap: 10px; align-items: center; color: #4e4669; font-size: 12px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #7d6bb5; opacity: .5; }
+  .dot.on { opacity: 1; }
+  .emo { font-size: 13px; opacity: .55; }
+  .emo.on { opacity: 1; }
+  /* Sheets drawn over the window, like Arcla's popovers. */
+  .scrim { position: absolute; inset: 0; background: rgba(30,20,60,.22); }
+  .sheet { position: absolute; left: 22px; right: 22px; top: 46px; background: #fbfaff; border-radius: 12px; box-shadow: 0 10px 34px rgba(30,20,70,.28); padding: 16px 16px 14px; color: #1f1d2b; }
+  .sheet h4 { margin: 0 0 4px; font-size: 14.5px; }
+  .sheet p { margin: 0 0 10px; color: #4c4a58; font-size: 11.5px; line-height: 1.45; }
+  .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+  .btn { height: 28px; padding: 0 12px; border-radius: 7px; background: #ebe8f5; display: inline-flex; align-items: center; font-size: 12px; }
+  .btn.pri { background: #6b4fd8; color: #fff; font-weight: 600; }
+  .arc { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(135deg,#ff5a7a,#7a5cff 55%,#3fb6ff); margin-bottom: 10px; }
+  .sp { display: flex; align-items: center; gap: 8px; height: 26px; font-size: 12px; }
+  .sw { width: 14px; height: 14px; border-radius: 4px; flex: none; }
+  .cnt { margin-left: auto; color: #6b6878; font-size: 11px; }
+  .chk { width: 13px; height: 13px; border-radius: 3px; background: #6b4fd8; color: #fff; font-size: 9px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .chk.off { background: #fff; border: 1px solid #a9a4bd; }
+  .sec { font-size: 10.5px; font-weight: 600; color: #6b6878; text-transform: uppercase; letter-spacing: .04em; margin: 10px 0 2px; }
+  .prog { height: 6px; border-radius: 3px; background: #e6e2f3; overflow: hidden; margin: 8px 0 10px; }
+  .prog i { display: block; height: 100%; width: 58%; background: #6b4fd8; }
+  .st { display: flex; gap: 8px; min-height: 22px; align-items: center; font-size: 12px; line-height: 1.35; }
+  .st > span:first-child { align-self: flex-start; margin-top: 3px; }
+  .ok { color: #2f8a4c; width: 14px; text-align: center; font-weight: 700; }
+  .wait { color: #6b4fd8; width: 14px; text-align: center; }
+  .warn { color: #b26a00; width: 14px; text-align: center; font-weight: 700; }
+  .menu { position: absolute; background: #fbfaff; border-radius: 8px; box-shadow: 0 6px 22px rgba(30,20,70,.25); padding: 4px; width: 190px; font-size: 12px; }
+  .menu div { height: 26px; display: flex; align-items: center; padding: 0 10px; border-radius: 5px; }
+  .menu .hl { background: #e9e5f7; }
+  .menu hr { border: 0; height: 1px; background: #e2dff0; margin: 3px 6px; }
+  .cursor { position: absolute; width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 16px solid #222; transform: rotate(-28deg); }
+  .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 0 48px; margin-top: 30px; }
+  .notes h3 { grid-column: 1 / -1; }
+  .notes ul { margin: 0; padding-left: 18px; }
+  .notes li { margin-bottom: 7px; line-height: 1.5; font-size: 12.5px; }
+</style></head>
+<body>
+<div class="grid">
+
+<!-- 1 -->
+<div><h3>1. First start, with Arc on the computer</h3>
+<p class="cap">The first window of a new Arcla offers it before anything else, over the new-tab page. Nothing is read beyond finding Arc's folder until you choose Import.</p>
+<div class="win"><div class="side"><div class="nav">← → ⟳</div><div class="pill">Search or enter address</div>
+<div class="favs"><div class="fav"></div><div class="fav"></div><div class="fav"></div><div class="fav"></div></div>
+<div class="sname">Personal</div><div class="div">Clear</div><div class="row">＋ New Tab</div></div>
+<div class="page"></div>
+<div class="scrim"></div>
+<div class="sheet" style="top:70px"><div class="arc"></div><h4>Moving from Arc?</h4>
+<p>Bring everything over in one step: your spaces with their names, colours and icons, pinned tabs, folders, favourites and split views, plus history, saved passwords and sign-ins.</p>
+<p>Arc stays as it is. Nothing is changed or deleted there.</p>
+<div class="btns"><span class="btn">Not now</span><span class="btn pri">Import from Arc…</span></div></div>
+</div></div>
+
+<!-- 2 -->
+<div><h3>2. Later: from the sidebar menu</h3>
+<p class="cap">Right-click empty space in the sidebar. "Import from Arc…" is always there (greyed with "Arc not found" if there is no Arc). "Not now" in 1 is not asked again.</p>
+<div class="win"><div class="side"><div class="nav">← → ⟳</div><div class="pill">github.com</div>
+<div class="favs"><div class="fav"><span class="ic" style="background:#2f6fd6">M</span></div><div class="fav"><span class="ic" style="background:#c4401f">C</span></div><div class="fav"></div><div class="fav"></div></div>
+<div class="sname">Personal</div><div class="row"><span class="ic" style="background:#1e7d43">D</span>Docs</div><div class="div">Clear</div><div class="row">＋ New Tab</div><div class="row sel"><span class="ic" style="background:#222">G</span>GitHub</div></div>
+<div class="page"><div class="bar" style="background:#222"></div><div class="ln"></div><div class="ln" style="width:60%"></div></div>
+<div class="menu" style="left:60px; top:250px"><div>New Tab</div><div>New Folder</div><div>New GitHub folder ›</div><hr><div>New Space</div><hr><div class="hl">Import from Arc…</div></div>
+<div class="cursor" style="left:150px; top:340px"></div>
+</div></div>
+
+<!-- 3 -->
+<div><h3>3. Choose what comes over</h3>
+<p class="cap">Arcla lists what it found in Arc. Everything is ticked; untick a space or a kind of data to leave it. Tabs open unloaded, so hundreds of pinned tabs cost nothing.</p>
+<div class="win"><div class="side"></div><div class="page"></div><div class="scrim"></div>
+<div class="sheet" style="top:14px; left:14px; right:14px"><h4>Import from Arc</h4>
+<div class="sec">Spaces</div>
+<div class="sp"><span class="chk">✓</span><span class="sw" style="background:linear-gradient(140deg,#cbb9f5,#e7b8e3)"></span>🏠 Personal<span class="cnt">24 pinned · 3 folders · 1 split</span></div>
+<div class="sp"><span class="chk">✓</span><span class="sw" style="background:linear-gradient(140deg,#a9d3f6,#a8b8f2)"></span>💼 Work<span class="cnt">41 pinned · 6 folders</span></div>
+<div class="sp"><span class="chk">✓</span><span class="sw" style="background:linear-gradient(140deg,#bfe8c9,#a6dccd)"></span>🌱 Side project<span class="cnt">9 pinned</span></div>
+<div class="sp"><span class="chk">✓</span>Favourites<span class="cnt">8</span></div>
+<div class="sp"><span class="chk off"></span>Today's unpinned tabs<span class="cnt">17</span></div>
+<div class="sec">From Arc's browser data</div>
+<div class="sp"><span class="chk">✓</span>History<span class="cnt">about 12,000 pages</span></div>
+<div class="sp"><span class="chk">✓</span>Saved passwords<span class="cnt">88</span></div>
+<div class="sp"><span class="chk">✓</span>Stay signed in to sites (cookies)</div>
+<div class="btns" style="margin-top:8px"><span class="btn">Cancel</span><span class="btn pri">Import</span></div></div>
+</div></div>
+
+<!-- 4 -->
+<div><h3>4. Importing</h3>
+<p class="cap">One step at a time, each ticked off as it finishes. Spaces come first, so the sidebar is usable at once. On a Mac, macOS asks once for the "Arc Safe Storage" key before passwords and cookies.</p>
+<div class="win"><div class="side"></div><div class="page"></div><div class="scrim"></div>
+<div class="sheet" style="top:60px"><h4>Importing from Arc…</h4>
+<div class="prog"><i></i></div>
+<div class="st"><span class="ok">✓</span>3 spaces, 74 pinned tabs</div>
+<div class="st"><span class="ok">✓</span>10 folders, 1 split view</div>
+<div class="st"><span class="ok">✓</span>8 favourites</div>
+<div class="st"><span class="wait">●</span>History…</div>
+<div class="st" style="color:#8a879a"><span class="wait" style="color:#bbb">○</span>Passwords</div>
+<div class="st" style="color:#8a879a"><span class="wait" style="color:#bbb">○</span>Cookies</div>
+<div class="btns"><span class="btn">Stop</span></div></div>
+</div></div>
+
+<!-- 5 -->
+<div><h3>5. Done</h3>
+<p class="cap">The result says what came over and, plainly, what did not and why, with what to do about it. Stopping part-way keeps what was already imported.</p>
+<div class="win"><div class="side"></div><div class="page"></div><div class="scrim"></div>
+<div class="sheet" style="top:56px"><h4>Arc is in Arcla</h4>
+<div class="st"><span class="ok">✓</span>3 spaces, 74 pinned tabs, 10 folders</div>
+<div class="st"><span class="ok">✓</span>1 split view, 8 favourites</div>
+<div class="st"><span class="ok">✓</span>12,034 history pages</div>
+<div class="st"><span class="ok">✓</span>88 passwords</div>
+<div class="st"><span class="warn">!</span>Cookies: Arc is still open</div>
+<p style="margin:6px 0 0 22px">Quit Arc and choose Import from Arc… again to stay signed in. Everything else is done and will not be doubled.</p>
+<div class="btns"><span class="btn pri">Show my spaces</span></div></div>
+</div></div>
+
+<!-- 6 -->
+<div><h3>6. Your Arc sidebar, in Arcla</h3>
+<p class="cap">Each Arc space is an Arcla space with its name, icon and nearest colour. Pinned tabs above the line, folders as folders, splits as splits, favourites at the top.</p>
+<div class="win blue"><div class="side"><div class="nav">← → ⟳</div><div class="pill">linear.app</div>
+<div class="favs"><div class="fav"><span class="ic" style="background:#2f6fd6">M</span></div><div class="fav"><span class="ic" style="background:#c4401f">C</span></div><div class="fav"><span class="ic" style="background:#1e7d43">S</span></div><div class="fav"><span class="ic" style="background:#7a3fd6">F</span></div></div>
+<div class="sname">💼 Work</div>
+<div class="row">🗀 Sprint</div>
+<div class="row in sel"><span class="ic" style="background:#5e6ad2">L</span>Linear</div>
+<div class="row in"><span class="ic" style="background:#333">G</span>Pull requests</div>
+<div class="split"><div class="h" style="background:rgba(255,255,255,.7)"><span class="ic" style="background:#0b6bcb">J</span>Jira</div><div class="h"><span class="ic" style="background:#e01e5a">S</span>Slack</div></div>
+<div class="row"><span class="ic" style="background:#1e7d43">D</span>Design doc</div>
+<div class="div">Clear</div><div class="row">＋ New Tab</div></div>
+<div class="bottom"><span class="emo">🏠</span><span class="emo on">💼</span><span class="emo">🌱</span><span>＋</span></div>
+<div class="page"><div class="bar" style="background:#5e6ad2"></div><div class="ln"></div><div class="ln" style="width:70%"></div></div>
+</div></div>
+
+<!-- 7 -->
+<div><h3>7. Importing a second time</h3>
+<p class="cap">Arcla remembers which spaces and tabs came from Arc. A second import updates; it never doubles a space or a tab, and never removes or moves anything you changed in Arcla.</p>
+<div class="win"><div class="side"></div><div class="page"></div><div class="scrim"></div>
+<div class="sheet" style="top:56px"><h4>Arc was imported on 2 December</h4>
+<p>Import again to bring over what is new in Arc since then:</p>
+<div class="st"><span class="ok">＋</span>new spaces, and new pinned tabs, folders, splits and favourites in the spaces you have</div>
+<div class="st" style="height:auto; margin:4px 0"><span class="ok">＋</span>new passwords (ones already saved are skipped)</div>
+<div class="st"><span class="ok">−</span>tabs you closed or moved in Arcla stay closed or moved</div>
+<p style="margin-top:8px">History is unticked this time: importing it twice would count visits twice.</p>
+<div class="btns"><span class="btn">Cancel</span><span class="btn pri">Choose what to import…</span></div></div>
+</div></div>
+
+<!-- 8 -->
+<div><h3>8. When something is in the way</h3>
+<p class="cap">No Arc: the menu entry is greyed. Arc's file in a format Arcla does not know: browser data still comes over, and the sheet says the sidebar could not be read.</p>
+<div class="win"><div class="side"></div><div class="page"></div><div class="scrim"></div>
+<div class="sheet" style="top:80px"><h4>Arc's sidebar could not be read</h4>
+<p>This Arc saves its spaces in a way Arcla does not know yet. History, passwords and sign-ins can still be imported.</p>
+<p>Please report it with the version of Arc in Arc › About Arc.</p>
+<div class="btns"><span class="btn">Cancel</span><span class="btn pri">Import the rest</span></div></div>
+</div></div>
+
+</div>
+
+<div class="notes">
+<h3>How it behaves</h3>
+<ul>
+<li><b>Read only.</b> Arc's files are only read, never changed. Its databases are copied to a temporary file first, so Arc may stay open, except for cookies: on Windows Arc keeps that file locked while it runs.</li>
+<li><b>Spaces</b> keep their name, emoji (Arc's built-in icons become a matching emoji) and colour. Arc's colour becomes the nearest of Arcla's eight, and Arc's light or dark becomes the space's Appearance. Arc's order; after the spaces you already have.</li>
+<li><b>Pinned tabs</b> become pinned rows in Arc's order, with Arc's names, unloaded until clicked. Folders become folders; a folder inside a folder becomes its own folder ("Work › Sprint") right below, as Arcla's folders do not nest.</li>
+<li><b>Split views</b> of two tabs become splits. Arc splits of three or four keep the first two as a split and the rest as rows below it.</li>
+</ul>
+<ul>
+<li><b>Favourites</b> of every Arc profile become Arcla's favourites (shared by all spaces), without repeats.</li>
+<li><b>No bookmarks step:</b> Arc has no bookmarks of its own; its pinned tabs are them, and they come over as pinned tabs.</li>
+<li><b>Arc profiles:</b> history, passwords and cookies come from every Arc profile a chosen space uses. Each space remembers its Arc profile, ready for per-space logins.</li>
+<li><b>Not imported:</b> Easels, Boosts, notes, Little Arc windows and archived tabs. The result says how many were left.</li>
+<li><b>Second import</b> goes by Arc's own ids, so spaces and tabs you renamed are still recognised.</li>
+</ul>
+</div>
+</body></html>

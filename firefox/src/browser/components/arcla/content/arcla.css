@@ -91,6 +91,7 @@
   .tab-group-label-container,
   #urlbar-container,
   #arcla-editor,
+  #arcla-confirm,
   #arcla-space-dots,
   toolbarbutton,
   button,
@@ -164,10 +165,26 @@
     margin: var(--arcla-gap) var(--arcla-gap) var(--arcla-gap) 0;
     border-radius: var(--arcla-radius);
     overflow: clip;
-    background: Canvas;
+    background: none; /* see ::before */
+    isolation: isolate;
+    position: relative;
     box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 2px 10px rgba(0, 0, 0, 0.12);
     outline: 0 !important;
     border: 0 !important;
+  }
+  /* The colour of a page that has not drawn anything yet, 1 px in from its edges: right under them it
+   * showed as a thin light line round the corners of a dark page. */
+  #tabbrowser-tabbox::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 1px;
+    border-radius: calc(var(--arcla-radius) - 1px);
+    background: Canvas;
+  }
+  &[inDOMFullscreen] #tabbrowser-tabbox::before {
+    inset: 0;
+    border-radius: 0;
   }
   #tabbrowser-tabpanels,
   .browserContainer,
@@ -278,6 +295,38 @@
     --tab-border-radius: var(--arcla-radius);
     --tab-selected-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
     color: var(--arcla-fg);
+  }
+  /* A swipe on the touchpad: the header and tabs follow the fingers (arcla.js sets the offset). */
+  #tabbrowser-tabs[arcla-swiping] > :is(#arcla-space-head, #tabbrowser-arrowscrollbox) {
+    transform: translateX(var(--arcla-swipe-x, 0px));
+    opacity: var(--arcla-swipe-fade, 1);
+  }
+  #tabbrowser-tabs[arcla-swiping="back"] > :is(#arcla-space-head, #tabbrowser-arrowscrollbox) {
+    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.22s ease;
+  }
+  #sidebar-container:has(#tabbrowser-tabs[arcla-swiping]) {
+    overflow: clip;
+  }
+  /* The name of the space the swipe leads to, sliding in beside the header. Clipped to the sidebar. */
+  #arcla-swipe-clip {
+    position: fixed;
+    z-index: 5;
+    overflow: clip;
+    pointer-events: none;
+    display: none;
+    &[shown] {
+      display: block;
+    }
+  }
+  #arcla-swipe-ghost {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--arcla-muted);
+    white-space: nowrap;
   }
   #tabbrowser-tabs[arcla-slide="next"] > :is(#arcla-space-head, #tabbrowser-arrowscrollbox) {
     animation: arcla-slide-next 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -966,6 +1015,72 @@
   #arcla-bottom .grow {
     flex: 1;
   }
+
+  /* Update card above the space switcher (docs/updates.md). */
+  #arcla-update {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0 8px 8px;
+    padding: 10px 10px 10px 12px;
+    border-radius: var(--arcla-radius);
+    background: var(--arcla-glass-hover);
+    color: var(--arcla-fg);
+    font-size: 12px;
+    &[hidden] {
+      display: none;
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .icon {
+      width: 16px;
+      height: 16px;
+      background: currentColor;
+      mask: url("chrome://global/skin/icons/reload.svg") center / 14px no-repeat;
+    }
+    &[kind="download"] .icon {
+      mask-image: url("chrome://browser/skin/downloads/downloads.svg");
+    }
+    .detail {
+      color: var(--arcla-fg-70);
+      line-height: 1.4;
+    }
+    .actions {
+      display: flex;
+      gap: 6px;
+    }
+    button {
+      appearance: none;
+      border: 0;
+      border-radius: 7px;
+      padding: 5px 8px;
+      font: inherit;
+      cursor: default;
+    }
+    .go {
+      flex: 1;
+      background: var(--arcla-accent);
+      color: #fff;
+      font-weight: 600;
+      &:hover {
+        filter: brightness(1.1);
+      }
+    }
+    .later {
+      background: none;
+      color: var(--arcla-fg-70);
+      &:hover {
+        background: var(--arcla-fg-08);
+        color: var(--arcla-fg);
+      }
+    }
+  }
   #arcla-space-dots {
     display: flex;
     align-items: center;
@@ -999,6 +1114,193 @@
     height: 7px;
     border-radius: 50%;
     background: var(--arcla-fg);
+  }
+
+  /* ---------- Archive (docs/firefox/20-auto-archive.png) ----------
+   * Opened from the box at the bottom of the sidebar, it takes the place of the space's name and
+   * rows; the pill and the favorites stay. */
+  #arcla-archive-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* A box, drawn here (Firefox has no archive icon) and coloured like the other icons through a mask:
+   * Firefox does not let a data: picture take the button's colour. */
+  #arcla-archive-btn::before {
+    content: "";
+    width: 16px;
+    height: 16px;
+    background: var(--arcla-fg-70);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'%3E%3Crect x='2' y='3' width='12' height='3.2' rx='1'/%3E%3Cpath d='M3 6.2V12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6.2M6.5 8.8h3'/%3E%3C/svg%3E") center / 16px no-repeat;
+  }
+  #arcla-archive-btn[open] {
+    background-color: var(--arcla-glass-hover);
+  }
+  &[arcla-private] #arcla-archive-btn {
+    visibility: hidden;
+  }
+  #tabbrowser-tabs[arcla-archive] > :is(#arcla-space-head, #tabbrowser-arrowscrollbox) {
+    display: none !important;
+  }
+  #arcla-archive {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    margin: 12px 8px 0;
+    color: var(--arcla-fg);
+    -moz-window-dragging: no-drag;
+  }
+  #arcla-archive[hidden] {
+    display: none;
+  }
+  #arcla-archive .head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding-inline-start: 2px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  #arcla-archive-back {
+    background-image: url("chrome://global/skin/icons/arrow-left.svg");
+    background-size: 14px;
+  }
+  #arcla-archive .search {
+    margin-top: 4px;
+  }
+  #arcla-archive-search {
+    appearance: none;
+    box-sizing: border-box;
+    width: 100%;
+    height: 30px;
+    padding: 0 10px 0 32px;
+    border: 0;
+    border-radius: 8px;
+    outline: 0;
+    background: var(--arcla-glass) url("chrome://global/skin/icons/search-glass.svg") 10px center / 14px no-repeat;
+    -moz-context-properties: fill;
+    fill: var(--arcla-muted);
+    color: var(--arcla-fg);
+    font: inherit;
+    font-size: 13px;
+  }
+  #arcla-archive-search::placeholder {
+    color: var(--arcla-muted);
+    opacity: 1;
+  }
+  #arcla-archive-search:focus {
+    background-color: var(--arcla-glass-hover);
+    box-shadow: 0 0 0 1.5px var(--arcla-fg-20);
+  }
+  #arcla-archive .seg {
+    display: flex;
+    gap: 2px;
+    margin-top: 6px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--arcla-glass);
+  }
+  #arcla-archive .seg button {
+    appearance: none;
+    flex: 1;
+    min-width: 0;
+    height: 22px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--arcla-muted);
+    font: inherit;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #arcla-archive .seg button.sel {
+    background: var(--arcla-active-bg);
+    color: var(--arcla-fg);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  }
+  #arcla-archive-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+    margin-top: 4px;
+    padding-bottom: 8px;
+  }
+  #arcla-archive .day {
+    height: 22px;
+    display: flex;
+    align-items: flex-end;
+    padding: 0 10px 3px;
+    box-sizing: border-box;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--arcla-muted);
+  }
+  #arcla-archive .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    margin-bottom: 2px;
+    padding: 0 6px 0 10px;
+    border-radius: var(--arcla-row-radius, 8px);
+    white-space: nowrap;
+  }
+  #arcla-archive .row:hover {
+    background: var(--arcla-glass-hover);
+  }
+  #arcla-archive .row .icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+  }
+  #arcla-archive .row .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  }
+  #arcla-archive .row :is(.when, .space) {
+    flex: none;
+    max-width: 80px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-inline-end: 4px;
+    font-size: 12px;
+    color: var(--arcla-muted);
+  }
+  #arcla-archive .row .remove {
+    display: none;
+    appearance: none;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border: 0;
+    border-radius: 5px;
+    padding: 0;
+    background: url("chrome://global/skin/icons/close.svg") center / 12px no-repeat;
+    -moz-context-properties: fill;
+    fill: var(--arcla-muted);
+  }
+  #arcla-archive .row .remove:hover {
+    background-color: var(--arcla-fg-08);
+  }
+  #arcla-archive .row:hover .remove {
+    display: block;
+  }
+  #arcla-archive .row:hover :is(.when, .space) {
+    display: none;
+  }
+  #arcla-archive .empty {
+    padding: 16px 10px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--arcla-muted);
   }
 
   /* ---------- Space editor ---------- */
@@ -1177,6 +1479,16 @@
   #arcla-editor .more:hover {
     background: var(--panel-line);
   }
+  #arcla-editor .seg.archive button {
+    padding: 0;
+    white-space: nowrap;
+  }
+  #arcla-editor .hint {
+    margin-top: 6px;
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--panel-dim);
+  }
 
   #arcla-editor .pop-danger {
     appearance: none;
@@ -1192,6 +1504,275 @@
   }
   #arcla-editor .pop-danger:hover {
     background: rgba(229, 72, 77, 0.12);
+  }
+
+  /* Logins: Own, or Shared with the other spaces listed (a dot of each space's colour, a tick on the ones
+   * whose logins this space uses). Shared alone shows the list and changes nothing. */
+  #arcla-editor .logins .seg {
+    margin-bottom: 6px;
+  }
+  #arcla-editor:not([logins="shared"]) .logins-shared {
+    display: none;
+  }
+  #arcla-editor .spaces .dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    margin-inline: 2px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+  }
+  #arcla-editor .logins .note {
+    margin: 6px 2px 0;
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: var(--panel-dim);
+  }
+
+  /* Asked before a space's logins are deleted with it. */
+  #arcla-confirm {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: 300px;
+    height: fit-content;
+    box-sizing: border-box;
+    padding: 18px;
+    border: 0;
+    border-radius: 12px;
+    background: light-dark(rgba(255, 255, 255, 0.98), rgba(40, 40, 46, 0.98));
+    color: light-dark(#1d1d1f, #f2f2f4);
+    font-size: 13px;
+    line-height: 1.4;
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 16px 48px rgba(0, 0, 0, 0.3);
+  }
+  #arcla-confirm::backdrop {
+    background: rgba(0, 0, 0, 0.15);
+  }
+  #arcla-confirm .title {
+    margin-bottom: 8px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  #arcla-confirm .buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  #arcla-confirm button {
+    appearance: none;
+    height: 30px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 7px;
+    background: light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.1));
+    color: inherit;
+    font: inherit;
+  }
+  #arcla-confirm button.danger {
+    background: #c4272d;
+    color: #fff;
+    font-weight: 500;
+  }
+  #arcla-confirm button:focus-visible {
+    outline: 2px solid var(--arcla-accent);
+    outline-offset: 2px;
+  }
+
+  /* Favorites belong to a set of logins: those of other logins are not in this space. Firefox's own
+   * marks for containers (a coloured line on a tab, the name in the address bar) are not shown: the
+   * space says whose logins they are. */
+  .tabbrowser-tab[pinned][arcla-fav-elsewhere] {
+    display: none !important;
+  }
+  .tabbrowser-tab .tab-context-line,
+  #userContext-icons {
+    display: none !important;
+  }
+
+
+  /* ---------- Import from Arc (docs/firefox/20-arc-import.png) ---------- */
+
+  #arcla-arc {
+    --panel: light-dark(rgba(251, 250, 255, 0.98), rgba(40, 40, 46, 0.98));
+    --panel-fg: light-dark(#1d1d1f, #f2f2f4);
+    --panel-dim: light-dark(rgba(0, 0, 0, 0.55), rgba(255, 255, 255, 0.6));
+    --panel-line: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.1));
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: 400px;
+    max-width: calc(100vw - 32px);
+    height: fit-content;
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 18px 18px 16px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--panel);
+    color: var(--panel-fg);
+    font-size: 13px;
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 16px 48px rgba(0, 0, 0, 0.3);
+    -moz-window-dragging: no-drag;
+  }
+  #arcla-arc::backdrop {
+    background: rgba(30, 20, 60, 0.22);
+  }
+  #arcla-arc h2 {
+    margin: 0 0 6px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  #arcla-arc p {
+    margin: 0 0 10px;
+    color: var(--panel-dim);
+    line-height: 1.45;
+  }
+  #arcla-arc ul {
+    margin: 0 0 10px;
+    padding-left: 18px;
+    line-height: 1.45;
+  }
+  #arcla-arc li::marker {
+    content: "+  ";
+    color: #2f8a4c;
+  }
+  #arcla-arc li.minus::marker {
+    content: "−  ";
+  }
+  #arcla-arc .logo {
+    width: 34px;
+    height: 34px;
+    margin-bottom: 10px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #ff5a7a, #7a5cff 55%, #3fb6ff);
+  }
+  #arcla-arc .sec {
+    margin: 12px 0 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--panel-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  #arcla-arc .pick {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+  }
+  #arcla-arc .pick input {
+    margin: 0;
+    accent-color: var(--arcla-accent, #6b4fd8);
+  }
+  #arcla-arc .pick:has(input:disabled) {
+    opacity: 0.5;
+  }
+  #arcla-arc .sw {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    background: var(--panel-line);
+  }
+  #arcla-arc .pick .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #arcla-arc .cnt {
+    color: var(--panel-dim);
+    font-size: 12px;
+  }
+  #arcla-arc .prog {
+    height: 6px;
+    margin: 10px 0 12px;
+    border-radius: 3px;
+    background: var(--panel-line);
+    overflow: hidden;
+  }
+  #arcla-arc .prog i {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: var(--arcla-accent, #6b4fd8);
+    transition: width 0.3s;
+  }
+  #arcla-arc .st {
+    display: flex;
+    gap: 8px;
+    min-height: 24px;
+    align-items: center;
+  }
+  #arcla-arc .st .mark {
+    flex: none;
+    width: 14px;
+    text-align: center;
+    font-weight: 700;
+  }
+  #arcla-arc .st.wait {
+    color: var(--panel-dim);
+  }
+  #arcla-arc .st.wait .mark::before {
+    content: "○";
+    font-weight: 400;
+  }
+  #arcla-arc .st.now {
+    color: inherit;
+  }
+  #arcla-arc .st.now .mark::before {
+    content: "●";
+    color: var(--arcla-accent, #6b4fd8);
+  }
+  #arcla-arc .st.ok .mark::before {
+    content: "✓";
+    color: #2f8a4c;
+  }
+  #arcla-arc .st.warn .mark::before {
+    content: "!";
+    color: #b26a00;
+  }
+  #arcla-arc .st.skip {
+    color: var(--panel-dim);
+    text-decoration: line-through;
+  }
+  #arcla-arc .st.skip .mark::before {
+    content: "–";
+  }
+  #arcla-arc .note {
+    margin: 2px 0 6px 22px;
+  }
+  #arcla-arc .btns {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  #arcla-arc button {
+    appearance: none;
+    height: 30px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--panel-line);
+    color: inherit;
+    font: inherit;
+  }
+  #arcla-arc button.pri {
+    background: var(--arcla-accent, #6b4fd8);
+    color: #fff;
+    font-weight: 600;
+  }
+  #arcla-arc button:disabled {
+    opacity: 0.45;
+  }
+  #arcla-arc button:focus-visible {
+    outline: 2px solid var(--arcla-accent, #6b4fd8);
+    outline-offset: 2px;
   }
 
   /* Dark spaces switch Firefox's own colours too. */
@@ -1623,7 +2204,7 @@
     margin-top: var(--arcla-gap-block);
   }
 
-  /* Bottom row, 32 high, 8 from the bottom: menu and extensions left, spaces centred, new space right. */
+  /* Bottom row, 32 high, 8 from the bottom: menu, extensions and Archive left, spaces centred, new space right. */
   #arcla-bottom {
     height: 40px;
     padding: 0 8px 8px;
@@ -1632,8 +2213,10 @@
   #arcla-bottom::before {
     width: 56px;
   }
+  /* Archive at [64, 862], after Firefox's menu and extensions buttons; New Space as far in on the right
+   * side, so the space dots stay centred. */
   #arcla-add-space {
-    margin-inline-start: 28px;
+    margin-inline-start: 56px;
   }
   #PanelUI-button,
   #unified-extensions-button {
@@ -1671,6 +2254,9 @@
     background: none;
     box-shadow: none;
     overflow: visible;
+    &::before {
+      content: none;
+    }
     #tabbrowser-tabpanels {
       background: none !important;
       overflow: visible;
@@ -1683,8 +2269,18 @@
       margin: 0 !important;
       overflow: visible !important;
       border-radius: var(--arcla-radius);
-      > .browserContainer {
+      > .browserContainer::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: 1px;
+        border-radius: calc(var(--arcla-radius) - 1px);
         background: Canvas;
+      }
+      > .browserContainer {
+        position: relative;
+        isolation: isolate;
+        background: none;
         overflow: clip;
         border-radius: var(--arcla-radius) !important;
         box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 14%, transparent) !important;
@@ -1694,6 +2290,14 @@
         outline-offset: 0 !important;
       }
     }
+  }
+
+  /* The label Firefox puts on the page of a split that is not in use: in the space's colours. */
+  split-view-footer {
+    background-color: color-mix(in srgb, var(--arcla-bg2), var(--arcla-fg) 6%) !important;
+    border-color: color-mix(in srgb, var(--arcla-fg) 16%, transparent) !important;
+    color: var(--arcla-fg) !important;
+    fill: var(--arcla-fg) !important;
   }
 
   /* Titles read from the left edge whatever their language: a Hebrew or Arabic title starts beside
@@ -1928,6 +2532,250 @@
   }
 
 
+  /* ---------- Peek (docs/firefox/20-peek.png) ----------
+   * The Peek's tab is the selected one but is not listed; the tab it opened over stays lit, with a dashed
+   * outline. Its page is drawn as a card 56 in from the page's sides and 28 from its top and bottom:
+   * a 36 high bar in the space's colours, then the page. Behind it, a still picture of the tab it opened
+   * over, dimmed. */
+  .tabbrowser-tab[arcla-peek] {
+    display: none !important;
+  }
+  .tabbrowser-tab[arcla-peek-from] > .tab-stack > .tab-background,
+  #pinned-tabs-container[orient="vertical"] .tabbrowser-tab[arcla-peek-from] > .tab-stack > .tab-background {
+    background: var(--arcla-active-bg) !important;
+    outline: 1.5px dashed var(--arcla-accent) !important;
+    outline-offset: -1.5px !important;
+  }
+  #arcla-peek-back,
+  #arcla-peek-card,
+  #arcla-peek-bar {
+    display: none;
+  }
+  &[arcla-peek] {
+    --arcla-peek-x: 56px;
+    --arcla-peek-y: 28px;
+    --arcla-peek-bar-h: 36px;
+    --arcla-peek-radius: 12px;
+    #tabbrowser-tabbox {
+      /* (the window colour under the picture until it is ready) */
+      background: linear-gradient(155deg, var(--arcla-bg1), var(--arcla-bg2));
+      &::before {
+        content: none;
+      }
+    }
+    #arcla-peek-back {
+      display: block;
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      -moz-window-dragging: no-drag;
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: light-dark(rgba(20, 16, 32, 0.32), rgba(0, 0, 0, 0.5));
+      }
+    }
+    #arcla-peek-picture {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top left;
+    }
+    #arcla-peek-card {
+      display: block;
+      position: absolute;
+      inset: var(--arcla-peek-y) var(--arcla-peek-x);
+      z-index: 1;
+      border-radius: var(--arcla-peek-radius);
+      background: Canvas;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+    }
+    #tabbrowser-tabpanels {
+      margin: calc(var(--arcla-peek-y) + var(--arcla-peek-bar-h)) var(--arcla-peek-x) var(--arcla-peek-y) !important;
+      position: relative;
+      z-index: 2;
+      overflow: clip;
+      border-radius: 0 0 var(--arcla-peek-radius) var(--arcla-peek-radius);
+    }
+    :is(.browserContainer, .browserStack, .browserStack > browser) {
+      border-radius: 0 0 var(--arcla-peek-radius) var(--arcla-peek-radius);
+    }
+    #arcla-peek-bar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      position: absolute;
+      z-index: 3;
+      top: var(--arcla-peek-y);
+      inset-inline: var(--arcla-peek-x);
+      height: var(--arcla-peek-bar-h);
+      box-sizing: border-box;
+      padding: 0 4px 0 12px;
+      border-radius: var(--arcla-peek-radius) var(--arcla-peek-radius) 0 0;
+      background: linear-gradient(90deg, var(--arcla-bg1), var(--arcla-bg2));
+      color: var(--arcla-fg);
+      font-size: 12px;
+      -moz-window-dragging: no-drag;
+    }
+    .arcla-peek-icon {
+      display: flex;
+      flex: none;
+      margin-inline-end: 4px;
+      > img,
+      > .letter {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+      }
+      > .letter {
+        display: grid;
+        place-items: center;
+        color: #fff;
+        font-size: 10px;
+        font-weight: 700;
+      }
+    }
+    .arcla-peek-address {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .arcla-peek-path {
+      color: var(--arcla-muted);
+      margin-inline-start: 6px;
+    }
+    .arcla-peek-button {
+      appearance: none;
+      flex: none;
+      width: 28px;
+      height: 28px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--arcla-muted);
+      &::before {
+        content: "";
+        display: block;
+        width: 16px;
+        height: 16px;
+        margin: auto;
+        background: currentColor;
+        mask: var(--arcla-peek-icon) center / 16px no-repeat;
+      }
+      &:hover {
+        background: var(--arcla-glass-hover);
+        color: var(--arcla-fg);
+      }
+      &:focus-visible {
+        outline: 2px solid var(--arcla-accent);
+        outline-offset: -2px;
+      }
+      &[hidden] {
+        display: none;
+      }
+    }
+    #arcla-peek-split {
+      --arcla-peek-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Crect x='1.75' y='2.75' width='12.5' height='10.5' rx='2'/%3E%3Cpath d='M8 2.75v10.5'/%3E%3C/svg%3E");
+    }
+    #arcla-peek-expand {
+      --arcla-peek-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9'/%3E%3C/svg%3E");
+    }
+    #arcla-peek-close {
+      --arcla-peek-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E");
+    }
+    /* Opening: the card grows from its top middle in 180 ms as the page behind dims. Closing: the reverse
+     * in 140 ms. (All three parts around the same point, so they stay together.) */
+    #arcla-peek-card,
+    #arcla-peek-bar {
+      transform-origin: 50% 0;
+    }
+    #tabbrowser-tabpanels {
+      transform-origin: 50% calc(0px - var(--arcla-peek-bar-h));
+    }
+    &[arcla-peek="opening"] {
+      #arcla-peek-card,
+      #arcla-peek-bar,
+      #tabbrowser-tabpanels {
+        animation: arcla-peek-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      #arcla-peek-back::after {
+        animation: arcla-fade-in 150ms ease-out;
+      }
+    }
+    &[arcla-peek-closing] {
+      #arcla-peek-card,
+      #arcla-peek-bar,
+      #tabbrowser-tabpanels {
+        animation: arcla-peek-out 140ms ease-in forwards;
+      }
+      #arcla-peek-back::after {
+        animation: arcla-fade-out 140ms ease-in forwards;
+      }
+    }
+  }
+  /* Kept as a tab: the page grows from the card to the whole page. */
+  &[arcla-peek-grow] #tabbrowser-tabbox {
+    animation: arcla-peek-grow 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  &[inDOMFullscreen][arcla-peek] {
+    --arcla-peek-x: 0px;
+    --arcla-peek-y: 0px;
+    --arcla-peek-bar-h: 0px;
+    --arcla-peek-radius: 0px;
+    #arcla-peek-bar {
+      display: none;
+    }
+  }
+  /* ---------- Toast ----------
+   * "Copied link": a small dark pill in the top corner of the page, light on a dark space.
+   * arcla.js places it over the page area. */
+  #arcla-toast {
+    position: fixed;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 9px;
+    background: #2a2730;
+    color: #fff;
+    font: menu;
+    font-size: 12px;
+    font-weight: 500;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-6px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    > .icon {
+      width: 14px;
+      height: 14px;
+      background-color: currentColor;
+      mask: url("chrome://global/skin/icons/link.svg") center / 14px no-repeat;
+    }
+    &[shown] {
+      opacity: 1;
+      transform: none;
+      transition-duration: 0.15s;
+    }
+  }
+  &[arcla-mode="dark"] #arcla-toast {
+    background: #f3f1f8;
+    color: #1f1a33;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #arcla-toast {
+      transform: none;
+    }
+  }
+
   /* ---------- Hidden sidebar ---------- */
 
   /* Firefox's sidebar button collapses the sidebar; in Arcla that hides it and gives the
@@ -1952,3 +2800,530 @@
 @keyframes arcla-split-in { from { opacity: 0; } }
 @keyframes arcla-slide-next { from { transform: translateX(46%); opacity: 0; } }
 @keyframes arcla-slide-prev { from { transform: translateX(-46%); opacity: 0; } }
+@keyframes arcla-peek-in { from { transform: scale(0.94); opacity: 0; } }
+@keyframes arcla-peek-out { to { transform: scale(0.94); opacity: 0; } }
+@keyframes arcla-fade-in { from { opacity: 0; } }
+@keyframes arcla-fade-out { to { opacity: 0; } }
+@keyframes arcla-peek-grow { from { clip-path: inset(28px 56px 28px 56px round 12px); } }
+
+/* ---------- AI panel (docs/firefox/themes/ai-panel.png; arcla.js, "AI panel") ----------
+ * A floating card on the right of the page (look B, issue #46): 16px corners, soft shadow, 400 wide by
+ * default (320 to 640, by its left edge). Arcla's header with the provider pill; before the first
+ * question Arcla's own start (what to ask about this page, a box to ask anything), then the provider's
+ * own chat page. Colours follow the space: its accent, and the dark version in dark spaces. */
+:root:not([popup-window], [taskbartab], [chromehidden~="toolbar"]) {
+  #arcla-ai-button {
+    position: fixed;
+    z-index: 4;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    appearance: none;
+    background: url("chrome://global/skin/icons/highlights.svg") center / 16px no-repeat;
+    -moz-context-properties: fill;
+    fill: color-mix(in srgb, var(--arcla-fg) 70%, transparent);
+    -moz-window-dragging: no-drag;
+    &:hover {
+      background-color: var(--arcla-fg-08);
+      fill: var(--arcla-fg);
+    }
+    &[checked] {
+      background-color: var(--arcla-fg-08);
+      fill: var(--arcla-accent);
+    }
+  }
+  &[arcla-ai-off] #arcla-ai-button,
+  &[inFullscreen] #arcla-ai-button {
+    display: none;
+  }
+
+  #arcla-ai {
+    --ai-card: light-dark(#fff, #1f1d27); /* arcla.js, AI_CARD */
+    --ai-fg: light-dark(#1d1b1f, #e8e4f0);
+    --ai-muted: light-dark(#8b8590, #a9a3b8);
+    --ai-soft: light-dark(#f6f3ef, #2b2836);
+    --ai-line: light-dark(#ece8e3, #3a3647);
+    /* From the space's accent (arcla.js, aiColors); neutral grey where it cannot be made readable. */
+    --ai-accent: var(--arcla-ai-accent, light-dark(#6b6570, #a9a3b8));
+    --ai-on-accent: var(--arcla-ai-on-accent, var(--ai-card));
+    --ai-tint: var(--arcla-ai-tint, var(--ai-soft));
+    --ai-tint-fg: var(--arcla-ai-tint-fg, var(--ai-fg));
+    position: relative;
+    order: 99; /* after the page and after Firefox's own boxes on the right */
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    box-sizing: border-box;
+    margin: var(--arcla-gap) var(--arcla-gap) var(--arcla-gap) 0;
+    border-radius: 16px;
+    overflow: clip;
+    isolation: isolate;
+    background: var(--ai-card);
+    color: var(--ai-fg);
+    font-size: 14px;
+    box-shadow: var(--arcla-ai-shadow, 0 1px 2px rgba(0, 0, 0, 0.08), 0 12px 32px rgba(0, 0, 0, 0.14));
+    outline: 1px solid var(--arcla-ai-border, transparent);
+    outline-offset: -1px;
+    -moz-window-dragging: no-drag;
+    &[hidden] {
+      display: none;
+    }
+  }
+  &[inDOMFullscreen] #arcla-ai {
+    display: none !important;
+  }
+  #arcla-ai-edge {
+    position: absolute;
+    z-index: 3;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 6px;
+    cursor: ew-resize;
+  }
+  /* While the edge is dragged the pages must not take the pointer. */
+  &[arcla-ai-resizing] :is(.arcla-ai-browser, #tabbrowser-tabpanels) {
+    pointer-events: none;
+  }
+
+  /* Icons drawn as masks, so they take the text colour. */
+  #arcla-ai .arcla-ai-btn,
+  #arcla-ai-who .caret,
+  #arcla-ai-hero .tile,
+  .arcla-ai-suggest .icon,
+  #arcla-ai-send {
+    --icon: none;
+    mask: var(--icon) center / 17px no-repeat;
+  }
+
+  #arcla-ai-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 12px 12px 12px 14px;
+    .grow {
+      flex: 1;
+    }
+  }
+  #arcla-ai-who {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 34px;
+    padding: 0 10px 0 5px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--ai-soft);
+    color: var(--ai-fg);
+    font: inherit;
+    white-space: nowrap;
+    &:hover {
+      background: color-mix(in srgb, var(--ai-fg) 9%, var(--ai-soft));
+    }
+    .logo {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: light-dark(#fff, #3a3647);
+      box-shadow: 0 0 0 1px var(--ai-line);
+    }
+    img {
+      width: 15px;
+      height: 15px;
+      -moz-context-properties: fill;
+      fill: currentColor;
+    }
+    .name {
+      font-weight: 500;
+    }
+    .acc {
+      font-size: 13px;
+      color: var(--ai-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .caret {
+      flex: none;
+      width: 14px;
+      height: 14px;
+      background: var(--ai-muted);
+      mask-size: 14px;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    }
+  }
+  #arcla-ai .arcla-ai-btn {
+    appearance: none;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 8px;
+    background: light-dark(#6b6570, #a9a3b8);
+    &:hover {
+      background: var(--ai-fg);
+    }
+    &.new {
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'/%3E%3C/svg%3E");
+    }
+    &.tab {
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5'/%3E%3C/svg%3E");
+    }
+    &.close {
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E");
+    }
+  }
+  /* The address while the panel is on a page that is not the provider's chat: its sign-in page,
+   * or another site's (Continue with Google). */
+  #arcla-ai-where {
+    flex: none;
+    margin: -4px 14px 8px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: var(--ai-soft);
+    font-size: 12px;
+    color: var(--ai-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    &[hidden] {
+      display: none;
+    }
+    &.secure::before {
+      content: "";
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      margin-inline-end: 6px;
+      vertical-align: -1px;
+      background: url("chrome://global/skin/icons/security.svg") center / contain no-repeat;
+      -moz-context-properties: fill;
+      fill: currentColor;
+    }
+  }
+  #arcla-ai-stack {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    border-top: 1px solid var(--ai-line);
+  }
+  #arcla-ai[welcome] #arcla-ai-stack,
+  #arcla-ai[picking] #arcla-ai-stack {
+    border-top-color: transparent;
+  }
+  .arcla-ai-browser {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* The start of a chat, over the provider's page while it loads behind. */
+  #arcla-ai-welcome,
+  #arcla-ai-pick {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--ai-card);
+    &[hidden] {
+      display: none;
+    }
+  }
+  #arcla-ai-hello {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 18px;
+    padding: 0 24px;
+  }
+  #arcla-ai-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    text-align: center;
+    .tile {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: var(--ai-tint);
+      mask: none;
+      position: relative;
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: var(--ai-tint-fg);
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z'/%3E%3C/svg%3E") center / 22px no-repeat;
+      }
+    }
+  }
+  #arcla-ai-about {
+    font-size: 13px;
+    color: var(--ai-muted);
+    &[hidden] {
+      display: none;
+    }
+  }
+  #arcla-ai-title {
+    max-width: 100%;
+    font-family: "Source Serif 4", "Source Serif Pro", Georgia, "DejaVu Serif", serif;
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  #arcla-ai-suggestions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    &[hidden] {
+      display: none;
+    }
+  }
+  .arcla-ai-suggest,
+  .arcla-ai-prov {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--ai-line);
+    border-radius: 12px;
+    background: var(--ai-card);
+    color: var(--ai-fg);
+    font: inherit;
+    text-align: start;
+    &:hover {
+      border-color: color-mix(in srgb, var(--ai-accent) 45%, var(--ai-line));
+      background: color-mix(in srgb, var(--ai-accent) 5%, var(--ai-card));
+    }
+  }
+  .arcla-ai-suggest .icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    background: var(--ai-accent);
+    mask-size: 18px;
+  }
+  .arcla-ai-suggest.summarize .icon {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M8 6h12M8 12h12M8 18h8M4 6h.01M4 12h.01M4 18h.01'/%3E%3C/svg%3E");
+  }
+  .arcla-ai-suggest.facts .icon {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.6.6 1 1.4 1 2.5h6c0-1.1.4-1.9 1-2.5A6 6 0 0 0 12 3z'/%3E%3C/svg%3E");
+  }
+  .arcla-ai-suggest.know .icon {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 8v4M12 16h.01'/%3E%3C/svg%3E");
+  }
+  #arcla-ai-compose {
+    flex: none;
+    padding: 12px;
+  }
+  #arcla-ai-box {
+    padding: 14px 14px 10px;
+    border: 1px solid light-dark(#e4dfd9, #3a3647);
+    border-radius: 18px;
+    background: light-dark(#fff, #24222d);
+    &:focus-within {
+      border-color: color-mix(in srgb, var(--ai-accent) 60%, var(--ai-line));
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 14px;
+    }
+  }
+  #arcla-ai-input {
+    appearance: none;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ai-fg);
+    font: inherit;
+    font-size: 15px;
+    &::placeholder {
+      color: var(--ai-muted);
+      opacity: 1;
+    }
+  }
+  .arcla-ai-with {
+    appearance: none;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--ai-line);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ai-muted);
+    font: inherit;
+    font-size: 12px;
+    &[aria-pressed="true"] {
+      border-color: transparent;
+      background: var(--ai-tint);
+      color: var(--ai-tint-fg);
+      font-weight: 500;
+    }
+    &:disabled {
+      opacity: 0.45;
+    }
+  }
+  #arcla-ai-send {
+    appearance: none;
+    margin-inline-start: auto;
+    width: 34px;
+    height: 34px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--ai-accent);
+    mask: none;
+    position: relative;
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: var(--ai-on-accent);
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M12 19V5M6 11l6-6 6 6'/%3E%3C/svg%3E") center / 17px no-repeat;
+    }
+    &:disabled {
+      opacity: 0.5;
+    }
+  }
+  #arcla-ai-note {
+    margin-top: 8px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--ai-muted);
+  }
+
+  /* First run in a space: the providers. */
+  #arcla-ai-pick {
+    overflow: auto;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 24px;
+    h3 {
+      margin: 0 0 2px;
+      text-align: center;
+      font-family: "Source Serif 4", "Source Serif Pro", Georgia, "DejaVu Serif", serif;
+      font-size: 22px;
+      font-weight: 600;
+    }
+    p {
+      margin: 0 0 10px;
+      text-align: center;
+      line-height: 1.45;
+      font-size: 13px;
+      color: var(--ai-muted);
+    }
+  }
+  .arcla-ai-prov {
+    img {
+      width: 18px;
+      height: 18px;
+      -moz-context-properties: fill;
+      fill: currentColor;
+    }
+    .host {
+      margin-inline-start: auto;
+      font-size: 12px;
+      color: var(--ai-muted);
+    }
+  }
+
+  /* The popup over selected text: Explain, Ask…, Copy, and ⋯ for "Don't show this popup". */
+  #arcla-ai-sel {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    display: none;
+    gap: 2px;
+    padding: 3px;
+    border: 0;
+    border-radius: 9px;
+    background: light-dark(rgba(255, 255, 255, 0.97), rgba(40, 40, 46, 0.97));
+    color: light-dark(#1d1d1f, #f2f2f4);
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 8px 24px rgba(0, 0, 0, 0.25);
+    font-size: 12px;
+    &:popover-open {
+      display: flex;
+    }
+    button {
+      appearance: none;
+      height: 26px;
+      padding: 0 9px;
+      border: 0;
+      border-radius: 6px;
+      background: none;
+      color: inherit;
+      font: inherit;
+      white-space: nowrap;
+      &:hover {
+        background: color-mix(in srgb, var(--arcla-accent) 16%, transparent);
+      }
+    }
+    .explain::before {
+      content: "";
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      margin-inline-end: 5px;
+      vertical-align: -1px;
+      background: url("chrome://global/skin/icons/highlights.svg") center / contain no-repeat;
+      -moz-context-properties: fill;
+      fill: currentColor;
+    }
+    .more::before {
+      content: "⋯";
+    }
+    .hide {
+      display: none;
+    }
+    &[more] :is(.explain, .ask, .copy) {
+      display: none;
+    }
+    &[more] .hide {
+      display: block;
+    }
+  }
+
+  /* The editor is 3px wider inside than out once it holds the AI select, which drew a scrollbar line. */
+  #arcla-editor {
+    overflow-x: hidden;
+  }
+  #arcla-editor select {
+    appearance: none;
+    box-sizing: border-box;
+    width: 100%;
+    height: 30px;
+    padding: 0 26px 0 9px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--panel-line) url("chrome://global/skin/icons/arrow-down-12.svg") right 9px center / 12px no-repeat;
+    -moz-context-properties: fill;
+    fill: currentColor;
+    color: inherit;
+    font: inherit;
+  }
+
+  /* Firefox's own "Ask an AI chatbot" menu: Arcla's items take its place at the top of the menu. */
+  #context-ask-chat {
+    display: none !important;
+  }
+}

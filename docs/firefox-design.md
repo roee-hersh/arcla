@@ -56,9 +56,9 @@ How (Firefox 160; nothing global is written, so two windows on spaces with diffe
 | Space name | Row `[8, 140, 240, 28]`; the name starts at x 18, with nothing before it (no dot, as in Arc). A space the user gave an icon shows it in a 16 x 16 box at x 18, and the name then starts at x 42. |
 | Rows (pinned, folders, tabs) | 240 x 32, 2 apart, corners 8, first at y 170. Icon 16 x 16 at x 18; title at x 42. Rows in a folder: icon at x 34, title at x 58. |
 | Selected row | White at 70%, shadow `0 1px 2px` at 12% plus a 0.5 px ring at 6% of the text colour. Close button 20 x 20, 6 from the row's end. |
-| Divider | 18 high, right under the last pinned row; line 1 px from x 18 to a quiet "Clear" at its right end, 14% of the text colour. |
+| Divider | 18 high, right under the last pinned row; line 1 px from x 18 to a quiet "Clear" at its right end, 14% of the text colour. Clear sends the tabs below the line to the Archive (see Auto-archive). |
 | New Tab | Row 240 x 32 right under the divider, quiet text; then today's tabs, 2 below. |
-| Bottom row | 32 high, 8 from the bottom: menu `[8, 862, 28, 28]`, extensions `[36, 862, 28, 28]`, space dots centred (current 8 px, others 6 px), new space `[220, 862, 28, 28]`. |
+| Bottom row | 32 high, 8 from the bottom: menu `[8, 862, 28, 28]`, extensions `[36, 862, 28, 28]`, Archive `[64, 862, 28, 28]`, space dots centred (current 8 px, others 6 px), new space `[220, 862, 28, 28]`. |
 
 ## Editing an address
 
@@ -214,6 +214,39 @@ Two pages side by side are Firefox's own split view. Arcla decides where it is i
   its sign-in row cannot be put in one. A copy (Ctrl or Option held) makes no split.
 - **Sizes of text:** in the default width each half has room for a short name; a wider sidebar shows more.
 
+## Auto-archive (agreed 2026-12-02; drawing: `docs/firefox/20-auto-archive.png`)
+
+As in Arc, tabs left alone close by themselves and go to an Archive, where they can be found and opened again.
+
+- **What goes:** a tab below the line that has not been on screen for its space's time: 12 hours (a new space's
+  default, as in Arc), 24 hours, 7 days or 30 days, chosen in the space's **…** menu under "Archive tabs after" (a
+  four-part switch like Appearance, with one line of explanation under it). The time counts from the last moment the
+  tab was on screen, Firefox's own `tab.lastAccessed`, which the session keeps across a restart.
+- **What stays, always:** favorites, pinned rows, folders and everything in them (GitHub folders too), split views,
+  the tab on screen in its window, a tab playing sound, a page that would ask before it is left (it has a
+  `beforeunload` handler), and tabs that are not web pages (Settings, a new tab).
+- **When:** a check every 5 minutes, one a minute after the window opens and one a minute after the computer wakes.
+  The clock keeps running while the computer sleeps or Arcla is closed, as in Arc: after a weekend, Friday's tabs
+  go a minute after the lid is opened.
+- **Clear** sends every tab below the line to the Archive at once (split views and playing tabs too: Clear means
+  all), so a Clear by mistake can be undone. Its tooltip is "Archive all unpinned tabs". A tab closed with its
+  close button or Ctrl+W does not go to the Archive; Firefox's Recently Closed (Ctrl+Shift+T) has it.
+- **The Archive** opens from the box button in the bottom row, `[64, 862, 28, 28]` (lit while open), or "Archived
+  Tabs" in the sidebar's right-click menu. It takes the place of the space's name and rows; the pill and the
+  favorites stay. Top to bottom: a back arrow and "Archive" (28 high), a search box (30 high, corners 8, the
+  sidebar's glass), a two-part switch "*space name* | All spaces", then the list: day headings (Today, Yesterday,
+  then the weekday and date) and 32-high rows, newest first, with the page's icon, title, and the time it was
+  archived at the right (with All spaces, its space's name instead). Under the pointer a row shows a remove button
+  in place of the time. Back arrow or Escape closes it.
+- **Search** matches every word typed against the title and the address, as you type, across all days.
+- **Opening again:** a click opens the tab at the top of today's tabs in the space on screen, selected, with its
+  back and forward history, and takes it out of the Archive; the Archive closes.
+- **Kept:** 30 days, at most 1,000 tabs. The file is `arcla-archive.jsonlz4` in the profile (compressed JSON, like
+  Firefox's own session file), shared by all windows. Each entry: address, title, space, when, why (auto or Clear),
+  container, and the tab's history of http(s) pages, without form contents, session storage or posted data.
+  Icons are not stored: Firefox's icon cache gives them by address (`page-icon:`).
+- **Private windows** archive nothing, write nothing and have no Archive button.
+
 ## A GitHub folder (agreed 2026-11-29; drawing: `docs/firefox/17-github-folder.png`)
 
 Agreed by the maintainer on 2026-11-29, as drawn. A folder above the divider that fills itself with your open
@@ -272,8 +305,249 @@ pull requests, newest change first, as Arc's and Zen's live folders do.
   `https://github.com`; the tests point it at a local fake).
 - Not built: Arc's own habit of making a GitHub folder by itself the first time a pull request is opened.
 
+## Import from Arc (agreed 2026-12-02; drawing: `docs/firefox/20-arc-import.png`)
+
+For people moving from Arc, which stops working on 22 December 2026. Arc is only read, never changed.
+
+- **Where it is offered:** the first window of a new Arcla (a profile that has never saved its spaces), when Arc is
+  on the computer: a sheet over the window, "Moving from Arc?", with Not now and Import from Arc…. It is offered
+  once (preference `arcla.arc.offer`). Later: "Import from Arc…" at the bottom of the sidebar's right-click menu,
+  greyed with "(Arc not found)" when there is no Arc.
+- **Choosing:** a sheet lists Arc's spaces (Arc's colour, emoji, name, and how many pinned tabs, folders and splits),
+  Favourites, Today's unpinned tabs (off), and from Arc's browser data History, Saved passwords (Windows and macOS)
+  and Stay signed in to sites (cookies). Everything else is ticked.
+- **Importing:** a progress bar and one line per step, ticked off as it finishes (Spaces and tabs, History,
+  Passwords, Cookies); Stop keeps what was done. Then the result: what came over, plainly what did not and why
+  (Arc still open for cookies, Arc's own cookie lock, a macOS keychain refusal), how many things only Arc can open
+  stayed there, and Show my spaces.
+- **What becomes what:** a space keeps its name and emoji (Arc's built-in icons become the nearest emoji); its
+  colour becomes the nearest of Arcla's eight (graphite for greys) and a dark Arc theme makes its Appearance Dark.
+  Pinned tabs are pinned rows in Arc's order, unloaded until clicked, with Arc's names and site icons. Folders are
+  folders, closed; a folder inside a folder becomes its own folder ("Reading › Later") right after it. A split of
+  two is a split; of three or four, the first two and the rest as rows below. Favourites of every Arc profile are
+  Arcla's favourites, once each. Arc has no bookmarks of its own (its pinned tabs are them), so there is no
+  bookmarks step. A new Arcla's empty starting space goes when the import brings spaces.
+- **Arc profiles:** history, passwords, cookies and site icons come from the Arc profiles the chosen spaces and
+  favourites use.
+- **A second import:** a sheet says when Arc was imported and what importing again does; then the same choice, with
+  counts of what is new and History unticked. Only what is new in Arc comes over: new spaces, and new tabs, folders,
+  splits and favourites in the spaces still here. What was imported and then closed, moved or deleted in Arcla is
+  left alone. Passwords and cookies already in Arcla are kept as they are.
+- **When something is in the way:** a sidebar file Arcla cannot read: a sheet says so and offers to import the
+  rest. No Arc: a sheet says so.
+- **How:** `arcla-arc.sys.mjs` reads Arc (`StorableSidebar.json` as Firefox's own Arc importer of Firefox 162 reads
+  it), points Firefox's Chromium importer at Arc's folder for history and passwords, and reads cookies and site
+  icons itself (Firefox does not import cookies from Chromium browsers); `arcla.js` builds the sidebar. What was
+  imported is kept in `arcla-arc-import.json` in the profile. The preference `arcla.arc.folder` names another
+  folder laid out like Arc's (the tests use it).
+## Logins per space (agreed 2026-12-02; drawing: `docs/firefox/21-space-logins.png`)
+
+Each space's cookies and site storage are kept apart, as Arc's profiles do, with a Firefox container (contextual
+identity). History, bookmarks, passwords saved in Firefox, downloads and extensions stay shared by all spaces.
+
+- **Space menu:** a "Logins" row under Look, shown when there is more than one space: a two-part switch
+  "Own | Shared" drawn like Look. Shared lists the other spaces, one 32 high row each (the space's colour as a
+  10 px dot, its name, a tick on the spaces whose logins it uses); choosing Shared alone changes nothing until a
+  space is picked. A quiet note below says what it means ("Sites in this space have their own cookies and
+  sign-ins. History and bookmarks are shared by all spaces." / "Signed in wherever Work is."), and, after a
+  change, how many open tabs were reloaded.
+- **A new space** has its own logins: it starts signed out everywhere. Its menu opens as before, on Own.
+- **After the update:** spaces made before keep Firefox's own logins (container 0), all together; nobody is
+  signed out. The first space on a new profile has Firefox's own logins too.
+- **Changing a space's logins** reopens its open tabs in place: same address and back history, same pinned row,
+  folder and split, the one on screen stays on screen; tabs not on screen load when they are clicked. Going back to
+  Own finds the logins the space had before (they are kept while it shares another space's).
+- **Favorites follow the logins:** a space shows the favorites made with its logins, so spaces that share logins
+  share favorites, and a space with its own has its own row. While a space shares another's logins, the favorites
+  of its own wait with them and come back when it goes back to Own. Bringing up a favorite of other logins (Ctrl+Tab)
+  goes to a space that has them.
+- **Move to Space** (a tab's right-click menu, not for favorites or a GitHub folder's rows): the tab goes to the
+  top of the other space's unpinned tabs, out of any folder; with other logins there it opens again with those.
+  Arcla stays on the space it is on.
+- **Deleting a space** whose logins no other space uses asks first ("Delete "Work"? Its tabs move to Personal and
+  open with Personal's logins. Work's cookies and sign-ins are deleted.", Cancel / Delete Space); otherwise it is
+  deleted as before. Firefox's own logins are never deleted.
+- **What decides a tab's logins:** a tab opened without a container named (New Tab, the command bar, an address
+  from another program, Firefox's Add Split View, a new window's first tab) gets its space's; a link opened from a
+  page gets the page's (Firefox's own rule); a restored tab keeps its own. A GitHub folder fetches and opens its
+  rows with its space's logins.
+- Firefox's own signs of containers (the coloured line on a tab, the container's name in the address bar) are not
+  shown: the space says whose logins they are. Firefox's "Container Tabs" setting is off and locked
+  (`privacy.userContext.enabled`): turning it off after it was on would close every container tab and delete the
+  containers' cookies. The containers are named after their spaces.
+- Deleting a space also deletes the logins it kept for Own while it shared another space's, without asking: no
+  space was using them.
+- **Import from Arc:** spaces made by the import have Firefox's own logins, where the imported cookies go, so
+  they stay signed in as in Arc. Their tabs open with their space's logins, whichever space is on screen.
+
+## Sync (agreed 2026-12-02; drawing: `docs/firefox/22-sync.png`)
+
+Spaces, pinned tabs, folders and favorites follow you to your other computers, as in Arc. Through Firefox Sync:
+sign in with a Mozilla account as in Firefox; Arcla runs no server.
+
+- **Turning it on:** Settings › Sync, then Firefox's own "Choose what to sync" dialog, which gets one more line at
+  the end: "Spaces and pinned tabs". On unless turned off there; like Firefox's own lines, unticking it on one
+  computer turns it off on all of them.
+- **Where it shows:** the sidebar's right-click menu ends with two items after a line. Signed in: "Synced 2 minutes
+  ago" (greyed, "Syncing…" while it runs) and "Sync Now". Signed out: "Spaces are not synced" and "Turn On Sync…",
+  which opens Settings › Sync. Signed in with the line turned off: "Spaces are not synced" and "Sync Settings…". No
+  other new interface: no dialogs.
+- **Synced:** each space (name, icon, colour, light or dark, theme, place among the spaces), each folder (name,
+  colour, open or closed, place), each pinned tab (address, title, space, folder, place, split with which other one)
+  and each favorite (address, title, place, and a space whose logins it has). Only web pages (http and https): a pinned tab on another kind of page
+  keeps the address it last had.
+- **Not synced:** tabs below the line (Firefox's own Open tabs lists them), GitHub folders, private windows, which
+  space a window shows. With more than one window, only the first window's pinned tabs and folders (the window
+  opened first that is still open); when it closes, the next one takes over and gets everything again.
+- **First sync on a computer that has its own spaces:** nothing is replaced. A space with the same name as one
+  from the other computer becomes that space, with the pinned tabs of both; so does a folder of the same name in
+  it, and a pinned tab or favorite of the same address. Where they differ (a colour), the other computer's wins.
+- **Changes on both computers** merge item by item. If the same item changed on both, the change synced later wins
+  (Firefox Sync's own rule). Arcla asks Firefox Sync to sync a couple of seconds after a change.
+- **Nothing that is open closes.** A pinned tab or favorite deleted or unpinned elsewhere moves below the line here
+  if its page is loaded (a favorite becomes a tab of the space on screen); one that was never opened here closes.
+  A pinned tab whose page is loaded here keeps its page when the other computer's address changes; one not loaded
+  takes the new address. A space deleted elsewhere: what is left of it here joins the space next to it.
+- **New pinned tabs from elsewhere** wait to load until they are shown.
+- **Logins per space** stay on each computer: which spaces have their own logins and which share is not synced,
+  nor are cookies. A space that comes from another computer starts with Firefox's own logins, as after the update.
+  A favorite comes with the logins of the space it names; a pinned tab with those of its space. A tab given a
+  space with other logins by a change from elsewhere (a pinned tab moved, a space deleted) opens again with that
+  space's logins, in place, as Move to Space does. A favorite waiting with a space's own logins (while that space
+  shares another's) stays waiting. A space deleted elsewhere does not delete its logins here.
+- How: a Sync engine of Arcla's own ("arcla"), one encrypted record per item, as Zen does for its spaces. What
+  changed is found by comparing the window with what was last synced (`arcla-sync.json` in the profile). Each
+  tab's id is kept in its session (`arcla-sync-id`); a folder's is its tab group's id.
+
+## Peek (agreed 2026-12-02; drawing: `docs/firefox/20-peek.png`)
+
+A link opened in Peek floats over the page it came from, as in Arc, instead of opening a new window or tab.
+
+- **Opens:** Shift+click on a link in a page (Firefox would open a new window). In a favorite or a pinned row (or a
+  row in a folder), a plain click on a link to another site (another host; `www.` does not count), and a link
+  such a page sends to a new tab when it leads elsewhere; a link to the same site opens as before. (A window such a
+  page opens and keeps hold of, `window.open` without `noopener`, opens in Peek even on the same site: Firefox
+  only says where it goes after it is open.) Firefox's own
+  "link preview" (an AI summary card on a long press) is a different thing and stays as it is.
+- **Card:** 56 in from the page's left and right, 28 from its top and bottom (`[312, 64, 1064, 800]` in a
+  1440 x 900 window, with the page at `[256, 36, 1176, 856]`), corners 12, one large soft shadow. A bar 36 high in
+  the space's colours (`--arcla-bg1` to `--arcla-bg2` across), then the page. On the bar: the site's icon and host
+  (12 px), the rest of the address in quiet text, and three buttons 28 x 28, corners 6, white at 62% (12% in dark)
+  under the pointer: **Open in split view**, **Open as tab**, **Close**. No split button over a favorite.
+- **Behind it:** a still picture of the page it opened over, under black at 32% (50% in a dark space). The tab it
+  opened over stays lit in the sidebar, with a 1.5 px dashed outline in the accent colour; the Peek is not listed.
+  The address pill shows the Peek's address.
+- **Moves:** opening, the card grows from 94% at its top middle and fades in, 180 ms, as the page behind dims in
+  150 ms; closing, the reverse in 140 ms. Kept as a tab, the page grows from the card to the whole page in 200 ms.
+- **Closes:** Esc (unless the page uses that Esc itself, to close a box of its own), a click on the dimmed page,
+  the close button, Ctrl+W, or picking another tab. Nothing is left in the sidebar.
+- **Inside it:** links open inside it, with Back and Forward. Shift+click there opens a new Peek in its place,
+  over the same tab. A link it sends to a new tab opens one, and the Peek closes.
+- **Open as tab** (or Ctrl+Enter, when the page does not mark that key as used; a page that sends a message on
+  Ctrl+Enter without doing so keeps the Peek too): the same page, not loaded again, becomes a row right under the
+  tab it was over, in its place (pinned, in its folder, or below the line); over a split view, right after the
+  split; over a favorite, at the top of the list below the line.
+  **Open in split view:** that tab on the left and the Peek on the right, as one split in that tab's place.
+- A Peek open when Arcla quits comes back as an ordinary tab.
+
+## AI panel (agreed and built 2026-12-02; look B chosen 2026-12-02, issue #46; first drawing: `docs/firefox/23-ai-panel.png`, as built: `docs/firefox/themes/ai-panel.png` and `ai-panel-dark.png`)
+
+The provider's own chat site (claude.ai, chatgpt.com, gemini.google.com, copilot.microsoft.com, chat.mistral.ai) in
+a panel beside the page, on the person's own account. They sign in once on the provider's page; Arcla never sees,
+fills in or stores a password. Signing in to a Claude, ChatGPT or Gemini plan from a third-party app to call the
+models directly is not offered to apps like Arcla, which is why the panel is the provider's own site. API keys are
+optional, separate billing, and never asked for (see "Later").
+
+**What Firefox 161 already has** (`browser/components/genai`, prefs `browser.ml.chat.*`), and what Arcla takes from
+it. Firefox's chatbot lives in Firefox's sidebar, which in Arcla is the tab list, so Arcla has its own panel and
+reuses Firefox's parts underneath:
+
+| Firefox 161 | Arcla |
+|---|---|
+| `chat.html`: a remote `<browser>` loading the provider's page, with a provider `<select>`, a ⋯ menu and a Summarize button in its footer; shown in Firefox's sidebar | Arcla's own right-side card with a remote `<browser>` per space (so each can have the space's container): Arcla's header, and Arcla's start screen before the first question. |
+| `GenAI.chatProviders`: Claude, ChatGPT, Copilot, Gemini, HuggingChat, Le Chat, localhost, Scout; `browser.ml.chat.provider` | Their addresses, icons, prompt limits and ways of taking a prompt, for Claude, ChatGPT, Gemini, Copilot and Le Chat; the provider is stored with each space (below). |
+| Context menu "Ask an AI chatbot" with prompts from `browser.ml.chat.prompts.*` (summarize, explain, quiz, proofread); tab menu "Summarize page" | Arcla's four items at the top of the page menu (below), in place of Firefox's, which is hidden. |
+| Selection shortcut: a small button over selected text (`browser.ml.chat.shortcuts`), opening a prompt list | Firefox's detection of the selection, shown as an Arcla popover with Explain, Ask…, Copy and ⋯ (Don't show this popup, pref `arcla.ai.selectionPopup`). |
+| Summarize sends "summarize the webpage at <url>" | Sends the page's readable text instead (below). |
+| Auto-submit into the provider's box (`GenAIChild` `AutoSubmit`) for Claude and ChatGPT; Gemini's prompt header; `?q=` for Copilot and Le Chat | Used for every ask. Ask… sends the page or selection with "read it, then answer my questions about it", so the provider is ready for the question. |
+| Shortcut Ctrl+Alt+X (Ctrl+X on macOS) toggles the chatbot sidebar | Toggles the panel. |
+
+**Panel** (look B, chosen from three drawn for issue #46). A card docked on the right: corners 16, a soft two-layer
+shadow in a very dark shade of the accent (in dark spaces a 1px border and a deeper black shadow; a hairline border
+where the space is nearly as pale as the card), 8 from the page and from the window's right and bottom edges, top
+aligned with the page. 400 wide in a 1440 window; its left edge drags from 320 to 640, kept (pref `arcla.ai.width`).
+The page narrows; nothing is covered, so the page and the answer can be read together. Header: a pill with the
+provider's round logo, its name, the space's name (whose login it is) and a chevron (menu: other providers, No AI in
+this space); on the right New chat, Open in a tab, Close. Colours follow the space: the card is light or dark with
+it, and its accent (the space's colour, or its Firefox theme's own, the first real colour among the theme's tab line,
+highlights and icons) fills the send button, draws the suggestions' icons, and tints the sparkle tile and the selected
+chip. Everything is worked out from the accent, nothing per theme: the fill is deepened or lightened until it shows
+on the card (3:1), the arrow on it is white or a near-black shade of it, whichever reads, and the tint's text is a
+shade of the accent at 4.5:1. A part the accent cannot make readable stays neutral grey. `ai.py` checks the ratios
+in light, dark and theme spaces.
+
+**Start screen** (Arcla's, before the first question of a chat): a sparkle tile, "Ask about" and the page's title in
+a serif face, then **Summarize this page**, **The key facts, in three bullets** and **What should I know about it?**.
+At the bottom a box, "Ask <provider> anything…", with two chips, **This page** (on) and **Selection** (the text last
+selected in the tab), and a round send button in the space's accent; under it "Your own <provider> account · Arcla
+never sees your password". On a tab that is not a web page it says "Ask <provider>" and offers only the box. The
+first question goes to the provider the same way every ask does (below); from then on the conversation is the
+provider's own page under Arcla's header, with the provider's own box for follow-ups, and New chat brings the start
+screen back. Arcla does not type follow-ups into the provider's page: that would work only where Firefox's
+auto-submit knows the page (Claude, ChatGPT) and would break when a provider changes its site. The provider's page
+loads behind the start screen; if it goes to a sign-in page or another site, the start screen gives way so the person
+can sign in. The right-click menu, the selection popup and the command bar go straight to the provider's page.
+The panel stays open across the space's tabs
+with the same conversation; closing it keeps the conversation for next time. Light or dark follows the space, for
+the bar and for the provider's page (its `prefersColorSchemeOverride`, as for tabs). Not shown in fullscreen, and
+not in private windows. Open or closed is kept across a restart.
+
+**Opening it.** A sparkle button in the sidebar's top row (left of the sidebar button; right of it on macOS, where
+the window buttons are on the left, and when the sidebar is hidden), Ctrl+Alt+X (Ctrl+X on macOS), or the command
+bar: typing `ask …` offers "Ask <provider>: …" just below the first result (Firefox lets only its own results take
+the first place), which opens the panel and sends the question; typing the start of "Summarize this page" or "Ask
+about this page" offers those, and they act on the tab that was on screen.
+
+**First run** (drawing 2): the first time the panel opens in a space, a list of providers with their addresses, and
+one line: "You sign in on their page; Arcla never sees your password." Picking one loads its page; if not signed in,
+the provider's own sign-in page shows (drawing 2a), with its address and padlock in a strip under the top bar while
+it is on a sign-in page or any page not on the provider's own site. Arcla does nothing on that page.
+
+**Asking.**
+- Right-click on a page: **Ask about this page**, **Summarize page**; with text selected, **Explain selection** and
+  **Ask about selection…** first. Firefox's own items stay below them.
+- The popup over selected text: Explain, Ask…, Copy, ⋯ (Don't show this popup).
+- Everything sends at once. Ask… sends the page or selection asking the provider to read it, and the question is
+  typed in the provider's own box next.
+- "This page" means the page's readable text (from Firefox's `PageExtractor`, which also feeds its own page summaries),
+  trimmed to the provider's limit (`maxLength`), with its title and address. So pages behind a login work too.
+  Nothing is sent until one of these is clicked; Firefox's own pages, `file:` pages and private windows offer none
+  of these items.
+
+**Spaces** (drawing 5 and 1c). Each space has, in its space menu (… → edit), an **AI panel** choice (Choose when first opened,
+any provider, or None, which hides the button, panel and menu items in that space). The panel's `<browser>` gets the
+space's container (`usercontextid`, from the space-logins work), so each space keeps its own login to the provider:
+a personal Claude in Personal and a work ChatGPT in Work. Switching spaces switches the panel: provider, login,
+conversation, open or closed. Spaces without a container share the default login. Stored with the space
+(`arcla.spaces`), not in `browser.ml.chat.provider`.
+
+**Safety.** No passwords, tokens or keys are asked for, read or stored. The panel's page is an ordinary remote
+content browser with the provider's own origin; Arcla only loads the provider's start address and uses Firefox's
+`AutoSubmit` to put a prompt in the box. The page text is sent only on a click, only to the panel on screen.
+
+**Tests:** `firefox/test/ai.py` with local stand-in pages for the providers (no real AI site):
+panel opens and closes by button, shortcut and command bar; sizes as above; first-run list; Summarize and Explain
+deliver the right text to the stand-in; the selection popup and menu items; two spaces with different providers
+and containers; no AI in a space; a private window; a restart.
+
+**Later (outline only, not in this build).**
+- Tab tidying on the PC: a small local model (Firefox's own on-device ML, which names tab groups today) to rename
+  tabs, group today's tabs into folders and suggest what to archive. Nothing leaves the PC; off until turned on.
+- Optional API key, per space, separate billing: things the chat site cannot do (AI answers in the command bar,
+  a bigger model for tidying). Never asked for; Arcla works fully without one; kept in Firefox's password store.
+
 ## Not in the design yet
 
 The colours of dark spaces, hover states and the hidden-sidebar state keep what they had; they follow the same
 sizes but were not drawn. (Which parts go dark, and when, is decided: see "Light and dark".) The space menu is
-drawn only for its Look row (above).
+drawn only for its Look row and its Archive row (above).

@@ -68,6 +68,7 @@ MEASURE = """
     'menu button': r(q('#PanelUI-menu-button .toolbarbutton-icon, #PanelUI-menu-button .toolbarbutton-badge-stack')),
     'extensions button': r(q('#unified-extensions-button .toolbarbutton-icon')),
     'new space button': r(q('#arcla-add-space')),
+    'archive button': r(q('#arcla-archive-btn')),
     'space dots': r(q('#arcla-space-dots')),
     'page': r(q('#tabbrowser-tabbox')),
   };
@@ -114,6 +115,7 @@ def design():
         "page": [256, 36, 1176, 856],
         "menu button": [8, 862, 28, 28],
         "extensions button": [36, 862, 28, 28],
+        "archive button": [64, 862, 28, 28],
         "new space button": [220, 862, 28, 28],
     }
     for i in range(4):
