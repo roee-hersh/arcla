@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [smoke, e2e, blank, edges, look, github, split, pill, arc, touches, peek]
+        script: [smoke, e2e, blank, edges, look, github, split, pill, arc, touches, peek, logins]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
