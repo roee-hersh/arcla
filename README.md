@@ -26,10 +26,11 @@ Each space can have its own look: one of Arcla's colours, or a Firefox theme. Ho
 
 ## What's in it
 
-- **Sidebar** – the address as a pill, favorites, pinned tabs, folders and the day's tabs; `Clear` closes the unpinned tabs of the space. It can be hidden.
+- **Sidebar** – the address as a pill, favorites, pinned tabs, folders and the day's tabs; `Clear` sends the unpinned tabs of the space to the Archive. It can be hidden.
 - **Spaces** – each has its own tabs, and its own colour or Firefox theme, light or dark. Favorites are shared by all spaces. Spaces do not separate cookies or logins.
 - **Command bar** – Firefox's address bar, centred for a new tab; a page's address is edited in the pill.
 - **Folders** – start empty; drag tabs in and out. A **GitHub folder** fills itself with your pull requests or the issues assigned to you, using the browser's own GitHub login (right-click an empty part of the sidebar).
+- **Auto-archive** – as in Arc, a tab below the line that you have not looked at for 12 hours closes by itself and goes to the **Archive** (24 hours, 7 days or 30 days instead: the space's **…** menu, per space). Pinned tabs, folders, split views, the tab on screen, a tab playing sound and a page with something unsaved stay. The box button at the bottom left of the sidebar opens the Archive: newest first by day, searchable, this space or all spaces; click a tab to open it again with its history. It keeps 30 days. Private windows archive nothing.
 - **Split view** – two pages side by side, as one row in the sidebar. Hold a dragged tab over the middle of another one for half a second and drop it (or use Firefox's menus, or Alt+click another tab). The split takes the place of the tab you dropped onto, pinned, unpinned or in its folder, and moves as one.
 - **Import from Arc** – in one step, on a Mac or Windows: each Arc space with its name, emoji and nearest colour, its pinned tabs, folders and split views, the favourites and, if you like, today's tabs; plus history, saved passwords and cookies (so you stay signed in). A new Arcla offers it on its first start when Arc is on the computer; later it is in the sidebar's right-click menu. Arc is only read, never changed, and a second import brings only what is new. Easels, Boosts and notes stay in Arc.
 - **Everything else is Firefox's**: history, downloads, extensions, settings.
@@ -44,5 +45,5 @@ Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere): pin or unpin a 
 
 ## Not built yet
 
-Signed apps, automatic updates, Google Safe Browsing (Firefox's warnings about phishing and malware sites need a key Arcla does not have), separate cookies and logins per space, tab auto-archiving.
+Signed apps, automatic updates, Google Safe Browsing (Firefox's warnings about phishing and malware sites need a key Arcla does not have), separate cookies and logins per space.
 
