@@ -373,7 +373,8 @@ sign in with a Mozilla account as in Firefox; Arcla runs no server.
   nor are cookies. A space that comes from another computer starts with Firefox's own logins, as after the update.
   A favorite comes with the logins of the space it names; a pinned tab with those of its space. A tab given a
   space with other logins by a change from elsewhere (a pinned tab moved, a space deleted) opens again with that
-  space's logins, in place, as Move to Space does. A space deleted elsewhere does not delete its logins here.
+  space's logins, in place, as Move to Space does. A favorite waiting with a space's own logins (while that space
+  shares another's) stays waiting. A space deleted elsewhere does not delete its logins here.
 - How: a Sync engine of Arcla's own ("arcla"), one encrypted record per item, as Zen does for its spaces. What
   changed is found by comparing the window with what was last synced (`arcla-sync.json` in the profile). Each
   tab's id is kept in its session (`arcla-sync-id`); a folder's is its tab group's id.

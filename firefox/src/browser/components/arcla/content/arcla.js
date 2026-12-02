@@ -4510,6 +4510,14 @@ var Arcla = {
       return null;
     }
     const same = (a, b) => String(a ?? "").trim().toLowerCase() == String(b ?? "").trim().toLowerCase();
+    // A favorite: one at the same address with the logins of the same space, if there is one.
+    if (c.kind == "fav" && c.space) {
+      for (const [id, item] of now) {
+        if (!synced(id) && item.kind == "fav" && item.url == c.url && item.space == c.space) {
+          return id;
+        }
+      }
+    }
     for (const [id, item] of now) {
       if (synced(id) || item.kind != c.kind) {
         continue;
@@ -4606,7 +4614,15 @@ var Arcla = {
     if (has(this.activeId)) {
       return this.activeId;
     }
-    return this.spaces.find(s => has(s.id))?.id || null;
+    const found = this.spaces.find(s => has(s.id))?.id;
+    // A favorite waiting with a space's own logins while that space shares another's: that space.
+    return found || this.spaces.find(s => c && s.own == c && this.SYNC_ID.test(s.id))?.id || null;
+  },
+
+  /* A favorite with a space's own logins, kept while that space shares another's (Logins). */
+  syncWaiting(tab) {
+    const c = tab.userContextId || 0;
+    return !!c && !this.spaces.some(s => (s.container || 0) == c) && this.spaces.some(s => s.own == c);
   },
 
   /* Another computer's address for a tab. A tab whose page is loaded here keeps it. */
@@ -4663,12 +4679,15 @@ var Arcla = {
     const spacesBefore = JSON.stringify(this.spaces);
     // Tabs given another space here: with other logins there, they open again with those (Logins).
     const moved = new Set();
+    // Favorites to open again with other logins, after everything else here (reopen orders tabs itself).
+    const relogin = [];
 
     // Spaces.
     for (const r of byKind("space")) {
       let sp = this.spaces.find(s => s.id == r.id);
       if (!sp) {
-        sp = { id: r.id };
+        // With Firefox's own logins, as a space made before logins per space (Logins).
+        sp = { id: r.id, container: 0, own: null };
         this.spaces.push(sp);
       }
       sp.name = r.name.slice(0, 40) || "Space";
@@ -4730,13 +4749,9 @@ var Arcla = {
           if (tab.group) {
             gBrowser.ungroupTab(tab);
           }
-          if (known(r.space) && (tab.userContextId || 0) != this.containerOf(space)) {
-            this.reopen([[tab, this.containerOf(space)]]);
-            tab = this.syncTab(r.id);
-            if (!tab) {
-              failed.push(r.id);
-              continue;
-            }
+          // (Not one waiting with a space's own logins while that space shares another's.)
+          if (known(r.space) && (tab.userContextId || 0) != this.containerOf(space) && !this.syncWaiting(tab)) {
+            relogin.push([tab, this.containerOf(space)]);
           }
           this.syncSetAddress(tab, r);
         } else {
@@ -4894,7 +4909,10 @@ var Arcla = {
       this._ordering = false;
     }
     const logins = t => this.containerOf(this.spaceOf(t));
-    this.reopen([...moved].filter(t => !t.closing && !t.pinned && (t.userContextId || 0) != logins(t)).map(t => [t, logins(t)]));
+    const rows = [...moved].filter(
+      t => !t.closing && !t.pinned && !this.isHolder(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && (t.userContextId || 0) != logins(t)
+    );
+    this.reopen([...relogin.filter(([t]) => !t.closing), ...rows.map(t => [t, logins(t)])]);
     this.render();
     this.applySpace();
     return failed;

@@ -287,6 +287,11 @@ def main():
               ["^docs", "^note", "Product/[road,spec]", "^left+right"])
         check("B: Work's pinned row", state_b["Work"], ["^plan"])
         check("B: Home untouched", state_b["Home"], ["^garden"])
+        check("B: the space from A has Firefox's own logins, so the favorites show on it",
+              # (Asked as if Work were on screen, without showing it: that would load its pinned row.)
+              b.js("const w = Arcla.spaces.find(s => s.name == 'Work'); const was = Arcla.activeId; Arcla.activeId = w.id; "
+                   "const n = Arcla.favsHere().length; Arcla.activeId = was; return [w.container, w.own, n]"),
+              [0, None, 2])
         check("B: tabs from A wait to load until shown",
               b.js("return gBrowser.tabs.filter(t => t._arclaSyncId && ['docs','road','mail'].some(p => t.label == p)).map(t => !t.linkedPanel)"),
               [True, True, True])
@@ -428,6 +433,14 @@ def main():
         check("B sends nothing back", up_b, [])
         check("A has nothing more to send", a.sync(up_b), [])
         check("B, once more, has nothing to send", b.sync([]), [])
+        # Projects shares Personal's logins on A for a while: its favorites wait with its own logins. They
+        # are not sent as anything else, and stay as they are.
+        a.js("Arcla.setLogins(Arcla.spaces.find(s => s.name == 'Projects'), Arcla.spaces.find(s => s.name == 'Personal'))")
+        waiting = "const pr = Arcla.spaces.find(s => s.name == 'Projects'); return ['wiki', 'mail'].map(n => (gBrowser.tabs.find(t => t.label == n && !t.closing)?.userContextId || 0) == pr.own)"
+        check("A: wiki and mail wait with Projects' own logins", a.js(waiting), [True, True])
+        check("A: nothing to send for them", a.sync([]), [])
+        a.js("Arcla.setLogins(Arcla.spaces.find(s => s.name == 'Projects'), null)")
+        check("A: back to Own, they are Projects' again, and nothing is sent", [a.js(waiting), a.sync([])], [[True, True], []])
 
         # 9. A second window is not synced: the first one stays the owner and carries the mark (in its
         # session, so after a restart it is still the one whose rows are synced).

@@ -261,7 +261,8 @@ Design and drawing: `docs/firefox-design.md`, "Sync"; `docs/firefox/22-sync.png`
 - Merged with logins per space (#41): Sync now gives each favorite the space whose logins it has, makes new tabs
   with their space's logins (not those of the space on screen, which is what #41's default for a new tab would
   have given them), and opens a tab again with other logins when a change from elsewhere puts it in a space that
-  has them. After the merge, headless on the preview copy: `sync.py`, `logins.py`, `peek.py`, `touches.py`,
+  has them. After the merge and its code review's fixes (a space from elsewhere gets Firefox's own logins; a favorite waiting
+  with a space's own logins stays waiting), headless on the preview copy, all passed: `sync.py`, `logins.py`, `peek.py`, `touches.py`,
   `arc.py`, `github.py`, `smoke.py`, `e2e.py`, `split.py`, `blank.py`, `edges.py`, `look.py`, `pill.py`.
 - Known: a record that comes in ahead of others moves them one place down; the ones moved are sent on the next
   sync, not the same one (`sync.py` step 7 checks that the two computers then have nothing more to send).
