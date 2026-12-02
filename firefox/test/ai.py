@@ -445,7 +445,13 @@ def main():
                 }
                 Arcla.aiSel.addEventListener('toggle', e => note('selection popup ' + e.newState));
                 window.addEventListener('contextmenu', e => note('contextmenu in chrome on ' + e.target.localName), true);
-                window.addEventListener('mousedown', e => note('mousedown ' + e.button + ' on ' + e.target.localName + ' at ' + e.clientX + ',' + e.clientY), true);""")
+                window.addEventListener('mousedown', e => note('mousedown ' + e.button + ' on ' + e.target.localName + ' at ' + e.clientX + ',' + e.clientY), true);
+                window.addEventListener('focus', e => note('focus ' + (e.target.localName || 'window') + (e.target.id ? '#' + e.target.id : '') + (e.target.classList?.contains('arcla-ai-browser') ? ' (AI panel)' : '')), true);""")
+        # The last step left the focus in the AI panel's page (the provider's box, filled by Firefox's
+        # AutoSubmit). A real mouse-down on the article moves it there first; Marionette's clicks inside
+        # the page do not, and on Linux a focus change that lands after the menu opens closes it.
+        m.js("gBrowser.selectedBrowser.focus()")
+        m.wait("return Services.focus.focusedElement == gBrowser.selectedBrowser", what="the article focused")
         chosen = select_text(m, "#lead", button=2)
         try:
             try:
