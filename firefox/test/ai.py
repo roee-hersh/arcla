@@ -250,6 +250,13 @@ def main():
                 {"type": "pointerUp", "button": 0},
             ]
             if button == 2:
+                # Right-click where the selection starts. Under xvfb there is no window manager, so X's
+                # focus follows its own pointer, which stays in the middle of the screen: a menu opened
+                # over that point takes the focus and Firefox closes it at once. With the panel open,
+                # the end of the selection put the menu right there.
+                ptr += [
+                    {"type": "pointerMove", "origin": "viewport", "x": x0 + 4, "y": y0},
+                ]
                 ptr += [
                     {"type": "pointerDown", "button": 2},
                     {"type": "pointerUp", "button": 2},
@@ -447,9 +454,8 @@ def main():
                 window.addEventListener('contextmenu', e => note('contextmenu in chrome on ' + e.target.localName), true);
                 window.addEventListener('mousedown', e => note('mousedown ' + e.button + ' on ' + e.target.localName + ' at ' + e.clientX + ',' + e.clientY), true);
                 window.addEventListener('focus', e => note('focus ' + (e.target.localName || 'window') + (e.target.id ? '#' + e.target.id : '') + (e.target.classList?.contains('arcla-ai-browser') ? ' (AI panel)' : '')), true);""")
-        # The last step left the focus in the AI panel's page (the provider's box, filled by Firefox's
-        # AutoSubmit). A real mouse-down on the article moves it there first; Marionette's clicks inside
-        # the page do not, and on Linux a focus change that lands after the menu opens closes it.
+        # The last step left the focus in the AI panel's page; a real mouse-down on the article moves it
+        # there first, Marionette's clicks inside the page do not.
         m.js("gBrowser.selectedBrowser.focus()")
         m.wait("return Services.focus.focusedElement == gBrowser.selectedBrowser", what="the article focused")
         chosen = select_text(m, "#lead", button=2)
