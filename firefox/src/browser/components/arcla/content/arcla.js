@@ -5939,8 +5939,13 @@ var Arcla = {
     }
     const sp = this.activeSpace;
     const text = String(data?.selection || "").trim();
+    // The page's right-click menu can open before the selection is reported (on mouse-down on Linux);
+    // a popup shown then would close it.
+    const menu = document.getElementById("contentAreaContextMenu");
     if (
       !text ||
+      menu?.state == "open" ||
+      menu?.state == "showing" ||
       sp.ai == "none" ||
       !Services.prefs.getBoolPref(this.PREF_AI_POPUP, true) ||
       browser != gBrowser.selectedBrowser ||
@@ -6008,6 +6013,7 @@ var Arcla = {
       if (e.target != menu) {
         return;
       }
+      this.aiHideSelection();
       const cm = gContextMenu;
       const on = !!cm && this.activeSpace.ai != "none" && this.aiCanAsk(cm.browser) && !cm.onEditable;
       const selected = on && !!cm.isTextSelected && !!selection(cm).trim();

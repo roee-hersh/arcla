@@ -354,6 +354,16 @@ def main():
                 .filter(k => !document.getElementById('arcla-ai-ctx-' + k).hidden)""")
             check(shown == ["explain", "ask-sel", "ask-page", "summarize"], f"items shown {shown}")
             shot(m, "context-menu")
+            # On Linux the menu opens on mouse-down, before the page reports the selection: the popup
+            # must not come up then, or it closes the menu.
+            m.js("""const b = gBrowser.selectedBrowser, r = b.getBoundingClientRect(), d = window.devicePixelRatio;
+                    Arcla.aiOnSelection('GenAI:ShowShortcuts', { selection: 'late report',
+                      screenXDevPx: (window.mozInnerScreenX + r.left + 200) * d,
+                      screenYDevPx: (window.mozInnerScreenY + r.top + 200) * d }, b);""")
+            time.sleep(0.3)
+            check(m.js("return document.getElementById('contentAreaContextMenu').state") == "open",
+                  "a late selection report closed the right-click menu")
+            check(not m.js("return Arcla.aiSel.matches(':popover-open')"), "the selection popup shows over the menu")
             check(m.js("return getComputedStyle(document.getElementById('context-ask-chat')).display") == "none",
                   "Firefox's own Ask an AI chatbot is still in the menu")
             before = len(fake.sent)
