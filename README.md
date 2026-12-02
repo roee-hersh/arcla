@@ -27,15 +27,28 @@ Each space can have its own look: one of Arcla's colours, or a Firefox theme. Ho
 ## What's in it
 
 - **Sidebar** – the address as a pill, favorites, pinned tabs, folders and the day's tabs; `Clear` closes the unpinned tabs of the space. It can be hidden.
-- **Spaces** – each has its own tabs, and its own colour or Firefox theme, light or dark. Favorites are shared by all spaces. Spaces do not separate cookies or logins.
+- **Spaces** – each has its own tabs, and its own colour or Firefox theme, light or dark. Favorites are shared by all spaces. Spaces do not separate cookies or logins. Switch with the dots at the bottom, a two-finger swipe sideways on the sidebar, or the shortcuts below.
 - **Command bar** – Firefox's address bar, centred for a new tab; a page's address is edited in the pill.
 - **Folders** – start empty; drag tabs in and out. A **GitHub folder** fills itself with your pull requests or the issues assigned to you, using the browser's own GitHub login (right-click an empty part of the sidebar).
 - **Split view** – two pages side by side, as one row in the sidebar. Hold a dragged tab over the middle of another one for half a second and drop it (or use Firefox's menus, or Alt+click another tab). The split takes the place of the tab you dropped onto, pinned, unpinned or in its folder, and moves as one.
 - **Import from Arc** – in one step, on a Mac or Windows: each Arc space with its name, emoji and nearest colour, its pinned tabs, folders and split views, the favourites and, if you like, today's tabs; plus history, saved passwords and cookies (so you stay signed in). A new Arcla offers it on its first start when Arc is on the computer; later it is in the sidebar's right-click menu. Arc is only read, never changed, and a second import brings only what is new. Easels, Boosts and notes stay in Arc.
+- **Picture-in-picture by itself** – a video playing in a tab moves to a small window of its own when you switch to another tab or space, and back when you return (Firefox's setting, on by default in Arcla).
+- **Copy the link** – `Ctrl+Shift+C` copies the page's address and says so in a small note in the corner of the page.
 - **Sync** – spaces, pinned tabs, folders and favorites follow you to your other computers through Firefox Sync (sign in with a Mozilla account in Settings › Sync; "Spaces and pinned tabs" in its list). Changes merge item by item, and the later change wins; tabs below the line stay on each computer. The sidebar's right-click menu says when it last synced. With more than one window, the first window's are the ones synced.
 - **Everything else is Firefox's**: history, downloads, extensions, settings, and syncing them.
 
-Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere): pin or unpin a tab `Ctrl+D`, hide or show the sidebar `Ctrl+S`, next or previous space `Ctrl+Alt+→` / `Ctrl+Alt+←`.
+Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere):
+
+| | |
+|---|---|
+| Pin or unpin a tab | `Ctrl+D` |
+| Hide or show the sidebar | `Ctrl+S` |
+| Next or previous space | `Ctrl+Alt+→` / `Ctrl+Alt+←` |
+| Go to space 1 to 9 | `Ctrl+1` … `Ctrl+9` (in Firefox these pick a tab) |
+| Copy the page's link | `Ctrl+Shift+C` (Firefox's Inspector is still on `F12` and `Ctrl+Shift+I`) |
+| The tab used last, and back | `Ctrl+Tab` goes through the space's tabs in the order they were used, not their order in the sidebar |
+
+Like Arc's, these keys are Arcla's even inside a page: a web page that uses `Ctrl+Shift+C` (a terminal in the browser, for example) or `Ctrl+1` … `Ctrl+9` for itself does not get them.
 
 ## Layout
 
