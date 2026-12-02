@@ -1,8 +1,8 @@
 # Arcla on Firefox: status
 
 Firefox is Arcla's engine: the maintainer chose it on 2026-12-01 and dropped the Chromium version, whose files are
-only in `main`'s git history. It was built on branch `claude/firefox-base` and goes into `main` through PR #3. The
-Electron prototype in `src/` is untouched. How the layer is organised and how to build it:
+only in `main`'s git history. It was built on branch `claude/firefox-base` and went into `main` through PR #3. The
+Electron prototype was removed on 2026-12-02 and is only in git history. How the layer is organised and how to build it:
 [`firefox/README.md`](../firefox/README.md). Screenshots: [`docs/firefox/`](firefox/). Notes for whoever continues the work:
 [`firefox-handoff.md`](firefox-handoff.md).
 
@@ -75,6 +75,38 @@ quit it, delete or rename the folder, run `preview.py C:\arcla-test\firefox-stoc
 Firefox's `--allow-downgrade` flag on a backup copy of it first, since a profile written by a newer Firefox is
 not guaranteed to work in an older one. The other sessions' copies (`C:\arcla-test\preview-*`) were made
 without the policy too and were all still 160.0.1 when looked at; running `preview.py` over each again adds it.
+
+## CI on Linux
+
+### 2026-12-02: CI tests the Firefox version; the Electron prototype is removed
+
+The Electron prototype (`src/`, its test `test/smoke.js`, `package.json`) is removed; it is in git history. Its test
+stalled on CI now and then (issue #2), and it was the only thing CI ran.
+
+`.github/workflows/ci.yaml` now runs on every pull request and on `main`, on GitHub's `ubuntu-latest`. It downloads
+Firefox 161.0 for Linux from archive.mozilla.org, checks it against the SHA-256 pinned in the workflow and against
+the one in Mozilla's `SHA256SUMS` for that release, makes a preview copy of it with `preview.py` (as is done by hand
+on Windows), and runs the test scripts on the copy under `xvfb-run -a -s "-screen 0 1440x900x24"`, one job per
+script, in parallel. The preview copy rather than `--inject`: with `--inject` only the first window gets the
+interface, so `look.py`, `appearance.py` and step 24 of `github.py` (second and private windows) failed every time,
+and `smoke.py` skips its second-window step.
+
+| Script | In CI | Runs on CI |
+|---|---|---|
+| `test_preview.py` | yes | a few seconds |
+| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest) |
+| `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
+| `appearance.py` | no: fails every time on Linux, in two ways | In two runs of three the tabs of the Dark space were not back after the restart within the test's 20 seconds ("the Dark space's restored tabs"). In the third, six results in the search box of a Dark space over a light system had blue text (53, 132, 228) on (42, 42, 48), a contrast of 3.8:1, under the 4.5:1 the test asks. Neither was looked into; both need a Linux machine. It passes on Windows. |
+| `window.py` | no | Moves the real mouse; Windows only. |
+| `web.py` | no | Needs the real web (Google's sign-in page, addons.mozilla.org). |
+| `tour.py` | no | Takes pictures to be looked at; it has nothing to pass or fail. |
+| `readme_shots.py` | no | Takes the README's pictures; not a test. |
+
+Which scripts are in: each was run three times on a preview copy on CI, and three more times on the final workflow
+(the pull request's last commit and two re-runs of it); only scripts that passed every time are in. `smoke.py`,
+`blank.py`, `edges.py` and `pill.py` also passed three times of three with `--inject`. No test was changed. The
+tests are still run by hand on a preview copy on Windows (see `firefox/README.md`, "Test"), including the ones CI
+leaves out.
 
 ## Windows 11, on a real PC
 

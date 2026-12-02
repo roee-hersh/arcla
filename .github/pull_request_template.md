@@ -8,5 +8,5 @@
 
 ## Testing
 
-- [ ] `npm test` passes (`npm run test:headless` on headless Linux)
-- [ ] `test/smoke.js` covers the behaviour this changes
+- [ ] The Firefox tests in `firefox/test/` that cover this change pass on a preview copy of Firefox 161.0 (or stock Firefox 161.0 with `--inject`), and CI's Firefox tests pass
+- [ ] A test script in `firefox/test/` has a step that exercises the behaviour this changes
