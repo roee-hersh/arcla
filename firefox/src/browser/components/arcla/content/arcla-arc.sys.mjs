@@ -388,7 +388,7 @@ export async function readIcons(userData, profiles, urls) {
     let db;
     try {
       tmp = await copyOut(path);
-      db = await lazy.Sqlite.openConnection({ path: tmp, readOnly: true });
+      db = await lazy.Sqlite.openConnection({ path: tmp }); // our own copy; a log beside it needs writing to be read
       // The bitmap nearest 32 pixels for each page (16 and 32 are the usual sizes).
       const rows = await db.execute(
         `SELECT m.page_url AS page, b.image_data AS data, b.width AS width
@@ -423,7 +423,7 @@ export async function readIcons(userData, profiles, urls) {
     } finally {
       await db?.close().catch(() => {});
       if (tmp) {
-        await IOUtils.remove(tmp, { ignoreAbsent: true });
+        await removeCopy(tmp);
       }
     }
   }
@@ -440,11 +440,23 @@ async function copyOut(path) {
   const tmp = await IOUtils.createUniqueFile(PathUtils.tempDir, "arcla-arc.sqlite", 0o600);
   try {
     await IOUtils.copy(path, tmp);
+    // What Arc has written but not yet folded into the file is in its write-ahead log or journal.
+    for (const end of ["-wal", "-journal"]) {
+      if (await IOUtils.exists(path + end)) {
+        await IOUtils.copy(path + end, tmp + end);
+      }
+    }
   } catch (e) {
-    await IOUtils.remove(tmp, { ignoreAbsent: true });
+    await removeCopy(tmp);
     throw new ArcBusyError(String(e));
   }
   return tmp;
+}
+
+async function removeCopy(tmp) {
+  for (const end of ["", "-wal", "-journal", "-shm"]) {
+    await IOUtils.remove(tmp + end, { ignoreAbsent: true });
+  }
 }
 
 /* A decrypter for this platform's Chromium cookie values, or null where there is none (Linux: values are
@@ -506,9 +518,9 @@ export async function importCookies(userData, profile) {
   const tmp = await copyOut(path);
   const out = { added: 0, kept: 0, unreadable: 0, appBound: 0 };
   let db;
-  let decrypter = null;
+  let decrypter;
   try {
-    db = await lazy.Sqlite.openConnection({ path: tmp, readOnly: true });
+    db = await lazy.Sqlite.openConnection({ path: tmp }); // our own copy; a log beside it needs writing to be read
     const columns = new Set((await db.execute("SELECT name FROM pragma_table_info('cookies')")).map(r => r.getResultByName("name")));
     let version = 0;
     try {
@@ -544,7 +556,9 @@ export async function importCookies(userData, profile) {
       const encrypted = get("encrypted_value");
       if (encrypted?.length) {
         try {
-          decrypter ??= await cookieDecrypter();
+          if (decrypter === undefined) {
+            decrypter = await cookieDecrypter();
+          }
           if (!decrypter) {
             out.unreadable++;
             continue;
@@ -584,7 +598,7 @@ export async function importCookies(userData, profile) {
   } finally {
     decrypter?.finalize();
     await db?.close().catch(() => {});
-    await IOUtils.remove(tmp, { ignoreAbsent: true });
+    await removeCopy(tmp);
   }
   return out;
 }

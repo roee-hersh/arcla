@@ -3253,6 +3253,11 @@ var Arcla = {
    * an earlier import (7) or a sidebar file that could not be read (8). */
   async startArcImport() {
     const el = this.el.bind(this);
+    // One import at a time: a second one would bring the same tabs again.
+    if (this._arcBusy) {
+      this.arcSheet.showPopover?.();
+      return;
+    }
     const arc = this.arcModule();
     let found, plan, state, profiles;
     try {
@@ -3484,7 +3489,14 @@ var Arcla = {
         walk(choice.favorites);
         const iconProfiles = [...new Set([...choice.spaces.map(s => s.profile), ...choice.favorites.map(f => f.profile)])].filter(p => ctx.profiles.includes(p));
         const icons = found.userData ? await arc.readIcons(found.userData, iconProfiles, urls) : {};
-        const n = await this.buildFromArc(choice, state, icons);
+        let n;
+        try {
+          n = await this.buildFromArc(choice, state, icons);
+        } finally {
+          // Even after a failure part-way: what was made is recorded, so importing again does not double it.
+          state.date = Date.now();
+          await arc.saveState(state);
+        }
         firstSpace = n.firstSpace;
         const parts = [`${n.spaces} space${n.spaces == 1 ? "" : "s"}`, `${n.tabs} tab${n.tabs == 1 ? "" : "s"}`];
         if (n.folders) {
@@ -3497,8 +3509,6 @@ var Arcla = {
           parts.push(`${n.favorites} favourite${n.favorites == 1 ? "" : "s"}`);
         }
         finish(tabsStep, true, parts.join(", "));
-        state.date = Date.now();
-        await arc.saveState(state);
       }
       // Browser data comes from every Arc profile a chosen space uses (all of them when no space was chosen).
       let profiles = ctx.profiles;
@@ -3623,7 +3633,10 @@ var Arcla = {
       }
     };
     const open = async (item, spaceId) => {
-      const tab = gBrowser.addTrustedTab(item.url, {
+      // The address comes from Arc's file, not from Arcla: it loads as one from nowhere in particular would,
+      // not with the browser's own (system) rights.
+      const tab = gBrowser.addTab(item.url, {
+        triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
         createLazyBrowser: true,
         lazyTabTitle: item.title,
         skipAnimation: true,
@@ -3768,7 +3781,8 @@ var Arcla = {
     }
     // A new Arcla's own empty starting space is not wanted beside the ones from Arc.
     const starter = this.spaces.find(s => s.id == this._starterSpace);
-    if (n.spaces && starter && this.tabsIn(starter.id).every(t => t.hasAttribute(this.TAB_PLACEHOLDER) || t.hasAttribute("arcla-blank"))) {
+    const empty = s => this.tabsIn(s.id).every(t => !t.group && (t.hasAttribute(this.TAB_PLACEHOLDER) || t.hasAttribute("arcla-blank")));
+    if (n.spaces && starter && empty(starter)) {
       // Its blank tab goes with it rather than to the neighbouring space (see deleteSpace).
       for (const t of this.tabsIn(starter.id)) {
         this.setPlaceholder(t, true);

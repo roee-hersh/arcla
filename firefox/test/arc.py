@@ -158,6 +158,8 @@ ENCRYPT = """
 def write_arc(root, m, extra_personal=()):
     """The Arc folder. `m` encrypts on Windows; without it (before the browser is running) the passwords and
     cookies are left out there, to be written again once it is."""
+    while KEEP:
+        KEEP.pop().close()
     shutil.rmtree(os.path.join(root, "User Data"), ignore_errors=True)
     os.makedirs(os.path.join(root, "User Data", "Default", "Network"), exist_ok=True)
     os.makedirs(os.path.join(root, "User Data", "Profile 1"), exist_ok=True)
@@ -205,7 +207,11 @@ def write_arc(root, m, extra_personal=()):
         db.close()
 
     import hashlib
+    # As a running Arc leaves it: in write-ahead-log mode, with everything still in the log (the connection stays
+    # open and never folds it into the file).
     db = sqlite3.connect(os.path.join(root, "User Data", "Default", "Network", "Cookies"))
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA wal_autocheckpoint=0")
     db.executescript("""CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('version', '24');
                         CREATE TABLE cookies(creation_utc INTEGER, host_key TEXT, top_frame_site_key TEXT, name TEXT, value TEXT,
                         encrypted_value BLOB, path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER,
@@ -217,6 +223,7 @@ def write_arc(root, m, extra_personal=()):
         ("shop.example.com", "cart", "3-items", 0, 0, ""),
         (".example.com", "old", "gone", NOW_CHROME - 1000000, 1, ""),  # expired: left
         (".embed.example", "third", "party", year, 1, "https://top.example"),  # partitioned: left
+        (".example.com", "late", "in-the-log", year, 1, ""),
     ]
     for host, name, value, expires, persistent, top in cookies:
         if WINDOWS:
@@ -227,7 +234,10 @@ def write_arc(root, m, extra_personal=()):
         db.execute("INSERT INTO cookies VALUES (?, ?, ?, ?, ?, ?, '/', ?, 1, 1, ?, 1, ?, 1, 1, 2, 443, ?)",
                    (NOW_CHROME, host, top, name, plain, blob, expires, NOW_CHROME, persistent, NOW_CHROME))
     db.commit()
-    db.close()
+    KEEP.append(db)
+
+
+KEEP = []  # databases held open, as Arc holds them
 
 
 def files(folder):
@@ -236,6 +246,8 @@ def files(folder):
     out = {}
     for base, _, names in os.walk(folder):
         for name in names:
+            if name.endswith("-shm"):  # SQLite's shared memory: changes whenever the database is open
+                continue
             with open(os.path.join(base, name), "rb") as f:
                 out[os.path.relpath(os.path.join(base, name), folder)] = hashlib.sha256(f.read()).hexdigest()
     return out
@@ -245,7 +257,9 @@ def files(folder):
 # "name/" followed by its rows, a split "A+B", and "|" is the divider.
 LISTED = """
   const [id, byAddress] = arguments;
-  const name = t => byAddress ? t.linkedBrowser.currentURI.spec.replace(/^http:..[^/]+./, "") : t.label;
+  // A tab restored unloaded says about:blank until it loads; its address is in the session.
+  const address = t => { try { const s = JSON.parse(SessionStore.getTabState(t)); return s.entries[s.index - 1].url; } catch (e) { return t.linkedBrowser.currentURI.spec; } };
+  const name = t => byAddress ? address(t).replace(/^http:..[^/]+./, "") : t.label;
   const list = document.getElementById("tabbrowser-arrowscrollbox");
   const out = [];
   let line = false;
@@ -325,18 +339,31 @@ def main():
     def click(m, text):
         check(m.js(CLICK, text), f"no button {text!r}")
 
-    write_arc(arc, None)  # there before Arcla starts, which is when it looks for Arc
-    proc, m, _ = launch(args.binary, prefs=prefs)
-    try:
-        m.chrome()
-        m.wait("return window.gBrowserInit?.delayedStartupFinished", what="startup")
-        write_arc(arc, m)
-        before = files(os.path.join(arc, "User Data"))
+    profile = tempfile.mkdtemp(prefix="arcla-arc-")
+
+    def start():
+        proc, m, _ = launch(args.binary, prefs=prefs, profile=profile)
+        try:
+            m.chrome()
+            m.wait("return window.gBrowserInit?.delayedStartupFinished", what="startup")
+        except BaseException:
+            close(proc, m)
+            raise
+        return proc, m
+
+    def ready(m):
         if args.inject:
             # The offer is made while Arcla starts; injected late, it is asked for here as it would be.
             inject(m)
         m.wait("return window.Arcla?._ready", what="Arcla interface")
         time.sleep(0.5)
+
+    write_arc(arc, None)  # there before Arcla starts, which is when it looks for Arc
+    proc, m = start()
+    try:
+        write_arc(arc, m)
+        before = files(os.path.join(arc, "User Data"))
+        ready(m)
 
         step("a new Arcla offers to import from Arc, once")
         s = sheet(m, "Moving from Arc?")
@@ -365,7 +392,7 @@ def main():
         want_steps = [["ok", "2 spaces, 11 tabs, 3 folders, 2 split views, 3 favourites"], ["ok", "3 history pages"]]
         if WINDOWS:
             want_steps.append(["ok", "1 password"])
-        want_steps.append(["ok", "2 cookies"])
+        want_steps.append(["ok", "3 cookies"])
         check(s["steps"] == want_steps, f"steps {s['steps']}, expected {want_steps}")
         check(s["buttons"] == ["Show my spaces"], f"buttons {s['buttons']}")
         check("2 things only Arc can open" in s["text"], f"what was left is not said: {s['text']}")
@@ -407,7 +434,8 @@ def main():
         check(hist == ["Visited one", "Visited two", "Work visit"], f"history {hist}")
         cookies = m.js("""return [...Services.cookies.getCookiesFromHost("example.com", {}), ...Services.cookies.getCookiesFromHost("embed.example", {})]
                           .map(c => [c.host, c.name, c.value, c.isSession, c.isHttpOnly]).sort()""")
-        want = [[".example.com", "session_id", "abc123", False, True], ["shop.example.com", "cart", "3-items", True, True]]
+        want = [[".example.com", "session_id", "abc123", False, True], ["shop.example.com", "cart", "3-items", True, True],
+                [".example.com", "late", "in-the-log", False, True]]
         check(sorted(map(tuple, cookies)) == sorted(map(tuple, want)), f"cookies {cookies}, expected {want}")
         if WINDOWS:
             logins = m.js_async("""const [r] = arguments; Services.logins.getAllLogins().then(l => r(l.map(x => [x.origin, x.username, x.password])), e => r(String(e)));""")
@@ -429,9 +457,23 @@ def main():
         m.wait("return document.getElementById('arcla-sidebar-arc') && !document.getElementById('arcla-sidebar-arc').disabled", what="the menu entry enabled")
         m.js("Arcla.sidebarMenu.hidePopup()")
 
+        step("after a restart: the same spaces, rows, folders, splits and favourites")
+        was = {k: m.js(LISTED, sid[k], True) for k in sid}
+        close(proc, m)
+        proc, m = start()
+        ready(m)
+        m.wait("return gBrowser.tabs.length > 10", what="the session restored")
+        time.sleep(1)
+        check(dict(m.js("return Arcla.spaces.map(s => [s.name, s.id])")) == sid, "spaces changed")
+        for k in sid:
+            now = m.js(LISTED, sid[k], True)
+            check(now == was[k], f"{k} after the restart {now}, before {was[k]}")
+        favs = m.js("return gBrowser.tabs.filter(t => t.pinned).length")
+        check(favs == 3, f"{favs} favourites after the restart")
+
         step("a second import brings only what is new; what was closed here stays closed")
         # (Tabs that have loaded are named after their page now: this step goes by their addresses.)
-        m.js("gBrowser.removeTab(gBrowser.tabs.find(t => t.linkedBrowser.currentURI.spec == 'http://localhost:9/news'), { animate: false })")
+        m.js("gBrowser.removeTab(gBrowser.tabs.find(t => JSON.parse(SessionStore.getTabState(t)).entries[0]?.url == 'http://localhost:9/news'), { animate: false })")
         extra = [tab("t-new", "New one", "new", "p-pinned")]
         with open(os.path.join(arc, "StorableSidebar.json"), "w", encoding="utf-8") as f:
             json.dump(sidebar(extra), f, ensure_ascii=False)
@@ -480,7 +522,10 @@ def main():
         check(after == before, f"Arc's data changed: {sorted(set(after.items()) ^ set(before.items()))}")
     finally:
         close(proc, m)
+        while KEEP:
+            KEEP.pop().close()
         shutil.rmtree(arc, ignore_errors=True)
+        shutil.rmtree(profile, ignore_errors=True)
 
     if problems:
         print(f"\n{len(problems)} problem(s):")
