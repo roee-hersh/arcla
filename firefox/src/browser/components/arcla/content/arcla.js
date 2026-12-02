@@ -2929,7 +2929,13 @@ var Arcla = {
     if (this.archivePrivate) {
       return;
     }
+    this._archiveOnClose = new WeakMap();
+    this._archiveRemovedWhileLoading = new Set();
+    gBrowser.tabContainer.addEventListener("TabClose", e => this.onArchivedTabClose(e.target));
     this.archiveReady = this.loadArchive();
+    // A change just before quitting is still written.
+    const blocker = () => this._archiveWrite;
+    IOUtils.profileBeforeChange.addBlocker("Arcla: saving the Archive", blocker);
 
     const changed = (subject, topic, data) => {
       if (subject != window) {
@@ -2948,6 +2954,8 @@ var Arcla = {
         Services.obs.removeObserver(wake, "wake_notification");
         clearInterval(this._archiveTimer);
         clearTimeout(this._archiveSoon);
+        // Once this window's last write is done it no longer needs to hold up the quit.
+        Promise.resolve(this._archiveWrite).finally(() => IOUtils.profileBeforeChange.removeBlocker(blocker));
       },
       { once: true }
     );
@@ -2979,9 +2987,12 @@ var Arcla = {
     } catch (e) {
       console.error("Arcla: the Archive was unreadable, starting empty", e);
     }
-    // Changes other windows made while the file was being read come first (they are newer).
-    this.archive = this.cleanArchive([...this.archive, ...(Array.isArray(saved) ? saved : [])]);
+    // Changes other windows made while the file was being read win: theirs are newer.
+    const removed = this._archiveRemovedWhileLoading;
+    const fromFile = (Array.isArray(saved) ? saved : []).filter(e => !removed.has(e?.id));
+    this.archive = this.cleanArchive([...this.archive, ...fromFile]);
     this._archiveLoaded = true;
+    removed.clear();
     this.renderArchive();
   },
 
@@ -3092,12 +3103,33 @@ var Arcla = {
       return;
     }
     if (!this.archivePrivate) {
-      const added = tabs.map(t => this.entryFor(t, why)).filter(Boolean);
-      if (added.length) {
-        this.changeArchive({ add: added });
+      // Read now (the page is still there) but added only when the tab really closes: a page that
+      // asks before it is left can be kept open.
+      for (const t of tabs) {
+        const entry = this.entryFor(t, why);
+        if (entry) {
+          this._archiveOnClose.set(t, entry);
+        }
       }
     }
     gBrowser.removeTabs(tabs, { animate: false });
+  },
+
+  /* A tab closed by archiveTabs: its entry joins the Archive (those closing together, in one change). */
+  onArchivedTabClose(tab) {
+    const entry = this._archiveOnClose.get(tab);
+    if (!entry) {
+      return;
+    }
+    this._archiveOnClose.delete(tab);
+    (this._archiveClosing ||= []).push(entry);
+    if (this._archiveClosing.length == 1) {
+      Promise.resolve().then(() => {
+        const add = this._archiveClosing;
+        this._archiveClosing = null;
+        this.changeArchive({ add });
+      });
+    }
   },
 
   /* A change made here: applied, told to the other windows, saved. */
@@ -3109,6 +3141,9 @@ var Arcla = {
 
   applyArchiveChange({ add = [], remove = [] }) {
     const gone = new Set(remove);
+    if (!this._archiveLoaded) {
+      remove.forEach(id => this._archiveRemovedWhileLoading.add(id));
+    }
     this.archive = this.cleanArchive([...add, ...this.archive.filter(e => !gone.has(e.id))]);
     this.renderArchive();
   },
@@ -3218,6 +3253,9 @@ var Arcla = {
     });
     const tabs = document.getElementById("tabbrowser-tabs");
     tabs.insertBefore(this.archiveView, document.getElementById("tabbrowser-arrowscrollbox"));
+    // Another tab coming on screen (Ctrl+T, a link, Ctrl+Tab) brings the rows back, so the tab on
+    // screen is always in sight.
+    gBrowser.tabContainer.addEventListener("TabSelect", () => this.archiveOpen && this.toggleArchive(false));
   },
 
   get archiveOpen() {

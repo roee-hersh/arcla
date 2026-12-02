@@ -196,6 +196,13 @@ def main():
         check(abs(r[0] - 8) <= 1 and abs(r[1] - 240) <= 1 and r[2] > 200, f"the Archive's box: {r}")
         shot(m, "open")
 
+        step("Another tab coming on screen closes the Archive")
+        m.js(f"gBrowser.selectedTab = {TAB % 'Radio'}")
+        check(not m.js("return Arcla.archiveOpen"), "the Archive stayed open over the tab that came on screen")
+        m.js(f"gBrowser.selectedTab = {TAB % 'Mail'}")
+        click(m, "#arcla-archive-btn")
+        check(m.js("return Arcla.archiveOpen"), "the Archive did not open again")
+
         step("All spaces shows the other space's tab, with its space")
         click(m, "#arcla-archive .seg button[data-scope='all']")
         shown = m.js(SHOWN)
@@ -257,16 +264,20 @@ def main():
         saved = m.js("return JSON.parse(Services.prefs.getStringPref('arcla.spaces')).map(s => [s.name, s.archiveAfter])")
         check(saved == [["Personal", 168], ["Work", 24]], f"saved: {saved}")
         m.js("Arcla.editor.hidePopover()")
-        count = m.js("return Arcla.archive.length")
+
+        step("A change right before quitting is still saved")
         m.wait("return Arcla._archiveWrite.then(() => true)", what="the Archive saved")
-        time.sleep(1)
+        m.js("Arcla.changeArchive({ remove: [Arcla.archive.find(e => e.title == 'Mail').id] })")
+        count = m.js("return Arcla.archive.length")
+        # (quit at once, without waiting for the write)
     finally:
         close(proc, m)
 
     proc, m = start()
     try:
         step("Restart: the Archive and the setting are still there")
-        check(m.js("return Arcla.archive.length") == count, f"archive after restart: {m.js('return Arcla.archive.length')} entries, expected {count}")
+        check(m.js("return Arcla.archive.length") == count and not m.js("return Arcla.archive.some(e => e.title == 'Mail')"),
+              f"archive after restart: {m.js('return Arcla.archive.map(e => e.title)')}, expected {count} entries without Mail")
         check(m.js("return Arcla.archiveHours(Arcla.spaces[0].id)") == 168, "the space's time after restart")
         click(m, "#arcla-archive-btn")
         check(len(m.js(SHOWN)) > 3, f"shown after restart: {m.js(SHOWN)}")
