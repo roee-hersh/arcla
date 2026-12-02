@@ -490,6 +490,7 @@ var Arcla = {
       set("--arcla-active-bg", "rgba(255, 255, 255, 0.7)");
       set("--arcla-accent", `hsl(${t.h} ${Math.max(t.s * 0.8, 8)}% 52%)`);
     }
+    this.aiColors();
   },
 
   swatchColor(t) {
@@ -539,6 +540,8 @@ var Arcla = {
       }
       out[k] = p[k];
     }
+    // The theme's own accent, however faint on the sidebar (palettes saved before it had none).
+    out.vivid = typeof p.vivid == "string" && this.PALETTE_COLOR.test(p.vivid) ? p.vivid : out.accent;
     out.dark = !!p.dark;
     return out;
   },
@@ -639,16 +642,19 @@ var Arcla = {
     // Light text means a dark space: Firefox's own parts (menus, scroll bars) are drawn dark to match.
     const dark = lum(fg) > lum(bg);
     const muted = nudge(mix(fg, bg, 0.3), 3.5, [dark ? LIGHT_TEXT : DARK_TEXT]);
-    const accent =
-      [c.tab_line, c.popup_highlight, c.icons_attention, c.toolbar_field_border_focus, c.icons]
-        .map(rgba)
-        .find(x => x && x.a > 0.5 && contrast(x, bg) >= 2) || fg;
+    const candidates = [c.tab_line, c.popup_highlight, c.icons_attention, c.toolbar_field_border_focus, c.icons].map(rgba);
+    const accent = candidates.find(x => x && x.a > 0.5 && contrast(x, bg) >= 2) || fg;
+    // The AI panel draws its accent on its own card, not on the sidebar, so it takes the theme's first
+    // real colour (not a grey) even where that is too faint on the sidebar (Alpenglow's lavender).
+    const chroma = x => Math.max(x.r, x.g, x.b) - Math.min(x.r, x.g, x.b);
+    const vivid = [...candidates, rgba(c.focus_outline), rgba(c.sidebar_highlight)].find(x => x && x.a > 0.5 && chroma(x) >= 40) || accent;
     return {
       bg1: fmt(bg1),
       bg2: fmt(bg2),
       fg: fmt(fg),
       muted: fmt(muted),
       accent: fmt({ ...accent, a: 1 }),
+      vivid: fmt({ ...vivid, a: 1 }),
       active: dark ? fmt(fg, 0.16) : "rgba(255, 255, 255, 0.7)",
       dark,
     };
@@ -5615,6 +5621,95 @@ var Arcla = {
       options.headers = headers;
     }
     b.fixupAndLoadURIString(url, options);
+  },
+
+  /* The panel's colours from the space's accent: its own colour, or its Firefox theme's (issue #46).
+   * The send button is filled with it, the sparkle tile and the selected chip sit on a pale tint of it,
+   * the suggestions' icons are drawn in it. Text on the tint keeps 4.5:1 and icons 3:1 (aimed a little
+   * higher, for rounding), whatever the accent; a part the accent cannot make readable stays neutral
+   * grey (the CSS fallbacks). AI_CARD is the card's colour in arcla.css (--ai-card). */
+  AI_CARD: { light: { r: 255, g: 255, b: 255, a: 1 }, dark: { r: 31, g: 29, b: 39, a: 1 } },
+  aiColors() {
+    const root = document.documentElement;
+    const parse = v => {
+      try {
+        return v ? InspectorUtils.colorToRGBA(v.trim()) : null;
+      } catch {
+        return null;
+      }
+    };
+    const mix = (x, y, t) => ({ r: x.r + (y.r - x.r) * t, g: x.g + (y.g - x.g) * t, b: x.b + (y.b - x.b) * t, a: 1 });
+    const lum = x => {
+      const ch = v => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * ch(x.r) + 0.7152 * ch(x.g) + 0.0722 * ch(x.b);
+    };
+    const contrast = (x, y) => {
+      const [a, b] = [lum(x), lum(y)].sort((p, q) => q - p);
+      return (a + 0.05) / (b + 0.05);
+    };
+    const rgb = (x, a) => {
+      const n = v => Math.max(0, Math.min(255, Math.round(v)));
+      return a == null ? `rgb(${n(x.r)}, ${n(x.g)}, ${n(x.b)})` : `rgba(${n(x.r)}, ${n(x.g)}, ${n(x.b)}, ${a})`;
+    };
+    // The smallest move of x toward `to` that reads at `min` on `on`; null if even `to` does not.
+    const toward = (x, to, on, min) => {
+      for (let t = 0; t <= 1.001; t += 0.05) {
+        const y = mix(x, to, t);
+        if (contrast(y, on) >= min) {
+          return y;
+        }
+      }
+      return null;
+    };
+    const WHITE = { r: 255, g: 255, b: 255, a: 1 };
+    const BLACK = { r: 0, g: 0, b: 0, a: 1 };
+    const dark = root.getAttribute("arcla-mode") == "dark";
+    const card = dark ? this.AI_CARD.dark : this.AI_CARD.light;
+    const out = {};
+    let accent = parse(this.themePaletteOf(this.activeSpace)?.vivid || root.style.getPropertyValue("--arcla-accent"));
+    if (accent) {
+      accent = { ...accent, a: 1 };
+      // Fill and icons: the accent, deepened (light card) or lightened (dark card) just enough to show.
+      let ink = toward(accent, dark ? WHITE : BLACK, card, 3.1);
+      // On a light card a white arrow on a deeper fill (the design's), as long as the colour stays its own.
+      const deep = ink && !dark && toward(ink, BLACK, WHITE, 4.6);
+      if (deep && contrast(deep, ink) < 2) {
+        ink = deep;
+      }
+      if (ink) {
+        out.accent = ink;
+        const onDark = mix(ink, BLACK, 0.8);
+        const on = [WHITE, onDark].reduce((p, q) => (contrast(q, ink) > contrast(p, ink) ? q : p));
+        if (contrast(on, ink) >= 3.1) {
+          out.onAccent = on;
+        }
+      }
+      const tint = mix(card, accent, dark ? 0.22 : 0.14);
+      const tintFg = toward(accent, dark ? WHITE : BLACK, tint, 4.6);
+      if (tintFg) {
+        out.tint = tint;
+        out.tintFg = tintFg;
+      }
+    }
+    const set = (k, v) => (v ? root.style.setProperty(k, v) : root.style.removeProperty(k));
+    // Send button and icons go neutral together, so the arrow never sits on a fill it was not chosen for.
+    const fill = out.accent && out.onAccent;
+    set("--arcla-ai-accent", fill && rgb(out.accent));
+    set("--arcla-ai-on-accent", fill && rgb(out.onAccent));
+    set("--arcla-ai-tint", out.tint && rgb(out.tint));
+    set("--arcla-ai-tint-fg", out.tintFg && rgb(out.tintFg));
+    // The card's shadow: dark spaces get a border and a deeper black shadow; light ones a soft
+    // shadow in a very dark shade of the accent, and a hairline where the space is nearly as pale as the card.
+    if (dark) {
+      set("--arcla-ai-shadow", "0 14px 34px rgba(0, 0, 0, 0.55)");
+      set("--arcla-ai-border", rgb(mix(card, WHITE, 0.14)));
+    } else {
+      const s = mix(accent || { r: 20, g: 20, b: 40, a: 1 }, BLACK, 0.65);
+      set("--arcla-ai-shadow", `0 1px 2px ${rgb(s, 0.1)}, 0 14px 34px ${rgb(s, 0.2)}`);
+      const bg = [parse(root.style.getPropertyValue("--arcla-bg1")), parse(root.style.getPropertyValue("--arcla-bg2"))].filter(Boolean);
+      const pale = bg.length && bg.every(x => contrast({ ...x, a: 1 }, card) < 1.25);
+      set("--arcla-ai-border", pale ? rgb(mix(card, BLACK, 0.11)) : "transparent");
+    }
   },
 
   /* Light or dark: each panel's page follows its own space, as tabs do. */

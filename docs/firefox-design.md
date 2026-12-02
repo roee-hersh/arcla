@@ -323,13 +323,19 @@ reuses Firefox's parts underneath:
 | Auto-submit into the provider's box (`GenAIChild` `AutoSubmit`) for Claude and ChatGPT; Gemini's prompt header; `?q=` for Copilot and Le Chat | Used for every ask. Ask… sends the page or selection with "read it, then answer my questions about it", so the provider is ready for the question. |
 | Shortcut Ctrl+Alt+X (Ctrl+X on macOS) toggles the chatbot sidebar | Toggles the panel. |
 
-**Panel** (look B, chosen from three drawn for issue #46). A card docked on the right: corners 16, a soft shadow (in
-dark spaces a 1px border and a darker shadow), 8 from the page and from the window's right and bottom edges, top
+**Panel** (look B, chosen from three drawn for issue #46). A card docked on the right: corners 16, a soft two-layer
+shadow in a very dark shade of the accent (in dark spaces a 1px border and a deeper black shadow; a hairline border
+where the space is nearly as pale as the card), 8 from the page and from the window's right and bottom edges, top
 aligned with the page. 400 wide in a 1440 window; its left edge drags from 320 to 640, kept (pref `arcla.ai.width`).
 The page narrows; nothing is covered, so the page and the answer can be read together. Header: a pill with the
 provider's round logo, its name, the space's name (whose login it is) and a chevron (menu: other providers, No AI in
-this space); on the right New chat, Open in a tab, Close. Colours follow the space: its accent, and the dark version
-in dark spaces.
+this space); on the right New chat, Open in a tab, Close. Colours follow the space: the card is light or dark with
+it, and its accent (the space's colour, or its Firefox theme's own, the first real colour among the theme's tab line,
+highlights and icons) fills the send button, draws the suggestions' icons, and tints the sparkle tile and the selected
+chip. Everything is worked out from the accent, nothing per theme: the fill is deepened or lightened until it shows
+on the card (3:1), the arrow on it is white or a near-black shade of it, whichever reads, and the tint's text is a
+shade of the accent at 4.5:1. A part the accent cannot make readable stays neutral grey. `ai.py` checks the ratios
+in light, dark and theme spaces.
 
 **Start screen** (Arcla's, before the first question of a chat): a sparkle tile, "Ask about" and the page's title in
 a serif face, then **Summarize this page**, **The key facts, in three bullets** and **What should I know about it?**.

@@ -360,6 +360,52 @@ def main():
         check(text == "Just a question", f"prompt {text[:80]!r}")
         m.js("Arcla.aiWithPage.setAttribute('aria-pressed', 'true')")
 
+        step("The panel takes the space's accent, readable in light, dark and Firefox-theme spaces")
+        click(m, ".arcla-ai-btn.new")
+        m.wait("return !Arcla.aiWelcome.hidden && Arcla.installedThemes", what="start screen and the installed themes")
+        saved = m.js("const sp = Arcla.activeSpace; return [sp.color, sp.mode || null, sp.theme || null]")
+        looks = [
+            ("rose, light", "rose", "light", None),
+            ("sky, light", "sky", "light", None),
+            ("mint, dark", "mint", "dark", None),
+            ("Firefox Light", None, None, "firefox-compact-light@mozilla.org"),
+            ("Firefox Dark", None, None, "firefox-compact-dark@mozilla.org"),
+            ("Alpenglow", None, None, "firefox-alpenglow@mozilla.org"),
+        ]
+        fills = {}
+        for label, colour, mode, theme in looks:
+            got = m.js("""const [colour, mode, id] = arguments, sp = Arcla.activeSpace;
+              if (colour) { sp.color = colour; sp.mode = mode; }
+              const t = id && Arcla.installedThemes.find(x => x.id == id);
+              if (id && !t) return "missing";
+              Arcla.setSpaceTheme(sp, t || null);
+              const rgb = v => v.match(/[\\d.]+/g).slice(0, 3).map(Number);
+              const lum = c => { const ch = v => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+                return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]); };
+              const ratio = (a, b) => { const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+              const cs = (e, p) => getComputedStyle(e, p);
+              const card = cs(document.getElementById("arcla-ai")).backgroundColor;
+              const chip = cs(Arcla.aiWithPage), send = cs(Arcla.aiSendBtn).backgroundColor;
+              return { mode: document.documentElement.getAttribute("arcla-mode"), send, card,
+                chip: ratio(chip.color, chip.backgroundColor), icon: ratio(cs(Arcla.aiSendBtn, "::after").backgroundColor, send),
+                fill: ratio(send, card), pressed: Arcla.aiWithPage.getAttribute("aria-pressed") };""", colour, mode, theme)
+            if not check(got != "missing", f"{label}: theme not installed"):
+                continue
+            fills[label] = got["send"]
+            check(got["pressed"] == "true", f"{label}: This page is not selected")
+            check(got["mode"] == ("dark" if mode == "dark" or theme == "firefox-compact-dark@mozilla.org" else "light"),
+                  f"{label}: the space is {got['mode']}")
+            check(got["chip"] >= 4.5, f"{label}: This page's text is {got['chip']:.2f}:1 on its tint")
+            check(got["icon"] >= 3, f"{label}: the send arrow is {got['icon']:.2f}:1 on its fill")
+            check(got["fill"] >= 3, f"{label}: the send button is {got['fill']:.2f}:1 on the card {got['card']}")
+            print(f"   {label}: chip {got['chip']:.1f}:1, arrow {got['icon']:.1f}:1, button {got['fill']:.1f}:1, fill {got['send']}", flush=True)
+            if label in ("rose, light", "Firefox Dark", "Alpenglow"):
+                shot(m, "accent-" + label.split(",")[0].replace(" ", "-").lower())
+        check(fills.get("rose, light") != fills.get("sky, light"), f"the accent did not change with the space's colour: {fills}")
+        check(len(set(fills.values())) == len(fills), f"two looks share one accent: {fills}")
+        m.js("""const [color, mode, theme] = arguments, sp = Arcla.activeSpace;
+          sp.color = color; sp.mode = mode || undefined; Arcla.setSpaceTheme(sp, theme);""", *saved)
+
         step("Selecting text shows the popup; Explain sends the selection")
         chosen = select_text(m, "#note")
         check(MARK in chosen, f"selected {chosen!r}")
