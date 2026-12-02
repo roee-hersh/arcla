@@ -5311,9 +5311,8 @@ var Arcla = {
     this.aiWhere = el("div", { id: "arcla-ai-where", hidden: "true" });
     this.aiStack = el("div", { id: "arcla-ai-stack" });
     this.aiPick = el("div", { id: "arcla-ai-pick", hidden: "true" });
-    this.aiStack.append(this.aiPick);
-    this.aiAskPage = el("button", { id: "arcla-ai-ask-page", class: "arcla-ai-chip", text: "Ask about this page", onclick: () => this.aiAsk("page") });
-    this.aiSummarize = el("button", { id: "arcla-ai-summarize", class: "arcla-ai-chip", text: "Summarize", onclick: () => this.aiAsk("summarize") });
+    this.aiWelcome = this.aiMakeWelcome();
+    this.aiStack.append(this.aiPick, this.aiWelcome);
     const edge = el("div", { id: "arcla-ai-edge" });
     this.aiBox = el(
       "div",
@@ -5329,8 +5328,7 @@ var Arcla = {
         icon("close", "Close", () => this.aiToggle(false))
       ),
       this.aiWhere,
-      this.aiStack,
-      el("div", { id: "arcla-ai-foot" }, this.aiAskPage, this.aiSummarize)
+      this.aiStack
     );
     document.getElementById("browser").append(this.aiBox);
     this.aiSetWidth(Services.prefs.getIntPref(this.PREF_AI_WIDTH, 400));
@@ -5357,12 +5355,12 @@ var Arcla = {
     );
     gBrowser.tabContainer.addEventListener("TabSelect", () => {
       this.aiHideSelection();
-      this.aiUpdateFoot();
+      this.aiUpdateWelcome();
     });
     gBrowser.addProgressListener({
       onLocationChange: webProgress => {
         if (webProgress.isTopLevel) {
-          this.aiUpdateFoot();
+          this.aiUpdateWelcome();
         }
       },
       QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
@@ -5493,7 +5491,90 @@ var Arcla = {
     }
     this.aiUpdateHead();
     this.aiUpdateWhere();
-    this.aiUpdateFoot();
+    this.aiUpdateWelcome();
+  },
+
+  /* Before the first question in a chat, Arcla's own start: what to ask about this page, and a box
+   * to ask anything. The provider's page loads behind it; the question is handed to that page the
+   * way every ask is (aiSend), and from then on the conversation is the provider's own page. */
+  aiMakeWelcome() {
+    const el = this.el.bind(this);
+    const suggestion = (id, cls, label, run) =>
+      el("button", { id, class: "arcla-ai-suggest " + cls, onclick: run }, el("span", { class: "icon" }), el("span", { text: label }));
+    this.aiTitle = el("div", { id: "arcla-ai-title" });
+    this.aiAbout = el("div", { id: "arcla-ai-about", text: "Ask about" });
+    this.aiSuggest = el(
+      "div",
+      { id: "arcla-ai-suggestions" },
+      suggestion("arcla-ai-summarize", "summarize", "Summarize this page", () => this.aiAsk("summarize")),
+      suggestion("arcla-ai-facts", "facts", "The key facts, in three bullets", () =>
+        this.aiAsk("page", { question: "What are the key facts of this page? Three short bullets." })
+      ),
+      suggestion("arcla-ai-know", "know", "What should I know about it?", () =>
+        this.aiAsk("page", { question: "What should I know about this page? Anything surprising, missing or worth checking?" })
+      )
+    );
+    this.aiInput = el("input", { id: "arcla-ai-input", type: "text", "aria-label": "Your question" });
+    this.aiInput.addEventListener("keydown", e => {
+      if (e.key == "Enter" && !e.isComposing) {
+        e.preventDefault();
+        this.aiSendTyped();
+      }
+    });
+    this.aiInput.addEventListener("input", () => this.aiUpdateWelcome());
+    const chip = (id, label) =>
+      el("button", {
+        id,
+        class: "arcla-ai-with",
+        "aria-pressed": "false",
+        text: label,
+        onclick: e => {
+          const on = e.currentTarget.getAttribute("aria-pressed") != "true";
+          for (const c of [this.aiWithPage, this.aiWithSel]) {
+            c.setAttribute("aria-pressed", String(on && c == e.currentTarget));
+          }
+          this.aiInput.focus();
+        },
+      });
+    this.aiWithPage = chip("arcla-ai-with-page", "This page");
+    this.aiWithPage.setAttribute("aria-pressed", "true");
+    this.aiWithSel = chip("arcla-ai-with-sel", "Selection");
+    this.aiSendBtn = el("button", { id: "arcla-ai-send", title: "Send", onclick: () => this.aiSendTyped() });
+    this.aiNote = el("div", { id: "arcla-ai-note" });
+    return el(
+      "div",
+      { id: "arcla-ai-welcome", hidden: "true" },
+      el(
+        "div",
+        { id: "arcla-ai-hello" },
+        el("div", { id: "arcla-ai-hero" }, el("div", { class: "tile" }), this.aiAbout, this.aiTitle),
+        this.aiSuggest
+      ),
+      el(
+        "div",
+        { id: "arcla-ai-compose" },
+        el("div", { id: "arcla-ai-box" }, this.aiInput, el("div", { class: "row" }, this.aiWithPage, this.aiWithSel, this.aiSendBtn)),
+        this.aiNote
+      )
+    );
+  },
+
+  /* The question typed in Arcla's box, with the page or the selection if their chip is on. */
+  aiSendTyped() {
+    const question = this.aiInput.value.trim();
+    if (!question) {
+      return;
+    }
+    const withPage = this.aiWithPage.getAttribute("aria-pressed") == "true" && !this.aiWithPage.disabled;
+    const sel = this.aiWithSel.getAttribute("aria-pressed") == "true" && !this.aiWithSel.disabled && this._aiLastSel;
+    this.aiInput.value = "";
+    if (sel) {
+      this.aiAsk("selection", { text: sel.text, browser: sel.browser, question });
+    } else if (withPage) {
+      this.aiAsk("page", { question });
+    } else {
+      this.aiAsk("question", { text: question });
+    }
   },
 
   /* The space's browser, made the first time it is needed; it loads the provider's start page. */
@@ -5515,7 +5596,7 @@ var Arcla = {
       b.setAttribute("usercontextid", String(container));
     }
     b.hidden = sp.id != this.activeId;
-    entry = { browser: b, provider: sp.ai, container };
+    entry = { browser: b, provider: sp.ai, container, welcome: true };
     this.aiBrowsers.set(sp.id, entry);
     this.aiStack.append(b);
     this.aiPaint();
@@ -5589,6 +5670,12 @@ var Arcla = {
       // A page with no host (blob:, data:) is never the provider's own: its address shows too.
       const blank = uri.spec == "about:blank";
       show = !blank && (!host || host != home.host || signIn);
+      // Signing in, or a page of another site: the provider's page is what the person needs to see.
+      const entry = this.aiBrowsers.get(this.activeId);
+      if (show && entry?.welcome) {
+        entry.welcome = false;
+        this.aiUpdateWelcome();
+      }
       text = host ? host + (uri.filePath && uri.filePath != "/" ? uri.filePath : "") : uri.spec.slice(0, 80);
       this.aiWhere.classList.toggle("secure", uri.schemeIs("https"));
     }
@@ -5601,9 +5688,9 @@ var Arcla = {
     const el = this.el.bind(this);
     const p = this.AI_PROVIDERS[sp.ai];
     this.aiWho.replaceChildren(
-      el("img", { src: this.aiIcon(p ? sp.ai : "") }),
+      el("span", { class: "logo" }, el("img", { src: this.aiIcon(p ? sp.ai : "") })),
       el("span", { class: "name", text: p ? p.name : "AI panel" }),
-      ...(p ? [el("span", { class: "acc", text: "· " + sp.name })] : []),
+      ...(p ? [el("span", { class: "acc", text: sp.name })] : []),
       el("span", { class: "caret" })
     );
     this.aiWho.title = p ? `${p.name} in ${sp.name}: change the provider` : "Choose a provider";
@@ -5615,13 +5702,31 @@ var Arcla = {
     return !!uri && (uri.schemeIs("https") || uri.schemeIs("http")) && !!gBrowser.getTabForBrowser(browser);
   },
 
-  aiUpdateFoot() {
+  /* The start screen shows while the space's chat has had no question yet; it names the page on screen. */
+  aiUpdateWelcome() {
     if (!this.aiBox) {
       return;
     }
-    const can = this.aiCanAsk() && this.aiPick.hidden;
-    this.aiAskPage.disabled = !can;
-    this.aiSummarize.disabled = !can;
+    const sp = this.activeSpace;
+    const p = this.AI_PROVIDERS[sp.ai];
+    const entry = this.aiBrowsers.get(sp.id);
+    const show = !!p && !!entry?.welcome && this.aiPick.hidden;
+    this.aiWelcome.hidden = !show;
+    this.aiBox.toggleAttribute("welcome", show);
+    if (!show) {
+      return;
+    }
+    const can = this.aiCanAsk();
+    const title = can ? (gBrowser.selectedBrowser.contentTitle || gBrowser.selectedBrowser.currentURI.spec).trim() : "";
+    this.aiAbout.hidden = !can;
+    this.aiTitle.textContent = can ? title : `Ask ${p.name}`;
+    this.aiSuggest.hidden = !can;
+    this.aiInput.placeholder = `Ask ${p.name} anything…`;
+    this.aiWithPage.disabled = !can;
+    const sel = this._aiLastSel;
+    this.aiWithSel.disabled = !(sel?.text && sel.browser == gBrowser.selectedBrowser);
+    this.aiSendBtn.disabled = !this.aiInput.value.trim();
+    this.aiNote.textContent = `Your own ${p.name} account · Arcla never sees your password`;
   },
 
   /* First run in a space: the providers, and one line on how signing in works. */
@@ -5702,6 +5807,9 @@ var Arcla = {
     const sp = this.activeSpace;
     if (Object.hasOwn(this.AI_PROVIDERS, sp.ai)) {
       this.aiLoad(this.aiBrowserOf(sp, { load: false }), sp, this.aiUrl(sp.ai));
+      this.aiBrowsers.get(sp.id).welcome = true;
+      this.aiUpdateWelcome();
+      this.aiInput.focus();
     }
   },
 
@@ -5733,8 +5841,8 @@ var Arcla = {
 
   /* What goes to the provider: a short instruction, the page's title and address, then the text,
    * trimmed so the whole prompt fits what the provider accepts. */
-  aiPrompt({ kind, text = "", title = "", url = "" }, max) {
-    const lead = {
+  aiPrompt({ kind, text = "", title = "", url = "", question = "" }, max) {
+    const lead = question || {
       summarize: "Summarize this page in short, scannable bullet points. Keep the facts exact.",
       page: "Here is the page I am reading. Read it, then answer my questions about it.",
       explain: "Explain this in plain words:",
@@ -5758,12 +5866,12 @@ var Arcla = {
 
   /* Ask the space's provider. kind: "summarize" or "page" (the page on screen), "explain" or
    * "selection" (text), "question" (text as typed). Nothing is sent unless one of these was clicked. */
-  async aiAsk(kind, { text = "", browser = gBrowser.selectedBrowser } = {}) {
+  async aiAsk(kind, { text = "", browser = gBrowser.selectedBrowser, question = "" } = {}) {
     if (!this.aiBox) {
       return;
     }
     const sp = this.activeSpace;
-    const req = { kind, text: String(text || "").trim(), title: "", url: "" };
+    const req = { kind, text: String(text || "").trim(), title: "", url: "", question: String(question || "").trim() };
     if (kind != "question") {
       if (!this.aiCanAsk(browser)) {
         return;
@@ -5808,6 +5916,10 @@ var Arcla = {
       url.searchParams.set("q", prompt);
     }
     b.arclaSendId = (b.arclaSendId || 0) + 1;
+    this.aiBrowsers.get(sp.id).welcome = false;
+    if (sp.id == this.activeId) {
+      this.aiUpdateWelcome();
+    }
     const before = b.browsingContext?.currentWindowGlobal;
     this.aiLoad(b, sp, url.href, headers);
     if (p.send == "submit") {
@@ -5935,10 +6047,20 @@ var Arcla = {
     }
     if (name != "GenAI:ShowShortcuts") {
       this.aiHideSelection();
+      // A click or a new selection in the page ends the old one; scrolling does not.
+      if (data != "scroll" && data != "resize" && this._aiLastSel?.browser == browser) {
+        this._aiLastSel = null;
+        this.aiUpdateWelcome();
+      }
       return true;
     }
     const sp = this.activeSpace;
     const text = String(data?.selection || "").trim();
+    // Kept for the Selection chip in the panel's own box, popup or not.
+    if (text) {
+      this._aiLastSel = { text, browser };
+      this.aiUpdateWelcome();
+    }
     // The page's right-click menu can open before the selection is reported (on mouse-down on Linux);
     // a popup shown then would close it.
     const menu = document.getElementById("contentAreaContextMenu");

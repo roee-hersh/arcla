@@ -26,9 +26,13 @@ Each space can have its own look: one of Arcla's colours, or a Firefox theme. Ho
 
 ## AI panel
 
-The chat site of Claude, ChatGPT, Gemini, Copilot or Le Chat beside the page, signed in with your own account and subscription: you sign in on the provider's own page, and Arcla never sees the password or a key. Open it with the sparkle button next to the sidebar button, `Ctrl+Alt+X`, or by typing `ask …` in the command bar. **Summarize** and **Ask about this page** send the page's readable text; select text for **Explain**, or right-click it. Each space chooses its own provider, or none (space menu → **AI panel**). The chat page here is made up.
+The chat site of Claude, ChatGPT, Gemini, Copilot or Le Chat beside the page, signed in with your own account and subscription: you sign in on the provider's own page, and Arcla never sees the password or a key. Open it with the sparkle button next to the sidebar button, `Ctrl+Alt+X`, or by typing `ask …` in the command bar. Before the first question it offers to summarize the page or ask about it, and a box to ask anything, with the page or the selected text if you like; then the provider's own chat page takes over. Select text for **Explain**, or right-click it. Each space chooses its own provider, or none (space menu → **AI panel**). The chat pages here are made up.
 
-![Arcla with the AI panel open beside an article: Claude's chat with a summary of the page, and the Ask about this page and Summarize buttons below it](docs/firefox/themes/ai-panel.png)
+![Arcla with the AI panel open beside an article: a white card with Claude and the space's name at the top, "Ask about Autumn on the Coast" with three suggestions, and a box to ask Claude anything](docs/firefox/themes/ai-panel.png)
+
+In a dark space, in a conversation: the provider's page under Arcla's header
+
+![The AI panel in a dark space: Claude's chat with a summary of the article and a follow-up question](docs/firefox/themes/ai-panel-dark.png)
 
 ## What's in it
 
@@ -40,7 +44,7 @@ The chat site of Claude, ChatGPT, Gemini, Copilot or Le Chat beside the page, si
 - **Import from Arc** – in one step, on a Mac or Windows: each Arc space with its name, emoji and nearest colour, its pinned tabs, folders and split views, the favourites and, if you like, today's tabs; plus history, saved passwords and cookies (so you stay signed in). A new Arcla offers it on its first start when Arc is on the computer; later it is in the sidebar's right-click menu. Arc is only read, never changed, and a second import brings only what is new. Easels, Boosts and notes stay in Arc.
 - **Picture-in-picture by itself** – a video playing in a tab moves to a small window of its own when you switch to another tab or space, and back when you return (Firefox's setting, on by default in Arcla).
 - **Copy the link** – `Ctrl+Shift+C` copies the page's address and says so in a small note in the corner of the page.
-- **AI panel** – a provider's own chat site beside the page, one per space, with buttons to summarize the page, ask about it or explain a selection. Not in private windows.
+- **AI panel** – a provider's own chat site beside the page, one per space, with a start screen to summarize the page, ask about it or ask anything, and a popup to explain a selection. Not in private windows.
 - **Everything else is Firefox's**: history, downloads, extensions, settings.
 
 Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere):

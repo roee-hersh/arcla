@@ -301,7 +301,7 @@ For people moving from Arc, which stops working on 22 December 2026. Arc is only
   imported is kept in `arcla-arc-import.json` in the profile. The preference `arcla.arc.folder` names another
   folder laid out like Arc's (the tests use it).
 
-## AI panel (agreed and built 2026-12-02; drawing: `docs/firefox/21-ai-panel.png`, as built: `docs/firefox/themes/ai-panel.png`)
+## AI panel (agreed and built 2026-12-02; look B chosen 2026-12-02, issue #46; first drawing: `docs/firefox/21-ai-panel.png`, as built: `docs/firefox/themes/ai-panel.png` and `ai-panel-dark.png`)
 
 The provider's own chat site (claude.ai, chatgpt.com, gemini.google.com, copilot.microsoft.com, chat.mistral.ai) in
 a panel beside the page, on the person's own account. They sign in once on the provider's page; Arcla never sees,
@@ -315,7 +315,7 @@ reuses Firefox's parts underneath:
 
 | Firefox 161 | Arcla |
 |---|---|
-| `chat.html`: a remote `<browser>` loading the provider's page, with a provider `<select>`, a ⋯ menu and a Summarize button in its footer; shown in Firefox's sidebar | Arcla's own right-side card with a remote `<browser>` per space (so each can have the space's container): space-coloured top bar, Ask and Summarize chips at the bottom. |
+| `chat.html`: a remote `<browser>` loading the provider's page, with a provider `<select>`, a ⋯ menu and a Summarize button in its footer; shown in Firefox's sidebar | Arcla's own right-side card with a remote `<browser>` per space (so each can have the space's container): Arcla's header, and Arcla's start screen before the first question. |
 | `GenAI.chatProviders`: Claude, ChatGPT, Copilot, Gemini, HuggingChat, Le Chat, localhost, Scout; `browser.ml.chat.provider` | Their addresses, icons, prompt limits and ways of taking a prompt, for Claude, ChatGPT, Gemini, Copilot and Le Chat; the provider is stored with each space (below). |
 | Context menu "Ask an AI chatbot" with prompts from `browser.ml.chat.prompts.*` (summarize, explain, quiz, proofread); tab menu "Summarize page" | Arcla's four items at the top of the page menu (below), in place of Firefox's, which is hidden. |
 | Selection shortcut: a small button over selected text (`browser.ml.chat.shortcuts`), opening a prompt list | Firefox's detection of the selection, shown as an Arcla popover with Explain, Ask…, Copy and ⋯ (Don't show this popup, pref `arcla.ai.selectionPopup`). |
@@ -323,12 +323,26 @@ reuses Firefox's parts underneath:
 | Auto-submit into the provider's box (`GenAIChild` `AutoSubmit`) for Claude and ChatGPT; Gemini's prompt header; `?q=` for Copilot and Le Chat | Used for every ask. Ask… sends the page or selection with "read it, then answer my questions about it", so the provider is ready for the question. |
 | Shortcut Ctrl+Alt+X (Ctrl+X on macOS) toggles the chatbot sidebar | Toggles the panel. |
 
-**Panel.** Docked on the right (recommended; drawing 1a): a third card, corners 10, 8 from the page and from the
-window's right and bottom edges, top aligned with the page. 400 wide in a 1440 window; its left edge drags from 320
-to 640, kept (pref `arcla.ai.width`). The page narrows; nothing is covered, so the page and the answer can be read together. The
-floating version (1b) was drawn and is not recommended: it covers the page being asked about. Top bar 34 high in
-the space's colours: provider and space chip (menu: other providers, No AI in this space), New chat, Open
-in tab, Close. Bottom bar: **Ask about this page**, **Summarize**. The panel stays open across the space's tabs
+**Panel** (look B, chosen from three drawn for issue #46). A card docked on the right: corners 16, a soft shadow (in
+dark spaces a 1px border and a darker shadow), 8 from the page and from the window's right and bottom edges, top
+aligned with the page. 400 wide in a 1440 window; its left edge drags from 320 to 640, kept (pref `arcla.ai.width`).
+The page narrows; nothing is covered, so the page and the answer can be read together. Header: a pill with the
+provider's round logo, its name, the space's name (whose login it is) and a chevron (menu: other providers, No AI in
+this space); on the right New chat, Open in a tab, Close. Colours follow the space: its accent, and the dark version
+in dark spaces.
+
+**Start screen** (Arcla's, before the first question of a chat): a sparkle tile, "Ask about" and the page's title in
+a serif face, then **Summarize this page**, **The key facts, in three bullets** and **What should I know about it?**.
+At the bottom a box, "Ask <provider> anything…", with two chips, **This page** (on) and **Selection** (the text last
+selected in the tab), and a round send button in the space's accent; under it "Your own <provider> account · Arcla
+never sees your password". On a tab that is not a web page it says "Ask <provider>" and offers only the box. The
+first question goes to the provider the same way every ask does (below); from then on the conversation is the
+provider's own page under Arcla's header, with the provider's own box for follow-ups, and New chat brings the start
+screen back. Arcla does not type follow-ups into the provider's page: that would work only where Firefox's
+auto-submit knows the page (Claude, ChatGPT) and would break when a provider changes its site. The provider's page
+loads behind the start screen; if it goes to a sign-in page or another site, the start screen gives way so the person
+can sign in. The right-click menu, the selection popup and the command bar go straight to the provider's page.
+The panel stays open across the space's tabs
 with the same conversation; closing it keeps the conversation for next time. Light or dark follows the space, for
 the bar and for the provider's page (its `prefersColorSchemeOverride`, as for tabs). Not shown in fullscreen, and
 not in private windows. Open or closed is kept across a restart.

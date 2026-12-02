@@ -127,6 +127,8 @@ PANEL = """
   return {
     open: Arcla.aiIsOpen(),
     picking: !Arcla.aiPick.hidden,
+    welcome: !Arcla.aiWelcome.hidden,
+    title: Arcla.aiTitle.textContent,
     who: Arcla.aiWho.textContent,
     url: b ? b.currentURI.spec : "",
     where: Arcla.aiWhere.hidden ? "" : Arcla.aiWhere.textContent,
@@ -296,6 +298,10 @@ def main():
         check(m.js("return Arcla.activeSpace.ai") == "claude" and
               '"ai":"claude"' in m.js("return Services.prefs.getStringPref('arcla.spaces')"), "choice not saved")
         check(not p["where"], f"address strip shown on the provider's own chat: {p['where']!r}")
+        check(p["welcome"] and p["title"] == "Ask Claude", f"start screen on a new tab: {p}")
+        check(m.js("return Arcla.aiSuggest.hidden && Arcla.aiWithPage.disabled"), "page suggestions offered on a new tab")
+        check(m.js("return Arcla.aiInput.placeholder") == "Ask Claude anything…", "placeholder")
+        check("Arcla never sees your password" in m.js("return Arcla.aiNote.textContent"), "no account line")
         shot(m, "claude")
 
         step("Its sign-in page shows its address above it")
@@ -304,14 +310,19 @@ def main():
              f"{prov}/claude/login")
         m.wait("return !Arcla.aiWhere.hidden", what="address strip")
         check("/claude/login" in panel(m)["where"], f"strip says {panel(m)['where']!r}")
+        check(not panel(m)["welcome"], "the start screen hides the provider's sign-in page")
         shot(m, "sign-in")
         click(m, ".arcla-ai-btn.new")
         m.wait("return Arcla.aiCurrent()?.currentURI.spec.endsWith('/claude/new') && Arcla.aiWhere.hidden",
                what="new chat")
+        check(panel(m)["welcome"], "New chat does not bring the start screen back")
 
         step("Summarize sends the page's text to the provider")
         open_article(m)
-        check(not m.js("return Arcla.aiSummarize.disabled"), "Summarize is disabled on a web page")
+        p = panel(m)
+        check(p["welcome"] and p["title"] == "Ada Lovelace", f"start screen does not name the page: {p}")
+        check(m.js("return !Arcla.aiSuggest.hidden && !Arcla.aiWithPage.disabled"), "no page suggestions on a web page")
+        shot(m, "welcome")
         before = len(fake.sent)
         click(m, "#arcla-ai-summarize")
         s = wait_sent(before, "Summarize")
@@ -319,13 +330,35 @@ def main():
         text = s.get("text", "")
         check(text.startswith("Summarize this page"), f"prompt starts {text[:60]!r}")
         check(MARK in text and "Page: Ada Lovelace" in text and article in text, "page text, title or address missing")
+        check(not panel(m)["welcome"], "the start screen stays after the first question")
         shot(m, "summarize")
 
-        step("Ask about this page")
+        step("Arcla's box: a question about this page, a suggestion, and a question on its own")
+        def ask_typed(q):
+            m.js("Arcla.aiInput.value = arguments[0]; Arcla.aiInput.dispatchEvent(new Event('input'));", q)
+            click(m, "#arcla-ai-send")
+        click(m, ".arcla-ai-btn.new")
+        m.wait("return !Arcla.aiWelcome.hidden", what="start screen")
+        check(m.js("return Arcla.aiSendBtn.disabled"), "Send is on with nothing typed")
         before = len(fake.sent)
-        click(m, "#arcla-ai-ask-page")
-        text = wait_sent(before, "Ask about this page").get("text", "")
-        check("answer my questions" in text and MARK in text, f"prompt {text[:80]!r}")
+        ask_typed("Who was Babbage?")
+        text = wait_sent(before, "a question about this page").get("text", "")
+        check(text.startswith("Who was Babbage?") and MARK in text and "Page: Ada Lovelace" in text, f"prompt {text[:80]!r}")
+        click(m, ".arcla-ai-btn.new")
+        m.wait("return !Arcla.aiWelcome.hidden", what="start screen")
+        before = len(fake.sent)
+        click(m, "#arcla-ai-facts")
+        text = wait_sent(before, "The key facts").get("text", "")
+        check(text.startswith("What are the key facts") and MARK in text, f"prompt {text[:80]!r}")
+        click(m, ".arcla-ai-btn.new")
+        m.wait("return !Arcla.aiWelcome.hidden", what="start screen")
+        click(m, "#arcla-ai-with-page")
+        check(m.js("return Arcla.aiWithPage.getAttribute('aria-pressed')") == "false", "This page did not turn off")
+        before = len(fake.sent)
+        ask_typed("Just a question")
+        text = wait_sent(before, "a question on its own").get("text", "")
+        check(text == "Just a question", f"prompt {text[:80]!r}")
+        m.js("Arcla.aiWithPage.setAttribute('aria-pressed', 'true')")
 
         step("Selecting text shows the popup; Explain sends the selection")
         chosen = select_text(m, "#note")
@@ -345,6 +378,16 @@ def main():
             check(text.startswith("Explain this in plain words:") and MARK in text and "Page: Ada Lovelace" in text,
                   f"prompt {text[:80]!r}")
             check(not m.js("return Arcla.aiSel.matches(':popover-open')"), "popup still open after Explain")
+        # The Selection chip in Arcla's box asks about the text still selected.
+        click(m, ".arcla-ai-btn.new")
+        m.wait("return !Arcla.aiWelcome.hidden", what="start screen")
+        check(not m.js("return Arcla.aiWithSel.disabled"), "Selection is off with text selected")
+        click(m, "#arcla-ai-with-sel")
+        before = len(fake.sent)
+        m.js("Arcla.aiInput.value = 'Why Bernoulli?'; Arcla.aiInput.dispatchEvent(new Event('input'));")
+        click(m, "#arcla-ai-send")
+        text = wait_sent(before, "a question about the selection").get("text", "")
+        check(text.startswith("Why Bernoulli?") and MARK in text and "Babbage" not in text, f"prompt {text[:80]!r}")
 
         step("Right-click menu: Explain Selection, Ask About Selection, Ask About This Page, Summarize Page")
         # What the menu and the popup did, in order, for when the menu does not come up.

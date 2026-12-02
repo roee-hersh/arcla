@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Take the README's pictures: Arcla with each of Firefox's own themes, the menu to choose one, and the
-AI panel (with a made-up chat page in place of the provider's site).
+AI panel in a light and a dark space (with a made-up chat page in place of the provider's site).
 
   readme_shots.py BINARY [--inject] [--out DIR]     (default: docs/firefox/themes)
 
@@ -124,20 +124,35 @@ NOTES = f"""<style>{STYLE}
 # A made-up chat page in the AI panel, standing in for the provider's own site (no real AI site is opened).
 CHAT = """<style>
   :root { color-scheme: light dark; } * { box-sizing: border-box; margin: 0; }
-  body { font: 14px/1.55 "Segoe UI", system-ui, sans-serif; color: light-dark(#26232b, #ecebef); background: light-dark(#faf9f6, #232226);
-         height: 100vh; display: flex; flex-direction: column; padding: 16px 16px 12px; gap: 14px; }
-  .me { align-self: flex-end; max-width: 80%; background: light-dark(#ece9e2, #34323a); padding: 8px 12px; border-radius: 14px; }
-  h3 { font-size: 15px; margin-bottom: 6px; } ul { padding-left: 18px; } li { margin-bottom: 5px; }
-  .grow { flex: 1; }
-  .box { border: 1px solid light-dark(#d9d5cc, #45424b); border-radius: 14px; padding: 12px; color: light-dark(#8a8690, #8f8c96); background: light-dark(#fff, #2b2a30); }
+  body { font: 15px/1.6 "Segoe UI", system-ui, sans-serif; color: light-dark(#2b2925, #ecebe6); background: light-dark(#faf9f5, #262624);
+         height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 8px; padding: 10px 16px; font-size: 13px; color: light-dark(#5e5c57, #b8b6af); }
+  header b { font-weight: 600; color: inherit; } header span { margin-left: auto; padding: 3px 10px; border-radius: 8px;
+         border: 1px solid light-dark(#e3e0d8, #3d3c39); }
+  main { flex: 1; overflow: hidden; padding: 8px 18px; display: flex; flex-direction: column; gap: 18px; }
+  .me { align-self: flex-end; max-width: 82%; background: light-dark(#f0eee6, #141413); padding: 9px 14px; border-radius: 16px; }
+  .ai { font-family: Georgia, "DejaVu Serif", serif; font-size: 16px; line-height: 1.6; }
+  .ai h3 { font-size: 17px; margin-bottom: 6px; } .ai ul { padding-left: 20px; } .ai li { margin-bottom: 6px; }
+  .tools { display: flex; gap: 14px; margin-top: 8px; font: 12px "Segoe UI", system-ui, sans-serif; color: light-dark(#8a877f, #8f8d86); }
+  .box { margin: 8px 12px 12px; border: 1px solid light-dark(#e3e0d8, #3d3c39); border-radius: 18px; padding: 12px 12px 10px 16px;
+         background: light-dark(#fff, #30302e); box-shadow: 0 2px 8px light-dark(rgba(0,0,0,.04), rgba(0,0,0,.25)); }
+  .box p { color: light-dark(#8a877f, #8f8d86); } .row { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 13px;
+         color: light-dark(#5e5c57, #b8b6af); }
+  .plus { width: 30px; height: 30px; border-radius: 8px; border: 1px solid light-dark(#e3e0d8, #3d3c39); display: grid; place-items: center; }
+  .send { margin-left: auto; width: 30px; height: 30px; border-radius: 8px; background: #c96442; color: #fff; display: grid; place-items: center; }
 </style>
+<header><b>Coastal walk</b><span>Share</span></header>
+<main>
 <div class="me">Summarize this page</div>
-<div><h3>Autumn on the Coast</h3><ul>
+<div class="ai"><h3>Autumn on the Coast</h3><ul>
   <li>A three-day, 31 km coastal walk that starts behind the old harbour.</li>
   <li>The best light is the last hour before sunset, from the upper trail.</li>
   <li>The headlands, the lighthouse and an unhurried pace are the point of it.</li>
-</ul></div>
-<div class="grow"></div><div class="box">Reply…</div>"""
+</ul><div class="tools">Copy &nbsp; Retry</div></div>
+<div class="me">Is it doable with children?</div>
+<div class="ai">Yes, if you split it differently: the middle day is the long one, so walk it in two halves and stay at the lighthouse in between.</div>
+</main>
+<div class="box"><p>Reply…</p><div class="row"><div class="plus">+</div>Model ▾<div class="send">↑</div></div></div>"""
 
 
 def icon(colour, shape):
@@ -302,6 +317,7 @@ def main():
               Arcla.aiChoose("claude");
             """, f"https://chat.example:{port}/")
             m.wait("return Arcla.aiCurrent()?.contentTitle == 'Chat'", what="the chat page in the AI panel")
+            m.wait("return !Arcla.aiWelcome.hidden", what="the AI panel's start screen")
             show("Autumn on the Coast", "firefox-alpenglow@mozilla.org", "ai-panel")
             m.js("Arcla.aiToggle(false)")
             show("Spring collection", "firefox-compact-light@mozilla.org", "light")
@@ -321,6 +337,16 @@ def main():
               gBrowser.addTabSplitView([tab("Northern night"), tab("Poster notes")], { insertBefore: tab("Northern night") });
             """)
             show("Northern night", "firefox-compact-dark@mozilla.org", "dark")
+
+            # The AI panel in a dark space, in a conversation (the made-up chat page, past the start screen).
+            show("Autumn on the Coast", "firefox-compact-dark@mozilla.org", None)
+            m.js("""
+              Arcla.aiToggle(true);
+              Arcla.aiBrowsers.get(Arcla.activeId).welcome = false;
+              Arcla.aiUpdateWelcome();
+            """)
+            m.wait("return Arcla.aiWelcome.hidden && Arcla.aiCurrent()?.contentTitle == 'Chat'", what="the conversation")
+            show("Autumn on the Coast", "firefox-compact-dark@mozilla.org", "ai-panel-dark")
         finally:
             close(proc, m, profile)
             server.shutdown()
