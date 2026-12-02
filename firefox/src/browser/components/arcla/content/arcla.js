@@ -3807,6 +3807,8 @@ var Arcla = {
     this.render();
     this.applySpace();
     return n;
+  },
+
   /* ---------- Sync ----------
    * Arcla's half of syncing (arcla-sync.sys.mjs has the Sync engine): what this window shows, as
    * records, and records from another computer put into this window. Only the window opened first is
