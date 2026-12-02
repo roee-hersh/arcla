@@ -1,0 +1,210 @@
+<!doctype html>
+<!-- Drawing for the AI panel (docs/firefox-design.md, "AI panel"). Rendered to docs/firefox/20-ai-panel.png with
+     headless Firefox: firefox --headless --no-remote --profile <temp> --window-size=1600,3200 --screenshot <png> <this file> -->
+<html><head><meta charset="utf-8">
+<style>
+  body { margin: 0; padding: 32px 36px; background: #fff; font: 13px "Segoe UI", system-ui, sans-serif; color: #1d1b26; width: 1528px; }
+  h1 { font-size: 18px; margin: 0 0 4px; } .sub { color: #4b4858; margin: 0 0 22px; font-size: 12.5px; }
+  h2 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+  p.cap { font-size: 12px; color: #4b4858; margin: 0 0 12px; line-height: 1.45; min-height: 34px; }
+  .grid { display: grid; grid-template-columns: repeat(2, 740px); gap: 30px 44px; }
+  .win { position: relative; width: 740px; height: 440px; border-radius: 10px; overflow: hidden; }
+  .light { --bg1: hsl(256 60% 86%); --bg2: hsl(284 60% 85%); --fg: hsl(256 29% 19%); --muted: hsl(256 20% 34%);
+           --surf: rgba(255,255,255,.22); --act: rgba(255,255,255,.7); --accent: hsl(256 53% 52%); --page: #fff; --line: #e4e2ea; --ink: #c9c6d3;
+           --pop: rgba(255,255,255,.97); --popfg: #1d1d1f; }
+  .dark  { --bg1: hsl(222 26% 19%); --bg2: hsl(248 28% 13%); --fg: hsl(222 35% 96%); --muted: hsl(222 25% 78%);
+           --surf: rgba(255,255,255,.08); --act: hsl(222 30% 96% / .2); --accent: hsl(222 50% 64%); --page: #1f1e25; --line: #34333c; --ink: #4a4954;
+           --pop: rgba(40,40,46,.97); --popfg: #f2f2f4; }
+  .win { background: linear-gradient(180deg, var(--bg1), var(--bg2)); color: var(--fg); }
+  .side { position: absolute; left: 8px; top: 4px; width: 240px; }
+  .nav { height: 28px; display: flex; align-items: center; gap: 14px; padding-left: 8px; color: var(--muted); font-size: 15px; }
+  .nav .r { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .nb { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); }
+  .nb.on { background: var(--act); color: var(--accent); }
+  .nb svg, .b svg, .mi svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .pill { height: 36px; border-radius: 10px; background: var(--surf); display: flex; align-items: center; padding: 0 12px; margin-top: 4px; }
+  .favs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .fav { height: 44px; border-radius: 10px; background: var(--surf); display: grid; place-items: center; }
+  .sp { font-size: 12px; font-weight: 600; color: var(--muted); margin: 16px 0 6px 10px; }
+  .row { height: 32px; border-radius: 8px; display: flex; align-items: center; gap: 8px; padding: 0 10px; }
+  .row.on { background: var(--act); }
+  .ic { width: 16px; height: 16px; border-radius: 4px; color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; flex: none; }
+  .clear { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; margin: 4px 0 4px 10px; }
+  .clear::before { content: ""; flex: 1; height: 1px; background: var(--muted); opacity: .3; }
+  .newtab { color: var(--muted); }
+  .wb { position: absolute; right: 8px; top: 6px; display: flex; gap: 18px; color: var(--muted); font-size: 11px; }
+  .page { position: absolute; left: 256px; top: 36px; right: 8px; bottom: 8px; border-radius: 10px; background: var(--page);
+          box-shadow: 0 1px 4px rgba(0,0,0,.12); overflow: hidden; }
+  .art { padding: 22px 26px; }
+  .art .t { height: 14px; width: 55%; border-radius: 3px; background: var(--fg); opacity: .75; margin-bottom: 14px; }
+  .light .art .t { background: #2a2340; } .dark .art .t { background: #e8e6f0; }
+  .art .l { height: 7px; border-radius: 3px; background: var(--ink); margin: 0 0 8px; }
+  .sel { background: hsl(256 70% 60% / .35); border-radius: 2px; padding: 1px 0; font-size: 12px; color: inherit; }
+  .dark .sel { background: hsl(222 70% 60% / .45); }
+  .txt { font-size: 12px; line-height: 1.6; color: #3a3747; margin: 0 0 8px; } .dark .txt { color: #c9c7d3; }
+
+  /* The AI panel: a third card on the right, same corners and gap as the page. */
+  .ai { position: absolute; top: 36px; bottom: 8px; right: 8px; width: 214px; border-radius: 10px; overflow: hidden;
+        background: var(--page); box-shadow: 0 1px 4px rgba(0,0,0,.12); display: flex; flex-direction: column; }
+  .ai.float { top: 52px; right: 20px; bottom: 22px; width: 230px; border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.35), 0 0 0 1px rgba(0,0,0,.08); }
+  .hd { height: 34px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 8px;
+        background: linear-gradient(90deg, var(--bg1), var(--bg2)); color: var(--fg); font-size: 12px; }
+  .hd .who { white-space: nowrap; display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; background: var(--surf); font-weight: 600; }
+  .hd .who .acc { font-weight: 400; color: var(--muted); }
+  .hd .f { flex: 1; }
+  .b { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); }
+  .site { flex: 1; overflow: hidden; position: relative; }
+  .ft { flex: none; display: flex; gap: 6px; padding: 7px 8px; border-top: 1px solid var(--line); background: var(--page); }
+  .chip { font-size: 11px; padding: 4px 9px; border-radius: 13px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--fg); white-space: nowrap; }
+  .chip.pri { background: var(--accent); color: #fff; }
+  /* Stand-ins for the providers' own pages (not their real look). */
+  .claude { background: #f7f5ef; height: 100%; color: #2b2a26; }
+  .gpt { background: #fff; height: 100%; color: #1f1f1f; }
+  .dark .claude { background: #262624; color: #ecebe5; } .dark .gpt { background: #212121; color: #ececec; }
+  .msg { margin: 10px; font-size: 11px; line-height: 1.5; }
+  .msg.me { margin-left: 50px; background: rgba(0,0,0,.06); padding: 6px 8px; border-radius: 10px; }
+  .dark .msg.me { background: rgba(255,255,255,.08); }
+  .box { position: absolute; left: 8px; right: 8px; bottom: 8px; min-height: 40px; border-radius: 12px; border: 1px solid rgba(0,0,0,.14); background: #fff;
+         font-size: 11px; color: #8a8790; padding: 7px 9px; box-sizing: border-box; }
+  .dark .box { background: #303030; border-color: rgba(255,255,255,.12); color: #9a98a0; }
+  .attach { display: inline-block; font-size: 10px; padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,.06); color: #444; margin-bottom: 4px; }
+  .dark .attach { background: rgba(255,255,255,.1); color: #ddd; }
+  .stand { position: absolute; right: 6px; top: 6px; font-size: 9px; color: #9a96a6; }
+
+  .pop { position: absolute; background: var(--pop); color: var(--popfg); border-radius: 10px; box-shadow: 0 0 0 .5px rgba(0,0,0,.25), 0 14px 40px rgba(0,0,0,.3);
+         font-size: 12px; padding: 5px; }
+  .mi { height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 6px; white-space: nowrap; }
+  .mi.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .mi .k { margin-left: auto; padding-left: 18px; color: #8a8790; font-size: 11px; }
+  .sepr { height: 1px; background: rgba(128,128,128,.25); margin: 4px 6px; }
+  .mini { position: absolute; display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--pop); color: var(--popfg);
+          box-shadow: 0 0 0 .5px rgba(0,0,0,.25), 0 8px 24px rgba(0,0,0,.25); font-size: 11.5px; }
+  .mini span { padding: 4px 9px; border-radius: 6px; display: flex; align-items: center; gap: 5px; }
+  .mini span.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .cursor { position: absolute; width: 18px; height: 22px; }
+  .key { position: absolute; padding: 2px 7px; border-radius: 5px; background: #fff; color: #222; font-size: 11px; font-weight: 600;
+         border: 1px solid #bbb; box-shadow: 0 1px 0 #999; white-space: nowrap; }
+  .scrim { position: absolute; inset: 0; background: rgba(20,16,32,.25); }
+  .cmd { position: absolute; left: 150px; top: 70px; width: 440px; border-radius: 12px; background: var(--pop); color: var(--popfg);
+         box-shadow: 0 0 0 .5px rgba(0,0,0,.25), 0 20px 60px rgba(0,0,0,.32); overflow: hidden; }
+  .cmd .in { height: 44px; display: flex; align-items: center; padding: 0 14px; font-size: 14px; border-bottom: 1px solid rgba(128,128,128,.2); }
+  .cmd .res { padding: 6px; }
+  .cmd .mi { height: 32px; }
+  .pick { padding: 14px 12px; font-size: 11.5px; }
+  .pick h3 { margin: 4px 0 4px; font-size: 14px; }
+  .pick p { margin: 0 0 10px; color: var(--muted); line-height: 1.45; } .light .pick p { color: #5a5668; } .dark .pick p { color: #b9b7c4; }
+  .prov { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line); margin-bottom: 6px; }
+  .prov.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .prov .d { margin-left: auto; font-size: 10px; color: #8a8790; }
+  .login { padding: 22px 14px; text-align: center; font-size: 11.5px; }
+  .login .field { height: 30px; border-radius: 8px; border: 1px solid rgba(0,0,0,.18); margin: 8px 0; text-align: left; padding: 7px 9px; box-sizing: border-box; color: #8a8790; }
+  .login .go { height: 30px; border-radius: 8px; background: #2b2a26; color: #fff; display: grid; place-items: center; margin-top: 4px; }
+  .login .alt { height: 30px; border-radius: 8px; border: 1px solid rgba(0,0,0,.18); display: grid; place-items: center; margin-top: 8px; }
+  .lock { display: flex; align-items: center; gap: 5px; padding: 0 8px; height: 24px; font-size: 11px; color: var(--muted); background: var(--page); border-bottom: 1px solid var(--line); flex: none; }
+  .tag { position: absolute; font-size: 11px; background: #2a2340; color: #fff; padding: 3px 7px; border-radius: 5px; white-space: nowrap; }
+  .menu2 { position: absolute; left: 30px; top: 60px; width: 196px; }
+  .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 0 44px; margin-top: 26px; font-size: 12.5px; line-height: 1.55; }
+  .notes ul { margin: 6px 0 0; padding-left: 18px; } .notes li { margin-bottom: 5px; }
+  .later { margin-top: 18px; border: 1.5px dashed #b9b3cc; border-radius: 12px; padding: 12px 18px; font-size: 12.5px; line-height: 1.55; color: #3d3a4a; }
+  .rec { display: inline-block; font-size: 10.5px; font-weight: 700; color: #fff; background: #2f8a4c; border-radius: 4px; padding: 1px 6px; margin-left: 6px; vertical-align: 1px; }
+  .no { background: #9a96a6; }
+</style></head><body>
+<h1>Arcla: the AI panel</h1>
+<p class="sub">The provider's own chat site in a panel beside the page, signed in with the person's own account. Built on Firefox 161's AI chatbot (browser/components/genai), restyled for Arcla. Drawn at half size of a 1440 x 900 window; provider pages are plain stand-ins.</p>
+<div class="grid" id="g"></div>
+<div class="notes">
+ <div><h2>Panel</h2><ul>
+  <li><b>Docked on the right</b> (recommended): a third card, corners 10, 8 from the page and the window's edges, 400 wide in a 1440 window (drag its left edge: 320 to 640). The page gets narrower; nothing is covered, so you can read the page and the answer together.</li>
+  <li>Top bar 34 high in the space's colours: provider and account (menu: switch provider, sign out is on the provider's page), New chat, Open in tab, Close. Bottom bar: <b>Ask about this page</b> and <b>Summarize</b>.</li>
+  <li>Floating (drawn as 1b) is not recommended: it covers the page you are asking about.</li>
+  <li>It stays open across tabs of the same space, with the same conversation. Closing keeps the conversation for next time.</li>
+ </ul></div>
+ <div><h2>Opening it</h2><ul>
+  <li>The sparkle button in the sidebar's top row, <b>Ctrl+Alt+X</b> (Firefox's own; Ctrl+X on macOS), or the command bar: type <i>ask …</i> (or Tab on "Ask Claude") and the question goes to the panel, or pick Summarize / Ask about this page.</li>
+  <li>Right-click: <b>Ask about this page</b>, <b>Summarize page</b>; with text selected <b>Explain selection</b> and <b>Ask about selection…</b>. The same on the small popup over selected text (Firefox's own selection shortcut, restyled); it can be turned off from its menu.</li>
+  <li>Summarize and Explain send straight away. Ask… puts the page (or selection) in the provider's box and leaves the cursor there for your question.</li>
+  <li>Ask about this page and Summarize send the page's readable text (Reader view's extract, trimmed to the provider's limit), not only its address, so pages behind a login work too. Nothing is sent until you click.</li>
+ </ul></div>
+</div>
+<div class="later"><b>Later phase (outline only, not part of this build)</b><br>
+ · <b>Tab tidying on this PC:</b> a small local model (Firefox's own on-device ML, the one that names tab groups today) renames tabs to short titles, groups today's tabs into folders and suggests what to archive. Nothing leaves the PC. Off until turned on.<br>
+ · <b>Your own API key (optional, separate billing):</b> a per-space setting where you may paste a key for Anthropic, OpenAI or Google to get things the chat site cannot do: AI search answers in the command bar, renaming downloads, "Tidy" with a bigger model. Arcla never asks for a key and works fully without one; a key is stored in Firefox's password store, not in prefs.</div>
+<script>
+const S = {
+  spark: '<svg viewBox="0 0 16 16"><path d="M8 1.5 9.4 6.6 14.5 8 9.4 9.4 8 14.5 6.6 9.4 1.5 8 6.6 6.6z"/></svg>',
+  plus: '<svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>',
+  tab: '<svg viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M13.5 2.5 8 8M12 9.5v3.5a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V4.5A.5.5 0 0 1 3 4h3.5"/></svg>',
+  close: '<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  page: '<svg viewBox="0 0 16 16"><path d="M4 1.5h5.5L12.5 4.5v10h-8.5zM9.5 1.5v3h3M6 8h5M6 10.5h5"/></svg>',
+  sum: '<svg viewBox="0 0 16 16"><path d="M3 4h10M3 7h10M3 10h6M3 13h4"/></svg>',
+  q: '<svg viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg>',
+  lock: '<svg viewBox="0 0 16 16" style="width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.6"><rect x="3.5" y="7" width="9" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>',
+};
+const ic = (c, l) => `<span class="ic" style="background:${c}">${l}</span>`;
+const PROV = { claude: ["#c96442","C","Claude"], gpt: ["#10a37f","G","ChatGPT"], gem: ["#4a7bf7","G","Gemini"], cop: ["#2a8de0","C","Copilot"], mis: ["#f08a24","M","Le Chat"] };
+const pic = k => ic(PROV[k][0], PROV[k][1]);
+const cursor = (x, y) => `<svg class="cursor" style="left:${x}px;top:${y}px" viewBox="0 0 18 22"><path d="M1 1v17l4.5-4.2 3 6.6 2.6-1.2-3-6.4H14z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+function side({ pill = "en.wikipedia.org", sel = "Wikipedia", ai = false, space = "Personal", rows } = {}) {
+  const favs = [["#2f6fe0","M"],["#c8401c","C"],["#1c8a46","N"],["#7a3fe0","W"]].map(([c,l]) => `<div class="fav">${ic(c,l)}</div>`).join("");
+  rows = rows || [["#1c8a46","D","Docs"],["clear"],["new"],["#3366cc","W","Wikipedia"],["#e85d1c","Y","Hacker News"],["#cc2244","Y","YouTube"]];
+  let h = "";
+  for (const r of rows) {
+    if (r[0] == "clear") h += `<div class="clear">Clear</div>`;
+    else if (r[0] == "new") h += `<div class="row newtab">＋&nbsp; New Tab</div>`;
+    else h += `<div class="row ${r[2]==sel?"on":""}">${ic(r[0],r[1])}${r[2]}</div>`;
+  }
+  return `<div class="side"><div class="nav">←&nbsp;→&nbsp;↻<span class="r"><span class="nb ${ai?"on":""}" title="AI panel">${S.spark}</span><span class="nb"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg></span></span></div>
+    <div class="pill">${pill}</div><div class="favs">${favs}</div><div class="sp">${space}</div>${h}</div><div class="wb"><span>—</span><span>☐</span><span>✕</span></div>`;
+}
+const art = (n = 12, right = 8) => `<div class="page" style="right:${right}px"><div class="art"><div class="t"></div>${Array.from({length:n},(_,i)=>`<div class="l" style="width:${[94,88,97,60,92,85,98,72,90,81,95,66][i%12]}%"></div>`).join("")}</div></div>`;
+const head = (k, acc = "", extra = "") => `<div class="hd"><span class="who">${pic(k)}${PROV[k][2]}${acc?` <span class="acc">· ${acc}</span>`:""} ▾</span><span class="f"></span>${extra}<span class="b" title="New chat">${S.plus}</span><span class="b" title="Open in tab">${S.tab}</span><span class="b" title="Close">${S.close}</span></div>`;
+const foot = (hl = "") => `<div class="ft"><span class="chip ${hl=="ask"?"pri":""}">Ask about this page</span><span class="chip ${hl=="sum"?"pri":""}">Summarize</span></div>`;
+const chat = (k, msgs, boxText = "Reply…", attach = "") => `<div class="site"><div class="${k=="claude"?"claude":"gpt"}">${msgs.map(([me,t])=>`<div class="msg ${me?"me":""}">${t}</div>`).join("")}
+  <div class="box">${attach?`<span class="attach">${attach}</span><br>`:""}${boxText}</div><span class="stand">${k=="claude"?"claude.ai":"chatgpt.com"} (stand-in)</span></div></div>`;
+const panel = (k, inner, { acc = "", hl = "", cls = "" } = {}) => `<div class="ai ${cls}">${head(k, acc)}${inner}${foot(hl)}</div>`;
+const RIGHT = 8 + 214 + 8;
+const sumMsgs = [[1, "Summarize this page"], [0, "<b>Ada Lovelace</b><br>• English mathematician (1815–1852)<br>• Wrote the first published algorithm, for Babbage's Analytical Engine<br>• Saw that machines could go beyond numbers"]];
+
+const panels = [
+  ["1. Closed", "Light space. Nothing changes until it is opened: one quiet sparkle button joins the sidebar's top row.",
+   "light", side(), art()],
+  ["1a. Open, docked on the right (recommended)", "A third card beside the page, same corners and gaps. The page narrows; nothing is covered. Top bar in the space's colours; Ask and Summarize at the bottom.",
+   "light", side({ ai: true }), art(12, RIGHT) + panel("claude", chat("claude", sumMsgs), { acc: "Personal", hl: "sum" })],
+  ["1b. Open, floating (not recommended)", "A floating card over the page's right side, like Peek. It hides the part of the page you are asking about, and it moves with nothing.",
+   "light", side({ ai: true }), art() + panel("claude", chat("claude", sumMsgs), { acc: "Personal", cls: "float" })],
+  ["1c. Dark space", "The same panel in a dark space: its bar, gaps and buttons follow the space. The provider's page shows in dark too (prefers-color-scheme follows the space).",
+   "dark", side({ ai: true, space: "Work", pill: "github.com", sel: "Pull requests",
+     rows: [["#444","G","GitHub"],["clear"],["new"],["#555","P","Pull requests"],["#2a8de0","J","Jira: ARC-112"]] }),
+   art(12, RIGHT) + panel("gpt", chat("gpt", [[1,"What does this pull request change?"],[0,"It moves split views into the tab's place in the sidebar and adds a test for dragging…"]]), { acc: "Work" })],
+  ["2. First run: choose a provider", "The first time it opens in a space. One click picks; it can be changed from the bar's menu at any time. Firefox's own list, minus the ones the user hides.",
+   "light", side({ ai: true }), art(12, RIGHT) + `<div class="ai"><div class="hd"><span class="who">${S.spark} AI panel</span><span class="f"></span><span class="b">${S.close}</span></div>
+   <div class="site pick"><h3>Chat beside your pages</h3><p>Use your own Claude, ChatGPT or Gemini account. You sign in on their page; Arcla never sees your password.</p>
+   <div class="prov on">${pic("claude")} Claude<span class="d">claude.ai</span></div><div class="prov">${pic("gpt")} ChatGPT<span class="d">chatgpt.com</span></div>
+   <div class="prov">${pic("gem")} Gemini<span class="d">gemini.google.com</span></div><div class="prov">${pic("cop")} Copilot<span class="d">copilot.microsoft.com</span></div>
+   <div class="prov">${pic("mis")} Le Chat<span class="d">chat.mistral.ai</span></div></div></div>`],
+  ["2a. Sign in on the provider's own page", "The panel shows claude.ai's own sign-in page, with its address and padlock above it. Arcla fills nothing in and never reads it. Signed in once, it stays signed in for that space.",
+   "light", side({ ai: true }), art(12, RIGHT) + `<div class="ai">${head("claude","Personal")}<div class="lock">${S.lock} claude.ai/login</div>
+   <div class="site"><div class="claude login"><div style="font-size:15px;font-weight:600;margin:6px 0 10px">Welcome back</div><div class="alt">Continue with Google</div>
+   <div class="field">Enter your email</div><div class="go">Continue with email</div><div style="margin-top:12px;color:#8a8790;font-size:10px">This is the provider's page</div><span class="stand">claude.ai (stand-in)</span></div></div></div>`],
+  ["3. Selected text: a small popup", "Firefox's own selection shortcut, restyled as an Arcla popover: Explain sends at once; Ask puts the text in the box for your question. Its ⋯ menu can hide it.",
+   "light", side(), `<div class="page"><div class="art"><div class="t"></div><p class="txt">In 1843 she published a translation of an article on the engine, adding notes of her own. <span class="sel">Note G describes an algorithm to compute Bernoulli numbers</span>, often called the first computer program.</p>${[94,88,97,60,92,85].map(w=>`<div class="l" style="width:${w}%"></div>`).join("")}</div></div>
+   <div class="mini" style="left:330px;top:84px"><span class="on">${S.spark} Explain</span><span>${S.q} Ask…</span><span>⋯</span></div>${cursor(452, 104)}`],
+  ["3a. Right-click menu", "Firefox's own menu with Arcla's items at the top. With text selected: Explain selection, Ask about selection…; always: Ask about this page, Summarize page.",
+   "light", side(), `<div class="page"><div class="art"><div class="t"></div><p class="txt">In 1843 she published a translation of an article on the engine, adding notes of her own. <span class="sel">Note G describes an algorithm to compute Bernoulli numbers</span>, often called the first computer program.</p>${[94,88,97,60].map(w=>`<div class="l" style="width:${w}%"></div>`).join("")}</div></div>
+   <div class="pop" style="left:450px;top:126px;width:230px"><div class="mi on">${S.spark} Explain selection</div><div class="mi">${S.q} Ask about selection…</div><div class="sepr"></div>
+   <div class="mi">${S.page} Ask about this page</div><div class="mi">${S.sum} Summarize page</div><div class="sepr"></div><div class="mi">Copy<span class="k">Ctrl+C</span></div><div class="mi">Search Google for “Note G…”</div></div>${cursor(446, 118)}`],
+  ["4. From the command bar", "Ctrl+T or Ctrl+L, then type. “ask …” sends the question to the panel; Summarize and Ask about this page work on the tab you were on.",
+   "light", side(), art() + `<div class="scrim"></div><div class="cmd"><div class="in">ask what year was Note G published</div><div class="res">
+   <div class="mi on">${pic("claude")} Ask Claude: “what year was Note G published”<span class="k">Enter</span></div>
+   <div class="mi">${S.sum} Summarize this page<span class="k"></span></div><div class="mi">${S.page} Ask about this page</div>
+   <div class="mi" style="color:#8a8790">Search Google for “ask what year…”</div></div></div><span class="key" style="left:150px;top:300px">Ctrl+Alt+X opens or closes the panel</span>`],
+  ["5. It follows the space", "Each space has its own provider and its own login (the space's container). Here Personal uses Claude on your own login; Work (1c) uses ChatGPT on the work login. Switching spaces switches the panel with it.",
+   "light", side({ ai: true, space: "Personal" }), art(12, RIGHT) + panel("claude", chat("claude", sumMsgs), { acc: "Personal" }) +
+   `<div class="pop" style="left:266px;top:150px;width:232px"><div style="font-weight:600;padding:4px 10px 6px">Space: Personal</div>
+   <div class="mi">Name, icon, colour…</div><div class="mi">Login: Personal</div><div class="mi on">${S.spark} AI panel: ${pic("claude")} Claude ▸</div><div class="sepr"></div>
+   <div class="mi" style="color:#8a8790;font-size:11px">Same as another space · None</div></div><span class="tag" style="left:276px;top:308px">set per space from the space menu</span>`],
+];
+document.getElementById("g").innerHTML = panels.map(([t, c, th, sd, body]) =>
+  `<div><h2>${t}</h2><p class="cap">${c}</p><div class="win ${th}">${sd}${body}</div></div>`).join("");
+</script>
+</body></html>
