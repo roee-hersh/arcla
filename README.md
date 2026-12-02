@@ -26,11 +26,12 @@ Each space can have its own look: one of Arcla's colours, or a Firefox theme. Ho
 
 ## What's in it
 
-- **Sidebar** – the address as a pill, favorites, pinned tabs, folders and the day's tabs; `Clear` closes the unpinned tabs of the space. It can be hidden.
+- **Sidebar** – the address as a pill, favorites, pinned tabs, folders and the day's tabs; `Clear` sends the unpinned tabs of the space to the Archive. It can be hidden.
 - **Spaces** – each has its own tabs, and its own colour or Firefox theme, light or dark. Switch with the dots at the bottom, a two-finger swipe sideways on the sidebar, or the shortcuts below.
 - **Logins per space** – each space can have its own cookies and sign-ins (a Firefox container), so you can be signed in to the same site as two people in two spaces; history and bookmarks stay shared. A new space starts signed out everywhere; in its **…** menu, **Logins → Shared** puts it on another space's logins instead (two Work spaces on one login). Changing it reopens the space's open tabs in place with the new logins. Favorites go with the logins: spaces that share logins share favorites. Right-click a tab for **Move to Space**; to a space with other logins, the tab opens again with those. Deleting the last space with a set of logins asks first, since those cookies are deleted. Spaces you had before this change keep Firefox's own logins together, so nobody is signed out.
 - **Command bar** – Firefox's address bar, centred for a new tab; a page's address is edited in the pill.
 - **Folders** – start empty; drag tabs in and out. A **GitHub folder** fills itself with your pull requests or the issues assigned to you, using its space's GitHub login (right-click an empty part of the sidebar).
+- **Auto-archive** – as in Arc, a tab below the line that you have not looked at for 12 hours closes by itself and goes to the **Archive** (24 hours, 7 days or 30 days instead: the space's **…** menu, per space). Pinned tabs, folders, split views, the tab on screen, a tab playing sound and a page with something unsaved stay. The box button at the bottom left of the sidebar opens the Archive: newest first by day, searchable, this space or all spaces; click a tab to open it again with its history. It keeps 30 days. Private windows archive nothing.
 - **Split view** – two pages side by side, as one row in the sidebar. Hold a dragged tab over the middle of another one for half a second and drop it (or use Firefox's menus, or Alt+click another tab). The split takes the place of the tab you dropped onto, pinned, unpinned or in its folder, and moves as one.
 - **Import from Arc** – in one step, on a Mac or Windows: each Arc space with its name, emoji and nearest colour, its pinned tabs, folders and split views, the favourites and, if you like, today's tabs; plus history, saved passwords and cookies (so you stay signed in). A new Arcla offers it on its first start when Arc is on the computer; later it is in the sidebar's right-click menu. Arc is only read, never changed, and a second import brings only what is new. Easels, Boosts and notes stay in Arc.
 - **Picture-in-picture by itself** – a video playing in a tab moves to a small window of its own when you switch to another tab or space, and back when you return (Firefox's setting, on by default in Arcla).
@@ -64,5 +65,5 @@ Like Arc's, these keys are Arcla's even inside a page: a web page that uses `Ctr
 
 ## Not built yet
 
-Signed apps, automatic updates, Google Safe Browsing (Firefox's warnings about phishing and malware sites need a key Arcla does not have), tab auto-archiving, syncing GitHub folders and the pinned tabs of a second window.
+Signed apps, automatic updates, Google Safe Browsing (Firefox's warnings about phishing and malware sites need a key Arcla does not have), syncing GitHub folders and the pinned tabs of a second window.
 
