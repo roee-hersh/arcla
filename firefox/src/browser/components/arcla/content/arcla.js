@@ -4180,7 +4180,7 @@ var Arcla = {
       gh,
       document.createXULElement("menuseparator"),
       item("New Space", () => this.addSpace(), "arcla-sidebar-space"),
-      item("Archived Tabs", () => this.toggleArchive(true), "arcla-sidebar-archive"),
+      item("Archived Tabs", () => this.toggleArchive(true), "arcla-sidebar-archive"),
       document.createXULElement("menuseparator"),
       item("", () => {}, "arcla-sidebar-sync-state"),
       item("Sync Now", () => this.syncCommand(), "arcla-sidebar-sync")
@@ -5103,7 +5103,10 @@ var Arcla = {
       }
       if (this.aiOpen?.delete(from)) {
         this.aiOpen.add(to);
-        this.aiSaveOpen?.();
+        this.aiSaveOpen();
+      }
+      if (this._aiPending?.space == from) {
+        this._aiPending.space = to;
       }
       if (owner) {
         this.saveState();
