@@ -141,6 +141,28 @@ Firefox does not import them from Chromium browsers. Arc's folder is only read, 
 - Not verified: a real Arc installation (there is none on this PC), and macOS (the Keychain key and the
   AES-CBC cookie path were checked only by reading the code).
 
+### 2026-12-02: Peek
+
+Arc's Peek (`docs/firefox/20-peek.png`, issue #29): Shift+click on a link, or a link from a favorite, pinned row or
+folder row to another site, opens it floating over the page. Firefox's own "link preview" was looked at first: it
+is an AI summary card, not the live page, and is left as it is. The Peek is a real tab, kept out of the sidebar and
+drawn as a card; behind it is a still picture of the page it opened over (`drawSnapshot`).
+
+- How it hooks in: Shift+click through `window.openLinkIn` (only clicks in a page pass the page's browser along);
+  links from pinned tabs through Firefox's own "app tab" mark, now also set on Arcla's pinned and folder rows, and
+  `BrowserDOMWindow` (its class, wrapped once: the window's `browserDOMWindow` is only an XPConnect wrapper, and
+  putting anything in front of it stopped every new tab a page opens). Esc is asked back from the page
+  (`requestReplyFromRemoteContent`), so a page that uses Esc itself keeps it.
+- `peek.py` (17 steps) on a Firefox 161.0 preview copy: passed 5 times; once it timed out waiting for its first
+  page before any Peek step, and passed when run again. Headless (`MOZ_HEADLESS=1`, 1440 x 900) it gives the same
+  result. Not yet run on CI at the time of writing: it was added to the CI list with this change.
+- Also run on the preview copy after the review fixes: `test_preview.py`, `smoke.py`, `e2e.py`, `blank.py`,
+  `edges.py`, `look.py`, `split.py`, `pill.py`, `design.py` (52), `appearance.py` passed. `github.py` timed out
+  waiting for its first page once, in a run of all eleven back to back, and passed when run again.
+- Found along the way: `ownerGlobal` no longer exists in Firefox 161 (issue #37, not fixed here).
+- Not verified: the real mouse and keyboard, a compiled build, a Mac, a Peek open across a restart (it comes back
+  as an ordinary tab, by reading the code), right-to-left.
+
 ### 2026-11-29: a drag's "Pin" slot left on screen, under the divider line
 
 The maintainer, using a real mouse on Firefox 161, saw a dashed "Pin" slot sitting just under the divider line
