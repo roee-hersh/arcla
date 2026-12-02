@@ -44,3 +44,11 @@ pref("browser.tabs.groups.enabled", true, locked);
 pref("browser.tabs.hoverPreview.enabled", false);
 // Dropping a tab on another tab would make an unnamed folder of the two; folders are made on purpose.
 pref("browser.tabs.dragDrop.createGroup.enabled", false, locked);
+
+// Ctrl+Tab goes to the tab used last, then the one before, as in Arc. Tabs of other spaces are
+// hidden, and Firefox leaves hidden tabs out of this list, so it stays in the space on screen.
+pref("browser.ctrlTab.sortByRecentlyUsed", true);
+
+// A video playing in a tab moves to a picture-in-picture window when you switch to another tab
+// or space, and back when you return, as in Arc. Firefox's setting is under General > Browsing.
+pref("media.videocontrols.picture-in-picture.enable-when-switching-tabs.enabled", true);

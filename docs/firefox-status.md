@@ -94,7 +94,7 @@ and `smoke.py` skips its second-window step.
 | Script | In CI | Runs on CI |
 |---|---|---|
 | `test_preview.py` | yes | a few seconds |
-| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest) |
+| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest) |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
 | `appearance.py` | no: fails every time on Linux, in two ways | In two runs of three the tabs of the Dark space were not back after the restart within the test's 20 seconds ("the Dark space's restored tabs"). In the third, six results in the search box of a Dark space over a light system had blue text (53, 132, 228) on (42, 42, 48), a contrast of 3.8:1, under the 4.5:1 the test asks. Neither was looked into; both need a Linux machine. It passes on Windows. |
 | `window.py` | no | Moves the real mouse; Windows only. |
@@ -107,6 +107,45 @@ Which scripts are in: each was run three times on a preview copy on CI, and thre
 `blank.py`, `edges.py` and `pill.py` also passed three times of three with `--inject`. No test was changed. The
 tests are still run by hand on a preview copy on Windows (see `firefox/README.md`, "Test"), including the ones CI
 leaves out.
+
+### 2026-12-02: Arc's small touches
+
+Four touches, tested by `firefox/test/touches.py` (six steps) on a Windows preview copy of Firefox 161.0, and on CI
+from this pull request on (it was not run three times on CI first, as the scripts above were):
+
+- **Ctrl+Tab in the order tabs were used**: Firefox's `browser.ctrlTab.sortByRecentlyUsed`, now on. Arcla hides the
+  tabs of other spaces and Firefox leaves hidden tabs out of this list, so Ctrl+Tab stays in the space on screen: the
+  test uses a tab in another space more recently and checks Ctrl+Tab skips it. Holding Ctrl shows Firefox's own
+  panel of page pictures.
+- **Ctrl+Shift+C copies the page's link**, with a "Copied link" note in the page's top corner for 1.6 s (light on a
+  dark space). It takes the key from Firefox's Inspector, which keeps F12 and Ctrl+Shift+I. A password typed into the
+  address is not copied, and a look-alike name is copied encoded (`xn--...`), as Firefox's address bar copies it;
+  a private window's copy is marked private, which keeps it out of Windows' clipboard history. A blank page copies
+  nothing. Like Arc's, the key is Arcla's even inside a page: a terminal in a web page does not get it.
+- **Picture-in-picture when you leave a playing video**: Firefox's
+  `media.videocontrols.picture-in-picture.enable-when-switching-tabs.enabled`, now on. Firefox only does it for a
+  video it would offer the button for (45 s or longer, with sound, at least 140 px), and closes the window when you
+  come back. Switching space counts as leaving the tab. The test plays a muted 60 s clip from a local server.
+- **Switching spaces**: `Ctrl+1` to `Ctrl+9` pick a space by its place (in Firefox they pick a tab; with fewer spaces
+  the key does nothing; the number pad's digits too). Two fingers sideways on the sidebar move the space's header and tabs with them, with the
+  name of the space they lead to coming in from the side; past a third of the sidebar, or with a flick, that space
+  opens, otherwise the list springs back. A flick counts only after 24 px, so a small sideways nudge while scrolling
+  does not switch. No wrapping round at the first or last space. Only sideways scrolling over
+  the sidebar is taken; up and down still scroll the list, and a swipe over the page still goes back and forward.
+  Tested with wheel events sent to the sidebar, and on Windows also through Firefox's synthesized precision-touchpad
+  pan (`sendNativeTouchpadPan`), which goes through the same Direct Manipulation path as a touchpad: 200 px each way
+  switched space and back. **Not tried with real fingers**: which way a real swipe goes depends on the system's
+  scrolling direction setting (the default, "natural", is what it was written for). On macOS it has not been run.
+
+**Widevine (Netflix-style DRM), report only.** Arcla builds have Widevine compiled in (Firefox's default for desktop
+builds; Arcla's mozconfigs do not turn it off). On 2026-12-02, on Windows 11, with fresh profiles: Firefox's own
+updater installed Widevine 4.10.3112.0 into both the compiled Arcla 161.0 (a compiled Windows build kept for testing) and stock Firefox
+161.0, and on a local page `requestMediaKeySystemAccess('com.widevine.alpha')` succeeded and the module answered a
+licence request in both. Playback of real protected video was not tried: that needs a licence server, and Netflix
+needs signing in, which these checks do not do. One difference to watch: Mozilla's Windows release has Google's
+"verified media path" signatures next to its programs (`firefox.exe.sig`, `xul.dll.sig`,
+`plugin-container.exe.sig`), and an Arcla build has none. Services that require that check may refuse to play or
+play at a lower quality; only a signed-in try on the real site would tell which.
 
 ## Windows 11, on a real PC
 
