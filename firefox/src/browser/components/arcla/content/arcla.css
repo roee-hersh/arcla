@@ -295,6 +295,38 @@
     --tab-selected-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
     color: var(--arcla-fg);
   }
+  /* A swipe on the touchpad: the header and tabs follow the fingers (arcla.js sets the offset). */
+  #tabbrowser-tabs[arcla-swiping] > :is(#arcla-space-head, #tabbrowser-arrowscrollbox) {
+    transform: translateX(var(--arcla-swipe-x, 0px));
+    opacity: var(--arcla-swipe-fade, 1);
+  }
+  #tabbrowser-tabs[arcla-swiping="back"] > :is(#arcla-space-head, #tabbrowser-arrowscrollbox) {
+    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.22s ease;
+  }
+  #sidebar-container:has(#tabbrowser-tabs[arcla-swiping]) {
+    overflow: clip;
+  }
+  /* The name of the space the swipe leads to, sliding in beside the header. Clipped to the sidebar. */
+  #arcla-swipe-clip {
+    position: fixed;
+    z-index: 5;
+    overflow: clip;
+    pointer-events: none;
+    display: none;
+    &[shown] {
+      display: block;
+    }
+  }
+  #arcla-swipe-ghost {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--arcla-muted);
+    white-space: nowrap;
+  }
   #tabbrowser-tabs[arcla-slide="next"] > :is(#arcla-space-head, #tabbrowser-arrowscrollbox) {
     animation: arcla-slide-next 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
