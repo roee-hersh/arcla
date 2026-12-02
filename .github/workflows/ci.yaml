@@ -12,25 +12,43 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  FIREFOX_VERSION: "161.0"
+  FIREFOX_LINUX_SHA256: 3e9b1e5132d7b53b1ad968c7300281e90e6a0ef57d0656b1516202d686d25733
+
 jobs:
-  test:
+  explore:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [smoke, design, edges, blank, appearance, look, github, pill, split, e2e]
+        attempt: [1, 2, 3]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: End-to-end test
-        run: npm run test:headless
+      - name: Download Firefox
+        run: |
+          set -euo pipefail
+          base="https://archive.mozilla.org/pub/firefox/releases/${FIREFOX_VERSION}"
+          file="linux-x86_64/en-US/firefox-${FIREFOX_VERSION}.tar.xz"
+          mkdir -p "$RUNNER_TEMP/ff"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/ff/SHA256SUMS" "$base/SHA256SUMS"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/ff/firefox.tar.xz" "$base/$file"
+          published=$(awk -v f="$file" '$2 == f { print $1 }' "$RUNNER_TEMP/ff/SHA256SUMS")
+          [ "$published" = "$FIREFOX_LINUX_SHA256" ] || { echo "SHA256SUMS says $published"; exit 1; }
+          echo "$FIREFOX_LINUX_SHA256  $RUNNER_TEMP/ff/firefox.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/ff/firefox.tar.xz" -C "$RUNNER_TEMP/ff"
+          "$RUNNER_TEMP/ff/firefox/firefox" --version
+          command -v xvfb-run || { sudo apt-get update -q && sudo apt-get install -yq xvfb; }
+      - name: ${{ matrix.script }}
+        run: xvfb-run -a -s "-screen 0 1440x900x24" python3 firefox/test/${{ matrix.script }}.py "$RUNNER_TEMP/ff/firefox/firefox" --inject
       - name: Upload screenshots
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: screenshots
-          path: test/out
+          name: screenshots-${{ matrix.script }}-${{ matrix.attempt }}
+          path: firefox/test/out
           if-no-files-found: ignore
