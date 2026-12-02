@@ -40,6 +40,7 @@ Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere): pin or unpin a 
 ## Layout
 
 - [`firefox/`](firefox/README.md) – Arcla: the interface, branding, patches, build scripts and tests. How to build it, test it and try it without a build is in its README.
+- [`docs/privacy.md`](docs/privacy.md) – what Arcla sends anywhere (Sync).
 - [`docs/firefox-design.md`](docs/firefox-design.md) – the design. [`docs/firefox-status.md`](docs/firefox-status.md) – what was tested, and what was not. [`docs/firefox-handoff.md`](docs/firefox-handoff.md) – notes for whoever continues the work.
 - [`.github/workflows/ci.yaml`](.github/workflows/ci.yaml) – CI: on every pull request and on `main` it runs the Firefox interface tests against stock Firefox 161.0 on Linux. Which ones, and which are run only by hand: [`docs/firefox-status.md`](docs/firefox-status.md).
 

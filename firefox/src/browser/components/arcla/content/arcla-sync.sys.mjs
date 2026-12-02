@@ -25,6 +25,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
 
 export const ENGINE_PREF = "services.sync.engine.arcla";
 const SNAPSHOT_FILE = "arcla-sync.json";
+// Marks the window whose rows are synced, in its session, so it is the same window after a restart.
+const OWNER_MARK = "arcla-sync-owner";
 const CHOOSE_DIALOG = "chrome://browser/content/preferences/dialogs/syncChooseWhatToSync.xhtml";
 
 // Records come in this order (highest first), so a space is known before what is in it.
@@ -116,12 +118,39 @@ export const ArclaSync = {
 
   /* The window whose pinned rows are synced: the first one opened that is still open (not private). */
   ownerWindow() {
-    for (const win of this._windows) {
-      if (!win.closed && !lazy.PrivateBrowsingUtils.isWindowPrivate(win) && win.Arcla?._ready) {
-        return win;
+    const open = [...this._windows].filter(w => !w.closed && !lazy.PrivateBrowsingUtils.isWindowPrivate(w) && w.Arcla?._ready);
+    return open.find(w => this._marked(w)) || open[0] || null;
+  },
+
+  _marked(win) {
+    try {
+      return win.SessionStore.getCustomWindowValue(win, OWNER_MARK) == "1";
+    } catch (e) {
+      return false;
+    }
+  },
+
+  /* The owner carries the mark, and only it. An owner without it is not the window the snapshot was
+   * taken from (the windows came back in another order, or that one was closed): start over. */
+  _claimOwner(win) {
+    if (this._marked(win)) {
+      return;
+    }
+    for (const other of this._windows) {
+      if (other != win && this._marked(other)) {
+        try {
+          other.SessionStore.deleteCustomWindowValue(other, OWNER_MARK);
+        } catch (e) {}
       }
     }
-    return null;
+    try {
+      win.SessionStore.setCustomWindowValue(win, OWNER_MARK, "1");
+    } catch (e) {
+      return;
+    }
+    if (Object.keys(this.data.snapshot).length) {
+      this._ownerChanged();
+    }
   },
 
   /* Only once the windows of the last session are back: until then a window shows only part of it. */
@@ -143,8 +172,16 @@ export const ArclaSync = {
     if (!this.ready() || !this.data) {
       return null;
     }
+    if (this._caching && this._cache) {
+      return this._cache;
+    }
+    this._claimOwner(win);
     try {
-      return win.Arcla.syncProject(this.data.snapshot);
+      const now = win.Arcla.syncProject(this.data.snapshot);
+      if (this._caching) {
+        this._cache = now;
+      }
+      return now;
     } catch (e) {
       console.error("Arcla: could not read the sidebar for Sync", e);
       return null;
@@ -215,6 +252,7 @@ export const ArclaSync = {
 
   /* Something in a sidebar changed: after a moment, ask Sync to come round if it differs. */
   noteChange() {
+    this._cache = null;
     if (!this._tracking || this._timer) {
       return;
     }
@@ -241,11 +279,14 @@ export const ArclaSync = {
     return win.Arcla.syncFindDupe(record.cleartext, id => id in d.snapshot || this._claimed.has(id)) || null;
   },
 
-  _claimed: new Set(), // local items that took the id of an incoming one: never matched twice
+  _claimed: new Set(),
+  _caching: false,
+  _cache: null, // local items that took the id of an incoming one: never matched twice
 
   switchToDupe(localId, record) {
     const d = this.data;
     const owner = this.ownerWindow();
+    this._cache = null;
     this._claimed.add(record.id);
     // The owner saves the list of spaces, which the other windows then read: they go first, so they
     // know the new id by then.
@@ -280,6 +321,8 @@ export const ArclaSync = {
     } catch (e) {
       console.error("Arcla: could not apply synced spaces", e);
       return records.map(r => r.id);
+    } finally {
+      this._cache = null;
     }
     // Other windows show the same spaces (the preference), but keep their own rows.
     this.noteSynced(records.map(r => r.id).filter(id => !failed.includes(id)));
@@ -476,6 +519,17 @@ export class ArclaEngine extends SyncEngine {
 
   async getChangedIDs() {
     return ArclaSync.changedIDs();
+  }
+
+  // While records come in, the window is read once, not once per record (and again after each change).
+  async _processIncoming() {
+    ArclaSync._caching = true;
+    try {
+      return await super._processIncoming();
+    } finally {
+      ArclaSync._caching = false;
+      ArclaSync._cache = null;
+    }
   }
 
   async _findDupe(item) {

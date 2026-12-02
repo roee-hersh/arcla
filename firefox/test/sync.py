@@ -340,14 +340,24 @@ def main():
         check("B: docs is still the tab on screen", b.js("return gBrowser.selectedTab.label"), "docs")
         b.m.screenshot(os.path.join(args.out, "sync-2-b-after-changes.png"))
 
-        # 5. A space deleted on A: on B what was in it joins the space next to it.
+        # 5. A pinned tab goes to another page on A. On B, where it was never opened, it takes the new
+        # address and still waits to load; where it is open (docs, step 4 - now below the line) nothing changes.
+        a.js("const [base] = arguments; gBrowser.tabs.find(t => t.label == 'road').linkedBrowser.fixupAndLoadURIString(base + 'road2', { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });", base)
+        a.m.wait("return gBrowser.tabs.some(t => t.label == 'road2')", what="road2 loaded on A")
+        b.sync(a.sync([]))
+        check("B: the sleeping tab has A's new address and still waits to load",
+              b.js("const t = gBrowser.tabs.find(t => t._arclaSyncId && t.linkedBrowser.currentURI.spec.endsWith('/road2')); return t ? [!t.linkedPanel || t.hasAttribute('pending'), t.group?.label] : null"),
+              [True, "Product"])
+        check("B: Product holds it in the same place", b.state()["Personal"][2], "Product/-[road2,spec]")
+
+        # 6. A space deleted on A: on B what was in it joins the space next to it.
         a.js("Arcla.deleteSpace(Arcla.spaces.find(s => s.name == 'Home').id);")
         b.sync(a.sync([]))
         state_b = b.state()
         check("B: Home is gone, garden joined the space next to it", [state_b["spaces"], state_b["Projects"]],
               [["Personal:lavender", "Projects:sky"], ["^garden"]])
 
-        # 6. Records that are not Arcla's own make no tab: other kinds of address, odd ids, wrong types.
+        # 7. Records that are not Arcla's own make no tab: other kinds of address, odd ids, wrong types.
         before = b.state()
         space_id = b.js("return Arcla.spaces[0].id")
         bad = [
@@ -369,7 +379,18 @@ def main():
         check("B: the odd space record got a plain name, and no theme",
               b.js("return Arcla.spaces.filter(s => s.id == 'evil5').map(s => [s.name, s.theme])"), [["Space", None]])
 
-        # 7. The sidebar's menu says where Sync is (signed out here), and Settings has Arcla's line.
+        # 8. A second window is not synced: the first one stays the owner and carries the mark (in its
+        # session, so after a restart it is still the one whose rows are synced).
+        a.js("window.openDialog(AppConstants.BROWSER_CHROME_URL, '_blank', 'chrome,all,dialog=no', 'about:blank')")
+        a.m.wait("return BrowserWindowTracker.orderedWindows.length == 2 && BrowserWindowTracker.orderedWindows.every(w => w.Arcla?._ready)", what="second window")
+        check("A: the first window stays the owner, marked in its session",
+              a.js("const w = BrowserWindowTracker.orderedWindows; const first = w.find(x => x == window); const second = w.find(x => x != window); "
+                   "return [Arcla.sync.ownerWindow() == window, SessionStore.getCustomWindowValue(first, 'arcla-sync-owner'), SessionStore.getCustomWindowValue(second, 'arcla-sync-owner')]"),
+              [True, "1", ""])
+        check("A: nothing to upload because of the second window", a.sync([]), [])
+        a.js("BrowserWindowTracker.orderedWindows.find(w => w != window).close()")
+
+        # 9. The sidebar's menu says where Sync is (signed out here), and Settings has Arcla's line.
         check("sidebar menu, signed out", a.m.js_async(MENU), ["Spaces are not synced", True, "Turn On Sync…"])
         choose = a.m.js_async(CHOOSE)
         check("Choose what to sync: Arcla's line, last, on by default; unticking it turns the engine off",

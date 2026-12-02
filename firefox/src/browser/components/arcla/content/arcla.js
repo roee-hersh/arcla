@@ -3883,7 +3883,22 @@ var Arcla = {
   },
 
   syncTab(id) {
-    return gBrowser.tabs.find(t => t._arclaSyncId == id && !t.closing) || null;
+    const known = gBrowser.tabs.find(t => t._arclaSyncId == id && !t.closing);
+    if (known) {
+      return known;
+    }
+    // A tab that is not synced now (below the line, say) still has its id in its session.
+    for (const tab of gBrowser.tabs) {
+      if (!tab._arclaSyncId && !tab.closing) {
+        try {
+          if (SessionStore.getCustomTabValue(tab, this.TAB_SYNC) == id) {
+            tab._arclaSyncId = id;
+            return tab;
+          }
+        } catch (e) {}
+      }
+    }
+    return null;
   },
 
   /* Not loaded in this session: a tab restored but never shown, or one made by Sync. */
@@ -4084,6 +4099,11 @@ var Arcla = {
     ];
     state.index = 1;
     SessionStore.setTabState(tab, state);
+    // A tab that has never loaded answers its address from a copy made the first time it was asked
+    // (Tabbrowser's lazy browser): forget it, so the new address is read.
+    if (tab.linkedBrowser && "_cachedCurrentURI" in tab.linkedBrowser) {
+      tab.linkedBrowser._cachedCurrentURI = null;
+    }
   },
 
   /* Take a tab out of its split, if it is in one. */
@@ -4128,7 +4148,12 @@ var Arcla = {
     }
     for (const r of records) {
       const i = this.spaces.findIndex(s => s.id == r.id);
-      if (!r.deleted || i < 0 || this.spaces.length < 2) {
+      if (!r.deleted || i < 0) {
+        continue;
+      }
+      if (this.spaces.length < 2) {
+        // The last space here stays; tried again once there is another one.
+        failed.push(r.id);
         continue;
       }
       // What is left of it here joins the space next to it, as when a space is deleted here.
@@ -4262,6 +4287,8 @@ var Arcla = {
         if (this.syncIsAsleep(tab) && !tab.selected) {
           gBrowser.removeTab(tab, { animate: false });
         } else if (tab.pinned) {
+          // It joins the space on screen, not whichever one it was opened in.
+          this.setSpace(tab, this.activeId);
           this.setFavorite([tab], false);
         } else {
           this.syncUnsplit(tab);
@@ -4281,6 +4308,9 @@ var Arcla = {
       const arrange = (items, id) => {
         const index = new Map(items.map((e, i) => [e, i]));
         const sorted = [...items].sort((a, b) => byKey(id(a), id(b)) || index.get(a) - index.get(b));
+        if (sorted.every((e, i) => e == items[i])) {
+          return;
+        }
         for (let i = sorted.length - 2; i >= 0; i--) {
           gBrowser.moveTabBefore(sorted[i], sorted[i + 1]);
         }
