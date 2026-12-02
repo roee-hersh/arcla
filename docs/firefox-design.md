@@ -333,6 +333,76 @@ For people moving from Arc, which stops working on 22 December 2026. Arc is only
   icons itself (Firefox does not import cookies from Chromium browsers); `arcla.js` builds the sidebar. What was
   imported is kept in `arcla-arc-import.json` in the profile. The preference `arcla.arc.folder` names another
   folder laid out like Arc's (the tests use it).
+## Logins per space (agreed 2026-12-02; drawing: `docs/firefox/21-space-logins.png`)
+
+Each space's cookies and site storage are kept apart, as Arc's profiles do, with a Firefox container (contextual
+identity). History, bookmarks, passwords saved in Firefox, downloads and extensions stay shared by all spaces.
+
+- **Space menu:** a "Logins" row under Look, shown when there is more than one space: a two-part switch
+  "Own | Shared" drawn like Look. Shared lists the other spaces, one 32 high row each (the space's colour as a
+  10 px dot, its name, a tick on the spaces whose logins it uses); choosing Shared alone changes nothing until a
+  space is picked. A quiet note below says what it means ("Sites in this space have their own cookies and
+  sign-ins. History and bookmarks are shared by all spaces." / "Signed in wherever Work is."), and, after a
+  change, how many open tabs were reloaded.
+- **A new space** has its own logins: it starts signed out everywhere. Its menu opens as before, on Own.
+- **After the update:** spaces made before keep Firefox's own logins (container 0), all together; nobody is
+  signed out. The first space on a new profile has Firefox's own logins too.
+- **Changing a space's logins** reopens its open tabs in place: same address and back history, same pinned row,
+  folder and split, the one on screen stays on screen; tabs not on screen load when they are clicked. Going back to
+  Own finds the logins the space had before (they are kept while it shares another space's).
+- **Favorites follow the logins:** a space shows the favorites made with its logins, so spaces that share logins
+  share favorites, and a space with its own has its own row. While a space shares another's logins, the favorites
+  of its own wait with them and come back when it goes back to Own. Bringing up a favorite of other logins (Ctrl+Tab)
+  goes to a space that has them.
+- **Move to Space** (a tab's right-click menu, not for favorites or a GitHub folder's rows): the tab goes to the
+  top of the other space's unpinned tabs, out of any folder; with other logins there it opens again with those.
+  Arcla stays on the space it is on.
+- **Deleting a space** whose logins no other space uses asks first ("Delete "Work"? Its tabs move to Personal and
+  open with Personal's logins. Work's cookies and sign-ins are deleted.", Cancel / Delete Space); otherwise it is
+  deleted as before. Firefox's own logins are never deleted.
+- **What decides a tab's logins:** a tab opened without a container named (New Tab, the command bar, an address
+  from another program, Firefox's Add Split View, a new window's first tab) gets its space's; a link opened from a
+  page gets the page's (Firefox's own rule); a restored tab keeps its own. A GitHub folder fetches and opens its
+  rows with its space's logins.
+- Firefox's own signs of containers (the coloured line on a tab, the container's name in the address bar) are not
+  shown: the space says whose logins they are. Firefox's "Container Tabs" setting is off and locked
+  (`privacy.userContext.enabled`): turning it off after it was on would close every container tab and delete the
+  containers' cookies. The containers are named after their spaces.
+- Deleting a space also deletes the logins it kept for Own while it shared another space's, without asking: no
+  space was using them.
+- **Import from Arc:** spaces made by the import have Firefox's own logins, where the imported cookies go, so
+  they stay signed in as in Arc. Their tabs open with their space's logins, whichever space is on screen.
+
+## Peek (agreed 2026-12-02; drawing: `docs/firefox/20-peek.png`)
+
+A link opened in Peek floats over the page it came from, as in Arc, instead of opening a new window or tab.
+
+- **Opens:** Shift+click on a link in a page (Firefox would open a new window). In a favorite or a pinned row (or a
+  row in a folder), a plain click on a link to another site (another host; `www.` does not count), and a link
+  such a page sends to a new tab when it leads elsewhere; a link to the same site opens as before. (A window such a
+  page opens and keeps hold of, `window.open` without `noopener`, opens in Peek even on the same site: Firefox
+  only says where it goes after it is open.) Firefox's own
+  "link preview" (an AI summary card on a long press) is a different thing and stays as it is.
+- **Card:** 56 in from the page's left and right, 28 from its top and bottom (`[312, 64, 1064, 800]` in a
+  1440 x 900 window, with the page at `[256, 36, 1176, 856]`), corners 12, one large soft shadow. A bar 36 high in
+  the space's colours (`--arcla-bg1` to `--arcla-bg2` across), then the page. On the bar: the site's icon and host
+  (12 px), the rest of the address in quiet text, and three buttons 28 x 28, corners 6, white at 62% (12% in dark)
+  under the pointer: **Open in split view**, **Open as tab**, **Close**. No split button over a favorite.
+- **Behind it:** a still picture of the page it opened over, under black at 32% (50% in a dark space). The tab it
+  opened over stays lit in the sidebar, with a 1.5 px dashed outline in the accent colour; the Peek is not listed.
+  The address pill shows the Peek's address.
+- **Moves:** opening, the card grows from 94% at its top middle and fades in, 180 ms, as the page behind dims in
+  150 ms; closing, the reverse in 140 ms. Kept as a tab, the page grows from the card to the whole page in 200 ms.
+- **Closes:** Esc (unless the page uses that Esc itself, to close a box of its own), a click on the dimmed page,
+  the close button, Ctrl+W, or picking another tab. Nothing is left in the sidebar.
+- **Inside it:** links open inside it, with Back and Forward. Shift+click there opens a new Peek in its place,
+  over the same tab. A link it sends to a new tab opens one, and the Peek closes.
+- **Open as tab** (or Ctrl+Enter, when the page does not mark that key as used; a page that sends a message on
+  Ctrl+Enter without doing so keeps the Peek too): the same page, not loaded again, becomes a row right under the
+  tab it was over, in its place (pinned, in its folder, or below the line); over a split view, right after the
+  split; over a favorite, at the top of the list below the line.
+  **Open in split view:** that tab on the left and the Peek on the right, as one split in that tab's place.
+- A Peek open when Arcla quits comes back as an ordinary tab.
 
 ## Not in the design yet
 
