@@ -24,6 +24,12 @@ Each space can have its own look: one of Arcla's colours, or a Firefox theme. Ho
 
 ![The space menu with Theme chosen under Look: Light, Dark and Firefox Alpenglow, which is ticked](docs/firefox/themes/choose-a-theme.png)
 
+## AI panel
+
+The chat site of Claude, ChatGPT, Gemini, Copilot or Le Chat beside the page, signed in with your own account and subscription: you sign in on the provider's own page, and Arcla never sees the password or a key. Open it with the sparkle button next to the sidebar button, `Ctrl+Alt+X`, or by typing `ask …` in the command bar. **Summarize** and **Ask about this page** send the page's readable text; select text for **Explain**, or right-click it. Each space chooses its own provider, or none (space menu → **AI panel**). The chat page here is made up.
+
+![Arcla with the AI panel open beside an article: Claude's chat with a summary of the page, and the Ask about this page and Summarize buttons below it](docs/firefox/themes/ai-panel.png)
+
 ## What's in it
 
 - **Sidebar** – the address as a pill, favorites, pinned tabs, folders and the day's tabs; `Clear` closes the unpinned tabs of the space. It can be hidden.
@@ -34,6 +40,7 @@ Each space can have its own look: one of Arcla's colours, or a Firefox theme. Ho
 - **Import from Arc** – in one step, on a Mac or Windows: each Arc space with its name, emoji and nearest colour, its pinned tabs, folders and split views, the favourites and, if you like, today's tabs; plus history, saved passwords and cookies (so you stay signed in). A new Arcla offers it on its first start when Arc is on the computer; later it is in the sidebar's right-click menu. Arc is only read, never changed, and a second import brings only what is new. Easels, Boosts and notes stay in Arc.
 - **Picture-in-picture by itself** – a video playing in a tab moves to a small window of its own when you switch to another tab or space, and back when you return (Firefox's setting, on by default in Arcla).
 - **Copy the link** – `Ctrl+Shift+C` copies the page's address and says so in a small note in the corner of the page.
+- **AI panel** – a provider's own chat site beside the page, one per space, with buttons to summarize the page, ask about it or explain a selection. Not in private windows.
 - **Everything else is Firefox's**: history, downloads, extensions, settings.
 
 Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere):
@@ -46,6 +53,7 @@ Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere):
 | Go to space 1 to 9 | `Ctrl+1` … `Ctrl+9` (in Firefox these pick a tab) |
 | Copy the page's link | `Ctrl+Shift+C` (Firefox's Inspector is still on `F12` and `Ctrl+Shift+I`) |
 | The tab used last, and back | `Ctrl+Tab` goes through the space's tabs in the order they were used, not their order in the sidebar |
+| Open or close the AI panel | `Ctrl+Alt+X` (`⌃X` on macOS) |
 
 Like Arc's, these keys are Arcla's even inside a page: a web page that uses `Ctrl+Shift+C` (a terminal in the browser, for example) or `Ctrl+1` … `Ctrl+9` for itself does not get them.
 
@@ -57,5 +65,5 @@ Like Arc's, these keys are Arcla's even inside a page: a web page that uses `Ctr
 
 ## Not built yet
 
-Signed apps, automatic updates, Google Safe Browsing (Firefox's warnings about phishing and malware sites need a key Arcla does not have), separate cookies and logins per space, tab auto-archiving.
+Signed apps, automatic updates, Google Safe Browsing (Firefox's warnings about phishing and malware sites need a key Arcla does not have), separate cookies and logins per space, tab auto-archiving, AI that tidies tabs with a model on your computer, and using your own API key instead of the provider's site.
 

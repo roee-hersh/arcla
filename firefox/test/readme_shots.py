@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Take the README's pictures: Arcla with each of Firefox's own themes, and the menu to choose one.
+"""Take the README's pictures: Arcla with each of Firefox's own themes, the menu to choose one, and the
+AI panel (with a made-up chat page in place of the provider's site).
 
   readme_shots.py BINARY [--inject] [--out DIR]     (default: docs/firefox/themes)
 
@@ -120,6 +121,25 @@ NOTES = f"""<style>{STYLE}
 <blockquote>Keep the sky dark. Let one colour do the talking.</blockquote>"""
 
 
+# A made-up chat page in the AI panel, standing in for the provider's own site (no real AI site is opened).
+CHAT = """<style>
+  :root { color-scheme: light dark; } * { box-sizing: border-box; margin: 0; }
+  body { font: 14px/1.55 "Segoe UI", system-ui, sans-serif; color: light-dark(#26232b, #ecebef); background: light-dark(#faf9f6, #232226);
+         height: 100vh; display: flex; flex-direction: column; padding: 16px 16px 12px; gap: 14px; }
+  .me { align-self: flex-end; max-width: 80%; background: light-dark(#ece9e2, #34323a); padding: 8px 12px; border-radius: 14px; }
+  h3 { font-size: 15px; margin-bottom: 6px; } ul { padding-left: 18px; } li { margin-bottom: 5px; }
+  .grow { flex: 1; }
+  .box { border: 1px solid light-dark(#d9d5cc, #45424b); border-radius: 14px; padding: 12px; color: light-dark(#8a8690, #8f8c96); background: light-dark(#fff, #2b2a30); }
+</style>
+<div class="me">Summarize this page</div>
+<div><h3>Autumn on the Coast</h3><ul>
+  <li>A three-day, 31 km coastal walk that starts behind the old harbour.</li>
+  <li>The best light is the last hour before sunset, from the upper trail.</li>
+  <li>The headlands, the lighthouse and an unhurried pace are the point of it.</li>
+</ul></div>
+<div class="grow"></div><div class="box">Reply…</div>"""
+
+
 def icon(colour, shape):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="{colour}"/>'
             f'<g fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">{shape}</g></svg>')
@@ -137,6 +157,7 @@ SITES = {
     "fieldnotes.example": ("Autumn on the Coast", icon("#c0437f", '<path d="M6.500 23l6.500-11 4.500 7 2.500-3.500 5.500 7.500z"/><circle cx="22" cy="9.500" r="2"/>'), ARTICLE),
     "palette.example": ("Northern night", icon("#4a3c86", '<circle cx="12.500" cy="13" r="4.500"/><circle cx="19.500" cy="13" r="4.500"/><circle cx="16" cy="19" r="4.500"/>'), PALETTE),
     "notes.example": ("Poster notes", icon("#18a596", '<path d="M10 7.500h9l4 4v13H10zM13.500 15h6M13.500 19h6"/>'), NOTES),
+    "chat.example": ("Chat", icon("#7b6f63", '<path d="M8 9h16v10h-9l-5 4v-4H8z"/>'), CHAT),
     "kitchen.example": ("Tomato soup for six", icon("#d64545", '<path d="M7 14h18c0 6-3.500 9.500-9 9.500S7 20 7 14zM12 10c0-1.500 1.500-1.500 1.500-3M17 10c0-1.500 1.500-1.500 1.500-3"/>'), ""),
 }
 
@@ -229,7 +250,7 @@ def main():
             """, authority, WIDTH, HEIGHT)
             time.sleep(1)
 
-            hosts = list(SITES)
+            hosts = [h for h in SITES if h != "chat.example"]  # opened in the AI panel, not as a tab
             m.js("window._first = gBrowser.selectedTab")
             for host in hosts:
                 m.js("gBrowser.selectedTab = gBrowser.addTrustedTab(arguments[0])", f"https://{host}:{port}/")
@@ -273,6 +294,16 @@ def main():
                       m.js("return [window.innerWidth, window.innerHeight, window.devicePixelRatio]"), flush=True)
 
             show("Autumn on the Coast", "firefox-alpenglow@mozilla.org", "alpenglow")
+
+            # The AI panel beside the same page, with a made-up chat page in place of the provider's.
+            m.js("""
+              Services.prefs.setStringPref("arcla.ai.urls", JSON.stringify({ claude: arguments[0] }));
+              Arcla.aiToggle(true);
+              Arcla.aiChoose("claude");
+            """, f"https://chat.example:{port}/")
+            m.wait("return Arcla.aiCurrent()?.contentTitle == 'Chat'", what="the chat page in the AI panel")
+            show("Autumn on the Coast", "firefox-alpenglow@mozilla.org", "ai-panel")
+            m.js("Arcla.aiToggle(false)")
             show("Spring collection", "firefox-compact-light@mozilla.org", "light")
 
             # The menu to choose a theme, over Alpenglow.

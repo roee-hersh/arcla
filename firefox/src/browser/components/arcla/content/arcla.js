@@ -56,6 +56,7 @@ var Arcla = {
     this.setUpArcImport();
     this.setUpGitHub();
     this.setUpCommandBar();
+    this.setUpAI();
     this.setUpKeys();
     this.setUpSwipe();
 
@@ -98,6 +99,8 @@ var Arcla = {
         color: this.THEMES.some(t => t.id == s.color) ? s.color : "lavender",
         mode: ["auto", "light", "dark"].includes(s.mode) ? s.mode : "auto",
         theme: this.validTheme(s.theme),
+        // The AI panel's provider: a key of AI_PROVIDERS, "none" (no AI in this space) or "" (not chosen yet).
+        ai: s.ai == "none" || Object.hasOwn(this.AI_PROVIDERS, s.ai ?? "") ? s.ai : "",
       }));
     if (!this.spaces.length) {
       this.spaces = [this.newSpace("Personal", "lavender")];
@@ -151,7 +154,7 @@ var Arcla = {
   },
 
   newSpace(name, color) {
-    return { id: "s" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), name, icon: "", color, mode: "auto", theme: null };
+    return { id: "s" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), name, icon: "", color, mode: "auto", theme: null, ai: "" };
   },
 
   get activeSpace() {
@@ -456,6 +459,7 @@ var Arcla = {
     for (const tab of gBrowser.tabs) {
       this.paintTab(tab);
     }
+    this.aiPaint();
     const root = document.documentElement;
     const set = (k, v) => root.style.setProperty(k, v);
     root.setAttribute("arcla-mode", dark ? "dark" : "light");
@@ -2538,6 +2542,7 @@ var Arcla = {
     }
     this.orderPinned();
     this.updateDivider();
+    this.aiFollowSpace();
   },
 
   /* Firefox always needs one tab on screen. An empty space gets a blank one that is not
@@ -3077,8 +3082,17 @@ var Arcla = {
         el("label", { text: "Appearance" }),
         el("div", { class: "seg" }, ...modes)
       ),
-      el("div", { class: "look-theme" }, themeList, getMore)
+      el("div", { class: "look-theme" }, themeList, getMore),
+      el("label", { text: "AI panel" }),
+      el(
+        "select",
+        { id: "arcla-sp-ai", onchange: e => this.aiChoose(e.target.value, sp) },
+        el("option", { value: "", text: "Choose when first opened" }),
+        ...Object.entries(this.AI_PROVIDERS).map(([id, p]) => el("option", { value: id, text: p.name })),
+        el("option", { value: "none", text: "None" })
+      )
     );
+    this.editor.querySelector("#arcla-sp-ai").value = sp.ai;
     fillThemes();
     if (this.spaces.length > 1) {
       this.editor.append(
@@ -5190,13 +5204,916 @@ var Arcla = {
     this._toastTimer = setTimeout(() => toast.removeAttribute("shown"), 1600);
   },
 
+  /* ---------- AI panel (docs/firefox-design.md, "AI panel") ----------
+   * The provider's own chat site in a card on the right of the page, signed in on the provider's own
+   * page with the person's own account: Arcla never sees, fills in or keeps a password, token or key.
+   * Each space picks its provider and has its own <browser>, in the space's container, so each space
+   * keeps its own login and conversation. Asking hands the prompt over the way Firefox's own chatbot
+   * does (browser/components/genai): typed into the provider's box and sent (Firefox's GenAI actor),
+   * a request header (Gemini) or the address (?q=). The page's text comes from Firefox's
+   * PageExtractor; selected text from Firefox's selection shortcut (GenAIChild), shown as Arcla's popup. */
+
+  AI_PROVIDERS: {
+    claude: { name: "Claude", url: "https://claude.ai/new", send: "submit", max: 14150 },
+    chatgpt: { name: "ChatGPT", url: "https://chatgpt.com", send: "submit", max: 9350 },
+    gemini: { name: "Gemini", url: "https://gemini.google.com", send: "header", header: "X-Firefox-Gemini", max: 45000 },
+    copilot: { name: "Copilot", url: "https://copilot.microsoft.com/?form=MOZCMC", send: "query", max: 3260 },
+    lechat: { name: "Le Chat", url: "https://chat.mistral.ai/chat", send: "query", max: 13350 },
+  },
+  AI_ICONS: { claude: "claude", chatgpt: "chatgpt", gemini: "gemini", copilot: "copilot", lechat: "lechat" },
+  PREF_AI_URLS: "arcla.ai.urls", // {provider: address}; the tests point providers at local stand-ins
+  PREF_AI_WIDTH: "arcla.ai.width",
+  PREF_AI_POPUP: "arcla.ai.selectionPopup",
+  WINDOW_AI_OPEN: "arcla-ai-open",
+  AI_MIN_W: 320,
+  AI_MAX_W: 640,
+
+  aiIcon(id) {
+    return this.AI_ICONS[id]
+      ? `chrome://browser/content/genai/assets/brands/${this.AI_ICONS[id]}.svg`
+      : "chrome://global/skin/icons/highlights.svg";
+  },
+
+  /* The provider's start address: its own, unless the arcla.ai.urls preference names another (tests). */
+  aiUrl(id) {
+    try {
+      const urls = JSON.parse(Services.prefs.getStringPref(this.PREF_AI_URLS, "{}"));
+      const u = urls && typeof urls[id] == "string" && new URL(urls[id]);
+      if (u && (u.protocol == "https:" || u.protocol == "http:")) {
+        return u.href;
+      }
+    } catch (e) {}
+    return this.AI_PROVIDERS[id].url;
+  },
+
+  /* The container a space's logins live in (the space-logins work); 0 is Firefox's default. */
+  aiContainer(sp) {
+    const id = this.userContextIdOf?.(sp);
+    return Number.isInteger(id) && id > 0 ? id : 0;
+  },
+
+  setUpAI() {
+    if (PrivateBrowsingUtils.isWindowPrivate(window)) {
+      return; // no AI in private windows: their pages are not sent anywhere
+    }
+    const el = this.el.bind(this);
+    this.aiBrowsers = new Map(); // space id -> {browser, provider, container}
+    this.aiOpen = new Set(); // ids of the spaces whose panel is open in this window
+    // Which panels were open comes back with the window's session, which can arrive after this.
+    const restore = () => {
+      try {
+        const saved = JSON.parse(SessionStore.getCustomWindowValue(window, this.WINDOW_AI_OPEN) || "[]");
+        for (const id of Array.isArray(saved) ? saved : []) {
+          this.aiOpen.add(String(id));
+        }
+      } catch (e) {}
+      this.aiFollowSpace();
+    };
+    restore();
+    window.addEventListener("SSWindowRestored", restore);
+
+    // The button sits beside the sidebar button: before it at the end of the top row, after it where
+    // that button starts the row (macOS) or stands alone (sidebar hidden). It is not one of Firefox's
+    // toolbar items, which Firefox moves into its overflow menu when the row is full.
+    const button = el("button", {
+      id: "arcla-ai-button",
+      title: AppConstants.platform == "macosx" ? "AI panel (⌃X)" : "AI panel (Ctrl+Alt+X)",
+      onclick: () => this.aiToggle(),
+    });
+    document.body.append(button);
+    this.aiButton = button;
+    const place = () => this.aiPlaceButton();
+    new ResizeObserver(place).observe(document.getElementById("navigator-toolbox"));
+    new ResizeObserver(place).observe(document.getElementById("sidebar-container"));
+    // The sidebar button moves when the toolbar items before it change size or come and go.
+    const items = document.getElementById("nav-bar-customization-target");
+    if (items) {
+      const sizes = new ResizeObserver(place);
+      const watch = () => {
+        sizes.disconnect();
+        for (const item of items.children) {
+          sizes.observe(item);
+        }
+        place();
+      };
+      new MutationObserver(watch).observe(items, { childList: true });
+      watch();
+    }
+    new MutationObserver(place).observe(document.documentElement, { attributes: true, attributeFilter: ["arcla-sidebar", "inFullscreen", "inDOMFullscreen"] });
+    window.addEventListener("resize", place);
+    requestAnimationFrame(place);
+
+    const icon = (cls, title, run) => el("button", { class: "arcla-ai-btn " + cls, title, onclick: run });
+    this.aiWho = el("button", { id: "arcla-ai-who", onclick: e => this.aiProviderMenu(e.currentTarget) });
+    this.aiWhere = el("div", { id: "arcla-ai-where", hidden: "true" });
+    this.aiStack = el("div", { id: "arcla-ai-stack" });
+    this.aiPick = el("div", { id: "arcla-ai-pick", hidden: "true" });
+    this.aiStack.append(this.aiPick);
+    this.aiAskPage = el("button", { id: "arcla-ai-ask-page", class: "arcla-ai-chip", text: "Ask about this page", onclick: () => this.aiAsk("page") });
+    this.aiSummarize = el("button", { id: "arcla-ai-summarize", class: "arcla-ai-chip", text: "Summarize", onclick: () => this.aiAsk("summarize") });
+    const edge = el("div", { id: "arcla-ai-edge" });
+    this.aiBox = el(
+      "div",
+      { id: "arcla-ai", hidden: "true" },
+      edge,
+      el(
+        "div",
+        { id: "arcla-ai-head" },
+        this.aiWho,
+        el("span", { class: "grow" }),
+        icon("new", "New chat", () => this.aiNewChat()),
+        icon("tab", "Open in a tab", () => this.aiOpenInTab()),
+        icon("close", "Close", () => this.aiToggle(false))
+      ),
+      this.aiWhere,
+      this.aiStack,
+      el("div", { id: "arcla-ai-foot" }, this.aiAskPage, this.aiSummarize)
+    );
+    document.getElementById("browser").append(this.aiBox);
+    this.aiSetWidth(Services.prefs.getIntPref(this.PREF_AI_WIDTH, 400));
+    this.aiDragEdge(edge);
+
+    // The page's top margin differs by platform and with the sidebar hidden: the panel takes the page's.
+    const tabbox = document.getElementById("tabbrowser-tabbox");
+    const align = () => {
+      this.aiBox.style.marginTop = getComputedStyle(tabbox).marginTop;
+    };
+    new ResizeObserver(align).observe(tabbox);
+    align();
+
+    // A browsing context's colour scheme is not carried to the one that replaces it.
+    window.addEventListener(
+      "XULFrameLoaderCreated",
+      e => {
+        if (e.target.classList?.contains("arcla-ai-browser")) {
+          this.aiPaint();
+          this.aiWatch(e.target);
+        }
+      },
+      true
+    );
+    gBrowser.tabContainer.addEventListener("TabSelect", () => {
+      this.aiHideSelection();
+      this.aiUpdateFoot();
+    });
+    gBrowser.addProgressListener({
+      onLocationChange: webProgress => {
+        if (webProgress.isTopLevel) {
+          this.aiUpdateFoot();
+        }
+      },
+      QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
+    });
+
+    this.aiSetUpSelection();
+    this.aiSetUpContextMenu();
+    this.aiSetUpCommandBar();
+    this.aiFollowSpace();
+  },
+
+  aiPlaceButton() {
+    const sb = document.getElementById("sidebar-button")?.getBoundingClientRect();
+    const b = this.aiButton;
+    if (!sb?.width || document.documentElement.hasAttribute("inDOMFullscreen")) {
+      b.style.visibility = "hidden";
+      return;
+    }
+    b.style.visibility = "";
+    const after = AppConstants.platform == "macosx" || document.documentElement.getAttribute("arcla-sidebar") == "hidden";
+    b.style.left = Math.round(after ? sb.right + 2 : sb.left - 30) + "px";
+    b.style.top = Math.round(sb.top + (sb.height - 28) / 2) + "px";
+  },
+
+  aiSetWidth(w) {
+    const max = Math.min(this.AI_MAX_W, Math.max(this.AI_MIN_W, window.innerWidth - 640));
+    const width = Math.round(Math.max(this.AI_MIN_W, Math.min(max, w)));
+    this.aiBox.style.width = width + "px";
+    return width;
+  },
+
+  /* Dragging the panel's left edge sets its width, 320 to 640, kept for the next time. */
+  aiDragEdge(edge) {
+    edge.addEventListener("pointerdown", e => {
+      if (e.button != 0) {
+        return;
+      }
+      e.preventDefault();
+      edge.setPointerCapture(e.pointerId);
+      const startX = e.clientX;
+      const startW = this.aiBox.getBoundingClientRect().width;
+      document.documentElement.setAttribute("arcla-ai-resizing", "true");
+      const move = ev => this.aiSetWidth(startW + startX - ev.clientX);
+      const up = ev => {
+        edge.removeEventListener("pointermove", move);
+        edge.removeEventListener("pointerup", up);
+        edge.removeEventListener("lostpointercapture", up);
+        document.documentElement.removeAttribute("arcla-ai-resizing");
+        Services.prefs.setIntPref(this.PREF_AI_WIDTH, this.aiSetWidth(startW + startX - ev.clientX));
+      };
+      edge.addEventListener("pointermove", move);
+      edge.addEventListener("pointerup", up);
+      edge.addEventListener("lostpointercapture", up);
+    });
+  },
+
+  aiSaveOpen() {
+    try {
+      SessionStore.setCustomWindowValue(window, this.WINDOW_AI_OPEN, JSON.stringify([...this.aiOpen]));
+    } catch (e) {}
+  },
+
+  aiIsOpen() {
+    return !!this.aiBox && !this.aiBox.hidden;
+  },
+
+  aiToggle(open = !this.aiIsOpen()) {
+    if (!this.aiBox) {
+      return;
+    }
+    const sp = this.activeSpace;
+    if (open && sp.ai == "none") {
+      // A space without AI: opening it asks again which provider to use.
+      sp.ai = "";
+      this.saveState();
+    }
+    if (open) {
+      this.aiOpen.add(sp.id);
+    } else {
+      this.aiOpen.delete(sp.id);
+    }
+    this.aiSaveOpen();
+    this.aiFollowSpace();
+  },
+
+  /* Shows what the space on screen has: its provider, its browser, open or closed. */
+  aiFollowSpace() {
+    if (!this.aiBox) {
+      return;
+    }
+    const sp = this.activeSpace;
+    const root = document.documentElement;
+    root.toggleAttribute("arcla-ai-off", sp.ai == "none");
+    // Spaces that are gone, or whose provider or container changed, lose their browser.
+    for (const [id, entry] of this.aiBrowsers) {
+      const s = this.spaces.find(x => x.id == id);
+      if (!s || s.ai != entry.provider || this.aiContainer(s) != entry.container) {
+        entry.browser.remove();
+        this.aiBrowsers.delete(id);
+      }
+    }
+    for (const id of this.aiOpen) {
+      if (!this.spaces.some(s => s.id == id)) {
+        this.aiOpen.delete(id);
+      }
+    }
+    const open = sp.ai != "none" && this.aiOpen.has(sp.id);
+    this.aiBox.hidden = !open;
+    root.toggleAttribute("arcla-ai-open", open);
+    this.aiButton.toggleAttribute("checked", open);
+    for (const [id, entry] of this.aiBrowsers) {
+      entry.browser.hidden = id != sp.id;
+    }
+    if (!open) {
+      return;
+    }
+    const chosen = Object.hasOwn(this.AI_PROVIDERS, sp.ai);
+    this.aiPick.hidden = chosen;
+    this.aiBox.toggleAttribute("picking", !chosen);
+    if (chosen) {
+      this.aiBrowserOf(sp);
+    } else {
+      this.aiFillPick();
+    }
+    this.aiUpdateHead();
+    this.aiUpdateWhere();
+    this.aiUpdateFoot();
+  },
+
+  /* The space's browser, made the first time it is needed; it loads the provider's start page. */
+  aiBrowserOf(sp, { load = true } = {}) {
+    let entry = this.aiBrowsers.get(sp.id);
+    if (entry) {
+      return entry.browser;
+    }
+    const container = this.aiContainer(sp);
+    const b = document.createXULElement("browser");
+    b.className = "arcla-ai-browser";
+    b.setAttribute("type", "content");
+    b.setAttribute("remote", "true");
+    b.setAttribute("maychangeremoteness", "true");
+    b.setAttribute("disableglobalhistory", "true");
+    b.setAttribute("nodefaultsrc", "true");
+    b.setAttribute("messagemanagergroup", "browsers");
+    if (container) {
+      b.setAttribute("usercontextid", String(container));
+    }
+    b.hidden = sp.id != this.activeId;
+    entry = { browser: b, provider: sp.ai, container };
+    this.aiBrowsers.set(sp.id, entry);
+    this.aiStack.append(b);
+    this.aiPaint();
+    this.aiWatch(b);
+    if (load) {
+      this.aiLoad(b, sp, this.aiUrl(sp.ai));
+    }
+    return b;
+  },
+
+  aiLoad(b, sp, url, headers = null) {
+    const options = {
+      triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({ userContextId: this.aiContainer(sp) }),
+    };
+    if (headers) {
+      options.headers = headers;
+    }
+    b.fixupAndLoadURIString(url, options);
+  },
+
+  /* Light or dark: each panel's page follows its own space, as tabs do. */
+  aiPaint() {
+    for (const [id, { browser }] of this.aiBrowsers || []) {
+      const sp = this.spaces.find(s => s.id == id);
+      if (!sp) {
+        continue;
+      }
+      const scheme = this.isDark(sp) ? "dark" : "light";
+      browser.style.colorScheme = scheme;
+      const bc = browser.browsingContext;
+      if (bc && !bc.isDiscarded && bc.prefersColorSchemeOverride != scheme) {
+        bc.prefersColorSchemeOverride = scheme;
+      }
+    }
+  },
+
+  /* The strip with the page's address while the panel is not on the provider's own chat. */
+  aiWatch(b) {
+    try {
+      b.webProgress?.addProgressListener(
+        {
+          onLocationChange: (wp, req, location, flags) => {
+            if (wp.isTopLevel) {
+              this.aiUpdateWhere();
+            }
+          },
+          QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
+        },
+        Ci.nsIWebProgress.NOTIFY_LOCATION
+      );
+    } catch (e) {}
+  },
+
+  aiCurrent() {
+    const entry = this.aiBrowsers?.get(this.activeId);
+    return entry && Object.hasOwn(this.AI_PROVIDERS, this.activeSpace.ai) ? entry.browser : null;
+  },
+
+  aiUpdateWhere() {
+    const b = this.aiCurrent();
+    let show = false;
+    let text = "";
+    if (b && this.aiPick.hidden) {
+      const uri = b.currentURI;
+      const home = new URL(this.aiUrl(this.activeSpace.ai));
+      let host = "";
+      try {
+        host = uri.hostPort;
+      } catch (e) {}
+      const signIn = /(^|\/)(log-?in|sign-?in|auth|oauth|account)/i.test(uri.pathQueryRef || "");
+      show = !!host && (host != home.host || signIn);
+      text = host + (uri.filePath && uri.filePath != "/" ? uri.filePath : "");
+      this.aiWhere.classList.toggle("secure", uri.schemeIs("https"));
+    }
+    this.aiWhere.hidden = !show;
+    this.aiWhere.textContent = text;
+  },
+
+  aiUpdateHead() {
+    const sp = this.activeSpace;
+    const el = this.el.bind(this);
+    const p = this.AI_PROVIDERS[sp.ai];
+    this.aiWho.replaceChildren(
+      el("img", { src: this.aiIcon(p ? sp.ai : "") }),
+      el("span", { class: "name", text: p ? p.name : "AI panel" }),
+      ...(p ? [el("span", { class: "acc", text: "· " + sp.name })] : []),
+      el("span", { class: "caret" })
+    );
+    this.aiWho.title = p ? `${p.name} in ${sp.name}: change the provider` : "Choose a provider";
+  },
+
+  /* Ask and Summarize work on web pages only. */
+  aiCanAsk(browser = gBrowser.selectedBrowser) {
+    const uri = browser?.currentURI;
+    return !!uri && (uri.schemeIs("https") || uri.schemeIs("http")) && !!gBrowser.getTabForBrowser(browser);
+  },
+
+  aiUpdateFoot() {
+    if (!this.aiBox) {
+      return;
+    }
+    const can = this.aiCanAsk() && this.aiPick.hidden;
+    this.aiAskPage.disabled = !can;
+    this.aiSummarize.disabled = !can;
+  },
+
+  /* First run in a space: the providers, and one line on how signing in works. */
+  aiFillPick() {
+    const el = this.el.bind(this);
+    this.aiPick.replaceChildren(
+      el("h3", { text: "Chat beside your pages" }),
+      el("p", {
+        text: "Use your own Claude, ChatGPT or Gemini account. You sign in on their page; Arcla never sees your password.",
+      }),
+      ...Object.entries(this.AI_PROVIDERS).map(([id, p]) =>
+        el(
+          "button",
+          { class: "arcla-ai-prov", "data-provider": id, onclick: () => this.aiChoose(id) },
+          el("img", { src: this.aiIcon(id) }),
+          el("span", { class: "name", text: p.name }),
+          el("span", { class: "host", text: new URL(this.aiUrl(id)).host })
+        )
+      )
+    );
+  },
+
+  aiChoose(id, sp = this.activeSpace) {
+    if (id != "none" && !Object.hasOwn(this.AI_PROVIDERS, id)) {
+      return;
+    }
+    sp.ai = id;
+    if (!this.aiBox) {
+      this.saveState(); // a private window has no panel, but its space menu still sets the space
+      return;
+    }
+    if (id == "none") {
+      this.aiOpen.delete(sp.id);
+      this.aiSaveOpen();
+    }
+    this.saveState();
+    this.aiFollowSpace();
+    const pending = this._aiPending;
+    this._aiPending = null;
+    if (pending && sp.id == this.activeId && id != "none") {
+      this.aiSend(sp, pending);
+    }
+  },
+
+  /* The provider chip's menu: the other providers, and no AI in this space. */
+  aiProviderMenu(anchor) {
+    let menu = document.getElementById("arcla-ai-menu");
+    if (!menu) {
+      menu = document.createXULElement("menupopup");
+      menu.id = "arcla-ai-menu";
+      document.getElementById("mainPopupSet").append(menu);
+    }
+    const sp = this.activeSpace;
+    const item = (label, id, image) => {
+      const mi = document.createXULElement("menuitem");
+      mi.setAttribute("label", label);
+      mi.setAttribute("type", "radio");
+      if (sp.ai == id) {
+        mi.setAttribute("checked", "true");
+      }
+      if (image) {
+        mi.className = "menuitem-iconic";
+        mi.setAttribute("image", image);
+      }
+      mi.addEventListener("command", () => this.aiChoose(id, sp));
+      return mi;
+    };
+    const sep = document.createXULElement("menuseparator");
+    menu.replaceChildren(
+      ...Object.entries(this.AI_PROVIDERS).map(([id, p]) => item(p.name, id, this.aiIcon(id))),
+      sep,
+      item("No AI in this space", "none")
+    );
+    menu.openPopup(anchor, "after_start", 0, 4);
+  },
+
+  aiNewChat() {
+    const sp = this.activeSpace;
+    if (Object.hasOwn(this.AI_PROVIDERS, sp.ai)) {
+      this.aiLoad(this.aiBrowserOf(sp, { load: false }), sp, this.aiUrl(sp.ai));
+    }
+  },
+
+  /* The conversation in a tab of its own, in the space's container; the panel stays as it is. */
+  aiOpenInTab() {
+    const b = this.aiCurrent();
+    const uri = b?.currentURI;
+    if (!uri || !(uri.schemeIs("https") || uri.schemeIs("http"))) {
+      return;
+    }
+    const sp = this.activeSpace;
+    const userContextId = this.aiContainer(sp);
+    gBrowser.selectedTab = gBrowser.addTab(uri.spec, {
+      userContextId,
+      triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({ userContextId }),
+    });
+  },
+
+  /* The page's readable text, from Firefox's PageExtractor, as long as the provider takes. */
+  async aiPageText(browser, max) {
+    try {
+      const actor = browser.browsingContext?.currentWindowGlobal?.getActor("PageExtractor");
+      const result = await actor?.getText({ sufficientLength: max });
+      return (result?.text || "").trim();
+    } catch (e) {
+      return "";
+    }
+  },
+
+  /* What goes to the provider: a short instruction, the page's title and address, then the text,
+   * trimmed so the whole prompt fits what the provider accepts. */
+  aiPrompt({ kind, text = "", title = "", url = "" }, max) {
+    const lead = {
+      summarize: "Summarize this page in short, scannable bullet points. Keep the facts exact.",
+      page: "Here is the page I am reading. Read it, then answer my questions about it.",
+      explain: "Explain this in plain words:",
+      selection: "Here is a passage I selected on a page. Read it, then answer my questions about it.",
+      question: "",
+    }[kind];
+    if (kind == "question") {
+      return text.slice(0, max);
+    }
+    const source = [title && `Page: ${title}`, url].filter(Boolean).join("\n");
+    const parts = kind == "explain" ? [lead, "", source] : [lead, source, ""];
+    const room = Math.max(0, max - parts.join("\n\n").length);
+    const body = text.length > room ? text.slice(0, Math.max(0, room - 1)) + "…" : text;
+    if (kind == "explain") {
+      parts[1] = body;
+    } else {
+      parts[2] = body;
+    }
+    return parts.filter(Boolean).join("\n\n");
+  },
+
+  /* Ask the space's provider. kind: "summarize" or "page" (the page on screen), "explain" or
+   * "selection" (text), "question" (text as typed). Nothing is sent unless one of these was clicked. */
+  async aiAsk(kind, { text = "", browser = gBrowser.selectedBrowser } = {}) {
+    if (!this.aiBox) {
+      return;
+    }
+    const sp = this.activeSpace;
+    const req = { kind, text: String(text || "").trim(), title: "", url: "" };
+    if (kind != "question") {
+      if (!this.aiCanAsk(browser)) {
+        return;
+      }
+      req.title = browser.contentTitle || "";
+      req.url = browser.currentURI.spec;
+    }
+    if (kind == "summarize" || kind == "page") {
+      const max = this.AI_PROVIDERS[sp.ai]?.max || 14000;
+      req.text = await this.aiPageText(browser, max);
+      if (sp.id != this.activeId) {
+        return; // the space changed while the page was being read
+      }
+    }
+    if (!req.text && kind != "summarize" && kind != "page") {
+      return;
+    }
+    if (sp.ai == "none") {
+      sp.ai = "";
+      this.saveState();
+    }
+    this.aiOpen.add(sp.id);
+    this.aiSaveOpen();
+    this.aiFollowSpace();
+    if (!Object.hasOwn(this.AI_PROVIDERS, sp.ai)) {
+      this._aiPending = req; // sent once a provider is chosen
+      return;
+    }
+    this.aiSend(sp, req);
+  },
+
+  aiSend(sp, req) {
+    const p = this.AI_PROVIDERS[sp.ai];
+    const prompt = this.aiPrompt(req, p.max);
+    const b = this.aiBrowserOf(sp, { load: false });
+    const url = new URL(this.aiUrl(sp.ai));
+    let headers = null;
+    if (p.send == "header") {
+      headers = Cc["@mozilla.org/io/string-input-stream;1"].createInstance(Ci.nsIStringInputStream);
+      headers.setByteStringData(`${p.header}: ${encodeURIComponent(prompt)}\r\n`);
+    } else if (p.send == "query") {
+      url.searchParams.set("q", prompt);
+    }
+    this._aiSendId = (this._aiSendId || 0) + 1;
+    this.aiLoad(b, sp, url.href, headers);
+    if (p.send == "submit") {
+      this.aiAutoSubmit(b, url.origin, prompt, this._aiSendId);
+    }
+  },
+
+  /* Once the provider's new chat has loaded, Firefox's GenAI actor types the prompt into its box and
+   * presses Send, as Firefox's own chatbot does for Claude and ChatGPT. Only into a page of the
+   * provider's own origin, and only for the latest question. */
+  aiAutoSubmit(b, origin, prompt, sendId) {
+    const started = Date.now();
+    const tryNow = () => {
+      if (sendId != this._aiSendId || !b.isConnected || Date.now() - started > 20000) {
+        return;
+      }
+      const wgp = b.browsingContext?.currentWindowGlobal;
+      const ready =
+        wgp &&
+        !wgp.isInitialDocument &&
+        !b.webProgress?.isLoadingDocument &&
+        wgp.documentPrincipal?.originNoSuffix == origin;
+      if (!ready) {
+        setTimeout(tryNow, 100);
+        return;
+      }
+      try {
+        wgp.getActor("GenAI").sendAsyncMessage("AutoSubmit", { promptText: prompt });
+      } catch (e) {
+        console.error("Arcla: could not hand the question to the provider's page", e);
+      }
+    };
+    setTimeout(tryNow, 100);
+  },
+
+  /* ----- Selected text: a small popup, from Firefox's own selection shortcut ----- */
+
+  aiSetUpSelection() {
+    const el = this.el.bind(this);
+    const btn = (cls, label, run) =>
+      el("button", { class: cls, text: label, onmousedown: e => e.preventDefault(), onclick: run });
+    this.aiSel = el(
+      "div",
+      { id: "arcla-ai-sel", popover: "manual" },
+      btn("explain", "Explain", () => this.aiFromSelection("explain")),
+      btn("ask", "Ask…", () => this.aiFromSelection("selection")),
+      btn("copy", "Copy", () => {
+        Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(this._aiSelection?.text || "");
+        this.aiHideSelection();
+      }),
+      btn("more", "", () => this.aiSel.toggleAttribute("more")),
+      btn("hide", "Don't show this popup", () => {
+        Services.prefs.setBoolPref(this.PREF_AI_POPUP, false);
+        this.aiHideSelection();
+      })
+    );
+    this.aiSel.querySelector(".more").title = "More";
+    document.body.append(this.aiSel);
+    window.addEventListener(
+      "mousedown",
+      e => {
+        if (!this.aiSel.contains(e.target)) {
+          this.aiHideSelection();
+        }
+      },
+      true
+    );
+    this.aiHookShortcuts();
+    const rehook = () => this.aiHookShortcuts();
+    Services.obs.addObserver(rehook, "arcla-ai-rehook");
+    window.addEventListener(
+      "unload",
+      () => {
+        Services.obs.removeObserver(rehook, "arcla-ai-rehook");
+        const GenAI = this.aiGenAI();
+        if (GenAI?.arclaHookWindow == window) {
+          // Another window takes the hook over, so nothing keeps this closed window alive.
+          GenAI.handleShortcutsMessage = GenAI.arclaOriginal;
+          delete GenAI.arclaOriginal;
+          delete GenAI.arclaHookWindow;
+          Services.obs.notifyObservers(null, "arcla-ai-rehook");
+        }
+      },
+      { once: true }
+    );
+  },
+
+  aiGenAI() {
+    try {
+      return ChromeUtils.importESModule("moz-src:///browser/components/genai/GenAI.sys.mjs").GenAI;
+    } catch (e) {
+      return null;
+    }
+  },
+
+  /* Firefox's GenAI actor reports a selection in a page to GenAI.handleShortcutsMessage, which shows
+   * Firefox's own popup. In an Arcla window, Arcla's popup is shown instead. One hook for all
+   * windows, held by one open window at a time. */
+  aiHookShortcuts() {
+    const GenAI = this.aiGenAI();
+    if (!GenAI || GenAI.arclaHookWindow) {
+      return;
+    }
+    const original = GenAI.handleShortcutsMessage;
+    GenAI.arclaOriginal = original;
+    GenAI.arclaHookWindow = window;
+    GenAI.handleShortcutsMessage = function (name, data, browser, ...rest) {
+      const win = browser?.documentGlobal ?? browser?.ownerGlobal;
+      try {
+        if (win && !win.closed && win.Arcla?.aiOnSelection?.(name, data, browser)) {
+          return undefined;
+        }
+      } catch (e) {
+        console.error(e);
+      }
+      return original.call(this, name, data, browser, ...rest);
+    };
+  },
+
+  /* True when the message was for this window and is dealt with here. */
+  aiOnSelection(name, data, browser) {
+    if (!this.aiBox || !gBrowser.getTabForBrowser(browser)) {
+      return false;
+    }
+    if (name != "GenAI:ShowShortcuts") {
+      this.aiHideSelection();
+      return true;
+    }
+    const sp = this.activeSpace;
+    const text = String(data?.selection || "").trim();
+    if (
+      !text ||
+      sp.ai == "none" ||
+      !Services.prefs.getBoolPref(this.PREF_AI_POPUP, true) ||
+      browser != gBrowser.selectedBrowser ||
+      !this.aiCanAsk(browser)
+    ) {
+      this.aiHideSelection();
+      return true;
+    }
+    this._aiSelection = { text, browser };
+    const scale = window.devicePixelRatio;
+    const x = data.screenXDevPx / scale - window.mozInnerScreenX;
+    const y = data.screenYDevPx / scale - window.mozInnerScreenY;
+    this.aiSel.removeAttribute("more");
+    this.aiSel.showPopover();
+    const page = browser.getBoundingClientRect();
+    const w = this.aiSel.offsetWidth;
+    const h = this.aiSel.offsetHeight;
+    const left = Math.max(page.left + 4, Math.min(x - w / 2, page.right - w - 4));
+    const top = y - h - 24 >= page.top + 4 ? y - h - 24 : Math.min(y + 18, page.bottom - h - 4);
+    this.aiSel.style.left = Math.round(left) + "px";
+    this.aiSel.style.top = Math.round(top) + "px";
+    return true;
+  },
+
+  aiHideSelection() {
+    if (this.aiSel?.matches(":popover-open")) {
+      this.aiSel.hidePopover();
+    }
+  },
+
+  aiFromSelection(kind) {
+    const sel = this._aiSelection;
+    this.aiHideSelection();
+    if (sel?.text) {
+      this.aiAsk(kind, { text: sel.text, browser: sel.browser });
+    }
+  },
+
+  /* ----- The page's right-click menu ----- */
+
+  aiSetUpContextMenu() {
+    const menu = document.getElementById("contentAreaContextMenu");
+    if (!menu) {
+      return;
+    }
+    const item = (id, label, run) => {
+      const mi = document.createXULElement("menuitem");
+      mi.id = id;
+      mi.setAttribute("label", label);
+      mi.addEventListener("command", () => run(gContextMenu));
+      return mi;
+    };
+    const selection = cm => cm?.contentData?.selectionInfo?.fullText || cm?.selectedText || "";
+    const sep = document.createXULElement("menuseparator");
+    sep.id = "arcla-ai-ctx-sep";
+    const items = [
+      item("arcla-ai-ctx-explain", "Explain Selection", cm => this.aiAsk("explain", { text: selection(cm), browser: cm.browser })),
+      item("arcla-ai-ctx-ask-sel", "Ask About Selection…", cm => this.aiAsk("selection", { text: selection(cm), browser: cm.browser })),
+      item("arcla-ai-ctx-ask-page", "Ask About This Page", cm => this.aiAsk("page", { browser: cm.browser })),
+      item("arcla-ai-ctx-summarize", "Summarize Page", cm => this.aiAsk("summarize", { browser: cm.browser })),
+      sep,
+    ];
+    menu.prepend(...items);
+    menu.addEventListener("popupshowing", e => {
+      if (e.target != menu) {
+        return;
+      }
+      const cm = gContextMenu;
+      const on = !!cm && this.activeSpace.ai != "none" && this.aiCanAsk(cm.browser) && !cm.onEditable;
+      const selected = on && !!cm.isTextSelected && !!selection(cm).trim();
+      items[0].hidden = !selected;
+      items[1].hidden = !selected;
+      items[2].hidden = !on || (cm.onLink && !selected) || cm.onImage;
+      items[3].hidden = items[2].hidden;
+      sep.hidden = items.slice(0, 4).every(i => i.hidden);
+    });
+  },
+
+  /* ----- The command bar: "ask …", Summarize this page, Ask about this page ----- */
+
+  aiSetUpCommandBar() {
+    let mods;
+    try {
+      mods = {
+        ...ChromeUtils.importESModule("moz-src:///browser/components/urlbar/UrlbarUtils.sys.mjs"),
+        ...ChromeUtils.importESModule("moz-src:///browser/components/urlbar/UrlbarProvidersManager.sys.mjs"),
+        UrlbarResult: ChromeUtils.importESModule("chrome://browser/content/urlbar/UrlbarResult.mjs").UrlbarResult,
+        UrlbarShared: ChromeUtils.importESModule("chrome://browser/content/urlbar/UrlbarShared.mjs").UrlbarShared,
+      };
+    } catch (e) {
+      console.error("Arcla: the command bar's AI results are not available", e);
+      return;
+    }
+    const { UrlbarProvider, ProvidersManager, UrlbarResult, UrlbarShared } = mods;
+    const arcla = this;
+    const actions = new WeakMap();
+    const name = "ArclaAI" + window.docShell.outerWindowID;
+    class ArclaAIProvider extends UrlbarProvider {
+      get name() {
+        return name;
+      }
+      get type() {
+        return UrlbarShared.PROVIDER_TYPE.PROFILE;
+      }
+      async isActive(queryContext, controller) {
+        return (
+          controller?.browserWindow == window &&
+          !window.closed &&
+          !queryContext.isPrivate &&
+          !queryContext.searchMode &&
+          arcla.activeSpace.ai != "none" &&
+          queryContext.trimmedSearchString.length >= 3
+        );
+      }
+      async startQuery(queryContext, addCallback) {
+        const q = queryContext.trimmedSearchString;
+        const low = q.toLowerCase();
+        const sp = arcla.activeSpace;
+        const p = arcla.AI_PROVIDERS[sp.ai];
+        const icon = arcla.aiIcon(p ? sp.ai : "");
+        const add = (title, action, index) => {
+          const result = new UrlbarResult({
+            type: UrlbarShared.RESULT_TYPE.AI_CHAT,
+            source: UrlbarShared.RESULT_SOURCE.OTHER_LOCAL,
+            suggestedIndex: index,
+            payload: { icon, query: queryContext.searchString, title },
+          });
+          actions.set(result, action);
+          addCallback(this, result);
+        };
+        const ask = /^ask\s+(\S.*)$/i.exec(q);
+        if (ask && !/^about this page$/i.test(ask[1])) {
+          add(`Ask ${p ? p.name : "AI"}: ${ask[1]}`, { kind: "question", text: ask[1] }, 1);
+        }
+        // The page items act on the page being edited in the pill, not on a new tab.
+        if (arcla.aiCanAsk() && !arcla.isEmptyPage(gBrowser.selectedBrowser)) {
+          if ("summarize this page".startsWith(low)) {
+            add("Summarize this page", { kind: "summarize" }, 1);
+          }
+          if ("ask about this page".startsWith(low)) {
+            add("Ask about this page", { kind: "page" }, 2);
+          }
+        }
+      }
+      onEngagement(queryContext, controller, details) {
+        const action = details?.result && actions.get(details.result);
+        if (!action) {
+          return;
+        }
+        const browser = gBrowser.selectedBrowser;
+        gURLBar.handleRevert();
+        gURLBar.view.close();
+        browser.focus();
+        arcla.aiAsk(action.kind, { text: action.text, browser });
+      }
+    }
+    const manager = ProvidersManager.getInstanceForSap("urlbar");
+    const provider = new ArclaAIProvider();
+    manager.registerProvider(provider);
+    window.addEventListener("unload", () => manager.unregisterProvider(provider), { once: true });
+  },
+
   /* ---------- Keys ---------- */
 
   setUpKeys() {
     window.addEventListener(
       "keydown",
       e => {
-        const accel = AppConstants.platform == "macosx" ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+        // The AI panel: Firefox's own chatbot shortcut, Ctrl+Alt+X (Ctrl+X on macOS).
+        const mac = AppConstants.platform == "macosx";
+        if (
+          e.code == "KeyX" &&
+          !e.shiftKey &&
+          !e.metaKey &&
+          e.ctrlKey &&
+          e.altKey != mac &&
+          this.aiBox
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.aiToggle();
+          return;
+        }
+        const accel = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
         if (!accel) {
           return;
         }
