@@ -1036,6 +1036,193 @@
     background: var(--arcla-fg);
   }
 
+  /* ---------- Archive (docs/firefox/20-auto-archive.png) ----------
+   * Opened from the box at the bottom of the sidebar, it takes the place of the space's name and
+   * rows; the pill and the favorites stay. */
+  #arcla-archive-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* A box, drawn here (Firefox has no archive icon) and coloured like the other icons through a mask:
+   * Firefox does not let a data: picture take the button's colour. */
+  #arcla-archive-btn::before {
+    content: "";
+    width: 16px;
+    height: 16px;
+    background: var(--arcla-fg-70);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'%3E%3Crect x='2' y='3' width='12' height='3.2' rx='1'/%3E%3Cpath d='M3 6.2V12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6.2M6.5 8.8h3'/%3E%3C/svg%3E") center / 16px no-repeat;
+  }
+  #arcla-archive-btn[open] {
+    background-color: var(--arcla-glass-hover);
+  }
+  &[arcla-private] #arcla-archive-btn {
+    visibility: hidden;
+  }
+  #tabbrowser-tabs[arcla-archive] > :is(#arcla-space-head, #tabbrowser-arrowscrollbox) {
+    display: none !important;
+  }
+  #arcla-archive {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    margin: 12px 8px 0;
+    color: var(--arcla-fg);
+    -moz-window-dragging: no-drag;
+  }
+  #arcla-archive[hidden] {
+    display: none;
+  }
+  #arcla-archive .head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding-inline-start: 2px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  #arcla-archive-back {
+    background-image: url("chrome://global/skin/icons/arrow-left.svg");
+    background-size: 14px;
+  }
+  #arcla-archive .search {
+    margin-top: 4px;
+  }
+  #arcla-archive-search {
+    appearance: none;
+    box-sizing: border-box;
+    width: 100%;
+    height: 30px;
+    padding: 0 10px 0 32px;
+    border: 0;
+    border-radius: 8px;
+    outline: 0;
+    background: var(--arcla-glass) url("chrome://global/skin/icons/search-glass.svg") 10px center / 14px no-repeat;
+    -moz-context-properties: fill;
+    fill: var(--arcla-muted);
+    color: var(--arcla-fg);
+    font: inherit;
+    font-size: 13px;
+  }
+  #arcla-archive-search::placeholder {
+    color: var(--arcla-muted);
+    opacity: 1;
+  }
+  #arcla-archive-search:focus {
+    background-color: var(--arcla-glass-hover);
+    box-shadow: 0 0 0 1.5px var(--arcla-fg-20);
+  }
+  #arcla-archive .seg {
+    display: flex;
+    gap: 2px;
+    margin-top: 6px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--arcla-glass);
+  }
+  #arcla-archive .seg button {
+    appearance: none;
+    flex: 1;
+    min-width: 0;
+    height: 22px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--arcla-muted);
+    font: inherit;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #arcla-archive .seg button.sel {
+    background: var(--arcla-active-bg);
+    color: var(--arcla-fg);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  }
+  #arcla-archive-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+    margin-top: 4px;
+    padding-bottom: 8px;
+  }
+  #arcla-archive .day {
+    height: 22px;
+    display: flex;
+    align-items: flex-end;
+    padding: 0 10px 3px;
+    box-sizing: border-box;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--arcla-muted);
+  }
+  #arcla-archive .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    margin-bottom: 2px;
+    padding: 0 6px 0 10px;
+    border-radius: var(--arcla-row-radius, 8px);
+    white-space: nowrap;
+  }
+  #arcla-archive .row:hover {
+    background: var(--arcla-glass-hover);
+  }
+  #arcla-archive .row .icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+  }
+  #arcla-archive .row .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  }
+  #arcla-archive .row :is(.when, .space) {
+    flex: none;
+    max-width: 80px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-inline-end: 4px;
+    font-size: 12px;
+    color: var(--arcla-muted);
+  }
+  #arcla-archive .row .remove {
+    display: none;
+    appearance: none;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border: 0;
+    border-radius: 5px;
+    padding: 0;
+    background: url("chrome://global/skin/icons/close.svg") center / 12px no-repeat;
+    -moz-context-properties: fill;
+    fill: var(--arcla-muted);
+  }
+  #arcla-archive .row .remove:hover {
+    background-color: var(--arcla-fg-08);
+  }
+  #arcla-archive .row:hover .remove {
+    display: block;
+  }
+  #arcla-archive .row:hover :is(.when, .space) {
+    display: none;
+  }
+  #arcla-archive .empty {
+    padding: 16px 10px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--arcla-muted);
+  }
+
   /* ---------- Space editor ---------- */
 
   #arcla-editor {
@@ -1211,6 +1398,16 @@
   }
   #arcla-editor .more:hover {
     background: var(--panel-line);
+  }
+  #arcla-editor .seg.archive button {
+    padding: 0;
+    white-space: nowrap;
+  }
+  #arcla-editor .hint {
+    margin-top: 6px;
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--panel-dim);
   }
 
   #arcla-editor .pop-danger {
@@ -1927,7 +2124,7 @@
     margin-top: var(--arcla-gap-block);
   }
 
-  /* Bottom row, 32 high, 8 from the bottom: menu and extensions left, spaces centred, new space right. */
+  /* Bottom row, 32 high, 8 from the bottom: menu, extensions and Archive left, spaces centred, new space right. */
   #arcla-bottom {
     height: 40px;
     padding: 0 8px 8px;
@@ -1936,8 +2133,10 @@
   #arcla-bottom::before {
     width: 56px;
   }
+  /* Archive at [64, 862], after Firefox's menu and extensions buttons; New Space as far in on the right
+   * side, so the space dots stay centred. */
   #arcla-add-space {
-    margin-inline-start: 28px;
+    margin-inline-start: 56px;
   }
   #PanelUI-button,
   #unified-extensions-button {

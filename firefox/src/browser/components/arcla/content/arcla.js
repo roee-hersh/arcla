@@ -6,7 +6,7 @@
  *   - pinned tabs: rows kept above the divider. (Firefox's own "pinned" tabs are
  *     the favorites grid, shared by all spaces.)
  *   - the pieces of the sidebar Firefox does not have: space header, divider with
- *     Clear, space switcher.
+ *     Clear, space switcher, the Archive (tabs closed by auto-archive or Clear).
  */
 "use strict";
 
@@ -56,6 +56,7 @@ var Arcla = {
     this.setUpPeek();
     this.setUpSidebarMenu();
     this.setUpArcImport();
+    this.setUpArchive();
     this.setUpGitHub();
     this.setUpCommandBar();
     this.setUpKeys();
@@ -100,6 +101,7 @@ var Arcla = {
         color: this.THEMES.some(t => t.id == s.color) ? s.color : "lavender",
         mode: ["auto", "light", "dark"].includes(s.mode) ? s.mode : "auto",
         theme: this.validTheme(s.theme),
+        archiveAfter: this.ARCHIVE_HOURS.includes(s.archiveAfter) ? s.archiveAfter : 12,
         // Its logins: the Firefox container its tabs open in (0 is Firefox's own), and the one made for
         // it, kept while it shares another space's so that going back to Own finds them again.
         container: this.validContainer(s.container),
@@ -177,6 +179,7 @@ var Arcla = {
       theme: null,
       container,
       own: container || null,
+      archiveAfter: 12,
     };
   },
 
@@ -295,7 +298,7 @@ var Arcla = {
       "div",
       { id: "arcla-divider" },
       el("span", { class: "line" }),
-      el("button", { id: "arcla-clear", title: "Close all unpinned tabs", text: "Clear", onclick: () => this.clearTabs() })
+      el("button", { id: "arcla-clear", title: "Archive all unpinned tabs", text: "Clear", onclick: () => this.clearTabs() })
     );
     periphery.prepend(this.divider);
     this.periphery = periphery;
@@ -305,6 +308,7 @@ var Arcla = {
     this.bottom = el(
       "div",
       { id: "arcla-bottom" },
+      el("button", { id: "arcla-archive-btn", class: "arcla-icon-btn", title: "Archived Tabs", onclick: () => this.toggleArchive() }),
       el("span", { class: "grow" }),
       this.dots,
       el("span", { class: "grow" }),
@@ -348,6 +352,7 @@ var Arcla = {
       )
     );
     this.applyTheme();
+    this.renderArchive?.();
   },
 
   /* ---------- Light or dark ----------
@@ -3277,7 +3282,499 @@ var Arcla = {
       );
       gBrowser.selectedTab = keep || this.openBlankTab(this.activeId);
     }
-    gBrowser.removeTabs(loose, { animate: false });
+    // As in Arc, cleared tabs go to the Archive, so a Clear by mistake can be undone.
+    this.archiveTabs(loose, "clear");
+  },
+
+  /* ---------- Archive ----------
+   * As in Arc: tabs below the divider that have not been on screen for their space's time
+   * (archiveAfter, in hours) close by themselves and go to the Archive, where they can be found and
+   * opened again. Clear sends its tabs there too. Kept always: favorites, pinned rows, folders and
+   * what is in them, split views, the tab on screen, a tab playing sound and a page that would ask
+   * before it is left. "On screen" is Firefox's own tab.lastAccessed, which the session keeps.
+   *
+   * The Archive is one file in the profile (ARCHIVE_FILE, compressed JSON), shared by all windows:
+   * each window keeps a copy, every change is told to the others (ARCHIVE_TOPIC) and the window that
+   * made it writes the file. An entry keeps the tab's back/forward history from the session store
+   * (http and https pages only), without form contents, session storage or posted data. Private
+   * windows neither archive nor read it. Arcla.now() is the clock, so tests can move it on. */
+
+  ARCHIVE_FILE: "arcla-archive.jsonlz4",
+  ARCHIVE_TOPIC: "arcla-archive-changed",
+  ARCHIVE_HOURS: [12, 24, 168, 720],
+  ARCHIVE_KEEP_DAYS: 30,
+  ARCHIVE_MAX: 1000,
+  ARCHIVE_CHECK_MS: 5 * 60 * 1000,
+  ARCHIVE_SETTLE_MS: 60 * 1000, // after start and after waking, before the first check
+
+  now() {
+    return Date.now();
+  },
+
+  setUpArchive() {
+    this.archive = [];
+    this.archiveScope = "space";
+    this.archiveQuery = "";
+    this.archivePrivate = PrivateBrowsingUtils.isWindowPrivate(window);
+    document.documentElement.toggleAttribute("arcla-private", this.archivePrivate);
+    this.buildArchiveView();
+    document.getElementById("arcla-sidebar-archive")?.toggleAttribute("hidden", this.archivePrivate);
+    if (this.archivePrivate) {
+      return;
+    }
+    this._archiveOnClose = new WeakMap();
+    this._archiveRemovedWhileLoading = new Set();
+    gBrowser.tabContainer.addEventListener("TabClose", e => this.onArchivedTabClose(e.target));
+    this.archiveReady = this.loadArchive();
+    // A change just before quitting is still written.
+    const blocker = () => this._archiveWrite;
+    IOUtils.profileBeforeChange.addBlocker("Arcla: saving the Archive", blocker);
+
+    const changed = (subject, topic, data) => {
+      if (subject != window) {
+        this.applyArchiveChange(JSON.parse(data));
+      }
+    };
+    const wake = () => this.scheduleArchiveCheck(this.ARCHIVE_SETTLE_MS);
+    Services.obs.addObserver(changed, this.ARCHIVE_TOPIC);
+    Services.obs.addObserver(wake, "wake_notification");
+    this._archiveTimer = setInterval(() => this.archiveDue(), this.ARCHIVE_CHECK_MS);
+    this.scheduleArchiveCheck(this.ARCHIVE_SETTLE_MS);
+    window.addEventListener(
+      "unload",
+      () => {
+        Services.obs.removeObserver(changed, this.ARCHIVE_TOPIC);
+        Services.obs.removeObserver(wake, "wake_notification");
+        clearInterval(this._archiveTimer);
+        clearTimeout(this._archiveSoon);
+        // Once this window's last write is done it no longer needs to hold up the quit.
+        Promise.resolve(this._archiveWrite).finally(() => IOUtils.profileBeforeChange.removeBlocker(blocker));
+      },
+      { once: true }
+    );
+  },
+
+  scheduleArchiveCheck(ms) {
+    clearTimeout(this._archiveSoon);
+    this._archiveSoon = setTimeout(() => this.archiveDue(), ms);
+  },
+
+  get archivePath() {
+    return PathUtils.join(PathUtils.profileDir, this.ARCHIVE_FILE);
+  },
+
+  /* Another window's copy, if one is open; otherwise the file. */
+  async loadArchive() {
+    for (const w of Services.wm.getEnumerator("navigator:browser")) {
+      if (w != window && w.Arcla?._archiveLoaded && !w.Arcla.archivePrivate) {
+        this.archive = this.cleanArchive(structuredClone(w.Arcla.archive));
+        this._archiveLoaded = true;
+        return;
+      }
+    }
+    let saved = [];
+    try {
+      if (await IOUtils.exists(this.archivePath)) {
+        saved = await IOUtils.readJSON(this.archivePath, { decompress: true });
+      }
+    } catch (e) {
+      console.error("Arcla: the Archive was unreadable, starting empty", e);
+    }
+    // Changes other windows made while the file was being read win: theirs are newer.
+    const removed = this._archiveRemovedWhileLoading;
+    const fromFile = (Array.isArray(saved) ? saved : []).filter(e => !removed.has(e?.id));
+    this.archive = this.cleanArchive([...this.archive, ...fromFile]);
+    this._archiveLoaded = true;
+    removed.clear();
+    this.renderArchive();
+  },
+
+  /* Only well-formed entries of http(s) pages, newest first, none twice, at most ARCHIVE_MAX and none
+   * older than ARCHIVE_KEEP_DAYS. */
+  cleanArchive(list) {
+    const oldest = this.now() - this.ARCHIVE_KEEP_DAYS * 864e5;
+    const seen = new Set();
+    const out = [];
+    for (const e of list) {
+      const entry = this.validEntry(e);
+      if (entry && entry.at >= oldest && !seen.has(entry.id)) {
+        seen.add(entry.id);
+        out.push(entry);
+      }
+    }
+    out.sort((a, b) => b.at - a.at);
+    return out.slice(0, this.ARCHIVE_MAX);
+  },
+
+  isWebAddress(url) {
+    try {
+      const u = new URL(url);
+      return u.protocol == "https:" || u.protocol == "http:";
+    } catch (e) {
+      return false;
+    }
+  },
+
+  /* A history entry of the session store, kept to what is needed to go back to the page. */
+  cleanHistoryEntry(h) {
+    if (!h || typeof h.url != "string" || !this.isWebAddress(h.url)) {
+      return null;
+    }
+    const out = { url: h.url.slice(0, 8192), title: typeof h.title == "string" ? h.title.slice(0, 500) : "" };
+    for (const k of ["triggeringPrincipal_base64", "principalToInherit_base64", "partitionedPrincipalToInherit_base64", "csp", "referrerInfo", "hasUserInteraction"]) {
+      if (h[k] !== undefined && typeof h[k] != "object") {
+        out[k] = h[k];
+      }
+    }
+    return out;
+  },
+
+  validEntry(e) {
+    if (!e || typeof e != "object" || typeof e.id != "string" || !Number.isFinite(e.at)) {
+      return null;
+    }
+    const history = (Array.isArray(e.history) ? e.history : []).map(h => this.cleanHistoryEntry(h)).filter(Boolean).slice(-50);
+    if (!history.length) {
+      return null;
+    }
+    const index = Number.isInteger(e.index) ? Math.min(Math.max(e.index, 0), history.length - 1) : history.length - 1;
+    return {
+      id: e.id.slice(0, 40),
+      at: e.at,
+      space: typeof e.space == "string" ? e.space.slice(0, 40) : "",
+      spaceName: typeof e.spaceName == "string" ? e.spaceName.slice(0, 40) : "",
+      why: e.why == "clear" ? "clear" : "auto",
+      url: history[index].url,
+      title: (typeof e.title == "string" && e.title ? e.title : history[index].title || history[index].url).slice(0, 500),
+      history,
+      index,
+      userContextId: Number.isInteger(e.userContextId) && e.userContextId > 0 ? e.userContextId : 0,
+    };
+  },
+
+  /* The entry for a tab, or null for one with no web page in it (nothing to go back to). */
+  entryFor(tab, why) {
+    let state;
+    try {
+      state = JSON.parse(SessionStore.getTabState(tab));
+      // The session store reads a page's history a while after it changes; a tab that has loaded
+      // reads its own, which is always up to date. (A tab not loaded since the restart has none,
+      // and the session's copy is right.)
+      const bc = tab.linkedBrowser.browsingContext;
+      if (!tab.hasAttribute("pending") && bc?.sessionHistory?.count) {
+        const { SessionHistory } = ChromeUtils.importESModule("resource://gre/modules/sessionstore/SessionHistory.sys.mjs");
+        Object.assign(state, SessionHistory.collectFromParent(bc.currentURI?.spec, true, bc.sessionHistory));
+      }
+    } catch (e) {
+      return null;
+    }
+    const all = Array.isArray(state.entries) ? state.entries : [];
+    // The session's index counts from 1; leave out the entries that are not web pages.
+    const current = all[Math.min(Math.max((state.index || all.length) - 1, 0), all.length - 1)];
+    if (!current || !this.isWebAddress(current.url)) {
+      return null;
+    }
+    const kept = all.filter(h => h && this.isWebAddress(h.url));
+    const sp = this.spaces.find(s => s.id == this.spaceOf(tab));
+    return this.validEntry({
+      id: "a" + this.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36),
+      at: this.now(),
+      space: sp?.id || "",
+      spaceName: sp?.name || "",
+      why,
+      title: tab.label,
+      history: kept,
+      index: kept.indexOf(current),
+      userContextId: state.userContextId,
+    });
+  },
+
+  /* Close tabs into the Archive. Tabs with nothing to go back to just close. */
+  archiveTabs(tabs, why) {
+    tabs = tabs.filter(t => t && !t.closing);
+    if (!tabs.length) {
+      return;
+    }
+    if (!this.archivePrivate) {
+      // Read now (the page is still there) but added only when the tab really closes: a page that
+      // asks before it is left can be kept open.
+      for (const t of tabs) {
+        const entry = this.entryFor(t, why);
+        if (entry) {
+          this._archiveOnClose.set(t, entry);
+        }
+      }
+    }
+    gBrowser.removeTabs(tabs, { animate: false });
+  },
+
+  /* A tab closed by archiveTabs: its entry joins the Archive (those closing together, in one change). */
+  onArchivedTabClose(tab) {
+    const entry = this._archiveOnClose.get(tab);
+    if (!entry) {
+      return;
+    }
+    this._archiveOnClose.delete(tab);
+    (this._archiveClosing ||= []).push(entry);
+    if (this._archiveClosing.length == 1) {
+      Promise.resolve().then(() => {
+        const add = this._archiveClosing;
+        this._archiveClosing = null;
+        this.changeArchive({ add });
+      });
+    }
+  },
+
+  /* A change made here: applied, told to the other windows, saved. */
+  changeArchive(change) {
+    this.applyArchiveChange(change);
+    Services.obs.notifyObservers(window, this.ARCHIVE_TOPIC, JSON.stringify(change));
+    this.saveArchive();
+  },
+
+  applyArchiveChange({ add = [], remove = [] }) {
+    const gone = new Set(remove);
+    if (!this._archiveLoaded) {
+      remove.forEach(id => this._archiveRemovedWhileLoading.add(id));
+    }
+    this.archive = this.cleanArchive([...add, ...this.archive.filter(e => !gone.has(e.id))]);
+    this.renderArchive();
+  },
+
+  saveArchive() {
+    // One write at a time; a write asked for meanwhile saves the list as it is then.
+    this._archiveWrite = (this._archiveWrite || Promise.resolve())
+      .then(() => this.archiveReady)
+      .then(() => IOUtils.writeJSON(this.archivePath, this.archive, { compress: true, tmpPath: this.archivePath + ".tmp" }))
+      .catch(e => console.error("Arcla: could not save the Archive", e));
+    return this._archiveWrite;
+  },
+
+  /* Hours a space keeps an unused tab. */
+  archiveHours(spaceId) {
+    const h = this.spaces.find(s => s.id == spaceId)?.archiveAfter;
+    return this.ARCHIVE_HOURS.includes(h) ? h : 12;
+  },
+
+  /* Whether a tab is one auto-archive may close. */
+  canAutoArchive(tab) {
+    if (tab.pinned || tab.closing || tab.selected || tab.splitview || this.isRowPinned(tab)) {
+      return false;
+    }
+    if (this.isHolder(tab) || tab.hasAttribute(this.TAB_PLACEHOLDER) || tab.hasAttribute(this.TAB_GH) || tab.hasAttribute("arcla-gh-signin")) {
+      return false;
+    }
+    if (tab.hasAttribute("soundplaying") || tab.multiselected) {
+      return false;
+    }
+    // Only web pages: there is nothing to go back to in the others (Settings, a new tab), so they stay.
+    try {
+      return !tab.linkedBrowser.hasBeforeUnload && this.isWebAddress(tab.linkedBrowser.currentURI?.spec);
+    } catch (e) {
+      return false;
+    }
+  },
+
+  archiveDue() {
+    if (this.archivePrivate || !this._archiveLoaded || this._dragTabs) {
+      return;
+    }
+    const now = this.now();
+    const due = gBrowser.tabs.filter(t => {
+      if (!this.canAutoArchive(t)) {
+        return false;
+      }
+      const last = t.lastAccessed;
+      return Number.isFinite(last) && last > 0 && now - last >= this.archiveHours(this.spaceOf(t)) * 36e5;
+    });
+    if (!due.length) {
+      return;
+    }
+    this.archiveTabs(due, "auto");
+    this.updateDivider();
+  },
+
+  /* ---------- The Archive view: in the sidebar, in place of the space's rows ---------- */
+
+  buildArchiveView() {
+    const el = this.el.bind(this);
+    this.archiveSearch = el("input", {
+      id: "arcla-archive-search",
+      type: "search",
+      placeholder: "Search the Archive",
+      oninput: () => {
+        this.archiveQuery = this.archiveSearch.value;
+        this.renderArchive();
+      },
+    });
+    this.archiveScopes = el(
+      "div",
+      { class: "seg" },
+      ...[
+        ["space", ""],
+        ["all", "All spaces"],
+      ].map(([scope, text]) =>
+        el("button", {
+          "data-scope": scope,
+          text,
+          onclick: () => {
+            this.archiveScope = scope;
+            this.renderArchive();
+          },
+        })
+      )
+    );
+    this.archiveList = el("div", { id: "arcla-archive-list" });
+    this.archiveView = el(
+      "div",
+      { id: "arcla-archive", hidden: "true" },
+      el(
+        "div",
+        { class: "head" },
+        el("button", { id: "arcla-archive-back", class: "arcla-icon-btn small", title: "Back to tabs", onclick: () => this.toggleArchive(false) }),
+        el("span", { class: "title", text: "Archive" })
+      ),
+      el("div", { class: "search" }, this.archiveSearch),
+      this.archiveScopes,
+      this.archiveList
+    );
+    this.archiveView.addEventListener("keydown", e => {
+      if (e.key == "Escape") {
+        e.preventDefault();
+        this.toggleArchive(false);
+      }
+    });
+    const tabs = document.getElementById("tabbrowser-tabs");
+    tabs.insertBefore(this.archiveView, document.getElementById("tabbrowser-arrowscrollbox"));
+    // Another tab coming on screen (Ctrl+T, a link, Ctrl+Tab) brings the rows back, so the tab on
+    // screen is always in sight.
+    gBrowser.tabContainer.addEventListener("TabSelect", () => this.archiveOpen && this.toggleArchive(false));
+  },
+
+  get archiveOpen() {
+    return !!this.archiveView && !this.archiveView.hidden;
+  },
+
+  toggleArchive(open = !this.archiveOpen) {
+    if (this.archivePrivate) {
+      open = false;
+    }
+    this.archiveView.hidden = !open;
+    document.getElementById("tabbrowser-tabs").toggleAttribute("arcla-archive", open);
+    document.getElementById("arcla-archive-btn")?.toggleAttribute("open", open);
+    if (open) {
+      this.archiveQuery = this.archiveSearch.value = "";
+      this.renderArchive();
+      this.archiveSearch.focus();
+    }
+  },
+
+  dayLabel(at) {
+    const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const today = day(new Date(this.now()));
+    const that = day(new Date(at));
+    if (that == today) {
+      return "Today";
+    }
+    if (that == day(new Date(today - 12 * 36e5))) {
+      return "Yesterday";
+    }
+    const opts = { weekday: "long", day: "numeric", month: "long" };
+    if (new Date(at).getFullYear() != new Date(this.now()).getFullYear()) {
+      opts.year = "numeric";
+    }
+    return new Date(at).toLocaleDateString(undefined, opts);
+  },
+
+  /* What the Archive shows now: its scope and the search, newest first. */
+  archiveShown() {
+    const words = this.archiveQuery.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    return this.archive.filter(
+      e =>
+        (this.archiveScope == "all" || e.space == this.activeId) &&
+        words.every(w => e.title.toLocaleLowerCase().includes(w) || e.url.toLocaleLowerCase().includes(w))
+    );
+  },
+
+  renderArchive() {
+    if (!this.archiveOpen) {
+      return;
+    }
+    const el = this.el.bind(this);
+    for (const b of this.archiveScopes.children) {
+      if (b.dataset.scope == "space") {
+        b.textContent = this.activeSpace.name;
+      }
+      b.classList.toggle("sel", b.dataset.scope == this.archiveScope);
+    }
+    const shown = this.archiveShown();
+    const nodes = [];
+    let day = null;
+    for (const e of shown) {
+      const label = this.dayLabel(e.at);
+      if (label != day) {
+        day = label;
+        nodes.push(el("div", { class: "day", text: label }));
+      }
+      const sp = this.spaces.find(s => s.id == e.space);
+      const end =
+        this.archiveScope == "all"
+          ? el("span", { class: "space", text: sp?.icon ? `${sp.icon} ${sp.name}` : sp?.name || e.spaceName || "" })
+          : el("span", { class: "when", text: new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
+      const icon = el("img", { class: "icon", alt: "" });
+      icon.src = "page-icon:" + e.url;
+      nodes.push(
+        el(
+          "div",
+          { class: "row", "data-id": e.id, title: `${e.title}\n${e.url}`, onclick: () => this.reopenArchived(e.id) },
+          icon,
+          el("span", { class: "label", text: e.title }),
+          end,
+          el("button", {
+            class: "remove",
+            title: "Remove from the Archive",
+            onclick: ev => {
+              ev.stopPropagation();
+              this.changeArchive({ remove: [e.id] });
+            },
+          })
+        )
+      );
+    }
+    if (!shown.length) {
+      nodes.push(el("div", { class: "empty", text: this.archiveQuery ? "Nothing archived matches" : "Nothing archived yet" }));
+    }
+    this.archiveList.replaceChildren(...nodes);
+  },
+
+  /* Open an archived tab again: at the top of today's tabs in the space on screen, with its history. */
+  reopenArchived(id) {
+    const entry = this.archive.find(e => e.id == id);
+    if (!entry) {
+      return null;
+    }
+    const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true, userContextId: entry.userContextId });
+    this.setSpace(tab, this.activeId);
+    SessionStore.setTabState(
+      tab,
+      JSON.stringify({
+        entries: entry.history,
+        index: entry.index + 1,
+        userContextId: entry.userContextId,
+        extData: { [this.TAB_SPACE]: this.activeId },
+      })
+    );
+    const first = this.tabsIn(this.activeId).find(
+      t => t != tab && !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && !this.isHolder(t)
+    );
+    if (first) {
+      gBrowser.moveTabBefore(tab, this.rowOf(first));
+    }
+    gBrowser.selectedTab = tab;
+    this.changeArchive({ remove: [id] });
+    this.toggleArchive(false);
+    this.updateDivider();
+    return tab;
   },
 
   /* ---------- Spaces ---------- */
@@ -3412,6 +3909,9 @@ var Arcla = {
       for (const b of this.editor.querySelectorAll("[data-theme]")) {
         b.classList.toggle("sel", b.dataset.theme == sp.theme?.id);
       }
+      for (const b of this.editor.querySelectorAll("[data-archive]")) {
+        b.classList.toggle("sel", Number(b.dataset.archive) == sp.archiveAfter);
+      }
       this.editor.setAttribute("logins", logins);
       const shared = this.sharers(sp);
       for (const b of this.editor.querySelectorAll("[data-logins]")) {
@@ -3523,6 +4023,21 @@ var Arcla = {
         },
       })
     );
+    const archiveAfter = [
+      [12, "12 hours"],
+      [24, "24 hours"],
+      [168, "7 days"],
+      [720, "30 days"],
+    ].map(([h, label]) =>
+      el("button", {
+        "data-archive": h,
+        text: label,
+        onclick: () => {
+          sp.archiveAfter = h;
+          update();
+        },
+      })
+    );
     this.editor.replaceChildren(
       el("label", { text: "Space" }),
       el("div", { class: "pop-row" }, icon, name),
@@ -3535,7 +4050,10 @@ var Arcla = {
         el("label", { text: "Appearance" }),
         el("div", { class: "seg" }, ...modes)
       ),
-      el("div", { class: "look-theme" }, themeList, getMore)
+      el("div", { class: "look-theme" }, themeList, getMore),
+      el("label", { text: "Archive tabs after" }),
+      el("div", { class: "seg archive" }, ...archiveAfter),
+      el("div", { class: "hint", text: "Tabs below the line you have not used for this long go to the Archive." })
     );
     fillThemes();
     const loginsSwitch = [
@@ -3637,7 +4155,8 @@ var Arcla = {
       item("New Folder", () => this.newEmptyFolder(), "arcla-sidebar-folder"),
       gh,
       document.createXULElement("menuseparator"),
-      item("New Space", () => this.addSpace(), "arcla-sidebar-space")
+      item("New Space", () => this.addSpace(), "arcla-sidebar-space"),
+      item("Archived Tabs", () => this.toggleArchive(true), "arcla-sidebar-archive")
     );
     document.getElementById("mainPopupSet").append(popup);
 

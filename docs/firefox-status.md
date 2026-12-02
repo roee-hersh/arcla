@@ -94,7 +94,7 @@ and `smoke.py` skips its second-window step.
 | Script | In CI | Runs on CI |
 |---|---|---|
 | `test_preview.py` | yes | a few seconds |
-| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest) |
+| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
 | `appearance.py` | no: fails every time on Linux, in two ways | In two runs of three the tabs of the Dark space were not back after the restart within the test's 20 seconds ("the Dark space's restored tabs"). In the third, six results in the search box of a Dark space over a light system had blue text (53, 132, 228) on (42, 42, 48), a contrast of 3.8:1, under the 4.5:1 the test asks. Neither was looked into; both need a Linux machine. It passes on Windows. |
 | `window.py` | no | Moves the real mouse; Windows only. |
@@ -148,6 +148,38 @@ needs signing in, which these checks do not do. One difference to watch: Mozilla
 play at a lower quality; only a signed-in try on the real site would tell which.
 
 ## Windows 11, on a real PC
+
+### 2026-12-02: auto-archive and the Archive
+
+Agreed with the maintainer as drawn in `docs/firefox/20-auto-archive.png` (design: "Auto-archive" in
+`docs/firefox-design.md`). Tabs below the line that have not been on screen for the space's time (12 hours, 24
+hours, 7 days or 30 days) close by themselves and go to the Archive; Clear sends its tabs there too. The Archive
+opens from a new button in the bottom row, `[64, 862, 28, 28]`; `design.py` measures it.
+
+- How it was checked: `archive.py`, new, on a Firefox 161.0 preview copy on Windows 11. It moves Arcla's clock on
+  (`Arcla.now`) instead of waiting and calls the check directly: 13 hours on, unused tabs go and pinned rows, a
+  folder, a split, the tab on screen, a tab marked as playing sound, a page with a `beforeunload` handler,
+  `about:license` and another space's tab (24 hours) stay; 26 hours on, that tab goes too. Then the Archive's list
+  (by day, newest first), All spaces, search by title and by address, the remove button, another tab coming on
+  screen closing the Archive, opening a tab again (at the top of today's tabs, selected, with its back history),
+  Clear, the setting in the space menu and in `arcla.spaces`, a change made right before quitting, the Archive and
+  the setting after a restart, and a private window (no button, nothing archived). Pages come from a server it
+  starts on 127.0.0.1.
+- Run on a Firefox 161.0 preview copy of the final code on Windows 11, headless (`MOZ_HEADLESS=1`, 1440 x 900)
+  unless said: `archive.py` (14 steps; also once with a window before the review fixes), `smoke.py`, `e2e.py`,
+  `blank.py`, `edges.py` (20 boxes), `look.py`, `github.py`, `design.py` (53, with the Archive button), `pill.py` and
+  `split.py` passed. `look.py` and `github.py` were changed: they list the space menu's rows and the sidebar menu's
+  items, which now include "Archive tabs after" and "Archived Tabs". `pill.py` and `split.py` each hung once in the
+  first headless run (a Marionette call that never answered) and passed in the two runs after it; not seen
+  again. `appearance.py` stops at "the Dark space's restored tabs", headless and with a window, on this branch
+  and on unchanged `main` alike (issue #24). The README's pictures were taken again with `readme_shots.py`, with
+  a window.
+- Found while building it: the session store reads a page's history a while after it changes, so a tab archived
+  soon after loading had none; the entry now reads the tab's own history (`SessionHistory.collectFromParent`).
+- Not checked: the real timer and waking from sleep (the test calls the check itself; the 5-minute timer is only
+  checked to be running), a real tab playing sound (the test sets Firefox's `soundplaying` mark), a page's "leave
+  this page?" prompt answered with Stay (the entry is added only when the tab closes, by code, not by a test), a
+  second window at the same time as the first, and how the Archive looks in a dark space.
 
 ### 2026-12-02: Import from Arc
 

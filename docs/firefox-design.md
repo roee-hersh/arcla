@@ -56,9 +56,9 @@ How (Firefox 160; nothing global is written, so two windows on spaces with diffe
 | Space name | Row `[8, 140, 240, 28]`; the name starts at x 18, with nothing before it (no dot, as in Arc). A space the user gave an icon shows it in a 16 x 16 box at x 18, and the name then starts at x 42. |
 | Rows (pinned, folders, tabs) | 240 x 32, 2 apart, corners 8, first at y 170. Icon 16 x 16 at x 18; title at x 42. Rows in a folder: icon at x 34, title at x 58. |
 | Selected row | White at 70%, shadow `0 1px 2px` at 12% plus a 0.5 px ring at 6% of the text colour. Close button 20 x 20, 6 from the row's end. |
-| Divider | 18 high, right under the last pinned row; line 1 px from x 18 to a quiet "Clear" at its right end, 14% of the text colour. |
+| Divider | 18 high, right under the last pinned row; line 1 px from x 18 to a quiet "Clear" at its right end, 14% of the text colour. Clear sends the tabs below the line to the Archive (see Auto-archive). |
 | New Tab | Row 240 x 32 right under the divider, quiet text; then today's tabs, 2 below. |
-| Bottom row | 32 high, 8 from the bottom: menu `[8, 862, 28, 28]`, extensions `[36, 862, 28, 28]`, space dots centred (current 8 px, others 6 px), new space `[220, 862, 28, 28]`. |
+| Bottom row | 32 high, 8 from the bottom: menu `[8, 862, 28, 28]`, extensions `[36, 862, 28, 28]`, Archive `[64, 862, 28, 28]`, space dots centred (current 8 px, others 6 px), new space `[220, 862, 28, 28]`. |
 
 ## Editing an address
 
@@ -206,6 +206,39 @@ Two pages side by side are Firefox's own split view. Arcla decides where it is i
   offered for a tab in a split. A GitHub folder's row put in a split by Firefox's own ways leaves its folder;
   its sign-in row cannot be put in one. A copy (Ctrl or Option held) makes no split.
 - **Sizes of text:** in the default width each half has room for a short name; a wider sidebar shows more.
+
+## Auto-archive (agreed 2026-12-02; drawing: `docs/firefox/20-auto-archive.png`)
+
+As in Arc, tabs left alone close by themselves and go to an Archive, where they can be found and opened again.
+
+- **What goes:** a tab below the line that has not been on screen for its space's time: 12 hours (a new space's
+  default, as in Arc), 24 hours, 7 days or 30 days, chosen in the space's **…** menu under "Archive tabs after" (a
+  four-part switch like Appearance, with one line of explanation under it). The time counts from the last moment the
+  tab was on screen, Firefox's own `tab.lastAccessed`, which the session keeps across a restart.
+- **What stays, always:** favorites, pinned rows, folders and everything in them (GitHub folders too), split views,
+  the tab on screen in its window, a tab playing sound, a page that would ask before it is left (it has a
+  `beforeunload` handler), and tabs that are not web pages (Settings, a new tab).
+- **When:** a check every 5 minutes, one a minute after the window opens and one a minute after the computer wakes.
+  The clock keeps running while the computer sleeps or Arcla is closed, as in Arc: after a weekend, Friday's tabs
+  go a minute after the lid is opened.
+- **Clear** sends every tab below the line to the Archive at once (split views and playing tabs too: Clear means
+  all), so a Clear by mistake can be undone. Its tooltip is "Archive all unpinned tabs". A tab closed with its
+  close button or Ctrl+W does not go to the Archive; Firefox's Recently Closed (Ctrl+Shift+T) has it.
+- **The Archive** opens from the box button in the bottom row, `[64, 862, 28, 28]` (lit while open), or "Archived
+  Tabs" in the sidebar's right-click menu. It takes the place of the space's name and rows; the pill and the
+  favorites stay. Top to bottom: a back arrow and "Archive" (28 high), a search box (30 high, corners 8, the
+  sidebar's glass), a two-part switch "*space name* | All spaces", then the list: day headings (Today, Yesterday,
+  then the weekday and date) and 32-high rows, newest first, with the page's icon, title, and the time it was
+  archived at the right (with All spaces, its space's name instead). Under the pointer a row shows a remove button
+  in place of the time. Back arrow or Escape closes it.
+- **Search** matches every word typed against the title and the address, as you type, across all days.
+- **Opening again:** a click opens the tab at the top of today's tabs in the space on screen, selected, with its
+  back and forward history, and takes it out of the Archive; the Archive closes.
+- **Kept:** 30 days, at most 1,000 tabs. The file is `arcla-archive.jsonlz4` in the profile (compressed JSON, like
+  Firefox's own session file), shared by all windows. Each entry: address, title, space, when, why (auto or Clear),
+  container, and the tab's history of http(s) pages, without form contents, session storage or posted data.
+  Icons are not stored: Firefox's icon cache gives them by address (`page-icon:`).
+- **Private windows** archive nothing, write nothing and have no Archive button.
 
 ## A GitHub folder (agreed 2026-11-29; drawing: `docs/firefox/17-github-folder.png`)
 
@@ -375,4 +408,4 @@ A link opened in Peek floats over the page it came from, as in Arc, instead of o
 
 The colours of dark spaces, hover states and the hidden-sidebar state keep what they had; they follow the same
 sizes but were not drawn. (Which parts go dark, and when, is decided: see "Light and dark".) The space menu is
-drawn only for its Look row (above).
+drawn only for its Look row and its Archive row (above).
