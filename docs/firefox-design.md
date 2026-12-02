@@ -265,6 +265,42 @@ pull requests, newest change first, as Arc's and Zen's live folders do.
   `https://github.com`; the tests point it at a local fake).
 - Not built: Arc's own habit of making a GitHub folder by itself the first time a pull request is opened.
 
+## Import from Arc (agreed 2026-12-02; drawing: `docs/firefox/20-arc-import.png`)
+
+For people moving from Arc, which stops working on 22 December 2026. Arc is only read, never changed.
+
+- **Where it is offered:** the first window of a new Arcla (a profile that has never saved its spaces), when Arc is
+  on the computer: a sheet over the window, "Moving from Arc?", with Not now and Import from Arc…. It is offered
+  once (preference `arcla.arc.offer`). Later: "Import from Arc…" at the bottom of the sidebar's right-click menu,
+  greyed with "(Arc not found)" when there is no Arc.
+- **Choosing:** a sheet lists Arc's spaces (Arc's colour, emoji, name, and how many pinned tabs, folders and splits),
+  Favourites, Today's unpinned tabs (off), and from Arc's browser data History, Saved passwords (Windows and macOS)
+  and Stay signed in to sites (cookies). Everything else is ticked.
+- **Importing:** a progress bar and one line per step, ticked off as it finishes (Spaces and tabs, History,
+  Passwords, Cookies); Stop keeps what was done. Then the result: what came over, plainly what did not and why
+  (Arc still open for cookies, Arc's own cookie lock, a macOS keychain refusal), how many things only Arc can open
+  stayed there, and Show my spaces.
+- **What becomes what:** a space keeps its name and emoji (Arc's built-in icons become the nearest emoji); its
+  colour becomes the nearest of Arcla's eight (graphite for greys) and a dark Arc theme makes its Appearance Dark.
+  Pinned tabs are pinned rows in Arc's order, unloaded until clicked, with Arc's names and site icons. Folders are
+  folders, closed; a folder inside a folder becomes its own folder ("Reading › Later") right after it. A split of
+  two is a split; of three or four, the first two and the rest as rows below. Favourites of every Arc profile are
+  Arcla's favourites, once each. Arc has no bookmarks of its own (its pinned tabs are them), so there is no
+  bookmarks step. A new Arcla's empty starting space goes when the import brings spaces.
+- **Arc profiles:** history, passwords, cookies and site icons come from the Arc profiles the chosen spaces and
+  favourites use.
+- **A second import:** a sheet says when Arc was imported and what importing again does; then the same choice, with
+  counts of what is new and History unticked. Only what is new in Arc comes over: new spaces, and new tabs, folders,
+  splits and favourites in the spaces still here. What was imported and then closed, moved or deleted in Arcla is
+  left alone. Passwords and cookies already in Arcla are kept as they are.
+- **When something is in the way:** a sidebar file Arcla cannot read: a sheet says so and offers to import the
+  rest. No Arc: a sheet says so.
+- **How:** `arcla-arc.sys.mjs` reads Arc (`StorableSidebar.json` as Firefox's own Arc importer of Firefox 162 reads
+  it), points Firefox's Chromium importer at Arc's folder for history and passwords, and reads cookies and site
+  icons itself (Firefox does not import cookies from Chromium browsers); `arcla.js` builds the sidebar. What was
+  imported is kept in `arcla-arc-import.json` in the profile. The preference `arcla.arc.folder` names another
+  folder laid out like Arc's (the tests use it).
+
 ## Not in the design yet
 
 The colours of dark spaces, hover states and the hidden-sidebar state keep what they had; they follow the same

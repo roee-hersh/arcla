@@ -1,3 +1,4 @@
 browser.jar:
     content/browser/arcla/arcla.css    (content/arcla.css)
     content/browser/arcla/arcla.js     (content/arcla.js)
+    content/browser/arcla/arcla-arc.sys.mjs (content/arcla-arc.sys.mjs)
