@@ -471,12 +471,17 @@ def main():
         favs = m.js("return gBrowser.tabs.filter(t => t.pinned).length")
         check(favs == 3, f"{favs} favourites after the restart")
 
-        step("a second import brings only what is new; what was closed here stays closed")
+        step("a second import brings only what is new; what was closed here stays closed; done from a space with its own logins")
         # (Tabs that have loaded are named after their page now: this step goes by their addresses.)
         m.js("gBrowser.removeTab(gBrowser.tabs.find(t => JSON.parse(SessionStore.getTabState(t)).entries[0]?.url == 'http://localhost:9/news'), { animate: false })")
         extra = [tab("t-new", "New one", "new", "p-pinned")]
         with open(os.path.join(arc, "StorableSidebar.json"), "w", encoding="utf-8") as f:
             json.dump(sidebar(extra), f, ensure_ascii=False)
+        # Looking at a space of its own logins: what is imported still opens with its own space's (Firefox's own,
+        # where Arc's cookies went).
+        m.js("Arcla.addSpace(); Arcla.editor.hidePopover()")
+        mine = m.js("return Arcla.activeId")
+        check(m.js("return Arcla.activeSpace.container") > 0, "a new space without logins of its own")
         m.js("Arcla.startArcImport()")
         s = sheet(m, m.wait("const h = document.querySelector('#arcla-arc h2')?.textContent; return h?.startsWith('Arc was imported') && h", what="the second-import sheet"))
         shot(m, "again")
@@ -492,6 +497,9 @@ def main():
         personal = m.js(LISTED, sid["Personal"], True)
         want = ["Reading/", "paper", "Reading › Later/", "novel", "left+right", "third", "Empty/", "new", "|", "today1", "today2"]
         check(personal == want, f"Personal {personal}, expected {want}")
+        logins = m.js("return gBrowser.tabs.filter(t => [arguments[0], arguments[1]].includes(Arcla.spaceOf(t))).map(t => t.userContextId)", sid["Personal"], sid["Work"])
+        check(set(logins) == {0}, f"imported tabs opened with other logins: {logins}")
+        m.js("Arcla.deleteSpace(arguments[0], { confirmed: true })", mine)
         check(len(m.js("return Arcla.spaces")) == 2, "spaces doubled")
         check(m.js("return gBrowser.tabs.filter(t => t.pinned).length") == 3, "favourites doubled")
 
