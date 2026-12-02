@@ -67,6 +67,10 @@ A compiled Arcla keeps the interface inside `browser/omni.ja`; changing it means
 
 ## Things learned the hard way
 
+- **Sync engines** load only once Firefox Sync does (a signed-in profile, or on sign-in): Arcla registers its
+  engine on `weave:service:ready` and never loads Sync itself. SessionStore's module moved to `moz-src:` in 161;
+  `arcla-sync.sys.mjs` uses the window's `SessionStore` rather than importing it by a path that may move again.
+
 - **User agent.** `--with-app-basename=Arcla` makes the user agent `Arcla/160.0.1`, and addons.mozilla.org then
   refuses to install add-ons. `MOZ_APP_UA_NAME` and `MOZ_APP_VENDOR` cannot be set from a mozconfig, only implied
   from `browser/moz.configure`; that is patch 0003. The add-on ID stays Firefox's on purpose.
@@ -105,6 +109,8 @@ A compiled Arcla keeps the interface inside `browser/omni.ja`; changing it means
   checked with real mouse input on 2026-11-24 (`firefox/test/window.py`), with `--inject` on stock Firefox.
 - The compiled Arcla on Windows (installer, icon, branding, the two-window stage) and anything on macOS. Only
   stock Firefox with `--inject` has been run on Windows; see `firefox-status.md`.
+- Sync of spaces with a real Mozilla account (sign-in, upload, download): `sync.py` plays the server; see
+  `firefox-status.md`, 2026-12-02.
 - A real Google login, DRM video, drag and drop between favorites / pinned rows / tabs, private windows,
   customize mode, fullscreen, right-to-left.
 

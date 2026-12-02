@@ -373,6 +373,45 @@ identity). History, bookmarks, passwords saved in Firefox, downloads and extensi
 - **Import from Arc:** spaces made by the import have Firefox's own logins, where the imported cookies go, so
   they stay signed in as in Arc. Their tabs open with their space's logins, whichever space is on screen.
 
+## Sync (agreed 2026-12-02; drawing: `docs/firefox/22-sync.png`)
+
+Spaces, pinned tabs, folders and favorites follow you to your other computers, as in Arc. Through Firefox Sync:
+sign in with a Mozilla account as in Firefox; Arcla runs no server.
+
+- **Turning it on:** Settings › Sync, then Firefox's own "Choose what to sync" dialog, which gets one more line at
+  the end: "Spaces and pinned tabs". On unless turned off there; like Firefox's own lines, unticking it on one
+  computer turns it off on all of them.
+- **Where it shows:** the sidebar's right-click menu ends with two items after a line. Signed in: "Synced 2 minutes
+  ago" (greyed, "Syncing…" while it runs) and "Sync Now". Signed out: "Spaces are not synced" and "Turn On Sync…",
+  which opens Settings › Sync. Signed in with the line turned off: "Spaces are not synced" and "Sync Settings…". No
+  other new interface: no dialogs.
+- **Synced:** each space (name, icon, colour, light or dark, theme, place among the spaces), each folder (name,
+  colour, open or closed, place), each pinned tab (address, title, space, folder, place, split with which other one)
+  and each favorite (address, title, place, and a space whose logins it has). Only web pages (http and https): a pinned tab on another kind of page
+  keeps the address it last had.
+- **Not synced:** tabs below the line (Firefox's own Open tabs lists them), GitHub folders, private windows, which
+  space a window shows. With more than one window, only the first window's pinned tabs and folders (the window
+  opened first that is still open); when it closes, the next one takes over and gets everything again.
+- **First sync on a computer that has its own spaces:** nothing is replaced. A space with the same name as one
+  from the other computer becomes that space, with the pinned tabs of both; so does a folder of the same name in
+  it, and a pinned tab or favorite of the same address. Where they differ (a colour), the other computer's wins.
+- **Changes on both computers** merge item by item. If the same item changed on both, the change synced later wins
+  (Firefox Sync's own rule). Arcla asks Firefox Sync to sync a couple of seconds after a change.
+- **Nothing that is open closes.** A pinned tab or favorite deleted or unpinned elsewhere moves below the line here
+  if its page is loaded (a favorite becomes a tab of the space on screen); one that was never opened here closes.
+  A pinned tab whose page is loaded here keeps its page when the other computer's address changes; one not loaded
+  takes the new address. A space deleted elsewhere: what is left of it here joins the space next to it.
+- **New pinned tabs from elsewhere** wait to load until they are shown.
+- **Logins per space** stay on each computer: which spaces have their own logins and which share is not synced,
+  nor are cookies. A space that comes from another computer starts with Firefox's own logins, as after the update.
+  A favorite comes with the logins of the space it names; a pinned tab with those of its space. A tab given a
+  space with other logins by a change from elsewhere (a pinned tab moved, a space deleted) opens again with that
+  space's logins, in place, as Move to Space does. A favorite waiting with a space's own logins (while that space
+  shares another's) stays waiting. A space deleted elsewhere does not delete its logins here.
+- How: a Sync engine of Arcla's own ("arcla"), one encrypted record per item, as Zen does for its spaces. What
+  changed is found by comparing the window with what was last synced (`arcla-sync.json` in the profile). Each
+  tab's id is kept in its session (`arcla-sync-id`); a folder's is its tab group's id.
+
 ## Peek (agreed 2026-12-02; drawing: `docs/firefox/20-peek.png`)
 
 A link opened in Peek floats over the page it came from, as in Arc, instead of opening a new window or tab.

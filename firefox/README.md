@@ -110,6 +110,9 @@ python firefox\test\web.py    C:\path\to\arcla.exe
 python firefox\test\window.py C:\path\to\arcla.exe   # moves the real mouse for about a minute
 ```
 
+`sync.py` takes the same arguments too: it starts two browsers on two throwaway profiles and passes Arcla's Sync
+records between them (no account, nothing leaves the computer; pages come from a server on 127.0.0.1).
+
 `e2e.py` takes the same arguments as `smoke.py`: it uses the sidebar by clicks, drags and the right-click menu
 (synthesized inside the browser, so the real mouse is left alone) and watches every drag.
 
@@ -126,7 +129,7 @@ stock Firefox of the pinned version instead: interface work does not have to wai
 
 CI ([`.github/workflows/ci.yaml`](../.github/workflows/ci.yaml)) does the same on Linux for every pull request and
 for `main`: it downloads Firefox 161.0 from archive.mozilla.org, checks its SHA-256, makes a preview copy and runs
-`test_preview.py`, `smoke.py`, `e2e.py`, `blank.py`, `edges.py`, `look.py`, `github.py`, `split.py`, `pill.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py` and `archive.py` on it
+`test_preview.py`, `smoke.py`, `e2e.py`, `blank.py`, `edges.py`, `look.py`, `github.py`, `split.py`, `pill.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py` and `sync.py` on it
 under `xvfb-run`. The others are run by hand; why each is left out is in
 [`docs/firefox-status.md`](../docs/firefox-status.md) ("CI on Linux").
 

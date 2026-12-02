@@ -95,6 +95,7 @@ and `smoke.py` skips its second-window step.
 |---|---|---|
 | `test_preview.py` | yes | a few seconds |
 | `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
+| `sync.py` | yes, since 2026-12-02 | two browsers at once; added with Sync (see below) |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
 | `appearance.py` | no: fails every time on Linux, in two ways | In two runs of three the tabs of the Dark space were not back after the restart within the test's 20 seconds ("the Dark space's restored tabs"). In the third, six results in the search box of a Dark space over a light system had blue text (53, 132, 228) on (42, 42, 48), a contrast of 3.8:1, under the 4.5:1 the test asks. Neither was looked into; both need a Linux machine. It passes on Windows. |
 | `window.py` | no | Moves the real mouse; Windows only. |
@@ -268,6 +269,41 @@ Found and fixed while testing: deleting a space left its blank stand-in tab sele
 own logins, instead of closing it. Not looked at: Firefox's own "Open Link in New Container Tab" and container
 extensions (Firefox's container setting is locked off, so its menus do not show); what a space's tabs do when two
 windows change the same space's logins at the same moment.
+
+### 2026-12-02: spaces, pinned tabs, folders and favorites sync between computers
+
+Design and drawing: `docs/firefox-design.md`, "Sync"; `docs/firefox/22-sync.png`. An Arcla Sync engine
+(`arcla-sync.sys.mjs`) on Firefox Sync, one encrypted record per space, folder, pinned tab and favorite.
+
+- Whether a Firefox-based browser may use Mozilla's Sync servers: Mozilla's terms for Sync clients ask that data is
+  stored only encrypted, that the client has a privacy policy (now `docs/privacy.md`, linked from the README), does
+  not hide what it is and does not imply Mozilla made it. Floorp, Waterfox and LibreWolf (when turned on) use Firefox
+  Sync; Zen has its own "Spaces" engine on it, as Arcla now does. Riding on Firefox's "Settings" engine was turned
+  down: Arcla and a Firefox on the same account would overwrite each other's settings record.
+- `firefox/test/sync.py`, on a preview copy of Firefox 161.0 on Windows 11: two browsers at once on two throwaway
+  profiles, no account. The script plays the server: it takes what A's engine would upload and gives it to B's
+  through Firefox Sync's own `SyncEngine._reconcile` and Arcla's code that puts it on screen. Checked: a first
+  sync onto a computer with its own spaces (same-named space merged, nothing lost), renames on both sides (the
+  later one wins, both ways round), unpinning and closing on one side while the other has the page open or not,
+  a folder closed and moved, a favorite removed, a pinned tab's new address reaching a tab that never loaded, a
+  space deleted, a second window, eight malformed or hostile records (`javascript:`, `file:`, `about:`, odd ids),
+  logins per space (a favorite made with a space's own logins, a favorite opened again with them, a pinned tab and a folder
+  moved into that space: each gets the other computer's logins for that space, and then nothing more is sent),
+  the sidebar menu and the "Choose what to sync" line. Pages come from a server on 127.0.0.1.
+- Merged with logins per space (#41): Sync now gives each favorite the space whose logins it has, makes new tabs
+  with their space's logins (not those of the space on screen, which is what #41's default for a new tab would
+  have given them), and opens a tab again with other logins when a change from elsewhere puts it in a space that
+  has them. After the merge and its code review's fixes (a space from elsewhere gets Firefox's own logins; a favorite waiting
+  with a space's own logins stays waiting), headless on the preview copy, all passed: `sync.py`, `logins.py`, `peek.py`, `touches.py`,
+  `arc.py`, `github.py`, `smoke.py`, `e2e.py`, `split.py`, `blank.py`, `edges.py`, `look.py`, `pill.py`.
+- Known: a record that comes in ahead of others moves them one place down; the ones moved are sent on the next
+  sync, not the same one (`sync.py` step 7 checks that the two computers then have nothing more to send).
+- Not tested: a real Mozilla account (sign-in, upload, download, encryption are Firefox's own code; never signed
+  in, by the rules of this work); two real computers; a restart with two windows coming back in another order
+  (the owner window is marked in its session for this, but only the mark itself is checked); a compiled build
+  (the module is in `jar.mn` as `chrome://browser/content/arcla/arcla-sync.sys.mjs`, not built).
+- Found along the way: a tab created asleep answers `currentURI` from a copy made the first time it was asked, so
+  its new address is not seen after `SessionStore.setTabState` until that copy is cleared (`syncSetAddress`).
 
 ### 2026-11-29: a drag's "Pin" slot left on screen, under the divider line
 
