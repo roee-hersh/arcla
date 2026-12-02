@@ -53,6 +53,7 @@ var Arcla = {
     this.setUpFolders();
     this.setUpSplits();
     this.setUpSidebarMenu();
+    this.setUpArcImport();
     this.setUpGitHub();
     this.setUpCommandBar();
     this.setUpKeys();
@@ -68,6 +69,8 @@ var Arcla = {
   /* ---------- State ---------- */
 
   loadState() {
+    // A profile that has never saved its spaces is a new Arcla (see setUpArcImport).
+    this._freshProfile = !Services.prefs.prefHasUserValue(this.PREF_SPACES);
     this.loadSpaces();
     const active = Services.prefs.getStringPref(this.PREF_ACTIVE, "");
     this.activeId = this.spaces.some(s => s.id == active) ? active : this.spaces[0].id;
@@ -97,6 +100,8 @@ var Arcla = {
       }));
     if (!this.spaces.length) {
       this.spaces = [this.newSpace("Personal", "lavender")];
+      // The space a new Arcla starts with; an import from Arc replaces it while it is still empty.
+      this._starterSpace = this.spaces[0].id;
     }
   },
 
@@ -3144,6 +3149,652 @@ var Arcla = {
       },
       true
     );
+  },
+
+  /* ---------- Import from Arc (agreed 2026-12-02; drawing: docs/firefox/20-arc-import.png) ----------
+   * Arc's spaces, pinned tabs, folders, split views and favourites become Arcla's own; history, passwords
+   * and cookies come from Arc's Chromium profiles. Reading Arc's files is in arcla-arc.sys.mjs, next to
+   * this file; building the sidebar from what it read is here. Arc's files are never changed.
+   *
+   * What was imported is kept in the profile (arcla-arc-import.json): a second import brings only what
+   * is new in Arc, and leaves alone what was imported and then closed, moved or deleted here. */
+
+  // Where this file was loaded from, so the module beside it is found in a build and in a preview copy.
+  ARC_MODULE: new URL("arcla-arc.sys.mjs", Components.stack.filename.split(" -> ").pop()).href,
+  PREF_ARC_OFFER: "arcla.arc.offer",
+
+  arcModule() {
+    return ChromeUtils.importESModule(this.ARC_MODULE);
+  },
+
+  setUpArcImport() {
+    const el = this.el.bind(this);
+    this.arcSheet = el("div", { id: "arcla-arc", popover: "manual" });
+    this.arcSheet.addEventListener("keydown", e => {
+      if (e.key == "Escape" && !this._arcBusy) {
+        this.closeArcSheet();
+      }
+    });
+    document.body.append(this.arcSheet);
+
+    const item = document.createXULElement("menuitem");
+    item.id = "arcla-sidebar-arc";
+    item.setAttribute("label", "Import from Arc…");
+    item.addEventListener("command", () => this.startArcImport());
+    this.sidebarMenu.append(document.createXULElement("menuseparator"), item);
+    this.sidebarMenu.addEventListener("popupshowing", e => {
+      if (e.target != this.sidebarMenu) {
+        return;
+      }
+      // Greyed until Arc is found, which takes a moment the first time.
+      item.disabled = !this._arc;
+      this.arcModule()
+        .findArc()
+        .then(arc => {
+          this._arc = arc;
+          item.disabled = !arc;
+          item.setAttribute("label", arc ? "Import from Arc…" : "Import from Arc… (Arc not found)");
+        })
+        .catch(console.error);
+    });
+
+    // A new Arcla, on the computer of someone with Arc: offer it once, before anything else.
+    if (this._freshProfile && Services.prefs.getBoolPref(this.PREF_ARC_OFFER, true)) {
+      this.arcModule()
+        .findArc()
+        .then(arc => {
+          this._arc = arc;
+          if (arc && !window.closed && Services.prefs.getBoolPref(this.PREF_ARC_OFFER, true)) {
+            Services.prefs.setBoolPref(this.PREF_ARC_OFFER, false);
+            this.showArcOffer();
+          }
+        })
+        .catch(console.error);
+    }
+  },
+
+  openArcSheet(...children) {
+    this.arcSheet.replaceChildren(...children);
+    if (!this.arcSheet.matches(":popover-open")) {
+      this.arcSheet.showPopover();
+    }
+    (this.arcSheet.querySelector("button.pri") || this.arcSheet.querySelector("button"))?.focus();
+  },
+
+  closeArcSheet() {
+    if (this.arcSheet.matches(":popover-open")) {
+      this.arcSheet.hidePopover();
+    }
+  },
+
+  arcButtons(...buttons) {
+    return this.el(
+      "div",
+      { class: "btns" },
+      ...buttons.map(([text, run, pri]) => this.el("button", { class: pri ? "pri" : "", text, onclick: run }))
+    );
+  },
+
+  /* 1: the offer on a new Arcla's first window. */
+  showArcOffer() {
+    const el = this.el.bind(this);
+    this.openArcSheet(
+      el("div", { class: "logo" }),
+      el("h2", { text: "Moving from Arc?" }),
+      el("p", {
+        text: "Bring everything over in one step: your spaces with their names, colours and icons, pinned tabs, folders, favourites and split views, plus history, saved passwords and sign-ins.",
+      }),
+      el("p", { text: "Arc stays as it is. Nothing is changed or deleted there." }),
+      this.arcButtons(["Not now", () => this.closeArcSheet()], ["Import from Arc…", () => this.startArcImport(), true])
+    );
+  },
+
+  /* From the menu or the offer: read what Arc has, then let the user choose (3), after telling them about
+   * an earlier import (7) or a sidebar file that could not be read (8). */
+  async startArcImport() {
+    const el = this.el.bind(this);
+    // One import at a time: a second one would bring the same tabs again.
+    if (this._arcBusy) {
+      this.arcSheet.showPopover?.();
+      return;
+    }
+    const arc = this.arcModule();
+    let found, plan, state, profiles;
+    try {
+      found = await arc.findArc();
+      this._arc = found;
+      if (!found) {
+        this.openArcSheet(
+          el("h2", { text: "Arc was not found" }),
+          el("p", { text: "Arcla looks for Arc where it installs itself. Arc's data is not on this computer." }),
+          this.arcButtons(["Close", () => this.closeArcSheet(), true])
+        );
+        return;
+      }
+      plan = { readable: false, spaces: [], favorites: [], left: { other: 0 } };
+      if (found.sidebar) {
+        try {
+          plan = await arc.readSidebar(found.sidebar);
+        } catch (e) {
+          console.error("Arcla: could not read Arc's sidebar", e);
+        }
+      }
+      state = await arc.loadState();
+      profiles = found.userData ? await arc.arcProfiles(found.userData) : [];
+    } catch (e) {
+      console.error("Arcla: could not read Arc's data", e);
+      this.openArcSheet(
+        el("h2", { text: "Arc's data could not be read" }),
+        el("p", { text: String(e.message || e) }),
+        this.arcButtons(["Close", () => this.closeArcSheet(), true])
+      );
+      return;
+    }
+    const ctx = { arc, found, plan, state, profiles };
+    const choose = () => this.showArcChooser(ctx);
+    const date = state?.date ? new Date(state.date).toLocaleDateString(undefined, { day: "numeric", month: "long" }) : "";
+    if (!plan.readable && profiles.length) {
+      this.openArcSheet(
+        el("h2", { text: "Arc's sidebar could not be read" }),
+        el("p", { text: "This Arc saves its spaces in a way Arcla does not know yet. History, passwords and sign-ins can still be imported." }),
+        el("p", { text: "Please report it with the version of Arc in Arc › About Arc." }),
+        this.arcButtons(["Cancel", () => this.closeArcSheet()], ["Import the rest", choose, true])
+      );
+    } else if (!plan.readable) {
+      this.openArcSheet(
+        el("h2", { text: "Nothing to import" }),
+        el("p", { text: "Arc's folder is there, but neither its sidebar nor its browser data could be read." }),
+        this.arcButtons(["Close", () => this.closeArcSheet(), true])
+      );
+    } else if (state) {
+      this.openArcSheet(
+        el("h2", { text: date ? `Arc was imported on ${date}` : "Arc was imported before" }),
+        el("p", { text: "Import again to bring over what is new in Arc since then:" }),
+        el(
+          "ul",
+          {},
+          el("li", { text: "new spaces, and new pinned tabs, folders, splits and favourites in the spaces you have" }),
+          el("li", { text: "new passwords (ones already saved are skipped)" }),
+          el("li", { class: "minus", text: "tabs you closed or moved in Arcla stay closed or moved" })
+        ),
+        el("p", { text: "History is unticked this time: importing it twice would count visits twice." }),
+        this.arcButtons(["Cancel", () => this.closeArcSheet()], ["Choose what to import…", choose, true])
+      );
+    } else {
+      choose();
+    }
+  },
+
+  /* The space's colour among Arcla's eight: the nearest hue, or graphite for a colour that is nearly grey. */
+  nearestTheme(rgb) {
+    if (!rgb) {
+      return "lavender";
+    }
+    const [r, g, b] = rgb.map(v => v / 255);
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    const d = max - min;
+    const s = d == 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+    if (s < 0.15 || l < 0.08 || l > 0.96) {
+      return "graphite";
+    }
+    let h = max == r ? ((g - b) / d) % 6 : max == g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = (h * 60 + 360) % 360;
+    const dist = t => Math.min(Math.abs(t.h - h), 360 - Math.abs(t.h - h));
+    return this.THEMES.filter(t => t.id != "graphite").reduce((a, t) => (dist(t) < dist(a) ? t : a)).id;
+  },
+
+  /* What of a space is new since the last import. */
+  arcNew(items, ids) {
+    return items.flatMap(i => {
+      if (i.type == "folder") {
+        const inner = this.arcNew(i.items, ids);
+        return ids.has(i.arcId) ? inner : [{ ...i, items: inner }];
+      }
+      return ids.has(i.arcId) ? [] : [i];
+    });
+  },
+
+  /* 3: choose what comes over. */
+  showArcChooser(ctx) {
+    const el = this.el.bind(this);
+    const { arc, plan, state, profiles } = ctx;
+    const ids = state?.ids || new Set();
+    const again = !!state;
+    const checks = [];
+    const check = (label, count, on, extra = {}) => {
+      const box = el("input", { type: "checkbox" });
+      box.checked = on;
+      checks.push(box);
+      return [box, el("label", { class: "pick" }, box, ...(extra.swatch ? [extra.swatch] : []), el("span", { class: "name", text: label }), el("span", { class: "cnt", text: count }))];
+    };
+    const spaceRows = [];
+    const rows = [];
+    // A space imported before and since deleted here stays deleted; one still here gets what is new.
+    for (const sp of plan.spaces) {
+      const mine = state?.spaces[sp.arcId];
+      if (ids.has(sp.arcId) && !this.spaces.some(s => s.id == mine)) {
+        continue;
+      }
+      const n = arc.countItems(this.arcNew(sp.pinned, ids));
+      const parts = [`${n.tabs} pinned`];
+      if (n.folders) {
+        parts.push(`${n.folders} folder${n.folders == 1 ? "" : "s"}`);
+      }
+      if (n.splits) {
+        parts.push(`${n.splits} split${n.splits == 1 ? "" : "s"}`);
+      }
+      const swatch = el("span", { class: "sw", style: sp.rgb ? `background:rgb(${sp.rgb.join(",")})` : "" });
+      const [box, row] = check(`${sp.icon ? sp.icon + " " : ""}${sp.title}`, again && ids.has(sp.arcId) ? `${parts.join(" · ")} new` : parts.join(" · "), true, { swatch });
+      spaceRows.push([sp, box]);
+      rows.push(row);
+    }
+    const favs = plan.favorites.filter(f => !ids.has(f.arcId));
+    const unpinned = plan.spaces.reduce((sum, sp) => sum + arc.countItems(this.arcNew(sp.unpinned, ids)).tabs, 0);
+    const [favBox, favRow] = check("Favourites", String(favs.length), favs.length > 0);
+    const [todayBox, todayRow] = check("Today's unpinned tabs", String(unpinned), false);
+    const hasData = profiles.length > 0;
+    const logins = ChromeUtils.importESModule("moz-src:///browser/components/migration/ChromeMigrationUtils.sys.mjs")
+      .ChromeMigrationUtils.supportsLoginsForPlatform;
+    const [historyBox, historyRow] = check("History", "", hasData && !again);
+    const [passwordsBox, passwordsRow] = check("Saved passwords", "", hasData && logins);
+    const [cookiesBox, cookiesRow] = check("Stay signed in to sites (cookies)", "", hasData);
+    const go = el("button", { class: "pri", text: "Import" });
+    const update = () => {
+      go.disabled = !checks.some(c => c.checked && !c.disabled);
+    };
+    for (const c of checks) {
+      c.addEventListener("change", update);
+    }
+    favBox.disabled = !favs.length;
+    todayBox.disabled = !unpinned;
+    for (const b of [historyBox, passwordsBox, cookiesBox]) {
+      b.disabled = !hasData;
+    }
+    passwordsBox.disabled ||= !logins;
+    go.addEventListener("click", () =>
+      this.runArcImport(ctx, {
+        spaces: spaceRows.filter(([, b]) => b.checked).map(([sp]) => sp),
+        favorites: favBox.checked ? favs : [],
+        unpinned: todayBox.checked,
+        history: historyBox.checked,
+        passwords: passwordsBox.checked && logins,
+        cookies: cookiesBox.checked,
+      })
+    );
+    const children = [el("h2", { text: "Import from Arc" })];
+    if (plan.readable) {
+      children.push(el("div", { class: "sec", text: "Spaces" }), ...rows, favRow, todayRow);
+    }
+    if (hasData) {
+      children.push(el("div", { class: "sec", text: "From Arc's browser data" }), historyRow);
+      if (logins) {
+        children.push(passwordsRow);
+      }
+      children.push(cookiesRow);
+    }
+    children.push(el("div", { class: "btns" }, el("button", { text: "Cancel", onclick: () => this.closeArcSheet() }), go));
+    this.openArcSheet(...children);
+    update();
+  },
+
+  /* 4 and 5: import, a step at a time, then say what came over and what did not. */
+  async runArcImport(ctx, choice) {
+    const el = this.el.bind(this);
+    const { arc, found, state: before } = ctx;
+    const state = before || { date: 0, ids: new Set(), spaces: {}, folders: {} };
+    const steps = [];
+    const step = label => {
+      const row = el("div", { class: "st wait" }, el("span", { class: "mark" }), el("span", { class: "txt", text: label }));
+      steps.push(row);
+      return row;
+    };
+    const tabsStep = choice.spaces.length || choice.favorites.length ? step("Spaces and tabs") : null;
+    const historyStep = choice.history ? step("History") : null;
+    const passwordsStep = choice.passwords ? step("Passwords") : null;
+    const cookiesStep = choice.cookies ? step("Cookies") : null;
+    const bar = el("div", { class: "prog" }, el("i"));
+    this._arcStop = false;
+    this._arcBusy = true;
+    this.openArcSheet(el("h2", { text: "Importing from Arc…" }), bar, ...steps, this.arcButtons(["Stop", () => (this._arcStop = true)]));
+    let done = 0;
+    const finish = (row, ok, label, note) => {
+      row.className = "st " + (ok ? "ok" : "warn");
+      row.querySelector(".txt").textContent = label;
+      if (note) {
+        row.after(el("p", { class: "note", text: note }));
+      }
+      done++;
+      bar.firstChild.style.width = Math.round((100 * done) / steps.length) + "%";
+    };
+    const start = row => row && row.classList.add("now");
+    const results = [];
+    let firstSpace = null;
+    try {
+      if (tabsStep) {
+        start(tabsStep);
+        // Site icons, so the tabs, which come over unloaded, do not all show the same globe.
+        const urls = [];
+        const walk = list => {
+          for (const i of list) {
+            if (i.type == "tab") {
+              urls.push(i.url);
+            } else {
+              walk(i.type == "split" ? i.tabs : i.items);
+            }
+          }
+        };
+        choice.spaces.forEach(sp => walk(sp.pinned.concat(choice.unpinned ? sp.unpinned : [])));
+        walk(choice.favorites);
+        const iconProfiles = [...new Set([...choice.spaces.map(s => s.profile), ...choice.favorites.map(f => f.profile)])].filter(p => ctx.profiles.includes(p));
+        const icons = found.userData ? await arc.readIcons(found.userData, iconProfiles, urls) : {};
+        let n;
+        try {
+          n = await this.buildFromArc(choice, state, icons);
+        } finally {
+          // Even after a failure part-way: what was made is recorded, so importing again does not double it.
+          state.date = Date.now();
+          await arc.saveState(state);
+        }
+        firstSpace = n.firstSpace;
+        const parts = [`${n.spaces} space${n.spaces == 1 ? "" : "s"}`, `${n.tabs} tab${n.tabs == 1 ? "" : "s"}`];
+        if (n.folders) {
+          parts.push(`${n.folders} folder${n.folders == 1 ? "" : "s"}`);
+        }
+        if (n.splits) {
+          parts.push(`${n.splits} split view${n.splits == 1 ? "" : "s"}`);
+        }
+        if (n.favorites) {
+          parts.push(`${n.favorites} favourite${n.favorites == 1 ? "" : "s"}`);
+        }
+        finish(tabsStep, true, parts.join(", "));
+      }
+      // Browser data comes from every Arc profile a chosen space uses (all of them when no space was chosen).
+      let profiles = ctx.profiles;
+      const used = new Set([...choice.spaces.map(s => s.profile), ...choice.favorites.map(f => f.profile)]);
+      if (used.size) {
+        profiles = profiles.filter(p => used.has(p));
+      }
+      if ((historyStep || passwordsStep) && !this._arcStop) {
+        start(historyStep || passwordsStep);
+        const total = { history: 0, passwords: 0 };
+        const failed = { history: false, passwords: false };
+        for (const p of profiles) {
+          if (this._arcStop) {
+            break;
+          }
+          try {
+            const r = await arc.importBrowserData(p, { history: !!historyStep, passwords: !!passwordsStep });
+            for (const k of ["history", "passwords"]) {
+              if (r[k] === null && (k == "history" ? historyStep : passwordsStep)) {
+                failed[k] = true;
+              }
+              total[k] += r[k] || 0;
+            }
+          } catch (e) {
+            console.error("Arcla: Arc profile", p, e);
+            failed.history = failed.passwords = true;
+          }
+        }
+        if (historyStep) {
+          finish(historyStep, !failed.history, failed.history ? `History: ${total.history} pages, some could not be read` : `${total.history} history pages`);
+        }
+        if (passwordsStep) {
+          start(passwordsStep);
+          finish(
+            passwordsStep,
+            !failed.passwords,
+            failed.passwords ? `Passwords: ${total.passwords} imported, some could not be read` : `${total.passwords} password${total.passwords == 1 ? "" : "s"}`,
+            failed.passwords && AppConstants.platform == "macosx" ? "macOS asks for the key \"Arc Safe Storage\"; choose Allow to import passwords." : ""
+          );
+        }
+        if (state.date == 0) {
+          state.date = Date.now();
+        }
+        await arc.saveState(state);
+      }
+      if (cookiesStep && !this._arcStop) {
+        start(cookiesStep);
+        const total = { added: 0, kept: 0, unreadable: 0, appBound: 0 };
+        let busy = false;
+        for (const p of profiles) {
+          try {
+            const r = await arc.importCookies(found.userData, p);
+            for (const k in total) {
+              total[k] += r[k];
+            }
+          } catch (e) {
+            if (e instanceof arc.ArcBusyError) {
+              busy = true;
+            } else {
+              console.error("Arcla: Arc cookies", p, e);
+              total.unreadable++;
+            }
+          }
+        }
+        if (busy && !total.added) {
+          finish(cookiesStep, false, "Cookies: Arc is still open", "Quit Arc and choose Import from Arc… again to stay signed in. Everything else is done and will not be doubled.");
+        } else if (total.appBound && !total.added) {
+          finish(cookiesStep, false, "Cookies: Arc locks them to itself", "This Arc encrypts its cookies so that only Arc can read them. Sign in to your sites again in Arcla.");
+        } else {
+          const bad = total.unreadable + total.appBound;
+          finish(
+            cookiesStep,
+            !bad && !busy,
+            `${total.added} cookie${total.added == 1 ? "" : "s"}` + (bad ? `, ${bad} could not be read` : "") + (busy ? " (Arc is open: quit it and import again for the rest)" : "")
+          );
+        }
+      }
+      const left = ctx.plan.left.other;
+      if (tabsStep && left) {
+        results.push(el("p", { class: "note", text: `${left} thing${left == 1 ? "" : "s"} only Arc can open (easels, notes, arc:// pages) stayed in Arc.` }));
+      }
+      if (this._arcStop) {
+        results.push(el("p", { class: "note", text: "Stopped. What was imported is kept; import again for the rest." }));
+      }
+    } catch (e) {
+      console.error("Arcla: import from Arc failed", e);
+      results.push(el("p", { class: "note", text: "Something went wrong: " + (e.message || e) }));
+    } finally {
+      this._arcBusy = false;
+    }
+    for (const row of steps) {
+      if (!row.classList.contains("ok") && !row.classList.contains("warn")) {
+        row.className = "st skip";
+      }
+    }
+    const show = () => {
+      this.closeArcSheet();
+      if (firstSpace) {
+        this.switchSpace(firstSpace);
+      }
+    };
+    this.openArcSheet(
+      el("h2", { text: steps.some(r => r.classList.contains("ok")) ? "Arc is in Arcla" : "Import from Arc" }),
+      ...steps.flatMap(r => [r, ...(r.nextElementSibling?.classList.contains("note") ? [r.nextElementSibling] : [])]),
+      ...results,
+      this.arcButtons([firstSpace ? "Show my spaces" : "Close", show, true])
+    );
+    if (!steps.length) {
+      this.closeArcSheet();
+    }
+  },
+
+  /* Build the chosen spaces from Arc's plan. Spaces imported before (and still here) get only what is new.
+   * Resolves to the numbers brought over and the first space. */
+  async buildFromArc(choice, state, icons = {}) {
+    const n = { spaces: 0, tabs: 0, folders: 0, splits: 0, favorites: 0, firstSpace: null };
+    const ids = state.ids;
+    let opened = 0;
+    const breathe = async () => {
+      if (++opened % 25 == 0) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    };
+    const open = async (item, spaceId) => {
+      // The address comes from Arc's file, not from Arcla: it loads as one from nowhere in particular would,
+      // not with the browser's own (system) rights.
+      const tab = gBrowser.addTab(item.url, {
+        triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
+        createLazyBrowser: true,
+        lazyTabTitle: item.title,
+        skipAnimation: true,
+        inBackground: true,
+      });
+      this.setSpace(tab, spaceId);
+      let icon = icons[item.url];
+      if (!icon) {
+        try {
+          icon = icons[new URL(item.url).origin];
+        } catch (e) {}
+      }
+      if (icon) {
+        gBrowser.setIcon(tab, icon);
+      }
+      ids.add(item.arcId);
+      n.tabs++;
+      await breathe();
+      return tab;
+    };
+    // A row (tab or split) of the given items, outside any folder; pinned or not.
+    const place = async (items, spaceId, pinned, folderName) => {
+      const rows = [];
+      const later = []; // folders inside this folder: their own folder, right after
+      for (const item of items) {
+        if (this._arcStop) {
+          break;
+        }
+        if (item.type == "tab") {
+          if (ids.has(item.arcId)) {
+            continue;
+          }
+          const tab = await open(item, spaceId);
+          if (pinned && !folderName) {
+            this.markPinned(tab, true);
+          }
+          rows.push(tab);
+        } else if (item.type == "split") {
+          if (ids.has(item.arcId) || item.tabs.some(t => ids.has(t.arcId))) {
+            continue;
+          }
+          const tabs = [];
+          for (const t of item.tabs) {
+            tabs.push(await open(t, spaceId));
+          }
+          ids.add(item.arcId);
+          for (const t of tabs) {
+            if (pinned && !folderName) {
+              this.markPinned(t, true);
+            }
+          }
+          gBrowser.addTabSplitView(tabs, { insertBefore: tabs[0] });
+          n.splits++;
+          rows.push(tabs[0]);
+        } else if (folderName) {
+          later.push(item);
+        } else {
+          await folder(item, spaceId, item.title);
+        }
+      }
+      for (const sub of later) {
+        await folder(sub, spaceId, `${folderName} › ${sub.title}`.slice(0, 200));
+      }
+      return rows;
+    };
+    const folder = async (item, spaceId, label) => {
+      // One imported before: what is new in it goes into it, if it is still here.
+      if (ids.has(item.arcId)) {
+        const group = gBrowser.tabGroups.find(g => g.id == state.folders[item.arcId]);
+        const rows = await place(item.items, spaceId, true, label);
+        if (group && rows.length) {
+          group.addTabs(this.rowsOf(rows));
+        } else {
+          for (const r of rows) {
+            this.markPinned(this.rowOf(r), true);
+          }
+        }
+        return;
+      }
+      ids.add(item.arcId);
+      // A folder with no tabs of its own (only folders inside, or nothing) is held in its place by a hidden
+      // blank tab, made first so the folder comes before the ones inside it.
+      const holder = item.items.some(i => i.type != "folder") ? null : this.makeHolder(spaceId);
+      const rows = await place(item.items, spaceId, true, label);
+      const tabs = rows.length ? rows : [holder || this.makeHolder(spaceId)];
+      if (holder && rows.length) {
+        gBrowser.removeTab(holder, { animate: false });
+      }
+      this._ordering = true;
+      let group;
+      try {
+        group = gBrowser.addTabGroup(this.rowsOf(tabs), { label, color: "grey", insertBefore: this.rowOf(tabs[0]) });
+      } finally {
+        this._ordering = false;
+      }
+      if (group) {
+        state.folders[item.arcId] = group.id;
+        // As tidy as Arc keeps them: closed until opened.
+        group.collapsed = true;
+        n.folders++;
+      }
+    };
+
+    for (const sp of choice.spaces) {
+      if (this._arcStop) {
+        break;
+      }
+      let space = this.spaces.find(s => s.id == state.spaces[sp.arcId]);
+      if (!space) {
+        space = this.newSpace(sp.title, this.nearestTheme(sp.rgb));
+        space.icon = sp.icon;
+        space.mode = sp.dark ? "dark" : "auto";
+        this.spaces.push(space);
+        state.spaces[sp.arcId] = space.id;
+        n.spaces++;
+        this.saveState();
+        this.render();
+      }
+      ids.add(sp.arcId);
+      n.firstSpace ??= space.id;
+      await place(sp.pinned, space.id, true, "");
+      if (choice.unpinned) {
+        await place(sp.unpinned, space.id, false, "");
+      }
+    }
+
+    // Favourites are Firefox's pinned tabs, shared by every space. One already there is not added again.
+    const have = new Set(gBrowser.tabs.filter(t => t.pinned).map(t => t.linkedBrowser.currentURI?.spec));
+    for (const fav of choice.favorites) {
+      if (this._arcStop) {
+        break;
+      }
+      ids.add(fav.arcId);
+      if (have.has(fav.url)) {
+        continue;
+      }
+      have.add(fav.url);
+      const tab = await open(fav, this.activeId);
+      n.tabs--;
+      gBrowser.pinTab(tab);
+      n.favorites++;
+    }
+    // A new Arcla's own empty starting space is not wanted beside the ones from Arc.
+    const starter = this.spaces.find(s => s.id == this._starterSpace);
+    const empty = s => this.tabsIn(s.id).every(t => !t.group && (t.hasAttribute(this.TAB_PLACEHOLDER) || t.hasAttribute("arcla-blank")));
+    if (n.spaces && starter && empty(starter)) {
+      // Its blank tab goes with it rather than to the neighbouring space (see deleteSpace).
+      for (const t of this.tabsIn(starter.id)) {
+        this.setPlaceholder(t, true);
+      }
+      this.activeId = n.firstSpace;
+      this.deleteSpace(starter.id);
+    }
+    this._starterSpace = null;
+    this.saveState();
+    this.render();
+    this.applySpace();
+    return n;
   },
 
   /* ---------- GitHub folders ----------

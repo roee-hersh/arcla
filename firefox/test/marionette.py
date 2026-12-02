@@ -117,6 +117,8 @@ def launch(binary, prefs=None, profile=None, args=(), width=1440, height=900):
         "browser.warnOnQuit": False,
         # On Windows a fresh profile otherwise asks the OS to pin the browser to the taskbar.
         "browser.bypassAutoTriggerActions": True,
+        # Never offer to import from an Arc that happens to be on the test machine (arc.py turns it on).
+        "arcla.arc.offer": False,
     }
     lines.update(prefs or {})
     with open(os.path.join(profile, "user.js"), "a") as f:

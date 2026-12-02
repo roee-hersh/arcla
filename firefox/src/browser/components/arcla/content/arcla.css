@@ -1196,6 +1196,190 @@
     background: rgba(229, 72, 77, 0.12);
   }
 
+
+  /* ---------- Import from Arc (docs/firefox/20-arc-import.png) ---------- */
+
+  #arcla-arc {
+    --panel: light-dark(rgba(251, 250, 255, 0.98), rgba(40, 40, 46, 0.98));
+    --panel-fg: light-dark(#1d1d1f, #f2f2f4);
+    --panel-dim: light-dark(rgba(0, 0, 0, 0.55), rgba(255, 255, 255, 0.6));
+    --panel-line: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.1));
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: 400px;
+    max-width: calc(100vw - 32px);
+    height: fit-content;
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 18px 18px 16px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--panel);
+    color: var(--panel-fg);
+    font-size: 13px;
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 16px 48px rgba(0, 0, 0, 0.3);
+    -moz-window-dragging: no-drag;
+  }
+  #arcla-arc::backdrop {
+    background: rgba(30, 20, 60, 0.22);
+  }
+  #arcla-arc h2 {
+    margin: 0 0 6px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  #arcla-arc p {
+    margin: 0 0 10px;
+    color: var(--panel-dim);
+    line-height: 1.45;
+  }
+  #arcla-arc ul {
+    margin: 0 0 10px;
+    padding-left: 18px;
+    line-height: 1.45;
+  }
+  #arcla-arc li::marker {
+    content: "+  ";
+    color: #2f8a4c;
+  }
+  #arcla-arc li.minus::marker {
+    content: "−  ";
+  }
+  #arcla-arc .logo {
+    width: 34px;
+    height: 34px;
+    margin-bottom: 10px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #ff5a7a, #7a5cff 55%, #3fb6ff);
+  }
+  #arcla-arc .sec {
+    margin: 12px 0 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--panel-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  #arcla-arc .pick {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+  }
+  #arcla-arc .pick input {
+    margin: 0;
+    accent-color: var(--arcla-accent, #6b4fd8);
+  }
+  #arcla-arc .pick:has(input:disabled) {
+    opacity: 0.5;
+  }
+  #arcla-arc .sw {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    background: var(--panel-line);
+  }
+  #arcla-arc .pick .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #arcla-arc .cnt {
+    color: var(--panel-dim);
+    font-size: 12px;
+  }
+  #arcla-arc .prog {
+    height: 6px;
+    margin: 10px 0 12px;
+    border-radius: 3px;
+    background: var(--panel-line);
+    overflow: hidden;
+  }
+  #arcla-arc .prog i {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: var(--arcla-accent, #6b4fd8);
+    transition: width 0.3s;
+  }
+  #arcla-arc .st {
+    display: flex;
+    gap: 8px;
+    min-height: 24px;
+    align-items: center;
+  }
+  #arcla-arc .st .mark {
+    flex: none;
+    width: 14px;
+    text-align: center;
+    font-weight: 700;
+  }
+  #arcla-arc .st.wait {
+    color: var(--panel-dim);
+  }
+  #arcla-arc .st.wait .mark::before {
+    content: "○";
+    font-weight: 400;
+  }
+  #arcla-arc .st.now {
+    color: inherit;
+  }
+  #arcla-arc .st.now .mark::before {
+    content: "●";
+    color: var(--arcla-accent, #6b4fd8);
+  }
+  #arcla-arc .st.ok .mark::before {
+    content: "✓";
+    color: #2f8a4c;
+  }
+  #arcla-arc .st.warn .mark::before {
+    content: "!";
+    color: #b26a00;
+  }
+  #arcla-arc .st.skip {
+    color: var(--panel-dim);
+    text-decoration: line-through;
+  }
+  #arcla-arc .st.skip .mark::before {
+    content: "–";
+  }
+  #arcla-arc .note {
+    margin: 2px 0 6px 22px;
+  }
+  #arcla-arc .btns {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  #arcla-arc button {
+    appearance: none;
+    height: 30px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--panel-line);
+    color: inherit;
+    font: inherit;
+  }
+  #arcla-arc button.pri {
+    background: var(--arcla-accent, #6b4fd8);
+    color: #fff;
+    font-weight: 600;
+  }
+  #arcla-arc button:disabled {
+    opacity: 0.45;
+  }
+  #arcla-arc button:focus-visible {
+    outline: 2px solid var(--arcla-accent, #6b4fd8);
+    outline-offset: 2px;
+  }
+
   /* Dark spaces switch Firefox's own colours too. */
   &[arcla-mode="dark"] {
     color-scheme: dark;
