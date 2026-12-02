@@ -301,7 +301,7 @@ For people moving from Arc, which stops working on 22 December 2026. Arc is only
   imported is kept in `arcla-arc-import.json` in the profile. The preference `arcla.arc.folder` names another
   folder laid out like Arc's (the tests use it).
 
-## AI panel (agreed and built 2026-12-02; drawing: `docs/firefox/20-ai-panel.png`, as built: `docs/firefox/themes/ai-panel.png`)
+## AI panel (agreed and built 2026-12-02; drawing: `docs/firefox/21-ai-panel.png`, as built: `docs/firefox/themes/ai-panel.png`)
 
 The provider's own chat site (claude.ai, chatgpt.com, gemini.google.com, copilot.microsoft.com, chat.mistral.ai) in
 a panel beside the page, on the person's own account. They sign in once on the provider's page; Arcla never sees,

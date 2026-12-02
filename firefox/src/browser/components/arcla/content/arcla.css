@@ -2234,7 +2234,7 @@
 @keyframes arcla-slide-next { from { transform: translateX(46%); opacity: 0; } }
 @keyframes arcla-slide-prev { from { transform: translateX(-46%); opacity: 0; } }
 
-/* ---------- AI panel (docs/firefox/20-ai-panel.png; arcla.js, "AI panel") ----------
+/* ---------- AI panel (docs/firefox/21-ai-panel.png; arcla.js, "AI panel") ----------
  * The provider's own chat site in a card on the right of the page: same corners and gaps as the page,
  * 400 wide by default (320 to 640, by its left edge). Top bar in the space's colours, Ask and Summarize
  * at the bottom. */
