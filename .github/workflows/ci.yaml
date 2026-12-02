@@ -6,6 +6,8 @@ name: CI
 
 on:
   pull_request:
+  # The Firefox watch starts it on its own pull requests, which a pull request event would not.
+  workflow_dispatch:
   push:
     branches: [main]
 
@@ -16,15 +18,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  # Bump together with FIREFOX_VERSION in firefox/upstream.conf. The checksum is Mozilla's, from
-  # https://archive.mozilla.org/pub/firefox/releases/<version>/SHA256SUMS
-  FIREFOX_VERSION: "161.0"
-  FIREFOX_LINUX_SHA256: 3e9b1e5132d7b53b1ad968c7300281e90e6a0ef57d0656b1516202d686d25733
-
 jobs:
   preview-files:
-    name: test_preview.py
+    name: test_preview.py, test_mar.py
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -32,6 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 firefox/test/test_preview.py
+      - run: python3 firefox/test/test_mar.py
 
   firefox:
     name: ${{ matrix.script }}.py
@@ -40,16 +37,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [smoke, e2e, blank, edges, look, github, split, pill, arc, touches, peek, logins, archive, sync, ai]
+        script: [smoke, e2e, blank, edges, look, github, split, pill, arc, touches, peek, logins, archive, sync, ai, update]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: Check the pinned version
-        run: grep -Fqx "FIREFOX_VERSION=${FIREFOX_VERSION}" firefox/upstream.conf
-      - name: Download Firefox ${{ env.FIREFOX_VERSION }}
+      - name: Download Firefox
         run: |
           set -euo pipefail
+          # The pinned version and Mozilla's checksum of its Linux build (firefox/upstream.conf).
+          FIREFOX_VERSION=$(sed -n 's/^FIREFOX_VERSION=//p' firefox/upstream.conf)
+          FIREFOX_LINUX_SHA256=$(sed -n 's/^FIREFOX_LINUX_SHA256=//p' firefox/upstream.conf)
+          [[ "$FIREFOX_VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ && "$FIREFOX_LINUX_SHA256" =~ ^[0-9a-f]{64}$ ]]
           base="https://archive.mozilla.org/pub/firefox/releases/${FIREFOX_VERSION}"
           file="linux-x86_64/en-US/firefox-${FIREFOX_VERSION}.tar.xz"
           dir="$RUNNER_TEMP/download"

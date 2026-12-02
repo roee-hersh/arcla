@@ -4,3 +4,5 @@
 . "$(dirname "$MOZCONFIG")/common"
 ac_add_options --enable-artifact-builds
 mk_add_options MOZ_OBJDIR="${ARCLA_WORK}/obj-linux-artifact"
+# No updater: Arcla has no Linux release, and the update feed (patch 0004) is the Windows one.
+ac_add_options --disable-updater

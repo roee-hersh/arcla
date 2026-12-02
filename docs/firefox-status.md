@@ -93,8 +93,8 @@ and `smoke.py` skips its second-window step.
 
 | Script | In CI | Runs on CI |
 |---|---|---|
-| `test_preview.py` | yes | a few seconds |
-| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
+| `test_preview.py`, `test_mar.py` | yes | a few seconds |
+| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
 | `sync.py` | yes, since 2026-12-02 | two browsers at once; added with Sync (see below) |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
 | `appearance.py` | no: fails every time on Linux, in two ways | In two runs of three the tabs of the Dark space were not back after the restart within the test's 20 seconds ("the Dark space's restored tabs"). In the third, six results in the search box of a Dark space over a light system had blue text (53, 132, 228) on (42, 42, 48), a contrast of 3.8:1, under the 4.5:1 the test asks. Neither was looked into; both need a Linux machine. It passes on Windows. |
@@ -102,6 +102,7 @@ and `smoke.py` skips its second-window step.
 | `web.py` | no | Needs the real web (Google's sign-in page, addons.mozilla.org). |
 | `tour.py` | no | Takes pictures to be looked at; it has nothing to pass or fail. |
 | `readme_shots.py` | no | Takes the README's pictures; not a test. |
+| `update_e2e.py` | no | Needs a Windows build made with throwaway signing keys ([updates.md](updates.md#trying-an-update-locally)); run by hand before a release changes the updater. |
 
 Which scripts are in: each was run three times on a preview copy on CI, and three more times on the final workflow
 (the pull request's last commit and two re-runs of it); only scripts that passed every time are in. `smoke.py`,
@@ -149,6 +150,22 @@ needs signing in, which these checks do not do. One difference to watch: Mozilla
 play at a lower quality; only a signed-in try on the real site would tell which.
 
 ## Windows 11, on a real PC
+
+### 2026-12-02: updates from Arcla's GitHub releases
+
+Windows builds now use Firefox's own updater, fed from `update-win64.xml` on the latest GitHub release and
+accepting only update files signed with Arcla's key; macOS builds show a card that opens the new release's page.
+A daily workflow moves Arcla to each new Firefox and opens a pull request; merging it builds a draft release.
+How it all works, and the maintainer's one-time setup: [updates.md](updates.md).
+
+- Tested on a Windows build of this branch, made in WSL with throwaway keys, by `update_e2e.py`, headless and once
+  with a window: an update signed with either key was installed on Restart, and Arcla came back with its tab
+  open. Updates signed with another key, made for Firefox's channel or for an older Firefox were refused (errors
+  19, 22 and 23), and nothing on disk changed. `update.py` (the card) passed with a window and headless.
+- Found while testing: Marionette's settings turn updates off (`app.update.disabledForTesting`), and Firefox
+  keeps the `BuildID` it was compiled with, so after a test update the running copy reports the old one.
+- Not verified: the release workflow on GitHub's runners (its first pull request run will show it), a copy
+  installed in Program Files, and the Mac card against a real release.
 
 ### 2026-12-02: auto-archive and the Archive
 
@@ -1159,8 +1176,9 @@ Artifact mode was not tried: the full compile works on this machine.
 - **Google API keys.** Like any unofficial Firefox build, Arcla has no keys for Google Safe Browsing or Google
   location; about:support lists them as missing. Without the Safe Browsing key, phishing and malware list updates
   do not work. Whether DRM video (Widevine) plays was not checked.
-- **Updates.** The updater is disabled in the build; there is no update server. A distributed build would stay on
-  160.0.1, without security fixes, until that exists.
+- **Updates.** Built and tested locally ([updates.md](updates.md)); not live until the maintainer makes the signing
+  keys and publishes a release made by the new workflow. Arcla 0.1.0 has no updater, so its users install the next
+  release by hand once.
 - **Signing.** Nothing is code-signed or notarised.
 - **Address-bar identity cues.** The unfocused URL pill hides the "Not Secure" text label (the icon and address stay),
   and with the sidebar hidden no address is visible at all. A design decision to make, not yet made.
