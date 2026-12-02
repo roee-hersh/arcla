@@ -11,7 +11,7 @@ Status, measurements and what is not done: [`docs/firefox-status.md`](../docs/fi
 |---|---|
 | `upstream.conf` | The Firefox release Arcla is built on (version, checksums of its source and of the Linux build CI tests on, URL). `scripts/bump-firefox.sh` changes it. |
 | `VERSION` | Arcla's own version, shown in the update card. The app's version stays Firefox's. |
-| `update/certs/` | The two certificates the updater checks update files against (made by `scripts/make-mar-key.sh`; not there until the maintainer makes the keys). [Updates](../docs/updates.md). |
+| `update/certs/` | The two certificates the updater checks update files against (made by `scripts/make-mar-key.sh`; the private keys are not in the repository). [Updates](../docs/updates.md). |
 | `release-notes.md` | The text of a release made by the release workflow. |
 | `mozconfigs/` | Build configurations: `linux`, `windows-cross`, `macos-cross`, `linux-artifact`, plus `vanilla` (unmodified Firefox) and `common` (shared options). |
 | `branding/arcla/` | Arcla's names, icons and default preferences. `branding/make-icons.py` draws the icons. |
