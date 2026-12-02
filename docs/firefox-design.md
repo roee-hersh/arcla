@@ -300,7 +300,7 @@ For people moving from Arc, which stops working on 22 December 2026. Arc is only
   icons itself (Firefox does not import cookies from Chromium browsers); `arcla.js` builds the sidebar. What was
   imported is kept in `arcla-arc-import.json` in the profile. The preference `arcla.arc.folder` names another
   folder laid out like Arc's (the tests use it).
-## Sync (agreed 2026-12-02; drawing: `docs/firefox/20-sync.png`)
+## Sync (agreed 2026-12-02; drawing: `docs/firefox/21-sync.png`)
 
 Spaces, pinned tabs, folders and favorites follow you to your other computers, as in Arc. Through Firefox Sync:
 sign in with a Mozilla account as in Firefox; Arcla runs no server.

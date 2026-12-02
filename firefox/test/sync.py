@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Syncing spaces, pinned rows, folders and favorites between computers (docs/firefox/20-sync.png).
+"""Syncing spaces, pinned rows, folders and favorites between computers (docs/firefox/21-sync.png).
 
   sync.py BINARY [--inject] [--out DIR]
 

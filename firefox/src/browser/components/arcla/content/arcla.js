@@ -4355,7 +4355,7 @@ var Arcla = {
     return failed;
   },
 
-  /* Where Sync is, for the sidebar's menu: [state, command] (docs/firefox/20-sync.png, 2). */
+  /* Where Sync is, for the sidebar's menu: [state, command] (docs/firefox/21-sync.png, 2). */
   syncState() {
     const { UIState } = ChromeUtils.importESModule("resource://services-sync/UIState.sys.mjs");
     const state = UIState.get();

@@ -144,7 +144,7 @@ Firefox does not import them from Chromium browsers. Arc's folder is only read, 
 
 ### 2026-12-02: spaces, pinned tabs, folders and favorites sync between computers
 
-Design and drawing: `docs/firefox-design.md`, "Sync"; `docs/firefox/20-sync.png`. An Arcla Sync engine
+Design and drawing: `docs/firefox-design.md`, "Sync"; `docs/firefox/21-sync.png`. An Arcla Sync engine
 (`arcla-sync.sys.mjs`) on Firefox Sync, one encrypted record per space, folder, pinned tab and favorite.
 
 - Whether a Firefox-based browser may use Mozilla's Sync servers: Mozilla's terms for Sync clients ask that data is
