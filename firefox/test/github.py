@@ -499,8 +499,11 @@ def main():
         m.js(CLICK, empty[0], empty[1], 2)
         m.wait("return document.getElementById('arcla-sidebar-menu').state == 'open'", what="sidebar menu")
         items = m.js(MENU_ITEMS, "arcla-sidebar-menu")
-        check([i[1] for i in items][:4] == ["New Tab", "New Folder", "New GitHub folder", "New Space"]
-              and [i[0] for i in items][4:] == ["arcla-sidebar-arc"], f"sidebar menu: {items}")
+        # (Then Sync's two items, signed out here: sync.py checks them. Then Import from Arc.)
+        check([i[1] for i in items][:6] == ["New Tab", "New Folder", "New GitHub folder", "New Space",
+                                            "Spaces are not synced", "Turn On Sync…"]
+              and [i[0] for i in items][4:] == ["arcla-sidebar-sync-state", "arcla-sidebar-sync", "arcla-sidebar-arc"],
+              f"sidebar menu: {items}")
         m.js("document.getElementById('arcla-sidebar-github').open = true")
         m.wait("return document.getElementById('arcla-sidebar-github').menupopup.state == 'open'", what="GitHub submenu")
         shot(m, "sidebar-menu", menus=True)
