@@ -179,6 +179,11 @@ def main():
         m.wait(f"return !{TAB % 'Specs'}", what="Specs archived")
         check(sorted(labels(m)) == sorted(["Docs", "Roadmap", "Hacker News", "Reddit", "Radio", "Draft", "Mail", LICENSE]), f"left: {labels(m)}")
         # The clock stays 26 hours on from here: the entries were archived "now".
+        # Octopus and YouTube went 13 hours before that, which is the day before when the test runs at
+        # some hours: the heading over them follows the two moved-on times, whatever the hour is.
+        early = m.js("""const day = h => new Date(Date.now() + h * arguments[0]).toDateString();
+                        return day(13) == day(26) ? "# Today" : "# Yesterday";""", HOUR)
+        between = [] if early == "# Today" else [early]
 
         step("The Archive opens from its button, newest first, under the day")
         b = m.js("const r = document.getElementById('arcla-archive-btn').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round);")
@@ -189,7 +194,8 @@ def main():
         check(m.js("return Arcla.archiveOpen && document.getElementById('tabbrowser-arrowscrollbox').getBoundingClientRect().height == 0"),
               "the Archive is not open in place of the rows")
         shown = m.js(SHOWN)
-        check([s.split(" | ")[0] for s in shown] in (["# Today", "Weather", "Octopus", "YouTube"], ["# Today", "Weather", "YouTube", "Octopus"]),
+        check([s.split(" | ")[0] for s in shown] in (["# Today", "Weather", *between, "Octopus", "YouTube"],
+                                                     ["# Today", "Weather", *between, "YouTube", "Octopus"]),
               f"shown: {shown}")
         r = m.js("""const b = Arcla.archiveView.getBoundingClientRect(), s = document.getElementById("sidebar-container").getBoundingClientRect();
                     return [b.x - s.x, b.width, b.height];""")
@@ -212,9 +218,9 @@ def main():
         step("Search by title or address")
         type_search(m, "octo")
         shown = m.js(SHOWN)
-        check(shown == ["# Today", "Octopus | Personal"], f"search 'octo': {shown}")
+        check(shown == [early, "Octopus | Personal"], f"search 'octo': {shown}")
         type_search(m, "127.0.0.1 tube")
-        check([s.split(" | ")[0] for s in m.js(SHOWN)] == ["# Today", "YouTube"], f"search by address: {m.js(SHOWN)}")
+        check([s.split(" | ")[0] for s in m.js(SHOWN)] == [early, "YouTube"], f"search by address: {m.js(SHOWN)}")
         type_search(m, "nothing like it")
         check(m.js(SHOWN) == ["(Nothing archived matches)"], f"no match: {m.js(SHOWN)}")
         type_search(m, "")
