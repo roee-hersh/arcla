@@ -236,10 +236,15 @@ def main():
                     break
             el = m.send("WebDriver:FindElement", {"using": "css selector", "value": selector})
             m.js("window.getSelection().removeAllRanges()")
+            # From the paragraph's first character to its last, whatever the fonts make its width.
+            x0, y0, x1, y1 = m.js("""const r = document.createRange(); r.selectNodeContents(arguments[0]);
+                const rects = [...r.getClientRects()].filter(q => q.width > 0);
+                const a = rects[0], z = rects[rects.length - 1];
+                return [a.left + 1, a.top + a.height / 2, z.right - 1, z.top + z.height / 2].map(Math.round);""", el)
             ptr = [
-                {"type": "pointerMove", "origin": el, "x": -200, "y": 0},
+                {"type": "pointerMove", "origin": "viewport", "x": x0, "y": y0},
                 {"type": "pointerDown", "button": 0},
-                {"type": "pointerMove", "origin": el, "x": 120, "y": 0, "duration": 150},
+                {"type": "pointerMove", "origin": "viewport", "x": x1, "y": y1, "duration": 150},
                 {"type": "pointerUp", "button": 0},
             ]
             if button == 2:
