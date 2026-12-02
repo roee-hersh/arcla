@@ -441,6 +441,13 @@ def main():
         check("A: nothing to send for them", a.sync([]), [])
         a.js("Arcla.setLogins(Arcla.spaces.find(s => s.name == 'Projects'), null)")
         check("A: back to Own, they are Projects' again, and nothing is sent", [a.js(waiting), a.sync([])], [[True, True], []])
+        # The folder Product moved to Projects on A: on B its tabs open again with B's Projects logins.
+        a.js("const pr = Arcla.spaces.find(s => s.name == 'Projects'); for (const t of gBrowser.tabGroups.find(g => g.label == 'Product').tabs) Arcla.setSpace(t, pr.id); Arcla.applySpace();")
+        b.sync(a.sync([]))
+        check("B: Product is in Projects, its tabs with Projects' logins",
+              b.js("const pr = Arcla.spaces.find(s => s.name == 'Projects'); const g = gBrowser.tabGroups.find(g => g.label == 'Product'); "
+                   "return g.tabs.filter(t => !Arcla.isHolder(t)).map(t => [Arcla.spaceOf(t) == pr.id, (t.userContextId || 0) == pr.container])"),
+              [[True, True], [True, True]])
 
         # 9. A second window is not synced: the first one stays the owner and carries the mark (in its
         # session, so after a restart it is still the one whose rows are synced).

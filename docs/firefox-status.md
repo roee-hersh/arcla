@@ -255,7 +255,7 @@ Design and drawing: `docs/firefox-design.md`, "Sync"; `docs/firefox/22-sync.png`
   later one wins, both ways round), unpinning and closing on one side while the other has the page open or not,
   a folder closed and moved, a favorite removed, a pinned tab's new address reaching a tab that never loaded, a
   space deleted, a second window, eight malformed or hostile records (`javascript:`, `file:`, `about:`, odd ids),
-  logins per space (a favorite made with a space's own logins, a favorite opened again with them, a pinned tab
+  logins per space (a favorite made with a space's own logins, a favorite opened again with them, a pinned tab and a folder
   moved into that space: each gets the other computer's logins for that space, and then nothing more is sent),
   the sidebar menu and the "Choose what to sync" line. Pages come from a server on 127.0.0.1.
 - Merged with logins per space (#41): Sync now gives each favorite the space whose logins it has, makes new tabs

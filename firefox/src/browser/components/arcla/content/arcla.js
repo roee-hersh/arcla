@@ -4782,6 +4782,7 @@ var Arcla = {
           for (const tab of group.tabs) {
             if (this.spaceOf(tab) != r.space) {
               this.setSpace(tab, r.space);
+              moved.add(tab);
             }
           }
         }
