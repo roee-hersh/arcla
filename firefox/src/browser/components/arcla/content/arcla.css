@@ -2135,6 +2135,49 @@
   }
 
 
+  /* ---------- Toast ----------
+   * "Copied link": a small dark pill in the top corner of the page, light on a dark space.
+   * arcla.js places it over the page area. */
+  #arcla-toast {
+    position: fixed;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 9px;
+    background: #2a2730;
+    color: #fff;
+    font: menu;
+    font-size: 12px;
+    font-weight: 500;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-6px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    > .icon {
+      width: 14px;
+      height: 14px;
+      background-color: currentColor;
+      mask: url("chrome://global/skin/icons/link.svg") center / 14px no-repeat;
+    }
+    &[shown] {
+      opacity: 1;
+      transform: none;
+      transition-duration: 0.15s;
+    }
+  }
+  &[arcla-mode="dark"] #arcla-toast {
+    background: #f3f1f8;
+    color: #1f1a33;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #arcla-toast {
+      transform: none;
+    }
+  }
+
   /* ---------- Hidden sidebar ---------- */
 
   /* Firefox's sidebar button collapses the sidebar; in Arcla that hides it and gives the

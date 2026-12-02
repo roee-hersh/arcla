@@ -5042,6 +5042,40 @@ var Arcla = {
     return shown;
   },
 
+  /* ---------- Copy the page's link ---------- */
+
+  copyLink() {
+    const browser = gBrowser.selectedBrowser;
+    let uri = browser.currentURI;
+    if (!uri || this.isEmptyPage(browser)) {
+      return;
+    }
+    // Never a password that was typed into the address.
+    if (uri.hasUserPass) {
+      uri = uri.mutate().setUserPass("").finalize();
+    }
+    Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(uri.displaySpec);
+    this.toast("Copied link");
+  },
+
+  /* A small note in the top corner of the page that goes away by itself. It takes no clicks or focus. */
+  toast(text) {
+    let toast = document.getElementById("arcla-toast");
+    if (!toast) {
+      toast = this.el("div", { id: "arcla-toast", role: "status" }, this.el("span", { class: "icon" }), this.el("span", { class: "text" }));
+      document.body.append(toast);
+    }
+    toast.querySelector(".text").textContent = text;
+    const page = document.getElementById("tabbrowser-tabpanels").getBoundingClientRect();
+    toast.style.top = `${Math.round(page.top + 10)}px`;
+    toast.style.insetInlineEnd = `${Math.round(window.innerWidth - page.right + 10)}px`;
+    toast.removeAttribute("shown");
+    void toast.offsetWidth;
+    toast.setAttribute("shown", "true");
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => toast.removeAttribute("shown"), 1600);
+  },
+
   /* ---------- Keys ---------- */
 
   setUpKeys() {
@@ -5049,11 +5083,18 @@ var Arcla = {
       "keydown",
       e => {
         const accel = AppConstants.platform == "macosx" ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-        if (!accel || e.shiftKey) {
+        if (!accel) {
           return;
         }
         let handled = true;
-        if (e.altKey && e.key == "ArrowRight") {
+        if (e.shiftKey) {
+          // Ctrl+Shift+C copies the page's link, as in Arc (Firefox's Inspector stays on F12 and Ctrl+Shift+I).
+          if (!e.altKey && e.code == "KeyC") {
+            this.copyLink();
+          } else {
+            handled = false;
+          }
+        } else if (e.altKey && e.key == "ArrowRight") {
           this.stepSpace(1);
         } else if (e.altKey && e.key == "ArrowLeft") {
           this.stepSpace(-1);
