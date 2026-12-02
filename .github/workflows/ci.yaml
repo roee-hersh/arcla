@@ -43,8 +43,10 @@ jobs:
           tar -xJf "$RUNNER_TEMP/ff/firefox.tar.xz" -C "$RUNNER_TEMP/ff"
           "$RUNNER_TEMP/ff/firefox/firefox" --version
           command -v xvfb-run || { sudo apt-get update -q && sudo apt-get install -yq xvfb; }
+      - name: Make a preview copy
+        run: python3 firefox/test/preview.py "$RUNNER_TEMP/ff/firefox" "$RUNNER_TEMP/preview"
       - name: ${{ matrix.script }}
-        run: xvfb-run -a -s "-screen 0 1440x900x24" python3 firefox/test/${{ matrix.script }}.py "$RUNNER_TEMP/ff/firefox/firefox" --inject
+        run: xvfb-run -a -s "-screen 0 1440x900x24" python3 firefox/test/${{ matrix.script }}.py "$RUNNER_TEMP/preview/firefox"
       - name: Upload screenshots
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
