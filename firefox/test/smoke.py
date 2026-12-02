@@ -403,7 +403,10 @@ def main():
         step("8c. Deleting an empty space leaves you on a real tab, with no hidden blank tab behind")
         m.js("Arcla.addSpace(); document.getElementById('arcla-editor').hidePopover()")
         assert m.js("return Arcla.spaces.length") == 3
+        # A new space has logins of its own, so deleting it asks first (docs/firefox-design.md, "Logins per space").
         m.js("Arcla.deleteSpace(Arcla.activeId)")
+        assert m.js("return Arcla.spaces.length == 3 && Arcla.confirmBox.matches(':popover-open')"), "no question before deleting"
+        m.js("Arcla.confirmBox.querySelector('button.danger').click()")
         s = m.js(SIDEBAR)
         assert s["spaces"] == ["Personal", "Work"] and s["space"] == "Work" and s["selected"] == "Tickets", s
         assert m.js("return gBrowser.tabs.filter(t => t.hasAttribute('arcla-placeholder')).length") == 0
@@ -430,7 +433,7 @@ def main():
             assert names == ["Personal", "Work", "Space 3"], names
             m.js("""
               const w = [...Services.wm.getEnumerator('navigator:browser')].find(x => x != window);
-              w.Arcla.deleteSpace(w.Arcla.activeId); w.close();
+              w.Arcla.deleteSpace(w.Arcla.activeId, { confirmed: true }); w.close();
             """)
             m.wait("return Arcla.spaces.length == 2 && [...Services.wm.getEnumerator('navigator:browser')].length == 1", what="space deleted, window closed")
             assert m.js(SIDEBAR)["space"] == "Personal"

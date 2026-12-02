@@ -656,13 +656,16 @@ def main():
         s.check(len(m.js("return Arcla.spaces")) == 2, "the + at the bottom did not add a space")
         s.check(not any(k == "tab" for k in s.kinds().values() if k) or all(l in ("New Tab",) for l, k in s.kinds().items() if k == "tab"),
                 f"the new space shows the first space's tabs: {s.kinds()}")
-        s.check(s.kinds().get("Alpha") == "favorite", "favorites are not shown in the new space")
+        # A new space has logins of its own, and favorites go with the logins (docs/firefox-design.md, "Logins per
+        # space"): the first space's favorites are not in it.
+        s.check(s.kinds().get("Alpha") != "favorite", "the first space's favorites are shown in a new space with its own logins")
         lay = {k: top for k, _, top, _ in s.layout()}
         s.check("newtab" in lay and "divider" in lay and lay["head"] < lay["divider"] < lay["newtab"] < lay["head"] + 120,
                 f"the empty space does not show the divider and New Tab under its name: {lay}")
         s.shot("second-space")
         s.click("sel", "#arcla-space-dots .arcla-space-dot:first-child")
         s.check(m.js("return Arcla.activeSpace.name") == "Personal", "clicking the first dot did not go back")
+        s.check(s.kinds().get("Alpha") == "favorite", "the first space's favorites are not back in the first space")
         s.check(s.kinds().get("Delta") == "pinned", "the first space lost its pinned row")
         s.shot("final")
 
