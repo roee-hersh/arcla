@@ -126,6 +126,15 @@ opens from a new button in the bottom row, `[64, 862, 28, 28]`; `design.py` meas
   Clear, the setting in the space menu and in `arcla.spaces`, a change made right before quitting, the Archive and
   the setting after a restart, and a private window (no button, nothing archived). Pages come from a server it
   starts on 127.0.0.1.
+- Run on a Firefox 161.0 preview copy of the final code on Windows 11, headless (`MOZ_HEADLESS=1`, 1440 x 900)
+  unless said: `archive.py` (14 steps; also once with a window before the review fixes), `smoke.py`, `e2e.py`,
+  `blank.py`, `edges.py` (20 boxes), `look.py`, `github.py`, `design.py` (53, with the Archive button), `pill.py` and
+  `split.py` passed. `look.py` and `github.py` were changed: they list the space menu's rows and the sidebar menu's
+  items, which now include "Archive tabs after" and "Archived Tabs". `pill.py` and `split.py` each hung once in the
+  first headless run (a Marionette call that never answered) and passed in the two runs after it; not seen
+  again. `appearance.py` stops at "the Dark space's restored tabs", headless and with a window, on this branch
+  and on unchanged `main` alike (issue #24). The README's pictures were taken again with `readme_shots.py`, with
+  a window.
 - Found while building it: the session store reads a page's history a while after it changes, so a tab archived
   soon after loading had none; the entry now reads the tab's own history (`SessionHistory.collectFromParent`).
 - Not checked: the real timer and waking from sleep (the test calls the check itself; the 5-minute timer is only
