@@ -94,7 +94,7 @@ and `smoke.py` skips its second-window step.
 | Script | In CI | Runs on CI |
 |---|---|---|
 | `test_preview.py` | yes | a few seconds |
-| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest) |
+| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest) |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
 | `appearance.py` | no: fails every time on Linux, in two ways | In two runs of three the tabs of the Dark space were not back after the restart within the test's 20 seconds ("the Dark space's restored tabs"). In the third, six results in the search box of a Dark space over a light system had blue text (53, 132, 228) on (42, 42, 48), a contrast of 3.8:1, under the 4.5:1 the test asks. Neither was looked into; both need a Linux machine. It passes on Windows. |
 | `window.py` | no | Moves the real mouse; Windows only. |
@@ -109,6 +109,32 @@ tests are still run by hand on a preview copy on Windows (see `firefox/README.md
 leaves out.
 
 ## Windows 11, on a real PC
+
+### 2026-12-02: Import from Arc
+
+Arc's spaces, pinned tabs, folders, split views and favourites are read from Arc's `StorableSidebar.json`. History
+and saved passwords come through Firefox's own Chromium importer, and cookies are copied by Arcla itself, because
+Firefox does not import them from Chromium browsers. Arc's folder is only read, never changed. The design is
+`docs/firefox/20-arc-import.html`.
+
+- New test, `arc.py` (13 steps). It builds a made-up Arc folder: a sidebar file, a `Local State` file with a key
+  protected by DPAPI, a `History` file, a `Login Data` file, a `Favicons` file, and a `Cookies` file in write-ahead-log
+  mode that is held open during the import. It then imports that folder, checks every space, folder, split, favourite,
+  icon, history page, password and cookie, restarts the browser, and imports again. It uses only `localhost`
+  addresses. It passed on a Firefox 161.0 preview copy on Windows. An earlier version (12 steps) also passed on Linux
+  under Xvfb in WSL.
+- Code review and security review: the fixes are in the second commit. The security review found nothing.
+- Known limits:
+  - On Windows, Arc's cookies cannot be read while Arc is running if Arc locks the file. Arcla then says to close
+    Arc and try again.
+  - Cookies under Chromium's app-bound encryption (`v20`) cannot be decrypted outside Arc. They are counted and
+    reported, not imported.
+  - A space's colour becomes the nearest of Arcla's eight colours.
+  - Easels, notes, Boosts and `arc://` pages stay in Arc; the result screen says how many were left.
+  - A second import brings only what is new, matched by Arc's own IDs, which are saved in
+    `arcla-arc-import.json` in the profile.
+- Not verified: a real Arc installation (there is none on this PC), and macOS (the Keychain key and the
+  AES-CBC cookie path were checked only by reading the code).
 
 ### 2026-11-29: a drag's "Pin" slot left on screen, under the divider line
 
