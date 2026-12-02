@@ -8,8 +8,9 @@ and build commands.
 
 - The maintainer chose Firefox on 2026-12-01 and dropped the Chromium version. `main` is the default branch; this
   work goes into it through PR #3, and later changes follow `CLAUDE.md`. The Electron prototype was removed on
-  2026-12-02 (it is in git history); CI now runs the Firefox interface tests on Linux against stock Firefox 161.0
-  with `--inject` (`.github/workflows/ci.yaml`, and which scripts in [`firefox-status.md`](firefox-status.md)).
+  2026-12-02 (it is in git history); CI now runs the Firefox interface tests on Linux on a preview copy of stock
+  Firefox 161.0 (`.github/workflows/ci.yaml`; which scripts, and why the others are left out, in
+  [`firefox-status.md`](firefox-status.md), "CI on Linux").
 - Linux: compiled, tested, packaged. Windows and macOS (Apple Silicon): cross-compiled and packaged from Linux,
   and released as Arcla 0.1.0 on Firefox 161.0. The Windows app from the zip passes the 8 interface
   test scripts; its installer has not been run, and **the macOS app has never been run on a Mac**.

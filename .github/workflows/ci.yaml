@@ -46,7 +46,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Check the pinned version
-        run: grep -qx "FIREFOX_VERSION=${FIREFOX_VERSION}" firefox/upstream.conf
+        run: grep -Fqx "FIREFOX_VERSION=${FIREFOX_VERSION}" firefox/upstream.conf
       - name: Download Firefox ${{ env.FIREFOX_VERSION }}
         run: |
           set -euo pipefail
