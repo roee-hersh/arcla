@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Syncing spaces, pinned rows, folders and favorites between computers (docs/firefox/21-sync.png).
+"""Syncing spaces, pinned rows, folders and favorites between computers (docs/firefox/22-sync.png).
 
   sync.py BINARY [--inject] [--out DIR]
 
@@ -190,6 +190,17 @@ class Computer:
         close(self.proc, self.m, self.profile)
 
 
+def settle(a, b, to_a):
+    """Syncs A and B in turn, each getting what the other sent, until neither sends anything."""
+    for _ in range(3):
+        to_b = a.sync(to_a)
+        to_a = b.sync(to_b)
+        if not to_a and not to_b:
+            print("ok   A and B have nothing more to send")
+            return
+    raise SystemExit(f"FAIL A and B keep sending: {to_a}")
+
+
 def check(label, got, want):
     if got != want:
         raise SystemExit(f"FAIL {label}:\n  got  {json.dumps(got)}\n  want {json.dumps(want)}")
@@ -372,14 +383,53 @@ def main():
         ]
         for r in bad:
             r.update(deleted=False, modified=time.time())
-        b.sync(bad)
+        up_b = b.sync(bad)
         after = b.state()
         check("B: records that are not web pages or Arcla's own change nothing but a space named 'Space'",
               [after["favs"], after["Personal"], after["Projects"]], [before["favs"], before["Personal"], before["Projects"]])
         check("B: the odd space record got a plain name, and no theme",
               b.js("return Arcla.spaces.filter(s => s.id == 'evil5').map(s => [s.name, s.theme])"), [["Space", None]])
+        # The server keeps the records: A gets them too. A record that comes in ahead of others moves them
+        # one place down; the ones moved go up on the next sync. Within a few rounds nothing is left to send.
+        settle(a, b, bad + up_b)
 
-        # 8. A second window is not synced: the first one stays the owner and carries the mark (in its
+        # 8. Logins per space. Both computers give Projects its own logins (a container each: they are not
+        # the same number on the two). On A, a new favorite made with Projects' logins, the favorite mail
+        # opened again with them, and the pinned row note moved to Projects. On B each one gets B's
+        # Projects logins, and nothing goes back and forth after.
+        for c in (a, b):
+            c.js("Arcla.setLogins(Arcla.spaces.find(s => s.name == 'Projects'), null)")
+        a.js("""
+          const [base] = arguments;
+          const pr = Arcla.spaces.find(s => s.name == 'Projects');
+          const t = n => gBrowser.tabs.find(x => x.label == n);
+          const wiki = gBrowser.addTab(base + "wiki", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(), userContextId: pr.container, skipAnimation: true });
+          gBrowser.pinTab(wiki);
+          Arcla.reopen([[t('mail'), pr.container]]);
+          Arcla.setSpace(t('note'), pr.id);
+          Arcla.applySpace();
+        """, base)
+        a.m.wait("return gBrowser.tabs.some(t => t.label == 'wiki') && gBrowser.tabs.some(t => t.pinned && t.label == 'mail')", what="wiki and mail on A")
+        up_a = a.sync([])
+        projects_a = a.js("return Arcla.spaces.find(s => s.name == 'Projects').id")
+        check("A: its favorites name the space whose logins they have",
+              sorted((r["cleartext"]["url"].rsplit("/", 1)[-1], r["cleartext"]["space"] == projects_a) for r in up_a if r["cleartext"]["kind"] == "fav"),
+              [("mail", True), ("wiki", True)])
+        up_b = b.sync(up_a)
+        check("B: wiki and mail have B's Projects logins, note too, in Projects; Projects' logins are not Firefox's own",
+              b.js("""
+                const pr = Arcla.spaces.find(s => s.name == 'Projects');
+                const t = n => gBrowser.tabs.find(x => x.label == n && !x.closing);
+                return [pr.container > 0, ['wiki', 'mail', 'note'].map(n => [t(n)?.pinned, (t(n)?.userContextId || 0) == pr.container])];
+              """),
+              [True, [[True, True], [True, True], [False, True]]])
+        check("B: note is a pinned row of Projects", b.state()["Projects"], ["^note", "^garden"])
+        check("B: mail kept its id when it opened again", b.js("return Arcla.syncTab(arguments[0])?.label", next(r["id"] for r in up_a if r["cleartext"].get("url", "").endswith("/mail"))), "mail")
+        check("B sends nothing back", up_b, [])
+        check("A has nothing more to send", a.sync(up_b), [])
+        check("B, once more, has nothing to send", b.sync([]), [])
+
+        # 9. A second window is not synced: the first one stays the owner and carries the mark (in its
         # session, so after a restart it is still the one whose rows are synced).
         a.js("window.openDialog(AppConstants.BROWSER_CHROME_URL, '_blank', 'chrome,all,dialog=no', 'about:blank')")
         a.m.wait("return BrowserWindowTracker.orderedWindows.length == 2 && BrowserWindowTracker.orderedWindows.every(w => w.Arcla?._ready)", what="second window")
@@ -390,7 +440,7 @@ def main():
         check("A: nothing to upload because of the second window", a.sync([]), [])
         a.js("BrowserWindowTracker.orderedWindows.find(w => w != window).close()")
 
-        # 9. The sidebar's menu says where Sync is (signed out here), and Settings has Arcla's line.
+        # 10. The sidebar's menu says where Sync is (signed out here), and Settings has Arcla's line.
         check("sidebar menu, signed out", a.m.js_async(MENU), ["Spaces are not synced", True, "Turn On Sync…"])
         choose = a.m.js_async(CHOOSE)
         check("Choose what to sync: Arcla's line, last, on by default; unticking it turns the engine off",

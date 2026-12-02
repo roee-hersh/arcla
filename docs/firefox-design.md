@@ -300,7 +300,47 @@ For people moving from Arc, which stops working on 22 December 2026. Arc is only
   icons itself (Firefox does not import cookies from Chromium browsers); `arcla.js` builds the sidebar. What was
   imported is kept in `arcla-arc-import.json` in the profile. The preference `arcla.arc.folder` names another
   folder laid out like Arc's (the tests use it).
-## Sync (agreed 2026-12-02; drawing: `docs/firefox/21-sync.png`)
+## Logins per space (agreed 2026-12-02; drawing: `docs/firefox/21-space-logins.png`)
+
+Each space's cookies and site storage are kept apart, as Arc's profiles do, with a Firefox container (contextual
+identity). History, bookmarks, passwords saved in Firefox, downloads and extensions stay shared by all spaces.
+
+- **Space menu:** a "Logins" row under Look, shown when there is more than one space: a two-part switch
+  "Own | Shared" drawn like Look. Shared lists the other spaces, one 32 high row each (the space's colour as a
+  10 px dot, its name, a tick on the spaces whose logins it uses); choosing Shared alone changes nothing until a
+  space is picked. A quiet note below says what it means ("Sites in this space have their own cookies and
+  sign-ins. History and bookmarks are shared by all spaces." / "Signed in wherever Work is."), and, after a
+  change, how many open tabs were reloaded.
+- **A new space** has its own logins: it starts signed out everywhere. Its menu opens as before, on Own.
+- **After the update:** spaces made before keep Firefox's own logins (container 0), all together; nobody is
+  signed out. The first space on a new profile has Firefox's own logins too.
+- **Changing a space's logins** reopens its open tabs in place: same address and back history, same pinned row,
+  folder and split, the one on screen stays on screen; tabs not on screen load when they are clicked. Going back to
+  Own finds the logins the space had before (they are kept while it shares another space's).
+- **Favorites follow the logins:** a space shows the favorites made with its logins, so spaces that share logins
+  share favorites, and a space with its own has its own row. While a space shares another's logins, the favorites
+  of its own wait with them and come back when it goes back to Own. Bringing up a favorite of other logins (Ctrl+Tab)
+  goes to a space that has them.
+- **Move to Space** (a tab's right-click menu, not for favorites or a GitHub folder's rows): the tab goes to the
+  top of the other space's unpinned tabs, out of any folder; with other logins there it opens again with those.
+  Arcla stays on the space it is on.
+- **Deleting a space** whose logins no other space uses asks first ("Delete "Work"? Its tabs move to Personal and
+  open with Personal's logins. Work's cookies and sign-ins are deleted.", Cancel / Delete Space); otherwise it is
+  deleted as before. Firefox's own logins are never deleted.
+- **What decides a tab's logins:** a tab opened without a container named (New Tab, the command bar, an address
+  from another program, Firefox's Add Split View, a new window's first tab) gets its space's; a link opened from a
+  page gets the page's (Firefox's own rule); a restored tab keeps its own. A GitHub folder fetches and opens its
+  rows with its space's logins.
+- Firefox's own signs of containers (the coloured line on a tab, the container's name in the address bar) are not
+  shown: the space says whose logins they are. Firefox's "Container Tabs" setting is off and locked
+  (`privacy.userContext.enabled`): turning it off after it was on would close every container tab and delete the
+  containers' cookies. The containers are named after their spaces.
+- Deleting a space also deletes the logins it kept for Own while it shared another space's, without asking: no
+  space was using them.
+- **Import from Arc:** spaces made by the import have Firefox's own logins, where the imported cookies go, so
+  they stay signed in as in Arc. Their tabs open with their space's logins, whichever space is on screen.
+
+## Sync (agreed 2026-12-02; drawing: `docs/firefox/22-sync.png`)
 
 Spaces, pinned tabs, folders and favorites follow you to your other computers, as in Arc. Through Firefox Sync:
 sign in with a Mozilla account as in Firefox; Arcla runs no server.
@@ -314,7 +354,7 @@ sign in with a Mozilla account as in Firefox; Arcla runs no server.
   other new interface: no dialogs.
 - **Synced:** each space (name, icon, colour, light or dark, theme, place among the spaces), each folder (name,
   colour, open or closed, place), each pinned tab (address, title, space, folder, place, split with which other one)
-  and each favorite (address, title, place). Only web pages (http and https): a pinned tab on another kind of page
+  and each favorite (address, title, place, and a space whose logins it has). Only web pages (http and https): a pinned tab on another kind of page
   keeps the address it last had.
 - **Not synced:** tabs below the line (Firefox's own Open tabs lists them), GitHub folders, private windows, which
   space a window shows. With more than one window, only the first window's pinned tabs and folders (the window
@@ -329,6 +369,11 @@ sign in with a Mozilla account as in Firefox; Arcla runs no server.
   A pinned tab whose page is loaded here keeps its page when the other computer's address changes; one not loaded
   takes the new address. A space deleted elsewhere: what is left of it here joins the space next to it.
 - **New pinned tabs from elsewhere** wait to load until they are shown.
+- **Logins per space** stay on each computer: which spaces have their own logins and which share is not synced,
+  nor are cookies. A space that comes from another computer starts with Firefox's own logins, as after the update.
+  A favorite comes with the logins of the space it names; a pinned tab with those of its space. A tab given a
+  space with other logins by a change from elsewhere (a pinned tab moved, a space deleted) opens again with that
+  space's logins, in place, as Move to Space does. A space deleted elsewhere does not delete its logins here.
 - How: a Sync engine of Arcla's own ("arcla"), one encrypted record per item, as Zen does for its spaces. What
   changed is found by comparing the window with what was last synced (`arcla-sync.json` in the profile). Each
   tab's id is kept in its session (`arcla-sync-id`); a folder's is its tab group's id.

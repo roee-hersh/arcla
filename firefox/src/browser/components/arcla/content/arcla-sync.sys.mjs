@@ -1,5 +1,5 @@
 /* Arcla's spaces, pinned rows, folders and favorites in Firefox Sync (design: docs/firefox-design.md,
- * "Sync"; drawing: docs/firefox/21-sync.png).
+ * "Sync"; drawing: docs/firefox/22-sync.png).
  *
  * One Sync engine, "arcla", with one encrypted record per space, folder, pinned row and favorite, in a
  * collection of its own on the account's Sync storage (as Zen's "Spaces" engine does). Firefox Sync does
@@ -425,6 +425,9 @@ export function validRecord(id, c) {
         out.folder = typeof c.folder == "string" && ID.test(c.folder) ? c.folder : null;
         out.split = typeof c.split == "string" && ID.test(c.split) && c.split != id ? c.split : null;
         out.half = out.split && c.half == 1 ? 1 : 0;
+      } else {
+        // A favorite belongs to a set of logins: this is a space that has them (null: any).
+        out.space = typeof c.space == "string" && ID.test(c.space) ? c.space : null;
       }
       return out;
     }

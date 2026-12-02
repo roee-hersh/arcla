@@ -20,7 +20,7 @@ records encrypted the same way:
 - each folder above the line: its name, colour, whether it is open, the space it is in and its place;
 - each pinned tab and favorite: its address and title, its space, folder and place, and the tab it is split with.
 
-Tabs below the line, GitHub folders and private windows are not sent. Untick the line, or sign out of Sync, and
+Tabs below the line, GitHub folders, private windows, cookies and which spaces share logins are not sent. Untick the line, or sign out of Sync, and
 Arcla sends nothing more. Signing out does not delete what is on your computer.
 
 Arcla also keeps, in your profile folder, a copy of what it last synced (`arcla-sync.json`), to tell what changed.
