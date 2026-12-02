@@ -347,9 +347,24 @@ def main():
             check(not m.js("return Arcla.aiSel.matches(':popover-open')"), "popup still open after Explain")
 
         step("Right-click menu: Explain Selection, Ask About Selection, Ask About This Page, Summarize Page")
+        # What the menu and the popup did, in order, for when the menu does not come up.
+        m.js("""const t0 = Date.now(), log = window._ctxLog = [];
+                const note = what => log.push((Date.now() - t0) + 'ms ' + what);
+                const menu = document.getElementById('contentAreaContextMenu');
+                for (const type of ['popupshowing', 'popupshown', 'popuphiding', 'popuphidden']) {
+                  menu.addEventListener(type, e => e.target == menu && note(type + ' ' + menu.state), true);
+                }
+                Arcla.aiSel.addEventListener('toggle', e => note('selection popup ' + e.newState));
+                window.addEventListener('contextmenu', e => note('contextmenu in chrome on ' + e.target.localName), true);
+                window.addEventListener('mousedown', e => note('mousedown ' + e.button + ' on ' + e.target.localName + ' at ' + e.clientX + ',' + e.clientY), true);""")
         chosen = select_text(m, "#lead", button=2)
         try:
-            m.wait("return document.getElementById('contentAreaContextMenu').state == 'open'", what="context menu")
+            try:
+                m.wait("return document.getElementById('contentAreaContextMenu').state == 'open'", what="context menu")
+            except AssertionError:
+                print("   what happened:", m.js("return window._ctxLog"), "selected:", repr(chosen))
+                shot(m, "no-context-menu")
+                raise
             shown = m.js("""return ['explain', 'ask-sel', 'ask-page', 'summarize']
                 .filter(k => !document.getElementById('arcla-ai-ctx-' + k).hidden)""")
             check(shown == ["explain", "ask-sel", "ask-page", "summarize"], f"items shown {shown}")
