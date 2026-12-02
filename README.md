@@ -47,6 +47,8 @@ Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere):
 | Copy the page's link | `Ctrl+Shift+C` (Firefox's Inspector is still on `F12` and `Ctrl+Shift+I`) |
 | The tab used last, and back | `Ctrl+Tab` goes through the space's tabs in the order they were used, not their order in the sidebar |
 
+Like Arc's, these keys are Arcla's even inside a page: a web page that uses `Ctrl+Shift+C` (a terminal in the browser, for example) or `Ctrl+1` … `Ctrl+9` for itself does not get them.
+
 ## Layout
 
 - [`firefox/`](firefox/README.md) – Arcla: the interface, branding, patches, build scripts and tests. How to build it, test it and try it without a build is in its README.

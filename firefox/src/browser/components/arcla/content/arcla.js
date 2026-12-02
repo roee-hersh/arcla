@@ -5053,6 +5053,7 @@ var Arcla = {
 
   SWIPE_END_MS: 140, // no event for this long: the fingers have left the touchpad
   SWIPE_FLICK: 0.6, // pixels per millisecond
+  SWIPE_FLICK_MIN: 24, // pixels: a flick shorter than this is a nudge, not a swipe
 
   setUpSwipe() {
     const area = document.getElementById("sidebar-container");
@@ -5060,7 +5061,7 @@ var Arcla = {
     const clip = this.el("div", { id: "arcla-swipe-clip" }, this.el("div", { id: "arcla-swipe-ghost" }));
     document.body.append(clip);
     const ghost = clip.firstChild;
-    let swipe = null; // { dx, target, step, width, velocity, at }
+    let swipe = null; // { dx, target, width, velocity, at }
     let endTimer = 0;
     let quietUntil = 0; // the rest of a gesture that has already switched (a touchpad's coasting)
 
@@ -5090,7 +5091,8 @@ var Arcla = {
       const { dx, target, width, velocity } = swipe;
       swipe = null;
       clip.removeAttribute("shown");
-      const flick = Math.abs(velocity) > this.SWIPE_FLICK && Math.sign(velocity) == Math.sign(dx);
+      const flick =
+        Math.abs(dx) > this.SWIPE_FLICK_MIN && Math.abs(velocity) > this.SWIPE_FLICK && Math.sign(velocity) == Math.sign(dx);
       if (target && (Math.abs(dx) > width / 3 || flick)) {
         quietUntil = Date.now() + 300;
         tabs.removeAttribute("arcla-swiping");
@@ -5128,15 +5130,18 @@ var Arcla = {
             return;
           }
           const width = area.getBoundingClientRect().width || 240;
-          swipe = { dx: 0, target: null, width, velocity: 0, at: e.timeStamp };
+          swipe = { dx: 0, target: null, width, velocity: 0, at: null };
         }
         e.preventDefault();
         e.stopPropagation();
-        const dt = Math.max(1, e.timeStamp - swipe.at);
+        // The speed is measured between events: the first one has nothing before it.
+        if (swipe.at != null) {
+          const dt = Math.max(1, e.timeStamp - swipe.at);
+          swipe.velocity = 0.7 * swipe.velocity + 0.3 * (-deltaX / dt);
+        }
         swipe.at = e.timeStamp;
         // Natural scrolling: fingers moving left send a positive deltaX, and the list moves left with them.
         swipe.dx -= deltaX;
-        swipe.velocity = 0.7 * swipe.velocity + 0.3 * (-deltaX / dt);
         const i = this.spaces.findIndex(s => s.id == this.activeId);
         swipe.target = swipe.dx < 0 ? this.spaces[i + 1] : swipe.dx > 0 ? this.spaces[i - 1] : null;
         show();
@@ -5159,7 +5164,11 @@ var Arcla = {
     if (uri.hasUserPass) {
       uri = uri.mutate().setUserPass("").finalize();
     }
-    Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(uri.displaySpec);
+    // The encoded address, as Firefox's address bar copies it: a look-alike name stays visible as xn--...
+    // With the window's context, so a private window's copy is kept out of the system's clipboard history.
+    Cc["@mozilla.org/widget/clipboardhelper;1"]
+      .getService(Ci.nsIClipboardHelper)
+      .copyString(uri.spec, window.browsingContext.currentWindowContext);
     this.toast("Copied link");
   },
 
@@ -5203,9 +5212,9 @@ var Arcla = {
           this.stepSpace(1);
         } else if (e.altKey && e.key == "ArrowLeft") {
           this.stepSpace(-1);
-        } else if (!e.altKey && /^Digit[1-9]$/.test(e.code)) {
+        } else if (!e.altKey && /^(Digit|Numpad)[1-9]$/.test(e.code)) {
           // Ctrl+1..9 picks a space by its place, as in Arc (Firefox uses them for tabs 1 to 8 and the last).
-          const sp = this.spaces[Number(e.code.slice(5)) - 1];
+          const sp = this.spaces[Number(e.code.slice(-1)) - 1];
           if (sp) {
             this.switchSpace(sp.id);
           }

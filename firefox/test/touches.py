@@ -74,7 +74,7 @@ class Pages(http.server.BaseHTTPRequestHandler):
         pass
 
 
-CTRL, SHIFT, TAB = "", "", ""
+CTRL, SHIFT, TAB, NUMPAD2 = "", "", "", ""
 
 
 def keys(m, *chord):
@@ -210,6 +210,10 @@ def main():
         assert m.js(selected) == "Tickets"
         keys(m, CTRL, "1")
         m.wait(space + " != 'Work'", what="Ctrl+1")
+        keys(m, CTRL, NUMPAD2)
+        m.wait(space + " == 'Work'", what="Ctrl+2 on the number pad")
+        keys(m, CTRL, "1")
+        m.wait(space + " != 'Work'", what="Ctrl+1 again")
         tabs_before = m.js(selected)
         keys(m, CTRL, "5")  # no fifth space: nothing happens, and not Firefox's "fifth tab" either
         time.sleep(0.3)
@@ -217,6 +221,8 @@ def main():
 
         step("5. A swipe on the sidebar switches space; a short one springs back")
         m.js_async(SWIPE, 30, 6)  # fingers left a little: not far enough
+        assert m.js(space) != "Work"
+        m.js_async(SWIPE, 8, 2)  # a quick nudge sideways, as when scrolling a little askew: not a flick
         assert m.js(space) != "Work"
         assert not m.js("return document.getElementById('tabbrowser-tabs').getAttribute('arcla-swiping') == 'true'")
         # Half way: the list follows the fingers and Work's name comes in from the right.

@@ -110,7 +110,8 @@ leaves out.
 
 ### 2026-12-02: Arc's small touches
 
-Four touches, tested by `firefox/test/touches.py` (six steps) on a Windows preview copy of Firefox 161.0:
+Four touches, tested by `firefox/test/touches.py` (six steps) on a Windows preview copy of Firefox 161.0, and on CI
+from this pull request on (it was not run three times on CI first, as the scripts above were):
 
 - **Ctrl+Tab in the order tabs were used**: Firefox's `browser.ctrlTab.sortByRecentlyUsed`, now on. Arcla hides the
   tabs of other spaces and Firefox leaves hidden tabs out of this list, so Ctrl+Tab stays in the space on screen: the
@@ -118,15 +119,18 @@ Four touches, tested by `firefox/test/touches.py` (six steps) on a Windows previ
   panel of page pictures.
 - **Ctrl+Shift+C copies the page's link**, with a "Copied link" note in the page's top corner for 1.6 s (light on a
   dark space). It takes the key from Firefox's Inspector, which keeps F12 and Ctrl+Shift+I. A password typed into the
-  address is not copied. A blank page copies nothing.
+  address is not copied, and a look-alike name is copied encoded (`xn--...`), as Firefox's address bar copies it;
+  a private window's copy is marked private, which keeps it out of Windows' clipboard history. A blank page copies
+  nothing. Like Arc's, the key is Arcla's even inside a page: a terminal in a web page does not get it.
 - **Picture-in-picture when you leave a playing video**: Firefox's
   `media.videocontrols.picture-in-picture.enable-when-switching-tabs.enabled`, now on. Firefox only does it for a
   video it would offer the button for (45 s or longer, with sound, at least 140 px), and closes the window when you
   come back. Switching space counts as leaving the tab. The test plays a muted 60 s clip from a local server.
 - **Switching spaces**: `Ctrl+1` to `Ctrl+9` pick a space by its place (in Firefox they pick a tab; with fewer spaces
-  the key does nothing). Two fingers sideways on the sidebar move the space's header and tabs with them, with the
+  the key does nothing; the number pad's digits too). Two fingers sideways on the sidebar move the space's header and tabs with them, with the
   name of the space they lead to coming in from the side; past a third of the sidebar, or with a flick, that space
-  opens, otherwise the list springs back. No wrapping round at the first or last space. Only sideways scrolling over
+  opens, otherwise the list springs back. A flick counts only after 24 px, so a small sideways nudge while scrolling
+  does not switch. No wrapping round at the first or last space. Only sideways scrolling over
   the sidebar is taken; up and down still scroll the list, and a swipe over the page still goes back and forward.
   Tested with wheel events sent to the sidebar, and on Windows also through Firefox's synthesized precision-touchpad
   pan (`sendNativeTouchpadPan`), which goes through the same Direct Manipulation path as a touchpad: 200 px each way
