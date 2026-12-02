@@ -13,6 +13,11 @@ rm -rf "$SRC/browser/branding/arcla"
 cp -a "$SRC/browser/branding/unofficial" "$SRC/browser/branding/arcla"
 cp -a "$LAYER/branding/arcla/." "$SRC/browser/branding/arcla/"
 
+# Arcla's own version (firefox/VERSION), shown in the update card. The app's version stays Firefox's.
+ARCLA_VERSION="$(tr -d '[:space:]' < "$LAYER/VERSION")"
+[[ "$ARCLA_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "firefox/VERSION is not x.y.z: $ARCLA_VERSION" >&2; exit 1; }
+printf '\npref("arcla.version", "%s", locked);\n' "$ARCLA_VERSION" >> "$SRC/browser/branding/arcla/pref/firefox-branding.js"
+
 ORIG="$ARCLA_WORK/orig-$FIREFOX_VERSION"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
@@ -52,3 +57,27 @@ if [ -d "$ORIG" ]; then
     fi
   done
 fi
+
+# Update signing: the updater takes an update file only when it is signed by the key behind one of
+# these two certificates. ARCLA_UPDATE_CERTS points a test build at a throwaway pair. Without
+# certificates Mozilla's stay in place, and no Arcla update file will ever pass the check.
+certs="${ARCLA_UPDATE_CERTS:-$LAYER/update/certs}"
+updater="$SRC/toolkit/mozapps/update/updater"
+CERT_ORIG="$ARCLA_WORK/orig-certs-$FIREFOX_VERSION"
+if [ ! -f "$CERT_ORIG/release_secondary.der" ]; then
+  # Mozilla's own, from the source release: the tree may hold a certificate of an earlier run.
+  rm -rf "$CERT_ORIG" "$CERT_ORIG.tmp"
+  mkdir -p "$CERT_ORIG.tmp"
+  tar -xJf "$ARCLA_WORK/dl/firefox-$FIREFOX_VERSION.source.tar.xz" -C "$CERT_ORIG.tmp" --strip-components=5 \
+    "firefox-$FIREFOX_VERSION/toolkit/mozapps/update/updater/release_primary.der" \
+    "firefox-$FIREFOX_VERSION/toolkit/mozapps/update/updater/release_secondary.der"
+  mv "$CERT_ORIG.tmp" "$CERT_ORIG"
+fi
+for which in primary secondary; do
+  cert="$certs/$which.der"
+  if [ ! -f "$cert" ]; then
+    echo "warning: no $cert; this build will refuse every update (docs/updates.md)" >&2
+    cert="$CERT_ORIG/release_$which.der"
+  fi
+  cmp -s "$cert" "$updater/release_$which.der" || cp "$cert" "$updater/release_$which.der"
+done

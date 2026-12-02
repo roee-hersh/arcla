@@ -1,0 +1,97 @@
+name: Firefox watch
+
+# Once a day: when Mozilla has released a newer Firefox than the one Arcla is built on, propose the
+# move in a pull request (firefox/scripts/bump-firefox.sh, which checks Mozilla's signature) and say
+# whether Arcla's patches still apply, then start CI and a build of both apps on it. Merging it
+# starts the release build (release.yaml).
+# docs/updates.md has the whole path to users.
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firefox-watch
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # the branch of the pull request
+      pull-requests: write
+      issues: write # when a pull request may not be opened by a workflow
+      actions: write # start CI and the build check on that branch, which its pull request would not
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Newer Firefox?
+        id: check
+        run: |
+          set -euo pipefail
+          latest=$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 https://product-details.mozilla.org/1.0/firefox_versions.json |
+            jq -r .LATEST_FIREFOX_VERSION)
+          [[ "$latest" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "odd version '$latest'"; exit 1; }
+          current=$(sed -n 's/^FIREFOX_VERSION=//p' firefox/upstream.conf)
+          echo "Arcla is on Firefox $current; Mozilla's latest is $latest"
+          newest=$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -1)
+          if [ "$latest" = "$current" ] || [ "$newest" != "$latest" ]; then
+            exit 0
+          fi
+          if git ls-remote --exit-code origin "refs/heads/firefox-$latest" >/dev/null; then
+            echo "Already proposed on branch firefox-$latest"
+            exit 0
+          fi
+          echo "version=$latest" >> "$GITHUB_OUTPUT"
+      - name: Move to Firefox ${{ steps.check.outputs.version }}
+        if: steps.check.outputs.version
+        run: bash firefox/scripts/bump-firefox.sh "${{ steps.check.outputs.version }}"
+      - name: Do the patches still apply?
+        id: patches
+        if: steps.check.outputs.version
+        env:
+          ARCLA_WORK: ${{ runner.temp }}/work
+        run: |
+          set -o pipefail
+          if bash firefox/scripts/fetch.sh && bash firefox/scripts/apply.sh 2>&1 | tee "$RUNNER_TEMP/apply.log"; then
+            echo "result=Arcla's patches apply to it." >> "$GITHUB_OUTPUT"
+          else
+            echo "result=**Arcla's patches do not apply to it**; they need updating before this can merge." >> "$GITHUB_OUTPUT"
+          fi
+          rm -rf "$ARCLA_WORK"
+      - name: Propose it
+        if: steps.check.outputs.version
+        env:
+          NEW: ${{ steps.check.outputs.version }}
+          PATCHES: ${{ steps.patches.outputs.result }}
+        run: |
+          set -euo pipefail
+          arcla=$(cat firefox/VERSION)
+          branch="firefox-$NEW"
+          gh auth setup-git
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -qam "Build Arcla $arcla on Firefox $NEW"
+          git push -q origin "$branch"
+          body=$(printf '%s\n' \
+            "Mozilla released Firefox $NEW. This moves Arcla to it, as Arcla $arcla." \
+            "" \
+            "The checksums come from Mozilla's SHA256SUMS, whose signature was checked against Mozilla's release key. $PATCHES" \
+            "" \
+            "Merging starts the release build (release.yaml), which ends in a draft release to publish. See docs/updates.md." \
+            "" \
+            "Opened by the Firefox watch workflow.")
+          if ! gh pr create --head "$branch" --title "Build Arcla $arcla on Firefox $NEW" --body "$body"; then
+            # Workflows may only open pull requests when the repository allows it (Settings > Actions).
+            gh issue create --title "Firefox $NEW is out: branch $branch is ready" --body "$body"
+          fi
+          gh workflow run ci.yaml --ref "$branch"
+          gh workflow run release.yaml --ref "$branch"

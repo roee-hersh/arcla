@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""The update card in the sidebar, both ways it is fed (docs/updates.md).
+
+  update.py BINARY [--inject] [--out DIR]
+
+1. Arcla's own check (macOS builds): a feed served here offers a newer version. The card shows it,
+   Download opens the release page, Later hides it. An offer that is not newer, or whose page is not
+   one of Arcla's releases, shows nothing.
+2. Firefox's updater (Windows builds): with no feed set, a "restart to update" notification from
+   Firefox becomes the card, Firefox's own prompt on the menu button stays shut, and Restart runs
+   Firefox's restart action (replaced here, so nothing restarts).
+3. Firefox's "update available" and "update couldn't install" notifications: their cards, and their
+   buttons running Firefox's actions (also replaced).
+Nothing is downloaded or installed: the whole update on a real build is in docs/updates.md.
+Screenshots go to DIR (default test/out), named update-NN-*.png.
+"""
+import argparse
+import http.server
+import os
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from marionette import launch, close  # noqa: E402
+from dev import ARCLA_PREFS, inject  # noqa: E402
+
+FEED = """<?xml version="1.0" encoding="UTF-8"?>
+<updates>
+  <update type="minor" displayVersion="9.9.9" appVersion="999.0" buildID="20991231000000"
+          detailsURL="https://github.com/roee-hersh/arcla/releases/tag/arcla-9.9.9"/>
+</updates>
+"""
+CARD = """
+  const c = document.getElementById("arcla-update");
+  if (!c) return null;
+  const r = c.getBoundingClientRect();
+  return { shown: !c.hidden && r.height > 0, kind: c.getAttribute("kind"),
+           title: c.querySelector(".title").textContent, detail: c.querySelector(".detail").textContent,
+           go: c.querySelector(".go").textContent };
+"""
+CLICK = "document.querySelector(`#arcla-update ${arguments[0]}`).click()"
+
+
+class Feed(http.server.BaseHTTPRequestHandler):
+    hits = 0
+
+    def do_GET(self):
+        Feed.hits += 1
+        if self.path.startswith("/missing"):
+            self.send_error(404)
+            return
+        body = FEED.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/xml")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("binary")
+    ap.add_argument("--inject", action="store_true")
+    ap.add_argument("--out", default=os.path.join(HERE, "out"))
+    args = ap.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+    problems = []
+    n = [0]
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Feed)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    feed = f"http://127.0.0.1:{server.server_address[1]}/update-mac.xml"
+
+    def check(ok, text):
+        if not ok:
+            print("   PROBLEM:", text, flush=True)
+            problems.append(text)
+        return ok
+
+    def shot(m, tag):
+        n[0] += 1
+        m.js("document.documentElement.removeAttribute('remotecontrol')")
+        m.screenshot(os.path.join(args.out, f"update-{n[0]:02d}-{tag}.png"))
+
+    def start(prefs):
+        p = dict(ARCLA_PREFS) if args.inject else {}
+        p.update(prefs)
+        proc, m, profile = launch(args.binary, prefs=p)
+        m.chrome()
+        m.wait("return window.gBrowserInit?.delayedStartupFinished", what="startup")
+        if args.inject:
+            inject(m)
+        m.wait("return window.Arcla?._ready", what="Arcla interface")
+        return proc, m, profile
+
+    print("1. Arcla's own check: a newer version on the feed", flush=True)
+    proc, m, profile = start({"arcla.update.feed": feed})
+    try:
+        m.wait(CARD.replace("return {", "return c.hidden ? null : {"), what="the update card", timeout=30)
+        card = m.js(CARD)
+        print("   card:", card, flush=True)
+        check(Feed.hits == 1, f"the feed was read {Feed.hits} times")
+        check(card and card["shown"], "the card is not on screen")
+        check(card and card["title"] == "New Arcla version" and card["go"] == "Download", f"wrong card: {card}")
+        check(card and card["detail"] == "Arcla 9.9.9 · Firefox 999.0", f"wrong detail: {card}")
+        bottom = m.js("return [document.getElementById('arcla-update').getBoundingClientRect().bottom,"
+                      " document.getElementById('arcla-bottom').getBoundingClientRect().top]")
+        check(bottom[0] <= bottom[1] + 0.5, f"the card is not above the space switcher: {bottom}")
+        shot(m, "offer")
+
+        # Download opens the release page; the opening is caught here so nothing goes to github.com.
+        m.js("window.__opened = []; window.openTrustedLinkIn = (url, where) => window.__opened.push([url, where]);")
+        m.js(CLICK, ".go")
+        opened = m.js("return window.__opened")
+        check(opened == [["https://github.com/roee-hersh/arcla/releases/tag/arcla-9.9.9", "tab"]],
+              f"Download opened {opened}")
+
+        m.js(CLICK, ".later")
+        check(not m.js(CARD)["shown"], "Later did not hide the card")
+        shot(m, "later")
+
+        # A second check within 12 hours does not read the feed again.
+        m.js_async("const done = arguments[arguments.length - 1];"
+                   "Arcla.checkOwnUpdates(arguments[0]).then(() => done(), e => done(String(e)))", feed)
+        time.sleep(0.5)
+        check(Feed.hits == 1, f"the feed was read again within 12 hours ({Feed.hits} reads)")
+
+        # A failed read does not count as a check: the next hourly tick tries again.
+        m.js("Services.prefs.setIntPref('arcla.update.lastCheck', 0)")
+        m.js_async("const done = arguments[arguments.length - 1];"
+                   "Arcla.checkOwnUpdates(arguments[0]).then(() => done(), e => done(String(e)))",
+                   feed.replace("/update-mac.xml", "/missing.xml"))
+        check(Feed.hits == 2 and m.js("return Services.prefs.getIntPref('arcla.update.lastCheck')") == 0,
+              f"a failed read was counted as a check ({Feed.hits} reads)")
+
+        print("2. Offers that must not show", flush=True)
+        m.js("Arcla._updateLater = null")
+        for what, offer in (
+            ("this very build", "{version: '9.9.9', firefox: Services.appinfo.version, build: Services.appinfo.appBuildID,"
+                                " url: 'https://github.com/roee-hersh/arcla/releases/tag/arcla-9.9.9'}"),
+            ("an older Firefox", "{version: '9.9.9', firefox: '100.0', build: '20991231000000',"
+                                 " url: 'https://github.com/roee-hersh/arcla/releases/tag/arcla-9.9.9'}"),
+            ("a page elsewhere", "{version: '9.9.9', firefox: '999.0', build: '20991231000000',"
+                                 " url: 'https://example.com/releases/tag/arcla-9.9.9'}"),
+            ("a bad version", "{version: '9.9.9<b>', firefox: '999.0', build: '20991231000000',"
+                              " url: 'https://github.com/roee-hersh/arcla/releases/tag/arcla-9.9.9'}"),
+        ):
+            m.js(f"Services.prefs.setStringPref('arcla.update.offer', JSON.stringify({offer}))")
+            check(not m.js(CARD)["shown"], f"the card showed for {what}")
+        m.js("Services.prefs.setStringPref('arcla.update.offer', JSON.stringify({version: '9.9.9', firefox: '999.0',"
+             " build: '20991231000000', url: 'https://github.com/roee-hersh/arcla/releases/tag/arcla-9.9.9'}))")
+        check(m.js(CARD)["shown"], "the card did not come back for a good offer")
+    finally:
+        close(proc, m, profile)
+
+    print("3. Firefox's updater: an update ready to install", flush=True)
+    proc, m, profile = start({})
+    try:
+        time.sleep(1)
+        check(not m.js(CARD)["shown"], "the card showed with no update")
+        m.js("""
+          const { AppMenuNotifications } = ChromeUtils.importESModule("resource://gre/modules/AppMenuNotifications.sys.mjs");
+          window.__restarts = 0;
+          AppMenuNotifications.showNotification("update-restart",
+            { callback: () => window.__restarts++, dismiss: true }, { callback() {}, dismiss: true }, {});
+        """)
+        m.wait(CARD.replace("return {", "return c.hidden ? null : {"), what="the update card", timeout=10)
+        card = m.js(CARD)
+        print("   card:", card, flush=True)
+        check(card["kind"] == "restart" and card["title"] == "Update ready" and card["go"] == "Restart", f"wrong card: {card}")
+        time.sleep(0.5)
+        popup = m.js("return document.getElementById('appMenu-notification-popup')?.state || 'none'")
+        check(popup in ("closed", "none"), f"Firefox's own update prompt is {popup}")
+        badge = m.js("return document.getElementById('PanelUI-menu-button')?.getAttribute('badge-status')")
+        print("   menu button badge:", badge, flush=True)
+        shot(m, "restart")
+        m.js(CLICK, ".go")
+        check(m.js("return window.__restarts") == 1, "Restart did not run Firefox's restart action")
+        m.js("""
+          const { AppMenuNotifications } = ChromeUtils.importESModule("resource://gre/modules/AppMenuNotifications.sys.mjs");
+          AppMenuNotifications.removeNotification("update-restart");
+        """)
+        time.sleep(0.5)
+        check(not m.js(CARD)["shown"], "the card stayed after Firefox's notification went away")
+
+        print("4. Firefox's other update notifications", flush=True)
+        for nid, kind, title, go, dismiss in (
+            ("update-available", "download", "Update available", "Download", False),
+            ("update-manual", "download", "Update couldn't install", "Get it", False),
+        ):
+            m.js("""
+              const [nid, dismiss] = arguments;
+              const { AppMenuNotifications } = ChromeUtils.importESModule("resource://gre/modules/AppMenuNotifications.sys.mjs");
+              window.__actions = [];
+              AppMenuNotifications.showNotification(nid,
+                { callback: () => window.__actions.push(nid), dismiss }, { callback() {}, dismiss: true }, {});
+            """, nid, dismiss)
+            m.wait(CARD.replace("return {", "return c.hidden ? null : {"), what=f"the card for {nid}", timeout=10)
+            card = m.js(CARD)
+            check(card["kind"] == kind and card["title"] == title and card["go"] == go, f"wrong card for {nid}: {card}")
+            shot(m, nid)
+            m.js(CLICK, ".go")
+            check(m.js("return window.__actions") == [nid], f"{go} did not run Firefox's action for {nid}")
+            time.sleep(0.5)
+            # An action that does not dismiss removes Firefox's notification, and the card goes with it.
+            check(not m.js(CARD)["shown"], f"the card stayed after {go} for {nid}")
+    finally:
+        close(proc, m, profile)
+
+    server.shutdown()
+    if problems:
+        print(f"\n{len(problems)} PROBLEM(S)")
+        for p in problems:
+            print(" -", p)
+        sys.exit(1)
+    print("\nupdate: all checks passed")
+
+
+if __name__ == "__main__":
+    main()

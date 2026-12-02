@@ -3,3 +3,5 @@
 ac_add_options --enable-optimize
 ac_add_options --with-ccache=sccache
 mk_add_options MOZ_OBJDIR="${ARCLA_WORK}/obj-linux"
+# No updater: Arcla has no Linux release, and the update feed (patch 0004) is the Windows one.
+ac_add_options --disable-updater

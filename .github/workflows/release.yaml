@@ -1,0 +1,212 @@
+name: Release
+
+# Builds Arcla for Windows and macOS, makes the update files and puts everything in a DRAFT release
+# for the maintainer to publish (docs/updates.md). Nothing reaches users until that draft is
+# published as the latest release.
+#
+# - On main, when firefox/VERSION changes (a merged Firefox watch pull request does that), or when
+#   started by hand on main: the update file is signed with the key in the release environment's
+#   MAR_SIGNING_KEY secret and checked against firefox/update/certs/primary.der.
+# - On a pull request that changes how Arcla is built, or started on any other branch (the Firefox
+#   watch starts it on its own branch): the same builds, with a throwaway key, and no release. It
+#   shows that the build still works.
+
+on:
+  push:
+    branches: [main]
+    paths: [firefox/VERSION]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - firefox/upstream.conf
+      - firefox/patches/**
+      - firefox/mozconfigs/**
+      - firefox/scripts/**
+      - .github/workflows/release.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [windows-cross, macos-cross]
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCLA_WORK: /mnt/arcla
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Make room
+        run: |
+          # The source, the build and its toolchains need about 40 GB; /mnt is the runner's big disk.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo mkdir -p "$ARCLA_WORK"
+          sudo chown "$(id -u):$(id -g)" "$ARCLA_WORK"
+          df -h / /mnt
+      - name: Host packages
+        run: |
+          # Beyond what Mozilla's bootstrap fetches (firefox/README.md): msitools unpacks the Windows SDK, and
+          # the bundled Wine that runs Microsoft's midl.exe needs the 32-bit C library.
+          case "$TARGET" in
+            windows-cross)
+              sudo dpkg --add-architecture i386
+              sudo apt-get update -q
+              sudo apt-get install -y -q msitools libc6:i386 ;;
+            macos-cross)
+              sudo apt-get update -q
+              sudo apt-get install -y -q rsync ;;
+          esac
+      - name: Rust target
+        run: |
+          case "$TARGET" in
+            windows-cross) rustup target add x86_64-pc-windows-msvc ;;
+            macos-cross) rustup target add aarch64-apple-darwin ;;
+          esac
+      - name: Firefox source
+        run: bash firefox/scripts/fetch.sh
+      - name: Lay Arcla over it
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_EVENT_NAME" != pull_request ] &&
+            [ ! -f firefox/update/certs/primary.der ]; then
+            echo "No firefox/update/certs: run firefox/scripts/make-mar-key.sh first (docs/updates.md)"
+            exit 1
+          fi
+          bash firefox/scripts/apply.sh
+      - name: Build
+        run: bash firefox/scripts/build.sh "$TARGET"
+      - name: Package
+        run: bash firefox/scripts/package.sh "$TARGET"
+      - name: Collect
+        run: |
+          set -euo pipefail
+          dist="$ARCLA_WORK/obj-$TARGET/dist"
+          mkdir -p out
+          if [ "$TARGET" = windows-cross ]; then
+            cp "$dist"/arcla-*.win64.zip "$dist"/arcla-*.win64.installer.exe out/
+            # Firefox's packaging script, for the job that makes the update file.
+            . firefox/upstream.conf
+            tar -czf out/update-packaging.tgz -C "$ARCLA_WORK/firefox-$FIREFOX_VERSION" tools/update-packaging
+          else
+            cp "$dist"/arcla-*.mac.dmg out/
+            # dist/arcla/Arcla.app is the packaged app (dist/Arcla.app is the build's own).
+            bash firefox/scripts/make-update.sh mac "$dist/arcla/Arcla.app" "arcla-$(cat firefox/VERSION)" out
+          fi
+          ls -l out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.target }}
+          path: out
+          if-no-files-found: error
+          retention-days: 7
+
+  # The signed update file. Only this job sees the signing key.
+  sign:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    env:
+      ARCLA_WORK: ${{ github.workspace }}/../work
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-cross
+          path: in
+      - name: Make and check the update file
+        env:
+          MAR_SIGNING_KEY: ${{ secrets.MAR_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$MAR_SIGNING_KEY" ] || { echo "The release environment has no MAR_SIGNING_KEY secret (docs/updates.md)"; exit 1; }
+          export ARCLA_MAR_KEY="$RUNNER_TEMP/mar-key.pem"
+          (umask 077 && printf '%s\n' "$MAR_SIGNING_KEY" > "$ARCLA_MAR_KEY")
+          trap 'rm -f "$ARCLA_MAR_KEY"' EXIT
+          . firefox/upstream.conf
+          mkdir -p "$ARCLA_WORK/firefox-$FIREFOX_VERSION"
+          tar -xzf in/update-packaging.tgz -C "$ARCLA_WORK/firefox-$FIREFOX_VERSION"
+          bash firefox/scripts/make-update.sh win64 in/arcla-*.win64.zip "arcla-$(cat firefox/VERSION)" out
+          # The updater of every build accepts only files signed by the key behind this certificate.
+          python3 firefox/scripts/mar.py verify --cert firefox/update/certs/primary.der out/*.complete.mar
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: update-win64
+          path: out
+          if-no-files-found: error
+          retention-days: 7
+
+  # Anywhere but main: the same steps with a throwaway key, to show the update file can be made.
+  sign-check:
+    needs: build
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ARCLA_WORK: ${{ github.workspace }}/../work
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-cross
+          path: in
+      - name: Make and check the update file with a throwaway key
+        run: |
+          set -euo pipefail
+          bash firefox/scripts/make-mar-key.sh "$RUNNER_TEMP/keys" "$RUNNER_TEMP/certs"
+          export ARCLA_MAR_KEY="$RUNNER_TEMP/keys/mar-primary.pem"
+          . firefox/upstream.conf
+          mkdir -p "$ARCLA_WORK/firefox-$FIREFOX_VERSION"
+          tar -xzf in/update-packaging.tgz -C "$ARCLA_WORK/firefox-$FIREFOX_VERSION"
+          bash firefox/scripts/make-update.sh win64 in/arcla-*.win64.zip "arcla-$(cat firefox/VERSION)" out
+          python3 firefox/scripts/mar.py verify --cert "$RUNNER_TEMP/certs/primary.der" out/*.complete.mar
+          python3 firefox/scripts/mar.py list out/*.complete.mar | head -5
+          cat out/update-win64.xml
+
+  publish:
+    needs: sign
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: in
+      - name: Draft release
+        run: |
+          set -euo pipefail
+          version=$(cat firefox/VERSION)
+          . firefox/upstream.conf
+          tag="arcla-$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; raise firefox/VERSION for a new one"
+            exit 1
+          fi
+          mkdir files
+          cp in/windows-cross/arcla-* in/macos-cross/arcla-* in/macos-cross/update-mac.xml in/update-win64/* files/
+          (cd files && sha256sum -- * > SHA256SUMS.txt)
+          sed -e "s/@VERSION@/$version/g" -e "s/@FIREFOX@/$FIREFOX_VERSION/g" firefox/release-notes.md > notes.md
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Arcla $version" --notes-file notes.md files/*
+          echo "Draft release $tag is ready to check and publish: $(gh release view "$tag" --json url -q .url)"

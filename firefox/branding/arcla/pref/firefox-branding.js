@@ -3,8 +3,13 @@
 pref("startup.homepage_override_url", "");
 pref("startup.homepage_welcome_url", "");
 pref("startup.homepage_welcome_url.additional", "");
-pref("app.update.url.manual", "https://github.com/roee-hersh/arcla");
-pref("app.update.url.details", "https://github.com/roee-hersh/arcla");
+// Updates (docs/updates.md): where to get a new version by hand when an update cannot be installed.
+pref("app.update.url.manual", "https://github.com/roee-hersh/arcla/releases/latest");
+pref("app.update.url.details", "https://github.com/roee-hersh/arcla/releases/latest");
+// Look for an update every 12 hours. (These prefs replace Firefox's branding ones, so each is set here.)
+pref("app.update.interval", 43200);
+// Offer a downloaded update at once, in the sidebar's update card, not four days later on the menu button.
+pref("app.update.badgeWaitTime", 0);
 // Pasting into the developer console asks for confirmation first, as in release Firefox.
 pref("devtools.selfxss.count", 0);
 

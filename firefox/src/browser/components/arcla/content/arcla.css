@@ -968,6 +968,72 @@
   #arcla-bottom .grow {
     flex: 1;
   }
+
+  /* Update card above the space switcher (docs/updates.md). */
+  #arcla-update {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0 8px 8px;
+    padding: 10px 10px 10px 12px;
+    border-radius: var(--arcla-radius);
+    background: var(--arcla-glass-hover);
+    color: var(--arcla-fg);
+    font-size: 12px;
+    &[hidden] {
+      display: none;
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .icon {
+      width: 16px;
+      height: 16px;
+      background: currentColor;
+      mask: url("chrome://global/skin/icons/reload.svg") center / 14px no-repeat;
+    }
+    &[kind="download"] .icon {
+      mask-image: url("chrome://browser/skin/downloads/downloads.svg");
+    }
+    .detail {
+      color: var(--arcla-fg-70);
+      line-height: 1.4;
+    }
+    .actions {
+      display: flex;
+      gap: 6px;
+    }
+    button {
+      appearance: none;
+      border: 0;
+      border-radius: 7px;
+      padding: 5px 8px;
+      font: inherit;
+      cursor: default;
+    }
+    .go {
+      flex: 1;
+      background: var(--arcla-accent);
+      color: #fff;
+      font-weight: 600;
+      &:hover {
+        filter: brightness(1.1);
+      }
+    }
+    .later {
+      background: none;
+      color: var(--arcla-fg-70);
+      &:hover {
+        background: var(--arcla-fg-08);
+        color: var(--arcla-fg);
+      }
+    }
+  }
   #arcla-space-dots {
     display: flex;
     align-items: center;

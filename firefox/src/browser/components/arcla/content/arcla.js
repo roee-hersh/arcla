@@ -57,6 +57,7 @@ var Arcla = {
     this.setUpGitHub();
     this.setUpCommandBar();
     this.setUpKeys();
+    this.setUpUpdates();
 
     this.setUpAppearance();
     this.watchThemes();
@@ -5040,6 +5041,204 @@ var Arcla = {
       shown = prefix + "…" + site.slice(cut);
     }
     return shown;
+  },
+
+  /* ---------- Updates (docs/updates.md) ---------- */
+
+  // Where a build without Firefox's updater (macOS) learns of a new release, and where it may send people.
+  UPDATE_FEED: "https://github.com/roee-hersh/arcla/releases/latest/download/update-mac.xml",
+  UPDATE_PAGE: /^https:\/\/github\.com\/roee-hersh\/arcla\/releases\/tag\/arcla-\d+\.\d+\.\d+$/,
+  PREF_UPDATE_FEED: "arcla.update.feed", // a test's own feed; also turns on Arcla's own check
+  PREF_UPDATE_OFFER: "arcla.update.offer", // what the last own check found, shared by every window
+  PREF_UPDATE_CHECKED: "arcla.update.lastCheck", // seconds
+  UPDATE_EVERY: 12 * 3600,
+
+  /* The update card above the space switcher. On Windows Firefox's updater does the work and the
+   * card stands in for its prompts on the menu button; on macOS Arcla checks the feed itself and
+   * the card offers the release page. */
+  setUpUpdates() {
+    const el = this.el.bind(this);
+    this.updateTitle = el("span", { class: "title" });
+    this.updateDetail = el("div", { class: "detail" });
+    this.updateGo = el("button", { class: "go", onclick: () => this.updateShown?.action() });
+    this.updateCard = el(
+      "div",
+      { id: "arcla-update", hidden: "true" },
+      el("div", { class: "head" }, el("span", { class: "icon" }), this.updateTitle),
+      this.updateDetail,
+      el("div", { class: "actions" }, this.updateGo, el("button", { class: "later", text: "Later", onclick: () => this.laterUpdate() }))
+    );
+    this.bottom.before(this.updateCard);
+
+    if (this.updateFeed() || !AppConstants.MOZ_UPDATER) {
+      this.watchOwnUpdates();
+    } else {
+      this.watchFirefoxUpdates();
+    }
+  },
+
+  /* What to show, or null: { id, kind ("restart" or "download"), title, detail, go, action }. */
+  showUpdate(info) {
+    this.updateShown = info;
+    const shown = info && info.id != this._updateLater;
+    this.updateCard.toggleAttribute("hidden", !shown);
+    if (shown) {
+      this.updateCard.setAttribute("kind", info.kind);
+      this.updateTitle.textContent = info.title;
+      this.updateDetail.textContent = info.detail;
+      this.updateGo.textContent = info.go;
+    }
+  },
+
+  /* Later hides the card in this window until something new comes up; it is back at the next start. */
+  laterUpdate() {
+    this._updateLater = this.updateShown?.id;
+    this.showUpdate(this.updateShown);
+  },
+
+  /* "Arcla 0.1.2 · Firefox 161.0.2", the Firefox part only when that changes too. */
+  describeUpdate(version, firefox) {
+    if (!/^\d+\.\d+\.\d+$/.test(version || "")) {
+      return "A new version of Arcla";
+    }
+    const ff = firefox && firefox != Services.appinfo.version ? ` · Firefox ${firefox}` : "";
+    return `Arcla ${version}${ff}`;
+  },
+
+  watchFirefoxUpdates() {
+    const { AppMenuNotifications } = ChromeUtils.importESModule("resource://gre/modules/AppMenuNotifications.sys.mjs");
+    const KINDS = {
+      "update-restart": { kind: "restart", title: "Update ready", go: "Restart" },
+      "update-available": { kind: "download", title: "Update available", go: "Download" },
+      "update-manual": { kind: "download", title: "Update couldn't install", go: "Get it" },
+    };
+    const refresh = async () => {
+      const n = AppMenuNotifications.notifications.find(x => x.id in KINDS);
+      if (!n) {
+        this.showUpdate(null);
+        return;
+      }
+      if (!n.dismissed) {
+        // Firefox opens its own prompt on the menu button for a notification not yet dismissed. This
+        // leaves it the badge, and calls back here.
+        AppMenuNotifications.dismissNotification(n.id);
+        return;
+      }
+      let update = null;
+      try {
+        const um = Cc["@mozilla.org/updates/update-manager;1"].getService(Ci.nsIUpdateManager);
+        update = (await um.getReadyUpdate()) || (await um.getDownloadingUpdate());
+      } catch (e) {}
+      if (!AppMenuNotifications.notifications.includes(n)) {
+        return; // replaced while the update was being read
+      }
+      const k = KINDS[n.id];
+      this.showUpdate({
+        id: n.id + (update?.buildID || ""),
+        ...k,
+        detail: this.describeUpdate(update?.displayVersion, update?.appVersion),
+        action: () => AppMenuNotifications.callMainAction(window, n, false),
+      });
+    };
+    const observer = () => refresh().catch(e => console.error("Arcla: update card", e));
+    Services.obs.addObserver(observer, "appMenu-notifications");
+    window.addEventListener("unload", () => Services.obs.removeObserver(observer, "appMenu-notifications"), { once: true });
+    observer();
+  },
+
+  /* A test's feed (http only to this computer), or null. */
+  updateFeed() {
+    const url = Services.prefs.getStringPref(this.PREF_UPDATE_FEED, "");
+    return /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/)/.test(url) ? url : null;
+  },
+
+  watchOwnUpdates() {
+    const feed = this.updateFeed();
+    // Only Arcla's own builds check (not a preview copy made from stock Firefox), and not when a
+    // policy turns updates off, unless a test gave its own feed.
+    if (!feed && (!Services.prefs.getStringPref("arcla.version", "") || !Services.policies.isAllowed("appUpdate"))) {
+      return;
+    }
+    const refresh = () => {
+      let offer = null;
+      try {
+        offer = JSON.parse(Services.prefs.getStringPref(this.PREF_UPDATE_OFFER, "null"));
+      } catch (e) {}
+      if (!this.validOffer(offer) || !this.isNewer(offer)) {
+        this.showUpdate(null);
+        return;
+      }
+      this.showUpdate({
+        id: offer.build,
+        kind: "download",
+        title: "New Arcla version",
+        detail: this.describeUpdate(offer.version, offer.firefox),
+        go: "Download",
+        action: () => openTrustedLinkIn(offer.url, "tab"),
+      });
+    };
+    const check = () => this.checkOwnUpdates(feed || this.UPDATE_FEED).catch(e => console.error("Arcla: update check", e));
+    Services.prefs.addObserver(this.PREF_UPDATE_OFFER, refresh);
+    const first = setTimeout(check, feed ? 1000 : 15000);
+    const timer = setInterval(check, 3600 * 1000);
+    window.addEventListener(
+      "unload",
+      () => {
+        Services.prefs.removeObserver(this.PREF_UPDATE_OFFER, refresh);
+        clearTimeout(first);
+        clearInterval(timer);
+      },
+      { once: true }
+    );
+    refresh();
+  },
+
+  /* Reads the feed at most every 12 hours, whichever window gets there first. A failed read is tried
+   * again on the next hourly tick. */
+  async checkOwnUpdates(feed) {
+    const now = Math.floor(Date.now() / 1000);
+    const last = Services.prefs.getIntPref(this.PREF_UPDATE_CHECKED, 0);
+    if ((last <= now && now - last < this.UPDATE_EVERY) || this._updateChecking) {
+      return;
+    }
+    this._updateChecking = true;
+    let text = "";
+    try {
+      const res = await fetch(feed, { cache: "no-store", credentials: "omit" });
+      text = res.ok ? await res.text() : "";
+    } finally {
+      this._updateChecking = false;
+    }
+    if (!text || text.length > 65536) {
+      return;
+    }
+    Services.prefs.setIntPref(this.PREF_UPDATE_CHECKED, now);
+    const u = new DOMParser().parseFromString(text, "text/xml").querySelector("updates > update");
+    const offer = u && {
+      version: u.getAttribute("displayVersion"),
+      firefox: u.getAttribute("appVersion"),
+      build: u.getAttribute("buildID"),
+      url: u.getAttribute("detailsURL"),
+    };
+    if (this.validOffer(offer)) {
+      Services.prefs.setStringPref(this.PREF_UPDATE_OFFER, JSON.stringify(offer));
+    }
+  },
+
+  validOffer(o) {
+    return (
+      !!o &&
+      /^\d+\.\d+\.\d+$/.test(o.version) &&
+      /^\d+\.\d+(\.\d+)?$/.test(o.firefox) &&
+      /^\d{14}$/.test(o.build) &&
+      this.UPDATE_PAGE.test(o.url)
+    );
+  },
+
+  /* Newer Firefox, or the same Firefox built later (an Arcla-only release). */
+  isNewer(o) {
+    const c = Services.vc.compare(o.firefox, Services.appinfo.version);
+    return c > 0 || (c == 0 && o.build > Services.appinfo.appBuildID);
   },
 
   /* ---------- Keys ---------- */
