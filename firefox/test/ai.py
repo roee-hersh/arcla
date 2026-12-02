@@ -408,6 +408,8 @@ def main():
         m.js("Arcla.aiSetWidth(9999)")
         check(m.js(RECT, "#arcla-ai")[2] == 640, "wider than 640")
         m.js("Services.prefs.setIntPref('arcla.ai.width', Arcla.aiSetWidth(400))")
+        m.js("Arcla.aiSetWidth(320); window.dispatchEvent(new Event('resize'))")
+        check(m.js(RECT, "#arcla-ai")[2] == 400, "a window resize did not bring back the kept width")
 
         step("A second space with its own provider and container; the panel follows the space")
         m.js("""Arcla.userContextIdOf = sp => sp.name == 'Work' ? 2 : 0;
@@ -454,6 +456,24 @@ def main():
             value = got[-1][2 if how == "header" else 1] if got else None
             check(value == f"hello from {pid}", f"{pid} got {value!r}")
         m.js("Arcla.aiChoose('claude')")
+
+        step("A question asked before choosing waits for this space's panel only")
+        m.js("""Arcla.openEditor(document.getElementById('arcla-space-more'));
+                const s = document.getElementById('arcla-sp-ai'); s.value = '';
+                s.dispatchEvent(new Event('change')); Arcla.editor.hidePopover();""")
+        check(m.js("return Arcla.activeSpace.ai") == "", "Choose when first opened did not clear the provider")
+        check(panel(m)["picking"], "the panel does not show the provider list again")
+        before = len(fake.sent)
+        m.js("Arcla.aiAsk('question', { text: 'dropped question' })")
+        m.js("Arcla.aiToggle(false); Arcla.aiToggle(true); Arcla.aiChoose('claude')")
+        time.sleep(3)
+        with fake.lock:
+            late = [x for x in fake.sent[before:] if "dropped question" in x.get("text", "")]
+        check(not late, "a question from a closed panel was sent later")
+        m.js("Arcla.aiChoose(''); Arcla.aiAsk('question', { text: 'waiting question' })")
+        before = len(fake.sent)
+        m.js("Arcla.aiChoose('claude')")
+        check(wait_sent(before, "the waiting question").get("text") == "waiting question", "the waiting question was not sent")
 
         step("No AI in a space: no button, no panel, no menu items")
         m.js("Arcla.aiChoose('none')")

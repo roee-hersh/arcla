@@ -5300,7 +5300,10 @@ var Arcla = {
       watch();
     }
     new MutationObserver(place).observe(document.documentElement, { attributes: true, attributeFilter: ["arcla-sidebar", "inFullscreen", "inDOMFullscreen"] });
-    window.addEventListener("resize", place);
+    window.addEventListener("resize", () => {
+      place();
+      this.aiSetWidth(Services.prefs.getIntPref(this.PREF_AI_WIDTH, 400));
+    });
     requestAnimationFrame(place);
 
     const icon = (cls, title, run) => el("button", { class: "arcla-ai-btn " + cls, title, onclick: run });
@@ -5467,6 +5470,10 @@ var Arcla = {
       }
     }
     const open = sp.ai != "none" && this.aiOpen.has(sp.id);
+    // A question waiting for a provider is only for this space's panel while it stays open.
+    if (this._aiPending && (!open || this._aiPending.space != sp.id)) {
+      this._aiPending = null;
+    }
     this.aiBox.hidden = !open;
     root.toggleAttribute("arcla-ai-open", open);
     this.aiButton.toggleAttribute("checked", open);
@@ -5578,7 +5585,7 @@ var Arcla = {
       try {
         host = uri.hostPort;
       } catch (e) {}
-      const signIn = /(^|\/)(log-?in|sign-?in|auth|oauth|account)/i.test(uri.pathQueryRef || "");
+      const signIn = /(^|\/)(log-?in|sign-?in|auth|oauth)([/?#.]|$)/i.test(uri.pathQueryRef || "");
       show = !!host && (host != home.host || signIn);
       text = host + (uri.filePath && uri.filePath != "/" ? uri.filePath : "");
       this.aiWhere.classList.toggle("secure", uri.schemeIs("https"));
@@ -5636,7 +5643,7 @@ var Arcla = {
   },
 
   aiChoose(id, sp = this.activeSpace) {
-    if (id != "none" && !Object.hasOwn(this.AI_PROVIDERS, id)) {
+    if (id != "" && id != "none" && !Object.hasOwn(this.AI_PROVIDERS, id)) {
       return;
     }
     sp.ai = id;
@@ -5651,9 +5658,9 @@ var Arcla = {
     this.saveState();
     this.aiFollowSpace();
     const pending = this._aiPending;
-    this._aiPending = null;
-    if (pending && sp.id == this.activeId && id != "none") {
-      this.aiSend(sp, pending);
+    if (pending?.space == sp.id && Object.hasOwn(this.AI_PROVIDERS, id) && this.aiIsOpen()) {
+      this._aiPending = null;
+      this.aiSend(sp, pending.req);
     }
   },
 
@@ -5780,7 +5787,7 @@ var Arcla = {
     this.aiSaveOpen();
     this.aiFollowSpace();
     if (!Object.hasOwn(this.AI_PROVIDERS, sp.ai)) {
-      this._aiPending = req; // sent once a provider is chosen
+      this._aiPending = { space: sp.id, req }; // sent once this space's provider is chosen
       return;
     }
     this.aiSend(sp, req);
@@ -5798,25 +5805,27 @@ var Arcla = {
     } else if (p.send == "query") {
       url.searchParams.set("q", prompt);
     }
-    this._aiSendId = (this._aiSendId || 0) + 1;
+    b.arclaSendId = (b.arclaSendId || 0) + 1;
+    const before = b.browsingContext?.currentWindowGlobal;
     this.aiLoad(b, sp, url.href, headers);
     if (p.send == "submit") {
-      this.aiAutoSubmit(b, url.origin, prompt, this._aiSendId);
+      this.aiAutoSubmit(b, url.origin, prompt, b.arclaSendId, before);
     }
   },
 
   /* Once the provider's new chat has loaded, Firefox's GenAI actor types the prompt into its box and
    * presses Send, as Firefox's own chatbot does for Claude and ChatGPT. Only into a page of the
-   * provider's own origin, and only for the latest question. */
-  aiAutoSubmit(b, origin, prompt, sendId) {
+   * provider's own origin, only for the latest question, and never into the page that was there before. */
+  aiAutoSubmit(b, origin, prompt, sendId, before) {
     const started = Date.now();
     const tryNow = () => {
-      if (sendId != this._aiSendId || !b.isConnected || Date.now() - started > 20000) {
+      if (sendId != b.arclaSendId || !b.isConnected || Date.now() - started > 20000) {
         return;
       }
       const wgp = b.browsingContext?.currentWindowGlobal;
       const ready =
         wgp &&
+        wgp != before &&
         !wgp.isInitialDocument &&
         !b.webProgress?.isLoadingDocument &&
         wgp.documentPrincipal?.originNoSuffix == origin;
@@ -6106,6 +6115,7 @@ var Arcla = {
           !e.metaKey &&
           e.ctrlKey &&
           e.altKey != mac &&
+          !e.getModifierState("AltGraph") &&
           this.aiBox
         ) {
           e.preventDefault();
