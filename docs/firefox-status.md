@@ -124,6 +124,11 @@ Firefox does not import them from Chromium browsers. Arc's folder is only read, 
   addresses. It passed on a Firefox 161.0 preview copy on Windows. An earlier version (12 steps) also passed on Linux
   under Xvfb in WSL.
 - Code review and security review: the fixes are in the second commit. The security review found nothing.
+- `github.py` step 5 lists the sidebar's right-click menu; it now expects "Import from Arc…" after New Space.
+- Run on a Firefox 161.0 preview copy, headless (`MOZ_HEADLESS=1`): `arc.py`, `smoke.py`, `e2e.py`, `blank.py`,
+  `edges.py` (20 boxes), `look.py`, `github.py`, `split.py` and `pill.py` passed. `github.py` and `split.py` each failed
+  once while a second test run shared the PC, and passed when run again, with a window and headless. With a window,
+  `smoke.py` once timed out opening the tab menu, which this change does not touch; it passed headless.
 - Known limits:
   - On Windows, Arc's cookies cannot be read while Arc is running if Arc locks the file. Arcla then says to close
     Arc and try again.
