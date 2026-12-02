@@ -58,6 +58,7 @@ var Arcla = {
     this.setUpGitHub();
     this.setUpCommandBar();
     this.setUpKeys();
+    this.setUpSwipe();
 
     this.setUpAppearance();
     this.watchThemes();
@@ -5410,6 +5411,153 @@ var Arcla = {
     this.scheduleApply();
   },
 
+  /* ---------- Swipe between spaces ----------
+   * Two fingers sideways on the sidebar's touchpad move the space's header and tabs with them, and the
+   * name of the space they lead to slides in beside. Let go past a third of the sidebar, or with a
+   * flick, and that space opens; otherwise it springs back. There is no space before the first or after
+   * the last: the list only gives a little there. Favorites and the address pill stay put. Sideways
+   * scrolling is all that is read (wheel events, as a touchpad sends them); up and down still scroll
+   * the list, and a swipe over the page still goes back and forward. */
+
+  SWIPE_END_MS: 140, // no event for this long: the fingers have left the touchpad
+  SWIPE_FLICK: 0.6, // pixels per millisecond
+  SWIPE_FLICK_MIN: 24, // pixels: a flick shorter than this is a nudge, not a swipe
+
+  setUpSwipe() {
+    const area = document.getElementById("sidebar-container");
+    const tabs = document.getElementById("tabbrowser-tabs");
+    const clip = this.el("div", { id: "arcla-swipe-clip" }, this.el("div", { id: "arcla-swipe-ghost" }));
+    document.body.append(clip);
+    const ghost = clip.firstChild;
+    let swipe = null; // { dx, target, width, velocity, at }
+    let endTimer = 0;
+    let quietUntil = 0; // the rest of a gesture that has already switched (a touchpad's coasting)
+
+    const show = () => {
+      const { dx, target, width } = swipe;
+      // With a space that way the list follows the fingers; without one it only gives a little.
+      const x = target ? Math.max(-width, Math.min(width, dx)) : dx / (1 + Math.abs(dx) / 60);
+      tabs.setAttribute("arcla-swiping", "true");
+      tabs.style.setProperty("--arcla-swipe-x", `${x}px`);
+      tabs.style.setProperty("--arcla-swipe-fade", String(1 - 0.7 * Math.min(1, Math.abs(x) / width)));
+      clip.toggleAttribute("shown", !!target);
+      if (target) {
+        const head = this.spaceHead.getBoundingClientRect();
+        const box = area.getBoundingClientRect();
+        Object.assign(clip.style, { left: `${box.left}px`, top: `${head.top}px`, width: `${box.width}px`, height: `${head.height}px` });
+        ghost.textContent = (target.icon ? target.icon + " " : "") + target.name;
+        ghost.style.paddingInlineStart = `${head.left - box.left + 10}px`;
+        ghost.style.transform = `translateX(${(x < 0 ? width : -width) + x}px)`;
+        ghost.style.opacity = String(Math.min(1, (1.5 * Math.abs(x)) / width));
+      }
+    };
+    const finish = () => {
+      clearTimeout(endTimer);
+      if (!swipe) {
+        return;
+      }
+      const { dx, target, width, velocity } = swipe;
+      swipe = null;
+      clip.removeAttribute("shown");
+      const flick =
+        Math.abs(dx) > this.SWIPE_FLICK_MIN && Math.abs(velocity) > this.SWIPE_FLICK && Math.sign(velocity) == Math.sign(dx);
+      if (target && (Math.abs(dx) > width / 3 || flick)) {
+        quietUntil = Date.now() + 300;
+        tabs.removeAttribute("arcla-swiping");
+        tabs.style.removeProperty("--arcla-swipe-x");
+        tabs.style.removeProperty("--arcla-swipe-fade");
+        this.switchSpace(target.id); // slides the new space in from the side the fingers went
+        return;
+      }
+      // Spring back.
+      tabs.setAttribute("arcla-swiping", "back");
+      tabs.style.setProperty("--arcla-swipe-x", "0px");
+      tabs.style.setProperty("--arcla-swipe-fade", "1");
+      setTimeout(() => {
+        if (!swipe) {
+          tabs.removeAttribute("arcla-swiping");
+        }
+      }, 240);
+    };
+
+    area.addEventListener(
+      "wheel",
+      e => {
+        if (e.ctrlKey || e.metaKey) {
+          return; // zoom
+        }
+        const scale = e.deltaMode == WheelEvent.DOM_DELTA_LINE ? 30 : e.deltaMode == WheelEvent.DOM_DELTA_PAGE ? 300 : 1;
+        const deltaX = e.deltaX * scale;
+        if (!swipe) {
+          if (Math.abs(deltaX) <= Math.abs(e.deltaY * scale) || !deltaX) {
+            return; // up and down: the list scrolls as usual
+          }
+          if (Date.now() < quietUntil) {
+            quietUntil = Date.now() + 300;
+            e.preventDefault();
+            return;
+          }
+          const width = area.getBoundingClientRect().width || 240;
+          swipe = { dx: 0, target: null, width, velocity: 0, at: null };
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        // The speed is measured between events: the first one has nothing before it.
+        if (swipe.at != null) {
+          const dt = Math.max(1, e.timeStamp - swipe.at);
+          swipe.velocity = 0.7 * swipe.velocity + 0.3 * (-deltaX / dt);
+        }
+        swipe.at = e.timeStamp;
+        // Natural scrolling: fingers moving left send a positive deltaX, and the list moves left with them.
+        swipe.dx -= deltaX;
+        const i = this.spaces.findIndex(s => s.id == this.activeId);
+        swipe.target = swipe.dx < 0 ? this.spaces[i + 1] : swipe.dx > 0 ? this.spaces[i - 1] : null;
+        show();
+        clearTimeout(endTimer);
+        endTimer = setTimeout(finish, this.SWIPE_END_MS);
+      },
+      { capture: true, passive: false }
+    );
+  },
+
+  /* ---------- Copy the page's link ---------- */
+
+  copyLink() {
+    const browser = gBrowser.selectedBrowser;
+    let uri = browser.currentURI;
+    if (!uri || this.isEmptyPage(browser)) {
+      return;
+    }
+    // Never a password that was typed into the address.
+    if (uri.hasUserPass) {
+      uri = uri.mutate().setUserPass("").finalize();
+    }
+    // The encoded address, as Firefox's address bar copies it: a look-alike name stays visible as xn--...
+    // With the window's context, so a private window's copy is kept out of the system's clipboard history.
+    Cc["@mozilla.org/widget/clipboardhelper;1"]
+      .getService(Ci.nsIClipboardHelper)
+      .copyString(uri.spec, window.browsingContext.currentWindowContext);
+    this.toast("Copied link");
+  },
+
+  /* A small note in the top corner of the page that goes away by itself. It takes no clicks or focus. */
+  toast(text) {
+    let toast = document.getElementById("arcla-toast");
+    if (!toast) {
+      toast = this.el("div", { id: "arcla-toast", role: "status" }, this.el("span", { class: "icon" }), this.el("span", { class: "text" }));
+      document.body.append(toast);
+    }
+    toast.querySelector(".text").textContent = text;
+    const page = document.getElementById("tabbrowser-tabpanels").getBoundingClientRect();
+    toast.style.top = `${Math.round(page.top + 10)}px`;
+    toast.style.insetInlineEnd = `${Math.round(window.innerWidth - page.right + 10)}px`;
+    toast.removeAttribute("shown");
+    void toast.offsetWidth;
+    toast.setAttribute("shown", "true");
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => toast.removeAttribute("shown"), 1600);
+  },
+
   /* ---------- Keys ---------- */
 
   setUpKeys() {
@@ -5417,14 +5565,27 @@ var Arcla = {
       "keydown",
       e => {
         const accel = AppConstants.platform == "macosx" ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-        if (!accel || e.shiftKey) {
+        if (!accel) {
           return;
         }
         let handled = true;
-        if (e.altKey && e.key == "ArrowRight") {
+        if (e.shiftKey) {
+          // Ctrl+Shift+C copies the page's link, as in Arc (Firefox's Inspector stays on F12 and Ctrl+Shift+I).
+          if (!e.altKey && e.code == "KeyC") {
+            this.copyLink();
+          } else {
+            handled = false;
+          }
+        } else if (e.altKey && e.key == "ArrowRight") {
           this.stepSpace(1);
         } else if (e.altKey && e.key == "ArrowLeft") {
           this.stepSpace(-1);
+        } else if (!e.altKey && /^(Digit|Numpad)[1-9]$/.test(e.code)) {
+          // Ctrl+1..9 picks a space by its place, as in Arc (Firefox uses them for tabs 1 to 8 and the last).
+          const sp = this.spaces[Number(e.code.slice(-1)) - 1];
+          if (sp) {
+            this.switchSpace(sp.id);
+          }
         } else if (!e.altKey && e.key.toLowerCase() == "d") {
           this.togglePinned();
         } else if (!e.altKey && e.key.toLowerCase() == "s") {

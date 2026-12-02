@@ -126,7 +126,7 @@ stock Firefox of the pinned version instead: interface work does not have to wai
 
 CI ([`.github/workflows/ci.yaml`](../.github/workflows/ci.yaml)) does the same on Linux for every pull request and
 for `main`: it downloads Firefox 161.0 from archive.mozilla.org, checks its SHA-256, makes a preview copy and runs
-`test_preview.py`, `smoke.py`, `e2e.py`, `blank.py`, `edges.py`, `look.py`, `github.py`, `split.py`, `pill.py`, `arc.py` and `peek.py` on it
+`test_preview.py`, `smoke.py`, `e2e.py`, `blank.py`, `edges.py`, `look.py`, `github.py`, `split.py`, `pill.py`, `arc.py`, `touches.py` and `peek.py` on it
 under `xvfb-run`. The others are run by hand; why each is left out is in
 [`docs/firefox-status.md`](../docs/firefox-status.md) ("CI on Linux").
 
