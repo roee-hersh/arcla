@@ -51,6 +51,10 @@ say "## Arcla on a Mac"
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || { fail "this is $(uname -s) $(uname -m), not a Mac with Apple Silicon"; exit 1; }
 say "- macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion)), $(uname -m), $(basename "$dmg")"
 
+# The limits are what keeps a hang from looking like a slow run: try one before relying on them.
+limit 1 sh -c 'sleep 30 & wait' 2> /dev/null
+[ $? = 124 ] || { fail "the time limit on steps does not work on this Mac"; exit 1; }
+
 work="$(mktemp -d)"
 mount="$work/mount"
 cleanup() {
@@ -167,14 +171,16 @@ kill "$opener" > /dev/null 2>&1
 limit 90 log show --start "$started" --style compact \
   --predicate '(process == "syspolicyd" OR process == "CoreServicesUIAgent" OR process == "amfid" OR process == "launchservicesd") AND eventMessage CONTAINS[c] "arcla"' \
   2> /dev/null | sed "s|$work/first-open/||g" | tail -60 >> "$out/first-open.txt"
-# macOS runs a downloaded app from another folder (App Translocation), so look for it by name; the
-# copies started above have all been closed by now.
-if pgrep -f 'Arcla\.app/Contents/MacOS/arcla' > /dev/null; then
-  say "- Opening the downloaded copy: it started without anyone allowing it (first-open.png)."
-  pkill -f 'Arcla\.app/Contents/MacOS/arcla'
+# What macOS decided is in its log, not in the process list: it runs a downloaded app from another
+# folder (App Translocation) and keeps the process waiting while its prompt is up.
+held='adhoc signed or signed by an unknown certificate chain'
+{ echo "Processes of Arcla a minute after opening it:"; pgrep -fl 'Arcla\.app/Contents/MacOS/arcla' || echo "(none)"; } >> "$out/first-open.txt"
+if grep -q "$held" "$out/first-open.txt"; then
+  say "- Opening the downloaded copy: macOS held it back, as expected for an app that is not notarized (system log: \"The file is $held\"). It has to be allowed once in System Settings. first-open.png is the screen a minute after opening it; first-open.txt has the log."
 else
-  say "- Opening the downloaded copy: a minute later macOS had not started it. Expected: it has to be allowed once in System Settings. first-open.png is the screen at that moment, first-open.txt what the system log says."
+  say "- Opening the downloaded copy: the system log has no line holding it back. Look at first-open.png (the screen a minute after opening it) and first-open.txt for what macOS did."
 fi
+pkill -f 'Arcla\.app/Contents/MacOS/arcla' > /dev/null 2>&1
 grep -Eiq 'is damaged|damaged and can' "$out/first-open.txt" && fail "the system log says macOS called the downloaded app damaged (first-open.txt)"
 killall CoreServicesUIAgent > /dev/null 2>&1
 
