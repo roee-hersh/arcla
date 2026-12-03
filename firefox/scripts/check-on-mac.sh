@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# check-on-mac.sh DMG OUT-DIR: try a built Arcla .dmg on a real Mac (Apple Silicon). The release
+# workflow runs it on a GitHub-hosted Mac (docs/updates.md, "Tested on a Mac by the release workflow").
+#
+# 1. Mounts the .dmg, copies Arcla.app out, and has Apple's codesign verify it (deep, strict), and
+#    macsign.py too. Either one failing fails the run.
+# 2. Marks a copy as downloaded, the way a browser does, and records what Gatekeeper says about it
+#    (spctl, and syspolicy_check where macOS has it), then opens it and takes a picture of what
+#    macOS shows. The app is ad-hoc signed and not notarized, so Gatekeeper rejects it: that is
+#    expected until there is a Developer ID. An answer that says the signature is broken or the app
+#    damaged fails the run.
+# 3. Clears the mark with "xattr -cr", as the release notes tell people to, starts the app and runs
+#    smoke.py and update.py on it, headless, each on a new profile. A failing test fails the run.
+# 4. Starts it once more with a window and takes a picture of the screen.
+# Everything it records goes to OUT-DIR; summary.md there says what happened.
+# Not covered: a person clicking through the first-open prompts.
+set -uo pipefail
+[ $# -eq 2 ] && [ -f "$1" ] || { sed -n '2,17s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+dmg="$1"
+mkdir -p "$2"
+out="$(cd "$2" && pwd)"
+layer="$(cd "$(dirname "$0")/.." && pwd)"
+summary="$out/summary.md"
+failed=0
+say() { echo "$*" | tee -a "$summary"; }
+fail() { say "- **FAILED:** $*"; failed=1; }
+quote() { echo '```' >> "$summary"; cat "$1" >> "$summary"; echo '```' >> "$summary"; }
+
+: > "$summary"
+say "## Arcla on a Mac"
+[ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || { fail "this is $(uname -s) $(uname -m), not a Mac with Apple Silicon"; exit 1; }
+say "- macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion)), $(uname -m), $(basename "$dmg")"
+
+work="$(mktemp -d)"
+mount="$work/mount"
+cleanup() {
+  hdiutil detach "$mount" -force > /dev/null 2>&1
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+# 1. The app as it is in the .dmg.
+mkdir "$mount" "$work/clean" "$work/download"
+if ! hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount" > "$out/hdiutil.txt" 2>&1; then
+  fail "macOS cannot mount the .dmg"; quote "$out/hdiutil.txt"; exit 1
+fi
+[ -d "$mount/Arcla.app" ] || { fail "no Arcla.app in the .dmg"; exit 1; }
+ditto "$mount/Arcla.app" "$work/clean/Arcla.app"
+ditto "$mount/Arcla.app" "$work/download/Arcla.app"
+hdiutil detach "$mount" > /dev/null 2>&1
+app="$work/clean/Arcla.app"
+
+if codesign --verify --deep --strict --verbose=2 "$app" > "$out/codesign-verify.txt" 2>&1; then
+  say "- \`codesign --verify --deep --strict\`: valid ($(grep -c 'validated' "$out/codesign-verify.txt") nested parts validated)"
+else
+  fail "\`codesign --verify --deep --strict\` refuses the app"; quote "$out/codesign-verify.txt"
+fi
+codesign --display --verbose=4 --entitlements - "$app" > "$out/codesign-display.txt" 2>&1
+grep -q '^Signature=adhoc' "$out/codesign-display.txt" && grep -q 'flags=.*runtime' "$out/codesign-display.txt" ||
+  fail "codesign does not show an ad-hoc signature with the hardened runtime (codesign-display.txt)"
+if python3 "$layer/scripts/macsign.py" verify "$app" --adhoc-hardened > "$out/macsign-verify.txt" 2>&1; then
+  say "- \`macsign.py verify\` agrees: $(tail -1 "$out/macsign-verify.txt" | sed 's/^[^:]*: //')"
+else
+  fail "\`macsign.py verify\` refuses the app that codesign was asked about"; quote "$out/macsign-verify.txt"
+fi
+
+# 2. The same app as a download. What a browser writes: flags; time in hex; its name; an id.
+downloaded="$work/download/Arcla.app"
+xattr -rw com.apple.quarantine "0081;$(printf '%x' "$(date +%s)");Safari;$(uuidgen)" "$downloaded"
+xattr -p com.apple.quarantine "$downloaded" > /dev/null 2>&1 || fail "could not mark the copy as downloaded"
+# Words macOS uses for a signature it cannot use at all, as against one it only does not trust.
+broken='damaged|invalid signature|has been modified|have been modified|sealed resource|not signed at all|bundle format|invalid Info.plist|code object is not signed'
+spctl --status > "$out/gatekeeper.txt" 2>&1
+echo "\$ spctl --assess --type execute -vv Arcla.app" >> "$out/gatekeeper.txt"
+spctl --assess --type execute -vv "$downloaded" >> "$out/gatekeeper.txt" 2>&1
+echo "exit code $?" >> "$out/gatekeeper.txt"
+if command -v syspolicy_check > /dev/null; then
+  echo "\$ syspolicy_check distribution Arcla.app" >> "$out/gatekeeper.txt"
+  syspolicy_check distribution "$downloaded" >> "$out/gatekeeper.txt" 2>&1
+  echo "exit code $?" >> "$out/gatekeeper.txt"
+else
+  echo "(no syspolicy_check on this macOS)" >> "$out/gatekeeper.txt"
+fi
+sed -i '' "s|$work/download/||g" "$out/gatekeeper.txt"
+say "- Gatekeeper on the copy marked as downloaded:"
+quote "$out/gatekeeper.txt"
+if grep -Eiq "$broken" "$out/gatekeeper.txt"; then
+  fail "Gatekeeper calls the app broken, not just unknown: $(grep -Ei "$broken" "$out/gatekeeper.txt" | head -3 | tr '\n' ' ')"
+elif grep -q 'accepted' "$out/gatekeeper.txt"; then
+  say "- Gatekeeper accepts it."
+else
+  say "- Rejected because nobody Apple knows signed and notarized it, which is expected until there is a Developer ID (issue #35). Nothing in the answer says the app is damaged or its signature invalid."
+fi
+# What a person sees on first open. A picture and the system log; nobody is there to click.
+started="$(date '+%Y-%m-%d %H:%M:%S')"
+open "$downloaded" > "$out/first-open.txt" 2>&1
+sleep 12
+screencapture -x "$out/first-open.png" 2> /dev/null || echo "no picture: screencapture failed" >> "$out/first-open.txt"
+log show --start "$started" --style compact \
+  --predicate '(process == "syspolicyd" OR process == "CoreServicesUIAgent" OR process == "amfid" OR process == "launchservicesd") AND eventMessage CONTAINS[c] "arcla"' \
+  2> /dev/null | sed "s|$work/download/||g" | tail -60 >> "$out/first-open.txt"
+if pgrep -f "$downloaded/Contents/MacOS/arcla" > /dev/null; then
+  say "- Opening the downloaded copy: it started without a prompt (first-open.png)."
+  pkill -f "$downloaded/Contents/MacOS/arcla"
+else
+  say "- Opening the downloaded copy: macOS did not start it and shows its prompt (first-open.png, first-open.txt). Expected: it has to be allowed once in System Settings."
+fi
+grep -Eiq 'is damaged|damaged and can' "$out/first-open.txt" && fail "the system log says macOS called the downloaded app damaged (first-open.txt)"
+killall CoreServicesUIAgent > /dev/null 2>&1
+
+# 3. After "xattr -cr", as the release notes say: run it.
+xattr -cr "$downloaded"
+binary="$downloaded/Contents/MacOS/arcla"
+if "$binary" --version > "$out/version.txt" 2>&1; then
+  say "- It runs: \`$(head -1 "$out/version.txt")\`"
+else
+  fail "the program does not start (version.txt)"; quote "$out/version.txt"
+fi
+for script in smoke update; do
+  if MOZ_HEADLESS=1 python3 "$layer/test/$script.py" "$binary" --out "$out/$script" > "$out/$script.txt" 2>&1; then
+    say "- \`$script.py\` (headless): passed"
+  else
+    fail "\`$script.py\` (headless) failed; its last lines:"; tail -25 "$out/$script.txt" > "$out/$script-tail.txt"; quote "$out/$script-tail.txt"
+  fi
+done
+
+# 4. With a window, for a picture of the real thing.
+if python3 - "$layer/test" "$binary" "$out/window.png" > "$out/window.txt" 2>&1 <<'PY'
+import sys, time
+sys.path.insert(0, sys.argv[1])
+from marionette import launch, close, capture_screen
+proc, client, profile = launch(sys.argv[2])
+try:
+    time.sleep(8)
+    if proc.poll() is not None:
+        sys.exit("Arcla exited by itself with code %s" % proc.returncode)
+    if not capture_screen(sys.argv[3]):
+        sys.exit("screencapture failed")
+finally:
+    close(proc, client, profile)
+PY
+then
+  say "- Started with a window and stayed up; picture of the screen: window.png"
+else
+  fail "starting it with a window (window.txt)"; quote "$out/window.txt"
+fi
+
+[ "$failed" = 0 ] && say "- **Result: passed.** Not covered: a person clicking through the first-open prompts."
+exit "$failed"

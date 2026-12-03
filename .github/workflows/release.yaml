@@ -11,12 +11,20 @@ name: Release
 # - On a pull request that changes how Arcla is built, or started on any other branch (the Firefox
 #   watch starts it on its own branch): the same builds, with a throwaway key, and no release. It
 #   shows that the build still works.
+# - Every build's macOS .dmg is then tried on a GitHub-hosted Mac (firefox/scripts/check-on-mac.sh),
+#   and there is no release unless that passes. Started by hand with "mac_test_run", it does only
+#   that, on the .dmg an earlier run built: no build and no release.
 
 on:
   push:
     branches: [main]
     paths: [firefox/VERSION]
   workflow_dispatch:
+    inputs:
+      mac_test_run:
+        description: "Only test on a Mac: the id of an earlier run of this workflow, whose macOS build is tested again. Nothing is built or released."
+        required: false
+        type: string
   pull_request:
     paths:
       - firefox/upstream.conf
@@ -35,6 +43,7 @@ concurrency:
 jobs:
   build:
     name: build ${{ matrix.target }}
+    if: ${{ !inputs.mac_test_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     strategy:
@@ -119,6 +128,41 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The .dmg on a real Mac: Apple's own check of the signature, what Gatekeeper says about it as a
+  # download, and the app started and tested. macOS runners cost more than Linux ones, so this is one
+  # short job here and not part of CI.
+  mac-test:
+    name: test on a Mac
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.mac_test_run)) }}
+    runs-on: macos-15 # Apple Silicon
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # another run's build, with mac_test_run
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: macos-cross
+          path: in
+          run-id: ${{ inputs.mac_test_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Try Arcla on this Mac
+        run: bash firefox/scripts/check-on-mac.sh in/arcla-*.mac.dmg mac-test
+      - name: Summary
+        if: always()
+        run: cat mac-test/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: mac-test
+          path: mac-test
+          if-no-files-found: warn
+          retention-days: 30
+
   # The signed update file. Only this job sees the signing key.
   sign:
     needs: build
@@ -188,7 +232,7 @@ jobs:
           cat out/update-win64.xml
 
   publish:
-    needs: sign
+    needs: [sign, mac-test]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
