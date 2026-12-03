@@ -5,17 +5,18 @@
 # 1. Mounts the .dmg, copies Arcla.app out, and has Apple's codesign verify it (deep, strict), and
 #    macsign.py too. Either one failing fails the run.
 # 2. Marks a copy as downloaded, the way a browser does, and records what Gatekeeper says about it
-#    (spctl, and syspolicy_check where macOS has it), then opens it and takes a picture of what
-#    macOS shows. The app is ad-hoc signed and not notarized, so Gatekeeper rejects it: that is
-#    expected until there is a Developer ID. An answer that says the signature is broken or the app
-#    damaged fails the run.
+#    (spctl, and syspolicy_check where macOS has it). The app is ad-hoc signed and not notarized,
+#    so Gatekeeper rejects it: that is expected until there is a Developer ID. An answer that says
+#    the signature is broken or the app damaged fails the run.
 # 3. Clears the mark with "xattr -cr", as the release notes tell people to, starts the app and runs
 #    smoke.py and update.py on it, headless, each on a new profile. A failing test fails the run.
 # 4. Starts it once more with a window and takes a picture of the screen.
+# 5. Opens another copy marked as downloaded, as a person would, and takes a picture of the prompt
+#    macOS shows. A prompt or log that calls the app damaged fails the run.
 # Everything it records goes to OUT-DIR; summary.md there says what happened.
 # Not covered: a person clicking through the first-open prompts.
 set -uo pipefail
-[ $# -eq 2 ] && [ -f "$1" ] || { sed -n '2,17s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[ $# -eq 2 ] && [ -f "$1" ] || { sed -n '2,18s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 dmg="$1"
 mkdir -p "$2"
 out="$(cd "$2" && pwd)"
@@ -43,13 +44,14 @@ cleanup() {
 trap cleanup EXIT
 
 # 1. The app as it is in the .dmg.
-mkdir "$mount" "$work/clean" "$work/download"
+mkdir "$mount" "$work/clean" "$work/download" "$work/first-open"
 if ! hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount" > "$out/hdiutil.txt" 2>&1; then
   fail "macOS cannot mount the .dmg"; quote "$out/hdiutil.txt"; exit 1
 fi
 [ -d "$mount/Arcla.app" ] || { fail "no Arcla.app in the .dmg"; exit 1; }
 ditto "$mount/Arcla.app" "$work/clean/Arcla.app"
 ditto "$mount/Arcla.app" "$work/download/Arcla.app"
+ditto "$mount/Arcla.app" "$work/first-open/Arcla.app"
 hdiutil detach "$mount" > /dev/null 2>&1
 app="$work/clean/Arcla.app"
 
@@ -69,7 +71,9 @@ fi
 
 # 2. The same app as a download. What a browser writes: flags; time in hex; its name; an id.
 downloaded="$work/download/Arcla.app"
-xattr -rw com.apple.quarantine "0081;$(printf '%x' "$(date +%s)");Safari;$(uuidgen)" "$downloaded"
+mark="0081;$(printf '%x' "$(date +%s)");Safari;$(uuidgen)"
+xattr -rw com.apple.quarantine "$mark" "$downloaded"
+xattr -rw com.apple.quarantine "$mark" "$work/first-open/Arcla.app"
 xattr -p com.apple.quarantine "$downloaded" > /dev/null 2>&1 || fail "could not mark the copy as downloaded"
 # Words macOS uses for a signature it cannot use at all, as against one it only does not trust.
 broken='damaged|invalid signature|has been modified|have been modified|sealed resource|not signed at all|bundle format|invalid Info.plist|code object is not signed'
@@ -94,26 +98,6 @@ elif grep -q 'accepted' "$out/gatekeeper.txt"; then
 else
   say "- Rejected because nobody Apple knows signed and notarized it, which is expected until there is a Developer ID (issue #35). Nothing in the answer says the app is damaged or its signature invalid."
 fi
-# What a person sees on first open. A picture and the system log; nobody is there to click.
-started="$(date '+%Y-%m-%d %H:%M:%S')"
-# "open" does not return while macOS shows its prompt, so it runs beside this script.
-open "$downloaded" > "$out/first-open.txt" 2>&1 &
-opener=$!
-sleep 15
-limit 30 screencapture -x "$out/first-open.png" 2> /dev/null || echo "no picture: screencapture failed" >> "$out/first-open.txt"
-kill "$opener" > /dev/null 2>&1
-limit 90 log show --start "$started" --style compact \
-  --predicate '(process == "syspolicyd" OR process == "CoreServicesUIAgent" OR process == "amfid" OR process == "launchservicesd") AND eventMessage CONTAINS[c] "arcla"' \
-  2> /dev/null | sed "s|$work/download/||g" | tail -60 >> "$out/first-open.txt"
-if pgrep -f "$downloaded/Contents/MacOS/arcla" > /dev/null; then
-  say "- Opening the downloaded copy: it started without a prompt (first-open.png)."
-  pkill -f "$downloaded/Contents/MacOS/arcla"
-else
-  say "- Opening the downloaded copy: macOS did not start it and shows its prompt (first-open.png, first-open.txt). Expected: it has to be allowed once in System Settings."
-fi
-grep -Eiq 'is damaged|damaged and can' "$out/first-open.txt" && fail "the system log says macOS called the downloaded app damaged (first-open.txt)"
-killall CoreServicesUIAgent > /dev/null 2>&1
-
 # 3. After "xattr -cr", as the release notes say: run it.
 xattr -cr "$downloaded"
 binary="$downloaded/Contents/MacOS/arcla"
@@ -150,6 +134,28 @@ then
 else
   fail "starting it with a window (window.txt)"; quote "$out/window.txt"
 fi
+
+# 5. Last, so that its prompt is in nobody's way: what a person sees on first open. A picture and
+# the system log; nobody is there to click.
+unopened="$work/first-open/Arcla.app"
+started="$(date '+%Y-%m-%d %H:%M:%S')"
+# "open" does not return while macOS shows its prompt, so it runs beside this script.
+open "$unopened" > "$out/first-open.txt" 2>&1 &
+opener=$!
+sleep 15
+limit 30 screencapture -x "$out/first-open.png" 2> /dev/null || echo "no picture: screencapture failed" >> "$out/first-open.txt"
+kill "$opener" > /dev/null 2>&1
+limit 90 log show --start "$started" --style compact \
+  --predicate '(process == "syspolicyd" OR process == "CoreServicesUIAgent" OR process == "amfid" OR process == "launchservicesd") AND eventMessage CONTAINS[c] "arcla"' \
+  2> /dev/null | sed "s|$work/first-open/||g" | tail -60 >> "$out/first-open.txt"
+if pgrep -f "$unopened/Contents/MacOS/arcla" > /dev/null; then
+  say "- Opening the downloaded copy: it started without a prompt (first-open.png)."
+  pkill -f "$unopened/Contents/MacOS/arcla"
+else
+  say "- Opening the downloaded copy: macOS did not start it and shows its prompt (first-open.png, first-open.txt). Expected: it has to be allowed once in System Settings."
+fi
+grep -Eiq 'is damaged|damaged and can' "$out/first-open.txt" && fail "the system log says macOS called the downloaded app damaged (first-open.txt)"
+killall CoreServicesUIAgent > /dev/null 2>&1
 
 [ "$failed" = 0 ] && say "- **Result: passed.** Not covered: a person clicking through the first-open prompts."
 exit "$failed"
