@@ -214,11 +214,14 @@ Two pages side by side are Firefox's own split view. Arcla decides where it is i
   across to the other half in 200 ms), each half names its tab, and the tab's row in the list stays, fainter. A
   drop puts the tab in that half; the split takes the place of the other tab's row. Nothing is offered when that
   page cannot be in a split (a favorite, half of a split, a GitHub folder's row) or when several tabs are dragged.
+  (Firefox makes a new window of a tab that is let go over the page. With this, that takes a drop outside the
+  window, or one over a page that offers no split.)
 - **Dragging a tab out of a split:** a drag that starts on one of its two tabs takes that tab out, at once: the
   other one stays where the split was, a row of its own, the rows after it slide down a row, and the page area
   fades from two pages to one. From then on it is a tab like any other: it can be dropped anywhere in the list,
-  on another tab, or on the page. A drag that is given up (Esc, or let go outside every place) puts the split
-  back as it was.
+  on another tab, or on the page; let go outside the window it becomes a window of its own, as any tab does. A drag
+  that is given up (Esc, or let go where nothing takes it) puts the split back as it was, and so does a copy
+  (dragged with Ctrl, or Option on a Mac): the copy is a tab of its own.
 - **Reduced motion:** with the system's setting none of this is animated; the drags do the same.
 - **While it is dragged:** the dragged tab is at the pointer in every frame, also while it is small: Firefox's
   200 ms animation for the rows that move aside is off for it. So that there is a row to hold over, a row moves

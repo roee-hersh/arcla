@@ -1028,7 +1028,7 @@
       max-width: min(80%, 320px);
       padding: 7px 12px 7px 10px;
       border-radius: 10px;
-      background: color-mix(in srgb, var(--arcla-bg1), white 55%);
+      background: color-mix(in srgb, var(--arcla-bg1), light-dark(white, black) 55%);
       box-shadow: 0 6px 20px color-mix(in srgb, var(--arcla-fg) 18%, transparent);
       color: var(--arcla-fg);
       font-size: 13px;

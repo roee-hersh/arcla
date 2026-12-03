@@ -849,7 +849,8 @@ def main():
             check(frames[0]["splits"] == splits - 1, f"the split is still there in the first frame of the drag: {frames[0]}")
             # As the drag begins nothing has moved: the tab that stays is where the split was, and the dragged
             # tab's tile is where it was in the split, for as long as the pointer stays in that row.
-            early = [f for f in frames if f["ms"] < 60]
+            early = [f for f in frames if f["ms"] < 60 and f["shown"] == "ready"]
+            check(len(early) >= 2, f"the dragged tab was in the split's row for {len(early)} frames only as the drag began")
             for f in early:
                 check(abs(f["rows"][0][2] - (tops["Mango+Nectar"] + 1)) <= 2, f"the tab that stays is not where the split was ({tops['Mango+Nectar']}) at {f['ms']:.0f} ms: {f['rows'][0]}")
                 check(all(abs(a - b) <= 2 for a, b in zip(f["rows"][1][1:], tile)), f"the dragged tab's tile was at {tile} in the split and is at {f['rows'][1][1:]} at {f['ms']:.0f} ms")
@@ -958,11 +959,52 @@ def main():
             check(anims == 0, f"{anims} animations are running in the list or the page area")
         check(m.js(f"return {TAB % 'Peach'}.splitview?.tabs.map(t => t.label)") == ["Mango", "Peach"], "no split was made with reduced motion")
         m.js("Services.prefs.clearUserPref('ui.prefersReducedMotion')")
-        m.js("Services.prefs.clearUserPref('browser.tabs.allowTabDetach')")
         separate(m, "Peach")
         clean(m)
-        for label in four:
-            m.js(f"gBrowser.removeTab({TAB % label}, {{ animate: false }})")
+
+        step("A copy of a split's tab (dragged with Ctrl) leaves the split as it was")
+        alt_click(m, "Olive", "Peach")
+        rows = [x[0] for x in m.js(DRAWN)]
+        check("Olive+Peach" in rows, f"rows: {rows}")
+        px, py = m.js(f"return (r => [r.left + r.width / 2, r.top + r.height / 2])({TAB % 'Peach'}.getBoundingClientRect())")
+        with Drag(m, px, py, copy=True) as d:
+            for _ in range(3):
+                d.to(d.x, m.js(POINT, "Mango")[1] - 34 * 0.45, steps=5)
+            check(m.js("return window._drag.session.dataTransfer.dropEffect") == "copy", "the drag is not a copy")
+            d.drop()
+        time.sleep(1.0)
+        check(m.js(f"return {TAB % 'Olive'}.splitview?.tabs.map(t => t.label)") == ["Olive", "Peach"], f"after a copy was dropped the split is not as it was: {[x[0] for x in m.js(DRAWN)]}")
+        copies = m.js("return gBrowser.tabs.filter(t => t.label == 'Peach').length")
+        check(copies == 2, f"{copies} tabs named Peach after the copy")
+        m.js("for (const t of gBrowser.tabs.filter(t => t.label == 'Peach' && !t.splitview)) gBrowser.removeTab(t, { animate: false })")
+        time.sleep(0.6)
+        clean(m)
+
+        step("A tab dragged out of its split and let go outside the window is a window of its own: the split is not put back")
+        # (Where a drag that is given up ends is the system's to say. Firefox makes a window of the tab when
+        # that is away from the list, as here without a window manager; next to the list it does not.)
+        m.js("Services.prefs.clearUserPref('browser.tabs.allowTabDetach')")
+        windows = "return [...Services.wm.getEnumerator('navigator:browser')].length"
+        px, py = m.js(f"return (r => [r.left + r.width / 2, r.top + r.height / 2])({TAB % 'Peach'}.getBoundingClientRect())")
+        with Drag(m, px, py) as d:
+            time.sleep(0.3)
+        deadline = time.time() + 4
+        while m.js(windows) < 2 and time.time() < deadline:
+            time.sleep(0.2)
+        if m.js(windows) == 2:
+            m.wait("return !gBrowser.tabs.some(t => t.label == 'Peach')", what="the tab to be in its new window")
+            rows = [x[0] for x in m.js(DRAWN)]
+            check("Olive" in rows and not any("+" in r and "Olive" in r for r in rows), f"the tab went to a new window, and the rows are {rows}")
+            check(m.js("return !document.querySelector('#tabbrowser-tabs [arcla-split-target], #tabbrowser-tabs [arcla-split-drag]')"), "a row is still drawn as half of a split")
+            print("   the tab became a window", flush=True)
+            m.js("for (const w of Services.wm.getEnumerator('navigator:browser')) if (w != window) w.close()")
+            m.wait(windows + " == 1", what="the new window to close")
+        else:
+            check(m.js(f"return {TAB % 'Olive'}.splitview?.tabs.map(t => t.label)") == ["Olive", "Peach"], "the drag came to nothing and the split is not back")
+            print("   no window was made of the tab: the split is back", flush=True)
+            separate(m, "Peach")
+        clean(m)
+        m.js("for (const t of gBrowser.tabs.filter(t => arguments[0].includes(t.label))) gBrowser.removeTab(t, { animate: false })", four)
         time.sleep(0.8)
 
         step("On the way over a row, the place beside it is open, and a drop there changes nothing more")

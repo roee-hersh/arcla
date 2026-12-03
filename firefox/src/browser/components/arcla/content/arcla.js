@@ -1424,12 +1424,25 @@ var Arcla = {
         }
         this._shownBefore = gBrowser.selectedTab;
         this.dropPageShot();
+        const press = (this._pressed = {});
         const from = e.target.nodeType == Node.ELEMENT_NODE ? e.target : e.target.parentElement;
-        if (from?.closest(".tabbrowser-tab")?.splitview) {
-          // For the drag that may follow (leaveSplitByDrag); not kept when it was only a click.
-          this.shootPage();
-          const shot = this._pageShot;
-          setTimeout(() => this._pageShot == shot && !this._dragTabs && this.dropPageShot(), 1500);
+        const row = from?.closest(".tabbrowser-tab")?.splitview;
+        if (row) {
+          // For the drag that may follow (leaveSplitByDrag); not kept when it was only a click. A split
+          // that is not on screen yet is, once Firefox has switched to it: until then the page area
+          // shows the tab before.
+          const shoot = () => {
+            this.shootPage();
+            const shot = this._pageShot;
+            setTimeout(() => this._pageShot == shot && !this._dragTabs && this.dropPageShot(), 1500);
+          };
+          if (row.tabs.includes(gBrowser.selectedTab)) {
+            shoot();
+          } else {
+            const switched = () => this._pressed == press && row.tabs.includes(gBrowser.selectedTab) && !this._leftSplit && shoot();
+            gBrowser.addEventListener("TabSwitchDone", switched, { once: true });
+            setTimeout(() => gBrowser.removeEventListener("TabSwitchDone", switched), 1500);
+          }
         }
       },
       true
@@ -1581,6 +1594,15 @@ var Arcla = {
       },
       true
     );
+    // A tab dragged out of its split and let go of nowhere (Esc, or over nothing that takes it) is put
+    // back. This is after Firefox's own dragend handler, which puts the list's rows back, and which
+    // lets the event come no further when it makes a new window of the tab: then it is not put back.
+    window.addEventListener("dragend", () => {
+      const left = this._leftSplit;
+      if (left && !left.dropped) {
+        setTimeout(() => this.rejoinSplit(left), 0);
+      }
+    });
     // Out of the window: no more dragover comes to say that the pointer is not over the tab.
     window.addEventListener("dragleave", e => !e.relatedTarget && this.clearSplitDrop(), true);
     for (const type of ["dragend", "drop"]) {
@@ -1608,14 +1630,9 @@ var Arcla = {
             this.makeSplit(split, dragged, { before, swap });
             return;
           }
-          // A tab dragged out of its split and let go of nowhere (Esc, or outside every place that takes
-          // it) is put back.
-          if (this._leftSplit && type == "drop") {
+          // A tab dragged out of its split has gone somewhere. (A copy has not: Firefox puts a new tab there.)
+          if (this._leftSplit && type == "drop" && e.dataTransfer.dropEffect != "copy") {
             this._leftSplit.dropped = true;
-          } else if (this._leftSplit && !this._leftSplit.dropped) {
-            // (After Firefox's own dragend handler, which puts the list's rows back.)
-            const left = this._leftSplit;
-            setTimeout(() => this.rejoinSplit(left), 0);
           }
           const tabs = type == "drop" && !e.target.closest?.(".arcla-drop") ? this._dragTabs : null;
           const y = e.clientY;
@@ -2421,17 +2438,6 @@ var Arcla = {
       return;
     }
     const { at, down } = this._split;
-    const place = down ? at.top - (at.bottom - at.top) : at.bottom;
-    let top = place - by;
-    const others = gBrowser.tabContainer.dragAndDropElements
-      .filter(e => !e.pinned && !this.isDragged(e))
-      .map(e => (e.classList.contains("tab-group-label") ? e.closest(".tab-group-label-container") : e))
-      .filter(e => e?.getBoundingClientRect().height > 0);
-    if (!down && others[0] == at.tab) {
-      top = Math.max(top, at.top);
-    } else if (down && others.at(-1) == at.tab) {
-      top = Math.min(top, at.top);
-    }
     const dragged = this._dragTabs[0];
     if (this._split.shown == "ready") {
       // In the row it makes a split with, as its right half: exactly, from where it is drawn now (it may be
@@ -2445,6 +2451,17 @@ var Arcla = {
         dragged.style.removeProperty("--arcla-split-pulled");
       }
       return;
+    }
+    const place = down ? at.top - (at.bottom - at.top) : at.bottom;
+    let top = place - by;
+    const others = gBrowser.tabContainer.dragAndDropElements
+      .filter(e => !e.pinned && !this.isDragged(e))
+      .map(e => (e.classList.contains("tab-group-label") ? e.closest(".tab-group-label-container") : e))
+      .filter(e => e?.getBoundingClientRect().height > 0);
+    if (!down && others[0] == at.tab) {
+      top = Math.max(top, at.top);
+    } else if (down && others.at(-1) == at.tab) {
+      top = Math.min(top, at.top);
     }
     dragged.style.setProperty("translate", `0 ${top - place}px`);
   },
