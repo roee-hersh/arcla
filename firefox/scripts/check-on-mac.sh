@@ -25,6 +25,9 @@ failed=0
 say() { echo "$*" | tee -a "$summary"; }
 fail() { say "- **FAILED:** $*"; failed=1; }
 quote() { echo '```' >> "$summary"; cat "$1" >> "$summary"; echo '```' >> "$summary"; }
+# limit SECONDS COMMAND...: stop the command if it takes longer (macOS has no "timeout"). Nothing
+# here may wait for a click nobody will make.
+limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; }
 
 : > "$summary"
 say "## Arcla on a Mac"
@@ -72,11 +75,11 @@ xattr -p com.apple.quarantine "$downloaded" > /dev/null 2>&1 || fail "could not 
 broken='damaged|invalid signature|has been modified|have been modified|sealed resource|not signed at all|bundle format|invalid Info.plist|code object is not signed'
 spctl --status > "$out/gatekeeper.txt" 2>&1
 echo "\$ spctl --assess --type execute -vv Arcla.app" >> "$out/gatekeeper.txt"
-spctl --assess --type execute -vv "$downloaded" >> "$out/gatekeeper.txt" 2>&1
+limit 120 spctl --assess --type execute -vv "$downloaded" >> "$out/gatekeeper.txt" 2>&1
 echo "exit code $?" >> "$out/gatekeeper.txt"
 if command -v syspolicy_check > /dev/null; then
   echo "\$ syspolicy_check distribution Arcla.app" >> "$out/gatekeeper.txt"
-  syspolicy_check distribution "$downloaded" >> "$out/gatekeeper.txt" 2>&1
+  limit 300 syspolicy_check distribution "$downloaded" >> "$out/gatekeeper.txt" 2>&1
   echo "exit code $?" >> "$out/gatekeeper.txt"
 else
   echo "(no syspolicy_check on this macOS)" >> "$out/gatekeeper.txt"
@@ -93,10 +96,13 @@ else
 fi
 # What a person sees on first open. A picture and the system log; nobody is there to click.
 started="$(date '+%Y-%m-%d %H:%M:%S')"
-open "$downloaded" > "$out/first-open.txt" 2>&1
-sleep 12
-screencapture -x "$out/first-open.png" 2> /dev/null || echo "no picture: screencapture failed" >> "$out/first-open.txt"
-log show --start "$started" --style compact \
+# "open" does not return while macOS shows its prompt, so it runs beside this script.
+open "$downloaded" > "$out/first-open.txt" 2>&1 &
+opener=$!
+sleep 15
+limit 30 screencapture -x "$out/first-open.png" 2> /dev/null || echo "no picture: screencapture failed" >> "$out/first-open.txt"
+kill "$opener" > /dev/null 2>&1
+limit 90 log show --start "$started" --style compact \
   --predicate '(process == "syspolicyd" OR process == "CoreServicesUIAgent" OR process == "amfid" OR process == "launchservicesd") AND eventMessage CONTAINS[c] "arcla"' \
   2> /dev/null | sed "s|$work/download/||g" | tail -60 >> "$out/first-open.txt"
 if pgrep -f "$downloaded/Contents/MacOS/arcla" > /dev/null; then
@@ -111,13 +117,13 @@ killall CoreServicesUIAgent > /dev/null 2>&1
 # 3. After "xattr -cr", as the release notes say: run it.
 xattr -cr "$downloaded"
 binary="$downloaded/Contents/MacOS/arcla"
-if "$binary" --version > "$out/version.txt" 2>&1; then
+if limit 60 "$binary" --version > "$out/version.txt" 2>&1; then
   say "- It runs: \`$(head -1 "$out/version.txt")\`"
 else
   fail "the program does not start (version.txt)"; quote "$out/version.txt"
 fi
 for script in smoke update; do
-  if MOZ_HEADLESS=1 python3 "$layer/test/$script.py" "$binary" --out "$out/$script" > "$out/$script.txt" 2>&1; then
+  if MOZ_HEADLESS=1 limit 420 python3 "$layer/test/$script.py" "$binary" --out "$out/$script" > "$out/$script.txt" 2>&1; then
     say "- \`$script.py\` (headless): passed"
   else
     fail "\`$script.py\` (headless) failed; its last lines:"; tail -25 "$out/$script.txt" > "$out/$script-tail.txt"; quote "$out/$script-tail.txt"
@@ -125,7 +131,7 @@ for script in smoke update; do
 done
 
 # 4. With a window, for a picture of the real thing.
-if python3 - "$layer/test" "$binary" "$out/window.png" > "$out/window.txt" 2>&1 <<'PY'
+if limit 120 python3 - "$layer/test" "$binary" "$out/window.png" > "$out/window.txt" 2>&1 <<'PY'
 import sys, time
 sys.path.insert(0, sys.argv[1])
 from marionette import launch, close, capture_screen
