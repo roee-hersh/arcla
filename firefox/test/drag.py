@@ -30,6 +30,10 @@ SEND = """
   const init = { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y,
                  screenX: window.mozInnerScreenX + x, screenY: window.mozInnerScreenY + y,
                  dataTransfer: d.session.dataTransfer };
+  if (d.copy) {
+    // What the system says while Ctrl (Option on a Mac) is held: the browser's handlers go by it.
+    d.session.dataTransfer.dropEffect = "copy";
+  }
   if (target != d.over) {
     // As the browser does it: each of the two events names the other element.
     if (d.over?.isConnected) {
@@ -63,13 +67,17 @@ END = """
 class Drag:
     """with Drag(m, x, y) as d: d.to(x2, y2); ... ; d.drop() -- coordinates in CSS pixels of the browser window."""
 
-    def __init__(self, m, x, y):
+    def __init__(self, m, x, y, copy=False):
+        """copy: with the key held that makes a drag copy what it drags (Ctrl; Option on a Mac)."""
         self.m, self.x, self.y = m, x, y
+        self.copy = copy
         self.dropped = False
 
     def __enter__(self):
         if not self.m.js(START, self.x, self.y):
             raise AssertionError(f"no drag started at {self.x}, {self.y}")
+        if self.copy:
+            self.m.js("window._drag.copy = true")
         self.x += 12
         self.y += 12
         self.last = self.m.js(SEND, "dragover", self.x, self.y)
