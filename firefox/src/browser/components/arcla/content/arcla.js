@@ -851,6 +851,8 @@ var Arcla = {
         }
       },
     });
+    // Rows slide into place (slideIn) only once the window and its saved session are there.
+    SessionStore.promiseAllWindowsRestored.then(() => setTimeout(() => (this._settled = true), 500));
     container.addEventListener("SSTabRestoring", e => {
       // A tab restored from the session (or reopened) whose page is a blank one is a New Tab left
       // behind: not a row, and it closes itself when left, like one just opened.
@@ -3050,9 +3052,14 @@ var Arcla = {
    * The place is given to Firefox as it makes the tab (addTab is wrapped in setUpLogins), so the tab is
    * never somewhere else first. */
 
+  /* The first tab below the divider in the space on screen. (Not an open Peek's own tab, which is no row
+   * and sits beside the tab it is over, among the pinned rows if that is one.) */
+  firstLoose(except) {
+    return this.tabsIn(this.activeId).find(t => t != except && !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PEEK));
+  },
+
   topPlace(params) {
     if (
-      !this._ready ||
       this._peekOpening ||
       typeof params.tabIndex == "number" ||
       typeof params.elementIndex == "number" ||
@@ -3071,7 +3078,7 @@ var Arcla = {
     if (bulk && mine.includes(bulk) && !this.isRowPinned(bulk)) {
       return this.tabsOf(this.rowOf(bulk)).at(-1).index + 1;
     }
-    const first = mine.find(t => !this.isRowPinned(t));
+    const first = this.firstLoose();
     if (first) {
       return first.index;
     }
@@ -3092,7 +3099,7 @@ var Arcla = {
       null;
     const closed = !!opener?.group?.collapsed;
     // Only a tab a page opens is a row at once (see TabOpen): the others get their row later, in markBlank.
-    const before = opener && !params.bulkOrderedOpen && !this.calm ? this.rowBoxes() : null;
+    const before = opener && !params.bulkOrderedOpen && this._settled && !this.calm ? this.rowBoxes() : null;
     const tab = add({ ...params, tabIndex });
     if (params.bulkOrderedOpen) {
       this._bulkLast = tab;
@@ -3100,7 +3107,7 @@ var Arcla = {
     }
     if (tab.group) {
       const group = tab.group;
-      const next = this.tabsIn(this.activeId).find(t => t != tab && !this.isRowPinned(t));
+      const next = this.firstLoose(tab);
       const last = this.tabsIn(this.activeId).findLast(t => t != tab);
       this._ordering = true;
       try {
@@ -3137,6 +3144,8 @@ var Arcla = {
         }
       });
       drawn.observe(tab, { attributes: true, attributeFilter: ["fadein"] });
+      // (A tab closed before it was ever drawn never gets there.)
+      setTimeout(() => drawn.disconnect(), 2000);
       return;
     }
     this.slideRows(before);
@@ -3827,8 +3836,9 @@ var Arcla = {
     } catch (e) {}
     if (tab.hasAttribute("arcla-blank") != blank) {
       // A row that appears in the list on screen (a new tab that got its page) does not make the others jump.
+      // (Not while the window is still being put together at startup.)
       const before =
-        !blank && this._ready && !this.calm && !tab.hidden && !tab.closing && this.spaceOf(tab) == this.activeId
+        !blank && this._settled && !this.calm && !tab.hidden && !tab.closing && this.spaceOf(tab) == this.activeId
           ? this.rowBoxes()
           : null;
       tab.toggleAttribute("arcla-blank", blank);

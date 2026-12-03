@@ -151,6 +151,34 @@ play at a lower quality; only a signed-in try on the real site would tell which.
 
 ## Windows 11, on a real PC
 
+### 2026-12-03: new tabs open at the top of the list (#58)
+
+The maintainer asked whether new tabs starting at the bottom is like Arc. It is not: in Arc a new tab is the first
+row under New Tab.
+
+- `gBrowser.addTab` was already wrapped for a space's logins (`setUpLogins`); the wrapper now also gives Firefox the
+  place (`topPlace`, `addAtTop`): the index of the space's first tab below the divider. The tab is never somewhere
+  else first, and nothing is moved afterwards, except a tab that Firefox put into its opener's folder, which is
+  taken out again (and a closed folder closed again).
+- Left alone, because they are given a place by whoever makes them: a call that names an index or a folder, a
+  favorite, a tab left for the session to fill (`skipLoad` without a page behind it: a restart, a closed tab opened
+  again, a duplicate, a tab opened again with other logins), a tab that waits unloaded (Sync, Import from Arc, a
+  GitHub folder's rows) and a Peek. A folder's stand-in tab and an empty space's blank tab are made at the end.
+- A row that appears makes the rows under it slide (`slideIn`, on `slideRows` from the split work) and fades in:
+  when a new tab gets its page, and when Firefox first draws a tab that a page opened (its `fadein` mark, a frame
+  after it is made). Not during startup, and not with reduced motion.
+- A link from a GitHub folder's row used to come out as a pinned row under the folder; it is a row at the top
+  below the line now, like any link.
+- Tests: `blank.py` has the new steps (New Tab both ways, an address, a link, several at once, the slide, a closed
+  tab opened again, a duplicate, a restart keeps the order, closing a link's tab goes back to its page); `peek.py`
+  a same-site new-tab link from a tab in a closed folder; `smoke.py` step 2b; `e2e.py` now requires newest first.
+  Where a test lays out a list in a named order (`smoke.py`, `split.py`, `design.py`, `appearance.py`) its pages
+  are given the last place explicitly, and `pill.py` remembers a tab, not its number.
+- Run on a Firefox 161.0 preview copy, headless, on Windows 11: `smoke`, `e2e`, `blank`, `edges`, `look`, `github`,
+  `split`, `pill`, `arc`, `touches`, `peek`, `logins`, `archive`, `sync`, `ai`, `update`, and of those CI leaves
+  out `design` (53), `appearance`, `drag`, `tour`, `web`: all pass. Not run: `window.py` (moves the real mouse),
+  `update_e2e.py` (needs a signed build). Not tried: a real mouse or keyboard, a Mac, Linux other than CI.
+
 ### 2026-12-02: updates from Arcla's GitHub releases
 
 Windows builds now use Firefox's own updater, fed from `update-win64.xml` on the latest GitHub release and

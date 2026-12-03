@@ -253,6 +253,15 @@ def main():
         check(m.js(LOOSE)[0] == "Second link", f"the second link is not the first row: {m.js(LOOSE)}")
         check(seen["slide"] and seen["slide"][0] < -20 and seen["slide"][-1] == 0 and seen["fade"],
               f"the rows under a tab a page opened did not slide: {seen}")
+        # Closing a tab a page opened goes back to that page (the last row here), not to the row under it.
+        time.sleep(0.5)
+        check(m.js(LOOSE)[-1] == "Home" and m.js("return gBrowser.selectedTab.label") == "Second link", f"before closing the link's tab: {m.js(LOOSE)}")
+        m.js("gBrowser.removeTab(gBrowser.selectedTab, { animate: false })")
+        check(m.js("return gBrowser.selectedTab.label") == "Home", f"closing the tab a page opened went to {m.js('return gBrowser.selectedTab.label')}, not back to the page")
+        m.wait("return SessionStore.getClosedTabCountForWindow(window) > 0", what="the closed tab in the session")
+        m.js("SessionStore.undoCloseTab(window, 0)")
+        m.wait("return gBrowser.selectedTab.label == 'Second link'", what="Second link again")
+        check(m.js(LOOSE)[0] == "Second link", f"the link's tab, opened again, is not back in the first place: {m.js(LOOSE)}")
         time.sleep(0.5)
         m.js("const home = gBrowser.tabs.find(t => t.label == 'Home'); Arcla.setPinned(home, true); Arcla.setPinned(home, false);")
         time.sleep(0.5)
