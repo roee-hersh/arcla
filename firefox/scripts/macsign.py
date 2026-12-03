@@ -196,7 +196,7 @@ class Signature:
 
     def entitlements(self):
         blob = self.blobs.get(SLOT_ENTITLEMENTS)
-        return plistlib.loads(blob[8:]) if blob else {}
+        return read_plist(blob[8:], "its entitlements") if blob else {}
 
     def problems(self):
         """What is wrong inside this Mach-O: page hashes, and the blobs its code directory names."""
@@ -226,6 +226,16 @@ class Signature:
         return out
 
 
+def read_plist(data, what):
+    try:
+        value = plistlib.loads(data)
+    except Exception:  # plistlib raises several kinds
+        value = None
+    if not isinstance(value, dict):
+        raise Problem("%s cannot be read as a property list" % what)
+    return value
+
+
 def signatures(path):
     with open(path, "rb") as f:
         data = f.read()
@@ -252,17 +262,17 @@ class Bundle:
             self.root = os.path.join(path, "Contents")
             self.info = os.path.join(self.root, "Info.plist")
             program_dir = os.path.join(self.root, "MacOS")
-        else:  # a framework: the files of one version, or of the only one, with Resources/Info.plist
+        else:  # a framework without versions, as Firefox's are: its program, and Resources/Info.plist
+            if os.path.lexists(os.path.join(path, "Versions")):
+                # Its seal and links were never compared with what Apple's codesign writes.
+                raise Problem("%s is a framework with versions, which this check does not know" % path)
             self.root = path
-            current = os.path.join(path, "Versions", "Current")
-            if os.path.isdir(current):
-                self.root = os.path.realpath(current)
             self.info = os.path.join(self.root, "Resources", "Info.plist")
             program_dir = self.root
         if not os.path.isfile(self.info):
             raise Problem("%s has no Info.plist" % path)
         with open(self.info, "rb") as f:
-            name = plistlib.load(f).get("CFBundleExecutable")
+            name = read_plist(f.read(), self.info).get("CFBundleExecutable")
         if not name:
             raise Problem("%s names no program (CFBundleExecutable)" % self.info)
         self.program = os.path.join(program_dir, name)
@@ -287,23 +297,30 @@ def omitted(path):
 
 
 def verify_bundle(bundle, app, problems):
+    """Check one bundle's seal. Returns the folders its seal names as nested code, to be checked too."""
+    nested = []
+
     def bad(text):
         problems.append("%s: %s" % (rel(bundle.path, os.path.dirname(app)), text))
 
     if not os.path.isfile(bundle.program):
-        return bad("its program %s is missing" % rel(bundle.program, bundle.path))
+        bad("its program %s is missing" % rel(bundle.program, bundle.path))
+        return nested
     if not os.path.isfile(bundle.resources):
-        return bad("not sealed: no _CodeSignature/CodeResources")
+        bad("not sealed: no _CodeSignature/CodeResources")
+        return nested
     with open(bundle.resources, "rb") as f:
         resources_data = f.read()
     with open(bundle.info, "rb") as f:
         info_data = f.read()
     try:
         signed = [s for s in signatures(bundle.program) if s.signed]
-    except Problem as e:
-        return bad("its program: %s" % e)
+    except (Problem, struct.error, ValueError) as e:
+        bad("its program: %s" % e)
+        return nested
     if not signed:
-        return bad("its program is not signed")
+        bad("its program is not signed")
+        return nested
     for s in signed:
         for d in s.directories:
             if d.slot(-SLOT_INFO) != d.digest(info_data):
@@ -315,7 +332,8 @@ def verify_bundle(bundle, app, problems):
     except Exception:  # plistlib raises several kinds
         sealed = None
     if not isinstance(sealed, dict):
-        return bad("CodeResources has no file list")
+        bad("CodeResources has no file list")
+        return nested
 
     seen = set()
     for path in walk_files(bundle.root):
@@ -345,9 +363,11 @@ def verify_bundle(bundle, app, problems):
                 bad("%s is not the link the seal names" % entry_name)
         elif "cdhash" in entry:
             try:
+                if os.path.isdir(target):
+                    nested.append(target)
                 program = Bundle(target).program if os.path.isdir(target) else target
                 found = [s.directory.cdhash() for s in signatures(program) if s.signed]
-            except (Problem, OSError) as e:
+            except (Problem, OSError, struct.error, ValueError) as e:
                 bad("%s: %s" % (entry_name, e))
                 continue
             if entry["cdhash"] not in found:
@@ -364,6 +384,7 @@ def verify_bundle(bundle, app, problems):
     for name, entry in sealed.items():
         if name not in seen and not (isinstance(entry, dict) and entry.get("optional")):
             bad("%s is in the seal but not in the app" % name)
+    return nested
 
 
 def wanted_entitlements(app, path):
@@ -379,13 +400,17 @@ def wanted_entitlements(app, path):
 
 
 def entitlement_keys(firefox, name):
-    with open(os.path.join(firefox, "security", "mac", "hardenedruntime", "developer", name), "rb") as f:
-        keys = plistlib.load(f)
-    return {k: v for k, v in keys.items() if k not in DROPPED_ENTITLEMENTS}
+    path = os.path.join(firefox, "security", "mac", "hardenedruntime", "developer", name)
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError as e:
+        raise Problem("no entitlements file %s (%s): is --firefox the Firefox source?" % (path, e.strerror))
+    return {k: v for k, v in read_plist(data, path).items() if k not in DROPPED_ENTITLEMENTS}
 
 
 def verify(app, adhoc_hardened=False, firefox=None):
-    """Every problem with the app's signature, as text; [] when it verifies."""
+    """(every problem with the app's signature, as text; how many Mach-O files; how many bundles)."""
     app = os.path.abspath(app)
     problems = []
     count = 0
@@ -424,12 +449,20 @@ def verify(app, adhoc_hardened=False, firefox=None):
                 problems.append(str(e))
     if not count:
         problems.append("no Mach-O files in %s" % app)
-    for path in [app] + nested_bundles(app):
+    # The app, every folder inside it that looks like a bundle, and every folder a seal names as
+    # nested code: a seal vouches for such a folder only through that folder's own seal.
+    todo = [app] + nested_bundles(app)
+    done = set()
+    while todo:
+        path = os.path.normpath(todo.pop(0))
+        if path in done:
+            continue
+        done.add(path)
         try:
-            verify_bundle(Bundle(path), app, problems)
+            todo.extend(verify_bundle(Bundle(path), app, problems))
         except (Problem, OSError, struct.error, ValueError) as e:
             problems.append("%s: %s" % (rel(path, os.path.dirname(app)), e))
-    return problems, count
+    return problems, count, len(done)
 
 
 def sign(app, firefox, rcodesign):
@@ -441,10 +474,14 @@ def sign(app, firefox, rcodesign):
             if not os.path.exists(path):
                 with open(path, "wb") as f:
                     plistlib.dump(entitlement_keys(firefox, name), f)
-            return path
+            # rcodesign runs in that folder and gets the bare name: it reads everything before a
+            # colon as a path inside the app, and a folder's full path can have one.
+            return name
 
         # One run signs everything, inside out. A setting with "PATH:" in front is for that
         # nested program, app or framework; without it, for the app's own program.
+        if os.path.dirname(rcodesign):
+            rcodesign = os.path.abspath(rcodesign)  # it is started in another folder
         cmd = [rcodesign, "sign", "--code-signature-flags", "runtime",
                "--entitlements-xml-file", entitlements_file(MAIN_ENTITLEMENTS)]
         scoped = set()
@@ -468,21 +505,21 @@ def sign(app, firefox, rcodesign):
                 cmd += ["--entitlements-xml-file", scope + ":" + entitlements_file(wanted)]
         cmd.append(app)
         print("signing %s (%d nested)" % (app, len(scoped)), flush=True)
-        done = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        done = subprocess.run(cmd, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if done.returncode:
             print(done.stdout)
             raise Problem("rcodesign failed (%d)" % done.returncode)
 
 
 def report(app, adhoc_hardened, firefox=None):
-    problems, count = verify(app, adhoc_hardened, firefox)
+    problems, count, bundles = verify(app, adhoc_hardened, firefox)
     for p in problems:
         print("PROBLEM " + p)
     if problems:
         print("%s: the signature does NOT verify (%d problems)" % (app, len(problems)))
         return 1
     print("%s: signature verifies: %d Mach-O files, %d sealed bundles%s" % (
-        app, count, 1 + len(nested_bundles(os.path.abspath(app))),
+        app, count, bundles,
         ", ad-hoc with the hardened runtime" if adhoc_hardened else ""))
     return 0
 

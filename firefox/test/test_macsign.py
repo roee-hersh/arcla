@@ -3,8 +3,8 @@
 
   test_macsign.py [RCODESIGN]
 
-RCODESIGN is the rcodesign program; without it, scripts/get-rcodesign.sh fetches the pinned one
-(Linux). Makes a small made-up app with the layout of Arcla.app (a program, a library, a helper
+RCODESIGN is the rcodesign program; without it, scripts/get-rcodesign.sh fetches the pinned one.
+Runs on Linux. Makes a small made-up app with the layout of Arcla.app (a program, a library, a helper
 app, a framework, resources; the Mach-O files are headers with no code), and checks that:
 
 - before signing, verify refuses it, as it refuses the app Firefox's packaging leaves;
@@ -14,7 +14,10 @@ app, a framework, resources; the Mach-O files are headers with no code), and che
   a changed Info.plist, a changed byte in the program, in a library and in the helper's program,
   a changed entitlement, a removed seal, a part signed again on its own, a library without the
   hardened runtime, with only a linker's signature, or with none;
-- sign refuses an app with a program its table does not know.
+- verify also refuses a framework with versions (a layout it was never compared with Apple's on) and
+  a file added to a helper whose folder does not look like a bundle, and names a missing --firefox;
+- sign works when the temporary folder's path has a colon, and refuses an app with a program its
+  table does not know.
 
 Whether macOS opens a signed app is not something this can check: only a Mac can.
 """
@@ -185,7 +188,11 @@ with tempfile.TemporaryDirectory() as tmp:
            "Resources/application.ini is in the seal but not in the app")
     broken("a changed Info.plist", lambda c: info_plist(os.path.join(c, "Info.plist"), "arcla", "app.arcla.other"),
            "its program is not bound to this Info.plist")
-    broken("a changed seal", lambda c: open(os.path.join(c, "_CodeSignature", "CodeResources"), "ab").write(b"\n"),
+    def append(path, data):
+        with open(path, "ab") as f:
+            f.write(data)
+
+    broken("a changed seal", lambda c: append(os.path.join(c, "_CodeSignature", "CodeResources"), b"\n"),
            "its program is not bound to this CodeResources")
     broken("a changed byte in the program", lambda c: flip(os.path.join(c, "MacOS", "arcla"), 0x2000),
            "Contents/MacOS/arcla: page 2 does not match its hash")
@@ -234,6 +241,38 @@ with tempfile.TemporaryDirectory() as tmp:
            lambda c: set_flags(os.path.join(c, "MacOS", "libnss3.dylib"), lambda flags: flags | macsign.CS_LINKER_SIGNED),
            "libnss3.dylib: only has the signature the linker adds")
     broken("an unsigned library", lambda c: macho(os.path.join(c, "MacOS", "libnss3.dylib"), 6, b"n"), "libnss3.dylib: not signed")
+
+    broken("a framework with versions, which the check does not know",
+           lambda c: os.mkdir(os.path.join(c, "Frameworks", "ChannelPrefs.framework", "Versions")),
+           "ChannelPrefs.framework is a framework with versions")
+
+    # A helper in a folder that does not look like a bundle by its name: signed by rcodesign itself,
+    # since macsign.py's table does not know it. A file added to it later must still be noticed.
+    odd = os.path.join(tmp, "odd", "Arcla.app")
+    make_app(odd)
+    inner = os.path.join(odd, "Contents", "MacOS", "helper.xyz", "Contents")
+    info_plist(os.path.join(inner, "Info.plist"), "helper", "app.arcla.test.helper")
+    macho(os.path.join(inner, "MacOS", "helper"), 2, b"h")
+    subprocess.run([rcodesign, "sign", odd], check=True, capture_output=True)
+    r = run("verify", odd)
+    check(r.returncode == 0, "an app with a helper in an oddly named folder verifies" + ("" if r.returncode == 0 else ": " + r.stdout))
+    write(os.path.join(inner, "Resources", "added.js"), b"1")
+    r = run("verify", odd)
+    check(r.returncode == 1 and "added.js is not in the seal" in r.stdout, "refused: a file added inside that helper")
+
+    r = run("verify", app, "--adhoc-hardened", "--firefox", os.path.join(tmp, "no-firefox"))
+    check(r.returncode == 1 and "no entitlements file" in r.stdout + r.stderr and "Traceback" not in r.stderr,
+          "verify says so when --firefox is not a Firefox source")
+
+    # rcodesign reads "a:b" as "b, for the part of the app at a": a temporary folder with a colon
+    # in its path must not confuse it.
+    colon = os.path.join(tmp, "with:colon")
+    os.mkdir(colon)
+    again = os.path.join(tmp, "again", "Arcla.app")
+    make_app(again)
+    r = subprocess.run([sys.executable, MACSIGN, "sign", again, "--firefox", firefox, "--rcodesign", rcodesign],
+                       capture_output=True, text=True, env={**os.environ, "TMPDIR": colon})
+    check(r.returncode == 0 and "signature verifies" in r.stdout, "sign works with a colon in the temporary folder's path")
 
     stranger = os.path.join(tmp, "stranger", "Arcla.app")
     make_app(stranger)

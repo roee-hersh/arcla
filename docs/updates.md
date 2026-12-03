@@ -80,7 +80,7 @@ signature says the app is whole and unchanged, not who made it. There is no Appl
   its program bound to its `Info.plist` and its `CodeResources`, and `CodeResources` listing every file
   with its hash. `scripts/check-mac-dmg.sh` unpacks a `.dmg` and runs it on the app inside. The release
   workflow runs that on the `.dmg` it is about to upload and fails if anything is off; `package.sh` runs
-  it too. `test/test_macsign.py` (in CI) signs a made-up app and checks that 17 kinds of change to it
+  it too. `test/test_macsign.py` (in CI) signs a made-up app and checks that 19 kinds of change to it
   are each refused. The same check accepts Mozilla's own signed Firefox 161.0 for Mac, which is how it
   was compared with what Apple's `codesign` writes.
 - **What that does not show.** Whether macOS opens the app: only a Mac can. The check covers what macOS
