@@ -1630,9 +1630,14 @@ var Arcla = {
             this.makeSplit(split, dragged, { before, swap });
             return;
           }
-          // A tab dragged out of its split has gone somewhere. (A copy has not: Firefox puts a new tab there.)
-          if (this._leftSplit && type == "drop" && e.dataTransfer.dropEffect != "copy") {
-            this._leftSplit.dropped = true;
+          // A tab dragged out of its split has gone somewhere. A copy has not (Firefox puts a new tab
+          // there): its split is put back, once Firefox has dropped.
+          if (this._leftSplit && type == "drop") {
+            const left = this._leftSplit;
+            left.dropped = true;
+            if (e.dataTransfer.dropEffect == "copy") {
+              setTimeout(() => this.rejoinSplit(left), 0);
+            }
           }
           const tabs = type == "drop" && !e.target.closest?.(".arcla-drop") ? this._dragTabs : null;
           const y = e.clientY;
@@ -2682,7 +2687,9 @@ var Arcla = {
       row.tabs.length != 2 ||
       tab.multiselected ||
       this.spaceOf(tab) != this.activeId ||
-      gBrowser.tabContainer._isCustomizing // (Firefox starts no drag then)
+      gBrowser.tabContainer._isCustomizing || // (Firefox starts no drag then)
+      // A copy (Ctrl held; Option on a Mac) takes nothing out of anything.
+      (AppConstants.platform == "macosx" ? e.altKey : e.ctrlKey)
     ) {
       return;
     }

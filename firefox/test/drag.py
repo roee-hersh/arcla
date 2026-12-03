@@ -29,7 +29,11 @@ SEND = """
   let target = document.elementFromPoint(x, y);
   const init = { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y,
                  screenX: window.mozInnerScreenX + x, screenY: window.mozInnerScreenY + y,
-                 dataTransfer: d.session.dataTransfer, ...d.keys };
+                 dataTransfer: d.session.dataTransfer };
+  if (d.copy) {
+    // What the system says while Ctrl (Option on a Mac) is held: the browser's handlers go by it.
+    d.session.dataTransfer.dropEffect = "copy";
+  }
   if (target != d.over) {
     // As the browser does it: each of the two events names the other element.
     if (d.over?.isConnected) {
@@ -73,7 +77,7 @@ class Drag:
         if not self.m.js(START, self.x, self.y):
             raise AssertionError(f"no drag started at {self.x}, {self.y}")
         if self.copy:
-            self.m.js("window._drag.keys = { [AppConstants.platform == 'macosx' ? 'altKey' : 'ctrlKey']: true }")
+            self.m.js("window._drag.copy = true")
         self.x += 12
         self.y += 12
         self.last = self.m.js(SEND, "dragover", self.x, self.y)

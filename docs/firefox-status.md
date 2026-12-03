@@ -419,6 +419,48 @@ Taking them showed two bugs, fixed here:
   that was checked by the styles alone, not by looking at a page in fullscreen.
 - Not verified: a compiled build, a Mac, high contrast, other display scales (the pictures are at 150%).
 
+### 2026-12-03: a split is made of the rows themselves; drop on the page; drag a tab out of a split
+
+The maintainer saw, with a real mouse, everything disappear and come back while making a split by dragging, and a
+border on the row that made it less smooth (#33), and asked to "drag away to split" (#52). Frames of a simulated
+drag were recorded (a picture of the window and the place of every row, each frame), on the code before this change:
+
+- When the split became ready, both rows were hidden at once and a picture of the split, with a 1.5 px outline in
+  the accent colour, faded in from nothing in their place: for the first frames neither the rows nor the picture
+  was there.
+- On the drop the picture went away at once, and the split was made a moment later (in a timer): in between, the
+  two rows were drawn apart again. The page area changed from one page to two in one frame.
+
+Now the two rows themselves become the split (no picture, no outline, a soft fill), the drop makes the split in the
+same frame, rows slide and the page area fades from a picture of what it showed. New: a drop on the left or right
+half of the page makes a split with the page that was on screen, and a drag that starts on one of a split's tabs
+takes that tab out. All of it is in [the design notes](firefox-design.md).
+
+**This changes two things a hand will notice.** A split is moved whole by its edge or by the gap between its tabs
+only: by a tab, that tab comes out. And a tab let go over the page makes a split instead of a new window (a window
+takes a drop outside the window).
+
+`split.py` watches every frame of the three drags (about 130 to 150 frames and 65 to 75 pictures of the window
+each): every row is drawn in every frame, there is a page in every frame, the page area never shows anything but
+the two pages or one fading into the other, a row never moves more than 26 px in a frame (Firefox's own rows move
+up to 18 in their first), and the dragged tab never more than 16 on its way out of a split. It also checks the
+drop's first frame (the split is there), a drag out by the left tab, a drag that is given up (the split is back),
+a copy with Ctrl (the split stays), a tab let go outside the window (no split comes back), the left half of the
+page, a page that is half of a split already (no area), and reduced motion (no animation runs).
+
+Run headless (1440x900) on a Firefox 161.0 preview copy of this code, on Windows 11: `split.py` (9 min 19 s; the
+tab let go outside the window became a window), `e2e.py` and `smoke.py` passed on the final code. `blank.py`,
+`edges.py` (20 boxes), `look.py`, `github.py`, `pill.py`, `peek.py`, `archive.py` and `touches.py` passed one edit
+earlier (before a copy drag was made to leave a split alone). In a first run `split.py` had one failure, in its own
+new check (it took the first 60 ms of a drag out as "still in the row"; it goes by the state now).
+
+- Found on the way and fixed: the dragged tab jumped back 13 to 16 px for two frames when it left the row it was
+  docked in and crossed into the next one (one of its two offsets was still easing); a picture for the fade was of
+  the tab before when the split had not been on screen.
+- Not verified: how it feels with a real mouse (the maintainer tries it before this is merged); a Mac; a
+  right-to-left language (the halves are mirrored in code, not looked at). The area over the page was looked at in
+  a dark space, in one picture.
+
 ### 2026-12-01: making a split by dragging is easy to hit, and never jumps
 
 With a real mouse the maintainer found the drag nearly impossible to hit, with a little jump before it worked and a
