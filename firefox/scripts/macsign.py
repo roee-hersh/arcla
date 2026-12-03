@@ -11,7 +11,8 @@ sign    signs Arcla.app in place with rcodesign (get-rcodesign.sh): every progra
         is "ad-hoc", which says the app is whole, not who made it. Then it runs verify.
 verify  checks a signed app without Apple's tools, with Python's standard library only:
         - every Mach-O file has a signature of its own (not the bare one the linker adds), and
-          the hash of each of its pages, of its entitlements and of its requirements matches;
+          the hash of each of its pages, of its entitlements and of its requirements matches,
+          with nothing before or after the signature left out;
         - the app and every app or framework inside it is sealed: its program is bound to its
           Info.plist and to _CodeSignature/CodeResources, and CodeResources lists every file
           with its hash, every nested program with its code hash, and nothing that is missing.
@@ -183,7 +184,7 @@ class Signature:
                 start, length = struct.unpack("<II", data[at + 8:at + 16])
                 if start + length > self.size:
                     raise Problem("signature runs past the end of the file")
-                self.signature_offset = start
+                self.signature_offset, self.signature_end = start, start + length
                 return data[base + start:base + start + length]
             if cmdsize < 8:
                 raise Problem("broken load command")
@@ -201,6 +202,9 @@ class Signature:
     def problems(self):
         """What is wrong inside this Mach-O: page hashes, and the blobs its code directory names."""
         out = []
+        if self.signature_end != self.size:
+            # The signature is the last thing in a Mach-O; nothing vouches for what follows it.
+            out.append("%d bytes after the signature are not covered by it" % (self.size - self.signature_end))
         for d in self.directories:
             if d.code_limit > self.signature_offset:
                 out.append("the signature covers itself")

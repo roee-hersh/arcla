@@ -13,14 +13,14 @@ cd "$SRC"
 obj="$ARCLA_WORK/obj-$name"
 app="$obj/dist/arcla/Arcla.app"
 if [ -d "$app" ]; then
-  rcodesign="$("$LAYER/scripts/get-rcodesign.sh")"
+  rcodesign="$(bash "$LAYER/scripts/get-rcodesign.sh")"
   python3 "$LAYER/scripts/macsign.py" sign "$app" --firefox "$SRC" --rcodesign "$rcodesign"
   # Firefox's own step that makes the .dmg from dist/arcla. "-o prepare-package" keeps make from
   # laying the app out again first, which would put the unsigned files back.
   rm -f "$obj"/dist/arcla-*.mac.dmg
   make -C "$obj/browser/installer" -o prepare-package make-package-internal
   for dmg in "$obj"/dist/arcla-*.mac.dmg; do
-    "$LAYER/scripts/check-mac-dmg.sh" "$dmg"
+    bash "$LAYER/scripts/check-mac-dmg.sh" "$dmg"
   done
 fi
 ls -la "$obj/dist/" | grep -Ei '\.(tar\.(xz|bz2|gz)|zip|dmg|exe)$' || true

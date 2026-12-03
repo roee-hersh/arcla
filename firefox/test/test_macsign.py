@@ -12,8 +12,8 @@ app, a framework, resources; the Mach-O files are headers with no code), and che
   part and without the two that are only for developing Firefox;
 - verify then refuses the app after each of: a changed resource, an added file, a removed file,
   a changed Info.plist, a changed byte in the program, in a library and in the helper's program,
-  a changed entitlement, a removed seal, a part signed again on its own, a library without the
-  hardened runtime, with only a linker's signature, or with none;
+  bytes added to a library, a changed entitlement, a removed seal, a part signed again on its own,
+  a library without the hardened runtime, with only a linker's signature, or with none;
 - verify also refuses a framework with versions (a layout it was never compared with Apple's on) and
   a file added to a helper whose folder does not look like a bundle, and names a missing --firefox;
 - sign works when the temporary folder's path has a colon, and refuses an app with a program its
@@ -210,6 +210,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
     broken("a changed byte in the program's entitlements", lambda c: in_signature(os.path.join(c, "MacOS", "arcla"), 5, 40),
            "Contents/MacOS/arcla: signature part 5 does not match its hash")
+    broken("bytes added after a library's signature", lambda c: append(os.path.join(c, "MacOS", "libnss3.dylib"), b"more"),
+           "Contents/MacOS/libnss3.dylib: 4 bytes after the signature are not covered by it")
     broken("a removed seal", lambda c: shutil.rmtree(os.path.join(c, "_CodeSignature")), "not sealed")
     broken("a helper app's removed seal",
            lambda c: shutil.rmtree(os.path.join(c, "MacOS", "plugin-container.app", "Contents", "_CodeSignature")),
