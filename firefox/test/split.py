@@ -698,10 +698,11 @@ def main():
         m.js("for (const t of gBrowser.tabs.filter(t => !['Tango', 'Uniform', 'Victor', 'Whiskey'].includes(t.label) && !t.pinned && !t.group && !t.splitview && !Arcla.isRowPinned(t))) gBrowser.removeTab(t, { animate: false })")
         time.sleep(0.8)
 
-        def hand(m, label, points, shake, seed):
+        def hand(m, label, points, shake, seed, last=None):
             """One drag, let go of nowhere: [frames, when first ready, biggest jump]. A jump is how far the dragged
-            row moves between two frames beyond what the pointer did, after the first tenth of a second, for a
-            frame of 17 ms: a frame that took longer shows more of the same move, and counts for as much less."""
+            row moves between two frames beyond what the pointer did, after the first tenth of a second.
+            `last` is the middle of the last place: the row stays in the list, so below that the pointer goes on
+            alone, and that is not a jump."""
             x, y, _ = m.js(POINT, label)
             with Drag(m, x - 60, y) as d:
                 path = [[0, d.x, d.y]] + points(d.x)
@@ -710,7 +711,12 @@ def main():
             time.sleep(0.5)
             check(len(frames) > 20, f"only {len(frames)} frames")
             late = [f for f in frames if f[0] > 100 and f[3] != "ready"]
-            jump = max((abs((b[2] - a[2]) - (b[1] - a[1])) / max(1, (b[0] - a[0]) / 17) for a, b in zip(late, late[1:]) if b[0] - a[0] < 60), default=0)
+            follows = lambda f: last is None or f[1] <= last
+            jump = max((abs((b[2] - a[2]) - (b[1] - a[1])) for a, b in zip(late, late[1:])
+                        if b[0] - a[0] < 60 and follows(a) and follows(b)), default=0)
+            if last is not None:
+                out = [round(f[2], 1) for f in late if f[2] > last + 1.5]
+                check(not out, f"{label}'s row went below the last place ({last}) while dragged: its middle at {out[:3]}")
             ready = next((f[0] for f in frames if f[3] == "ready"), None)
             return frames, ready, jump
 
@@ -737,12 +743,12 @@ def main():
         # Past every row and back to where it began, at any speed.
         top, bottom = m.js(POINT, "Tango")[1], m.js(POINT, "Whiskey")[1]
         for ms in (300, 800, 1600, 3000):
-            frames, ready, jump = hand(m, "Whiskey", lambda x: [[ms, x, top - 8], [ms + 60, x, top - 8]], 1, 5)
+            frames, ready, jump = hand(m, "Whiskey", lambda x: [[ms, x, top - 8], [ms + 60, x, top - 8]], 1, 5, last=bottom)
             print(f"   reordering up, {ms} ms: ready {ready}, biggest jump {jump:.1f} px", flush=True)
             check(ready is None, f"reordering up in {ms} ms showed a split at {ready} ms")
             check(not any(f[3] for f in frames), f"reordering up in {ms} ms lit a row or made the dragged one small")
             check(jump <= 5, f"reordering up in {ms} ms: the dragged row jumped {jump:.1f} px")
-            frames, ready, jump = hand(m, "Tango", lambda x: [[ms, x, bottom + 8], [ms + 60, x, bottom + 8]], 1, 5)
+            frames, ready, jump = hand(m, "Tango", lambda x: [[ms, x, bottom + 8], [ms + 60, x, bottom + 8]], 1, 5, last=bottom)
             print(f"   reordering down, {ms} ms: ready {ready}, biggest jump {jump:.1f} px", flush=True)
             check(ready is None, f"reordering down in {ms} ms showed a split at {ready} ms")
             check(jump <= 5, f"reordering down in {ms} ms: the dragged row jumped {jump:.1f} px")

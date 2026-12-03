@@ -475,8 +475,15 @@ check in its Pin slot step for the second.
 run in CI before (it came with the unmerged `split-feel` commit): a row was lit during a 3 s drag past the rows, and
 the dragged row was 5.7 px off the pointer for a frame in a 0.3 s one (the limit is 5). Both go by frame timing.
 A row was lit when no move had come for 100 ms, so a move that came late (a slow frame) lit it: now a pointer that
-was still travelling when last heard of gets until its next move, or 80 ms more with none. The jump check counts a
-frame longer than 17 ms for as much less. Here both passed before and after.
+was still travelling when last heard of gets until its next move, or 80 ms more with none. Here both passed before
+and after.
+
+The jump was not one. That drag ends 8 px past the last row's place, and the dragged row stays in the list: it stops
+at the last place while the pointer goes on. Frames of it here (pointer, then the row's middle): 280.9 and 280,
+then 293.5 and 285, then 293.2 and 285. At 0.3 s the pointer does 6 px a frame, so whether one frame holds more
+than 5 px of those 8 is chance: 2.4 to 3.9 px here, 5.7 to 6.6 on CI. The check now counts a jump only down to the
+last place, where the row can follow, and checks that the row never goes below it.
+A first try, counting a long frame for less, did not help (6.6 px on CI's next run) and was taken out again.
 
 The third picture in #54 (two tabs side by side in one row, both cut short) is the split that a tab makes with the
 row it is held over for half a second, as it looks before the drop. It was left as it is.
