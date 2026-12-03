@@ -419,6 +419,96 @@ Taking them showed two bugs, fixed here:
   that was checked by the styles alone, not by looking at a page in fullscreen.
 - Not verified: a compiled build, a Mac, high contrast, other display scales (the pictures are at 150%).
 
+### 2026-12-03: a split is made of the rows themselves; drop on the page; drag a tab out of a split
+
+The maintainer saw, with a real mouse, everything disappear and come back while making a split by dragging, and a
+border on the row that made it less smooth (#33), and asked to "drag away to split" (#52). Frames of a simulated
+drag were recorded (a picture of the window and the place of every row, each frame), on the code before this change:
+
+- When the split became ready, both rows were hidden at once and a picture of the split, with a 1.5 px outline in
+  the accent colour, faded in from nothing in their place: for the first frames neither the rows nor the picture
+  was there.
+- On the drop the picture went away at once, and the split was made a moment later (in a timer): in between, the
+  two rows were drawn apart again. The page area changed from one page to two in one frame.
+
+Now the two rows themselves become the split (no picture, no outline, a soft fill), the drop makes the split in the
+same frame, rows slide and the page area fades from a picture of what it showed. New: a drop on the left or right
+half of the page makes a split with the page that was on screen, and a drag that starts on one of a split's tabs
+takes that tab out. All of it is in [the design notes](firefox-design.md).
+
+**This changes two things a hand will notice.** A split is moved whole by its edge or by the gap between its tabs
+only: by a tab, that tab comes out. And a tab let go over the page makes a split instead of a new window (a window
+takes a drop outside the window).
+
+`split.py` watches every frame of the three drags (about 130 to 150 frames and 65 to 75 pictures of the window
+each): every row is drawn in every frame, there is a page in every frame, the page area never shows anything but
+the two pages or one fading into the other, a row never moves more than 26 px in a frame (Firefox's own rows move
+up to 18 in their first), and the dragged tab never more than 16 on its way out of a split. It also checks the
+drop's first frame (the split is there), a drag out by the left tab, a drag that is given up (the split is back),
+a copy with Ctrl (the split stays), a tab let go outside the window (no split comes back), the left half of the
+page, a page that is half of a split already (no area), and reduced motion (no animation runs).
+
+Run headless (1440x900) on a Firefox 161.0 preview copy of this code, on Windows 11: `split.py` (9 min 19 s; the
+tab let go outside the window became a window), `e2e.py` and `smoke.py` passed on the final code. `blank.py`,
+`edges.py` (20 boxes), `look.py`, `github.py`, `pill.py`, `peek.py`, `archive.py` and `touches.py` passed one edit
+earlier (before a copy drag was made to leave a split alone). In a first run `split.py` had one failure, in its own
+new check (it took the first 60 ms of a drag out as "still in the row"; it goes by the state now).
+
+- Found on the way and fixed: the dragged tab jumped back 13 to 16 px for two frames when it left the row it was
+  docked in and crossed into the next one (one of its two offsets was still easing); a picture for the fade was of
+  the tab before when the split had not been on screen.
+- Not verified: how it feels with a real mouse (the maintainer tries it before this is merged); a Mac; a
+  right-to-left language (the halves are mirrored in code, not looked at). The area over the page was looked at in
+  a dark space, in one picture.
+
+**Found by the maintainer's try, and fixed here (#54).** In a space with nothing pinned, a row carried up to the
+first place had the divider, New Tab and the Pin slot drawn under and over it. Reproduced with three tabs: as the
+first row moved down 34 px to make way, the divider went from y=115 to 149 and New Tab from 133 to 167, which is
+where the dragged row was (167 to 199). The code that places them followed the first row; it is the same on `main`,
+so this was not new with the split work. Now, with nothing above the line, they stay where they are and the row is
+the first one under New Tab. Over the Pin slot the result of a drop is shown instead: the row above the line, the
+line and New Tab a row lower, eased; before, they jumped there at the drop. `e2e.py` has a step for the first
+(nothing moves, nothing is drawn over the dragged row, the drop makes it the first row and does not pin it) and a
+check in its Pin slot step for the second.
+
+**CI's first run of `split.py` on this branch failed** in two checks of the "as a hand drags" step, which had not
+run in CI before (it came with the unmerged `split-feel` commit): a row was lit during a 3 s drag past the rows, and
+the dragged row was 5.7 px off the pointer for a frame in a 0.3 s one (the limit is 5). Both go by frame timing.
+A row was lit when no move had come for 100 ms, so a move that came late (a slow frame) lit it: now a pointer that
+was still travelling when last heard of gets until its next move, or 80 ms more with none. Here both passed before
+and after.
+
+The jump was not one. That drag ends 8 px past the last row's place, and the dragged row stays in the list: it stops
+at the last place while the pointer goes on. Frames of it here (pointer, then the row's middle): 280.9 and 280,
+then 293.5 and 285, then 293.2 and 285. At 0.3 s the pointer does 6 px a frame, so whether one frame holds more
+than 5 px of those 8 is chance: 2.4 to 3.9 px here, 5.7 to 6.6 on CI. The check now counts a jump only down to the
+last place, where the row can follow, and checks that the row never goes below it.
+A first try, counting a long frame for less, did not help (6.6 px on CI's next run) and was taken out again.
+
+The third picture in #54 (two tabs side by side in one row, both cut short) is the split that a tab makes with the
+row it is held over for half a second, as it looks before the drop. It was left as it is.
+
+### 2026-12-01: making a split by dragging is easy to hit, and never jumps
+
+With a real mouse the maintainer found the drag nearly impossible to hit, with a little jump before it worked and a
+small tab that stuck in place. The tests had only looked once everything had settled. Simulated drags with a move in
+every frame, by a hand that shakes, showed why, on the code as merged (one or two runs of each):
+
+- Shaking by 3 px, the split never became ready (any move over 4 px started the wait again). By 5 px or more the row
+  was never lit either. 10 px off the middle of the 34 px row nothing happened: only its middle 16 px counted.
+- The dragged tab jumped 18 to 30 px in one frame as it got small, then stayed where it was instead of following
+  the pointer. In one run it was 129 px from the pointer, then jumped 106. Firefox's 200 ms animation for the rows
+  that move aside was on the dragged tab as well; that this caused the 129 px was not proved, only that it is off
+  now and has not happened since.
+
+`split.py` now drags like that (the slow shake of a hand, about 9 times a second, and some at random): 30 holds, up to
+7 px of shaking and up to 12 px off the middle. All 30 were ready, 0.38 to 0.5 s after the pointer
+got there. Reordering up and down in 0.3 to 3 s made no split. Run on a Firefox 161.0 preview copy of this code:
+`split.py` twice, then `e2e.py`, `github.py`, `smoke.py`, `design.py` (52), `edges.py` (20 boxes), `blank.py`,
+`appearance.py`, `look.py`, `pill.py` and `test_preview.py` (12) once each, all passed.
+
+- Not verified: how it feels with a real mouse. The shake is a guess at a hand's, not measured from one.
+
 ### 2026-12-01: dropping a tab on another one makes a split view
 
 Steps 1 and 2 of `docs/firefox/19-split-view.png`. Firefox moves a row aside as soon as a dragged one covers

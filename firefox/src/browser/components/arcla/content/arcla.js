@@ -1411,9 +1411,86 @@ var Arcla = {
           value: el => log.push(["update", name(el), "ignored"]),
         });
         set(this.noDragImage, 0, 0);
+        this.leaveSplitByDrag(e);
       },
       true
     );
+    // The page that was on screen before a drag began: Firefox shows a tab as soon as it is pressed.
+    gBrowser.tabContainer.addEventListener(
+      "mousedown",
+      e => {
+        if (e.button != 0) {
+          return;
+        }
+        this._shownBefore = gBrowser.selectedTab;
+        this.dropPageShot();
+        const press = (this._pressed = {});
+        const from = e.target.nodeType == Node.ELEMENT_NODE ? e.target : e.target.parentElement;
+        const row = from?.closest(".tabbrowser-tab")?.splitview;
+        if (row) {
+          // For the drag that may follow (leaveSplitByDrag); not kept when it was only a click. A split
+          // that is not on screen yet is, once Firefox has switched to it: until then the page area
+          // shows the tab before.
+          const shoot = () => {
+            this.shootPage();
+            const shot = this._pageShot;
+            setTimeout(() => this._pageShot == shot && !this._dragTabs && this.dropPageShot(), 1500);
+          };
+          if (row.tabs.includes(gBrowser.selectedTab)) {
+            shoot();
+          } else {
+            const switched = () => this._pressed == press && row.tabs.includes(gBrowser.selectedTab) && !this._leftSplit && shoot();
+            gBrowser.addEventListener("TabSwitchDone", switched, { once: true });
+            setTimeout(() => gBrowser.removeEventListener("TabSwitchDone", switched), 1500);
+          }
+        }
+      },
+      true
+    );
+    // Over the page a dragged tab makes a split with the page on screen (placePageDrop).
+    this.pageDrop = this.el(
+      "div",
+      { id: "arcla-page-drop", class: "arcla-drop" },
+      this.el("div", { class: "fill" }),
+      this.el("div", { class: "who dragged" }),
+      this.el("div", { class: "who other" })
+    );
+    this.pageDrop.hidden = true;
+    this.pageDrop.addEventListener("dragover", e => {
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = "move";
+      const box = this.pageDrop.getBoundingClientRect();
+      this.pageDrop.setAttribute("side", e.clientX < box.left + box.width / 2 ? "left" : "right");
+      if (!this.pageDrop.hasAttribute("seen")) {
+        // The page as it is, before anything is drawn over it (for fadePage); the half shows from the next move.
+        this.pageDrop.setAttribute("seen", "true");
+        this.shootPage();
+        return;
+      }
+      this.pageDrop.setAttribute("over", "true");
+      gBrowser.tabContainer.setAttribute("arcla-over-page", "true");
+    });
+    this.pageDrop.addEventListener("dragleave", e => {
+      if (!this.pageDrop.contains(e.relatedTarget)) {
+        this.pageDrop.removeAttribute("over");
+        gBrowser.tabContainer.removeAttribute("arcla-over-page");
+      }
+    });
+    this.pageDrop.addEventListener("drop", e => {
+      e.preventDefault();
+      e.stopPropagation();
+      // Without this Firefox takes the drag as dropped outside the tabs and opens a new window.
+      e.dataTransfer.dropEffect = "move";
+      const [dragged] = this._dragTabs || [];
+      const other = this._pagePartner;
+      // A split's first tab is on the left (on the right in a right-to-left language).
+      const first = (this.pageDrop.getAttribute("side") == "left") != document.documentElement.matches(":-moz-locale-dir(rtl)");
+      const before = this.rowBoxes(); // as drawn, before the drag's own state is put back
+      this.endTabDrag();
+      this.makeSplit(other, dragged, { swap: first, before });
+    });
+    document.getElementById("browser").append(this.pageDrop);
     this.pinDrop = zone("arcla-pin-drop", "Pin", tabs => {
       for (const tab of tabs) {
         if (tab.pinned) {
@@ -1425,6 +1502,8 @@ var Arcla = {
       }
       this.scheduleApply();
     });
+    this.pinDrop.onover = () => this.setOverPin(true);
+    this.pinDrop.onout = () => this.setOverPin(false);
 
     gBrowser.tabContainer.addEventListener("dragstart", e => {
       // A drag that starts on the title has the text itself as its target, not an element.
@@ -1433,11 +1512,13 @@ var Arcla = {
       const row = from?.closest(".tabbrowser-tab, tab-split-view-wrapper");
       const tab = this.isSplit(row) ? row.tabs.find(t => t.selected) || row.tabs[0] : row;
       if (!tab || !e.dataTransfer?.types.includes(TAB_TYPE)) {
+        this.rejoinSplit(); // Firefox did not start a drag of the tab that was taken out of its split for it
         return;
       }
       // A split view is dragged whole, by either half.
       this._dragTabs = this.withOtherHalves(tab.multiselected ? gBrowser.selectedTabs : [tab]);
       this.watchTabDrag();
+      this.startOutOfSplit(tab, e);
       this.fillFavTile(tab);
       // A favorite: note where every tile is drawn, before Firefox takes the dragged one out of the
       // grid (on the first dragover). These places are the slots the tiles move between.
@@ -1457,6 +1538,9 @@ var Arcla = {
       }
       // Before Firefox measures the rows (on the first dragover): see the gap rules in arcla.css.
       this._midFrozen = this.divider.getBoundingClientRect().top;
+      // Nothing above the line (no pinned row, no folder) and the dragged tabs are from below it: see placeMid.
+      const up = t => !t.pinned && (t.group || this.isRowPinned(t));
+      this._nothingAbove = !this._dragTabs.some(t => t.pinned || up(t)) && !this.tabsIn(this.activeId).some(up);
       if (this.isDragged(this._gapRow)) {
         const next = this.tabsIn(this.activeId).find(
           t =>
@@ -1478,12 +1562,15 @@ var Arcla = {
           return;
         }
         if (!this.dragSession()) {
+          this.rejoinSplit();
           this.endTabDrag();
           return;
         }
         if (!tab.pinned && !this._dragTabs.some(t => t.splitview)) {
           this.placeFavDrop();
         }
+        gBrowser.tabContainer.setAttribute("arcla-dragging", "true");
+        this.placePageDrop(tab);
         // With rows already pinned, a tab is pinned by dropping it between them. The slot on the
         // divider is for when there is nothing to drop between (and for a favorite on its way down).
         const anyPinned = this.tabsIn(this.activeId).some(t => this.isRowPinned(t) && !this._dragTabs.includes(t));
@@ -1512,6 +1599,15 @@ var Arcla = {
       },
       true
     );
+    // A tab dragged out of its split and let go of nowhere (Esc, or over nothing that takes it) is put
+    // back. This is after Firefox's own dragend handler, which puts the list's rows back, and which
+    // lets the event come no further when it makes a new window of the tab: then it is not put back.
+    window.addEventListener("dragend", () => {
+      const left = this._leftSplit;
+      if (left && !left.dropped) {
+        setTimeout(() => this.rejoinSplit(left), 0);
+      }
+    });
     // Out of the window: no more dragover comes to say that the pointer is not over the tab.
     window.addEventListener("dragleave", e => !e.relatedTarget && this.clearSplitDrop(), true);
     for (const type of ["dragend", "drop"]) {
@@ -1532,11 +1628,21 @@ var Arcla = {
             e.stopPropagation();
             e.dataTransfer.dropEffect = "move";
             const [dragged] = this._dragTabs;
-            setTimeout(() => {
-              this.endTabDrag();
-              this.makeSplit(split, dragged);
-            }, 0);
+            // At once: a frame drawn before the split is made would show the two rows apart again.
+            const before = this.rowBoxes();
+            const swap = !!this._split.swap;
+            this.endTabDrag();
+            this.makeSplit(split, dragged, { before, swap });
             return;
+          }
+          // A tab dragged out of its split has gone somewhere. A copy has not (Firefox puts a new tab
+          // there): its split is put back, once Firefox has dropped.
+          if (this._leftSplit && type == "drop") {
+            const left = this._leftSplit;
+            left.dropped = true;
+            if (e.dataTransfer.dropEffect == "copy") {
+              setTimeout(() => this.rejoinSplit(left), 0);
+            }
           }
           const tabs = type == "drop" && !e.target.closest?.(".arcla-drop") ? this._dragTabs : null;
           const y = e.clientY;
@@ -1937,8 +2043,11 @@ var Arcla = {
     this._folderOnLabel = !!target?.onLabel;
     cancelAnimationFrame(this._folderFrame);
     if (!group) {
-      for (const row of this._dragTabs ? this.rowsOf(this._dragTabs) : this.allRows()) {
-        row.style.removeProperty("translate");
+      // (A tab that is half of a split-to-be stays in that row: placeOverTab.)
+      if (this._split?.shown != "ready") {
+        for (const row of this._dragTabs ? this.rowsOf(this._dragTabs) : this.allRows()) {
+          row.style.removeProperty("translate");
+        }
       }
       return;
     }
@@ -2058,12 +2167,86 @@ var Arcla = {
   placePinDrop() {
     const s = document.getElementById("sidebar-container").getBoundingClientRect();
     const d = this.divider.getBoundingClientRect();
+    // (With nothing above the line it stays where the line is at rest, and reaches over the dragged
+    // row while that is drawn in its place: see setOverPin.)
+    const top = this._nothingAbove && this._lineRest != null ? this._lineRest : d.y;
     Object.assign(this.pinDrop.style, {
       left: s.x + 8 + "px",
       width: s.width - 16 + "px",
-      top: d.y + d.height / 2 - 15 + "px",
-      height: "30px",
+      top: top + d.height / 2 - 15 + "px",
+      height: this._overPin ? "46px" : "30px",
     });
+  },
+
+  /* The pointer came over the Pin slot with a tab (or left it) and nothing is above the line: what a
+   * drop would give is shown. The dragged row is drawn right above the line, in the slot's place, and
+   * the line and New Tab move down a row for it (placeMid), all eased. (With rows above the line the
+   * slot is on the line among them, and nothing has to move.) */
+  setOverPin(on) {
+    on = on && !!this._nothingAbove && this._lineRest != null && !!this._dragTabs;
+    if (!!this._overPin == on) {
+      return;
+    }
+    const ms = this.calm ? 0 : this.PIN_MS;
+    const line = this.pinLineBy();
+    clearTimeout(this._pinBackTimer);
+    if (on) {
+      let moves = this._pinBack;
+      this._pinBack = null;
+      if (moves) {
+        moves.forEach(a => a.reverse()); // still on their way back: up again from where they are
+      } else {
+        const rows = this.rowsOf(this._dragTabs).filter(row => row.getBoundingClientRect().height);
+        if (!rows.length) {
+          return;
+        }
+        // From where the row is laid out and Firefox has moved it to; whatever else is moving it just
+        // now (the last of a move away from a row it was held over) ends at nothing.
+        const all = parseFloat(getComputedStyle(rows[0]).translate.split(" ")[1]) || 0;
+        const own = parseFloat(rows[0].style.translate.split(" ")[1]) || 0;
+        const by = this._lineRest - (rows[0].getBoundingClientRect().top - all) - own;
+        moves = rows.map(row =>
+          row.animate({ translate: ["0px 0px", `0px ${by}px`] }, { duration: ms, easing: "ease-out", fill: "both", composite: "add" })
+        );
+        moves.step = rows.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0);
+      }
+      this._overPin = moves;
+      this._pinLine = { from: line, to: moves.step, since: performance.now() };
+    } else {
+      const moves = this._overPin;
+      this._overPin = null;
+      moves.forEach(a => a.reverse());
+      this._pinBack = moves;
+      this._pinBackTimer = setTimeout(() => {
+        moves.forEach(a => a.cancel());
+        this._pinBack = null;
+      }, ms + 40);
+      this._pinLine = { from: line, to: 0, since: performance.now() };
+    }
+    this.pinDrop.toggleAttribute("holds", on);
+    this.scheduleMid();
+  },
+
+  PIN_MS: 140,
+
+  /* How far below its place the line is drawn for a row shown above it (setOverPin), on its way there or back. */
+  pinLineBy() {
+    const m = this._pinLine;
+    if (!m) {
+      return 0;
+    }
+    const f = this.calm ? 1 : Math.min(1, (performance.now() - m.since) / this.PIN_MS);
+    return m.from + (m.to - m.from) * (1 - (1 - f) ** 2);
+  },
+
+  /* The drag is over: nothing of setOverPin is left (a drop on the slot has pinned the row by now, or does next). */
+  endOverPin() {
+    clearTimeout(this._pinBackTimer);
+    for (const a of [...(this._overPin || []), ...(this._pinBack || [])]) {
+      a.cancel();
+    }
+    this._overPin = this._pinBack = this._pinLine = null;
+    this.pinDrop?.removeAttribute("holds");
   },
 
   /* Firefox does not always send dragend: not when the dragged tab has left the window (closed, or
@@ -2087,9 +2270,11 @@ var Arcla = {
   },
 
   /* ---------- Dropping a tab on another one: a split view ----------
-   * Between two rows a dragged tab is moved, as ever. Held still over the middle of a row it makes a
-   * split with it (docs/firefox/19-split-view.png): first that row is lit and the dragged one gets small,
+   * Between two rows a dragged tab is moved, as ever. Kept over a row for a moment it makes a split
+   * with it (docs/firefox/19-split-view.png): first that row is lit and the dragged one gets small,
    * so that both names can be read; then the split shows as it will be, and a drop makes it.
+   * A hand is never still, so what counts is where the pointer is on average, up and down only: it
+   * has to stop travelling along the list, not to stop moving (a drag past a row keeps travelling).
    *
    * Firefox moves a row out of the way as soon as the dragged one covers enough of it, so the pointer would
    * never be over a row for long. Arcla has it wait until the pointer is past the row's middle, on the
@@ -2097,10 +2282,17 @@ var Arcla = {
    * it came from (holdOverTab), so that this is the place that is open and where a drop puts it. It
    * is drawn at the pointer all the same (placeOverTab). */
 
-  SPLIT_EDGE: 9, // px at a row's top and bottom that are "between rows"
-  SPLIT_STILL: 4, // px the pointer can move and still be held still
-  SPLIT_LIT_MS: 150,
-  SPLIT_READY_MS: 500,
+  SPLIT_NEAR: 3, // px of a row, on the side the pointer comes from, that are still "between rows"
+  SPLIT_FAR: 4, // and on the other side: past there the row moves aside
+  SPLIT_KEEP: 6, // px the pointer can be off the row once its split is shown
+  SPLIT_STILL: 8, // px its average height can change by while it is kept over a row
+  SPLIT_LIT_STILL: 3, // and before the row is lit: less, or a slow drag past rows would light each one
+  // How fast the average travels, in px/ms. Faster than this nobody is aiming at a row, and it moves
+  // aside from its middle; slower than that, only the average being past the row's end counts.
+  SPLIT_FAST: 0.3,
+  SPLIT_SLOW: 0.1,
+  SPLIT_LIT_MS: 100,
+  SPLIT_READY_MS: 300,
 
   canSplit(tab) {
     return (
@@ -2158,104 +2350,149 @@ var Arcla = {
 
   /* Called for every move of a drag, before Firefox's own handler. */
   trackSplitDrop(x, y) {
-    const s = (this._split ||= { y });
-    const at = this.splitRowAt(x, y);
+    const now = performance.now();
+    const s = (this._split ||= { y, time: now, speed: 0, height: y });
     const from = s.y;
+    const ms = now - s.time;
+    const share = over => 1 - Math.exp(-ms / over);
+    // The average height, leaving out how a hand shakes, and how fast that travels.
+    const step = (y - s.height) * share(80);
+    s.height += step;
+    s.speed += (step / Math.max(ms, 1) - s.speed) * share(60);
     s.y = y;
+    s.time = now;
+    if (s.shown == "ready" && x != null && y >= s.at.top - this.SPLIT_KEEP && y < s.at.bottom + this.SPLIT_KEEP && this.splitRowAt(x, s.restAt)) {
+      return; // a little off the row is still on it
+    }
+    const at = this.splitRowAt(x, y);
     if (at?.tab != s.passed) {
       s.passed = null;
     }
     if (!at || s.passed) {
+      this.clearSplitDrop(true);
       s.at = null;
-      this.clearSplitDrop();
       return;
     }
     if (at.tab != s.at?.tab) {
       s.down = from < at.top || (from < at.bottom && y < (at.top + at.bottom) / 2);
     }
     s.at = at;
-    if (s.shown == "ready" && s.over == at.tab) {
-      return; // until the pointer is off that row
+    // Once the row is lit it is the one meant, until the pointer is off it.
+    if (!(s.shown && s.over == at.tab)) {
+      const speed = Math.abs(s.speed);
+      const far = speed > this.SPLIT_FAST ? (at.bottom - at.top) / 2 : this.SPLIT_FAR;
+      const isPast = height => (s.down ? height > at.bottom - far : height < at.top + far);
+      if (isPast(y) && (speed > this.SPLIT_SLOW || isPast(s.height))) {
+        s.passed = at.tab;
+        this.clearSplitDrop(true);
+        s.at = null;
+        return;
+      }
+      if (s.down ? y < at.top + this.SPLIT_NEAR : y > at.bottom - this.SPLIT_NEAR) {
+        this.clearSplitDrop(true);
+        return;
+      }
     }
-    if (s.down ? y > at.bottom - this.SPLIT_EDGE : y < at.top + this.SPLIT_EDGE) {
-      s.passed = at.tab;
-      s.at = null;
-      this.clearSplitDrop();
-      return;
-    }
-    if (y < at.top + this.SPLIT_EDGE || y > at.bottom - this.SPLIT_EDGE) {
-      this.clearSplitDrop();
-      return;
-    }
-    if (s.over == at.tab && Math.hypot(x - s.restX, y - s.restY) <= this.SPLIT_STILL) {
-      return; // held still: the timers below run on
+    if (s.over == at.tab && Math.abs(s.height - s.rest) <= (s.shown ? this.SPLIT_STILL : this.SPLIT_LIT_STILL)) {
+      if (s.litDue) {
+        clearTimeout(s.litTimer);
+        s.light();
+      }
+      return; // it stays here: the timers below run on
     }
     if (s.over != at.tab) {
-      this.clearSplitDrop();
+      this.clearSplitDrop(true);
     }
     clearTimeout(s.litTimer);
     clearTimeout(s.readyTimer);
-    Object.assign(s, { over: at.tab, restX: x, restY: y });
+    Object.assign(s, { over: at.tab, rest: s.height, restAt: (at.top + at.bottom) / 2 });
     const show = shown => {
       if (this._split == s && s.over == at.tab && this.dragSession() && this.canSplit(at.tab) && this.canSplit(this._dragTabs?.[0])) {
         this.showSplitDrop(shown);
       }
     };
+    s.litDue = false;
+    s.light = () => {
+      s.litDue = false;
+      if (!s.shown) {
+        show("lit");
+      }
+    };
     if (!s.shown) {
-      s.litTimer = setTimeout(() => show("lit"), this.SPLIT_LIT_MS);
+      // The time is up when no move has said otherwise. A pointer that was still travelling when last
+      // heard of (as fast as takes it out of reach within the wait) has not stopped for all that is
+      // known: the next move says whether it is still here, or a little more time with none does (it
+      // has stopped, and a pointer at rest sends few). Without this a slow drag past the rows lit one
+      // whenever a move came a moment late (a slow frame).
+      s.litTimer = setTimeout(() => {
+        if (Math.abs(s.speed) > this.SPLIT_LIT_STILL / this.SPLIT_LIT_MS) {
+          s.litDue = true;
+          s.litTimer = setTimeout(() => s.litDue && s.light(), this.SPLIT_LIT_MS * 0.8);
+        } else {
+          s.light();
+        }
+      }, this.SPLIT_LIT_MS);
     }
     s.readyTimer = setTimeout(() => show("ready"), this.SPLIT_READY_MS);
   },
 
-  /* "lit": the row is lit and the dragged tab small. "ready": the split as it will be. */
+  /* "lit": the row is lit and the dragged tab small. "ready": the split as it will be, made of the two
+   * rows themselves: the one under the pointer keeps the left half of its row, and the dragged one
+   * takes the right half of that row and stays there (placeOverTab). Nothing is hidden and nothing is
+   * drawn in their place, so there is no frame without them (arcla.css eases every step). */
   showSplitDrop(shown) {
     const s = this._split;
     const [dragged] = this._dragTabs;
     s.shown = shown;
     this.setFolderDrop(null);
+    for (const tab of [s.over, dragged]) {
+      // A folder's rows start 16 further in, and so does a split in one.
+      tab.style.setProperty("--arcla-split-indent", s.over.group ? "24px" : "8px");
+    }
     s.over.setAttribute("arcla-split-target", shown);
     dragged.setAttribute("arcla-split-drag", shown);
     this.placeOverTab(s.y);
-    if (shown != "ready") {
-      return;
+    if (shown == "ready") {
+      this.shootPage();
     }
-    if (!this.splitDrop) {
-      this.splitDrop = this.el("div", { id: "arcla-split-drop" });
-      document.getElementById("sidebar-container").append(this.splitDrop);
-    }
-    this.splitDrop.replaceChildren(
-      ...[s.over, dragged].map(tab =>
-        this.el("div", { class: "half" }, this.iconOf(tab), this.el("span", { class: "name", text: tab.label }))
-      )
-    );
-    const side = document.getElementById("sidebar-container").getBoundingClientRect();
-    const indent = s.over.group ? 24 : 8;
-    const rtl = getComputedStyle(s.over).direction == "rtl";
-    Object.assign(this.splitDrop.style, {
-      left: side.left + (rtl ? 8 : indent) + "px",
-      width: side.width - 8 - indent + "px",
-      top: s.at.top + 1 + "px",
-    });
-    this.splitDrop.hidden = false;
   },
 
-  clearSplitDrop() {
+  /* `back`: the pointer has left the row, and the dragged tab goes back to it (eased for a moment). */
+  clearSplitDrop(back = false) {
     const s = this._split;
     if (!s) {
       return;
     }
     clearTimeout(s.litTimer);
     clearTimeout(s.readyTimer);
+    s.litDue = false;
     if (s.shown) {
-      for (const tab of gBrowser.tabs) {
-        tab.removeAttribute("arcla-split-target");
-        tab.removeAttribute("arcla-split-drag");
-      }
-      if (this.splitDrop) {
-        this.splitDrop.hidden = true;
+      const dragged =
+        back && s.shown == "ready" ? gBrowser.tabs.find(t => t.hasAttribute("arcla-split-drag") && t.hasAttribute("dragtarget")) : null;
+      // Where it is drawn now, and where Firefox, held back no more, draws it for this move.
+      const drawn = dragged?.getBoundingClientRect().top;
+      const by = dragged ? this.heldBy(s.y) : null;
+      this.clearSplitMarks();
+      if (dragged && by != null && s.at) {
+        // From where it is to the pointer, eased: it starts as far from Firefox's place as it is drawn now.
+        // (Added to whatever else moves it meanwhile: the next row on its way may hold it at once.)
+        const free = (s.down ? s.at.top - (s.at.bottom - s.at.top) : s.at.bottom) - by;
+        dragged.style.removeProperty("translate");
+        if (!this.calm) {
+          dragged.animate({ translate: [`0px ${drawn - free}px`, "0px 0px"] }, { duration: 140, easing: "ease-out", composite: "add" });
+        }
       }
     }
-    s.over = s.shown = null;
+    s.over = s.shown = s.swap = null;
+  },
+
+  clearSplitMarks() {
+    for (const tab of gBrowser.tabs) {
+      for (const name of ["arcla-split-target", "arcla-split-drag", "arcla-split-side", "arcla-split-pulled"]) {
+        tab.removeAttribute(name);
+      }
+      tab.style.removeProperty("--arcla-split-pulled");
+    }
   },
 
   /* The row that waits under the pointer, and whether the pointer came to it from above (`down`): the
@@ -2274,7 +2511,8 @@ var Arcla = {
     const at = this._split?.at;
     const dragged = this._dragTabs?.[0];
     const data = dragged?._dragData;
-    if (!at || !data) {
+    // (Not before Firefox has lifted the row, on the first move: it measures the row where it lies.)
+    if (!at || !data || !dragged.hasAttribute("dragtarget")) {
       return null;
     }
     const place = this._split.down ? at.top - (at.bottom - at.top) : at.bottom;
@@ -2299,22 +2537,48 @@ var Arcla = {
     };
   },
 
-  /* Draw the dragged row at the pointer while Firefox is held back; small, right under the name of the
-   * row it is over, while that one is lit. */
+  /* Draw the dragged row at the pointer while Firefox is held back, all the time and also while it is
+   * small, so that it never jumps. Firefox keeps it between the first and the last place in the
+   * list: so does this, or it would jump there when the row is let go. */
   placeOverTab(y) {
-    const s = this._split;
     const by = this.heldBy(y);
     if (by == null) {
       return;
     }
-    const height = s.at.bottom - s.at.top;
-    const down = s.shown ? (s.down ? 2 * height : 0) - 11 : -by;
-    this._dragTabs[0].style.setProperty("translate", `0 ${Math.round(down)}px`);
+    const { at, down } = this._split;
+    const dragged = this._dragTabs[0];
+    if (this._split.shown == "ready") {
+      // In the row it makes a split with, as its right half: exactly, from where it is drawn now (it may be
+      // on its way there).
+      const moved = parseFloat(getComputedStyle(dragged).translate.split(" ")[1]) || 0;
+      dragged.style.setProperty("translate", `0 ${at.top - (dragged.getBoundingClientRect().top - moved)}px`);
+      if (dragged.hasAttribute("arcla-split-pulled")) {
+        // Just out of its split (leaveSplitByDrag): the row itself is in that row from here on, at once.
+        getComputedStyle(dragged).translate;
+        dragged.removeAttribute("arcla-split-pulled");
+        dragged.style.removeProperty("--arcla-split-pulled");
+      }
+      return;
+    }
+    const place = down ? at.top - (at.bottom - at.top) : at.bottom;
+    let top = place - by;
+    const others = gBrowser.tabContainer.dragAndDropElements
+      .filter(e => !e.pinned && !this.isDragged(e))
+      .map(e => (e.classList.contains("tab-group-label") ? e.closest(".tab-group-label-container") : e))
+      .filter(e => e?.getBoundingClientRect().height > 0);
+    if (!down && others[0] == at.tab) {
+      top = Math.max(top, at.top);
+    } else if (down && others.at(-1) == at.tab) {
+      top = Math.min(top, at.top);
+    }
+    dragged.style.setProperty("translate", `0 ${top - place}px`);
   },
 
-  /* The split takes the place of `target`, which is on the left; the dragged tab is selected. */
-  makeSplit(target, dragged) {
-    if (target == dragged || !this.canSplit(target) || !this.canSplit(dragged)) {
+  /* The split takes the place of `target`, which is on the left (on the right with `swap`); the dragged
+   * tab is selected. `before`: where the rows were drawn (rowBoxes) while the drag was still on. Every
+   * row slides from there to its new place, and the page fades from what it showed. */
+  makeSplit(target, dragged, { swap = false, before = this.rowBoxes() } = {}) {
+    if (!target || !dragged || target == dragged || !this.canSplit(target) || !this.canSplit(dragged)) {
       return;
     }
     // Firefox ends a drag (on dragend, still to come) by putting back the rows of the list, and in the split
@@ -2322,13 +2586,310 @@ var Arcla = {
     const dnd = gBrowser.tabContainer.tabDragAndDrop;
     dnd?.finishAnimateTabMove?.();
     dnd?._resetTabsAfterDrop?.(dragged);
+    this.clearSplitMarks();
     gBrowser.addTabSplitView([target, dragged], { insertBefore: target });
+    const row = target.splitview;
+    if (!row || row != dragged.splitview) {
+      return;
+    }
+    if (swap) {
+      row.reverseTabs();
+    }
     gBrowser.selectedTab = dragged;
+    row.setAttribute("arcla-split-new", "true");
+    setTimeout(() => row.removeAttribute("arcla-split-new"), 60);
+    this.slideRows(before, new Map([[row, before.get(target)]]));
+    this.fadePage(row.tabs.map(t => document.getElementById(t.linkedPanel)));
+  },
+
+  /* ---------- Rows and pages that change place without a jump ---------- */
+
+  SLIDE_MS: 180,
+
+  get calm() {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  },
+
+  /* Where every row of the list is drawn now: of a tab, its tile (a dragged tab's tile can be a part of
+   * its row only). */
+  rowBoxes() {
+    const boxes = new Map();
+    const list = gBrowser.tabContainer.arrowScrollbox;
+    for (const el of list.querySelectorAll(
+      ".tabbrowser-tab, tab-split-view-wrapper, .tab-group-label-container, #tabbrowser-arrowscrollbox-periphery"
+    )) {
+      const box = (el.classList.contains("tabbrowser-tab") && el.querySelector(".tab-background")) || el;
+      const r = box.getBoundingClientRect();
+      if (r.height > 0 && r.width > 0) {
+        boxes.set(el, r);
+      }
+    }
+    return boxes;
+  },
+
+  /* After the list was rearranged at once: every row slides from where it was drawn (`before`, or
+   * `from` for a row that is new) to where it is now. A tab in a split moves with the split, plus
+   * what its own place in it has changed by. `skip` is left alone, and `short` stops 1 px before
+   * the old place (see leaveSplitByDrag). */
+  slideRows(before, from = new Map(), { skip = null, short = false } = {}) {
+    if (this.calm) {
+      return;
+    }
+    const now = this.rowBoxes();
+    const by = el => {
+      const was = from.get(el) || before.get(el);
+      const is = now.get(el);
+      return was && is ? [was.left - is.left, was.top - is.top] : [0, 0];
+    };
+    for (const el of now.keys()) {
+      if (el == skip) {
+        continue;
+      }
+      let [dx, dy] = by(el);
+      const row = el.classList.contains("tabbrowser-tab") && el.splitview;
+      if (row) {
+        const [rx, ry] = by(row);
+        dx -= rx;
+        dy -= ry;
+      } else {
+        dx = 0; // rows only move up and down
+        if (short) {
+          dy -= Math.sign(dy);
+        }
+      }
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 4) {
+        continue;
+      }
+      el.animate({ translate: [`${dx}px ${dy}px`, "0px 0px"] }, { duration: this.SLIDE_MS, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" });
+    }
+  },
+
+  /* A picture of the page area as it is drawn now, for fadePage. It is taken ahead (when a split is ready
+   * to be made), since it takes a few frames to come. */
+  shootPage() {
+    this.dropPageShot();
+    if (this.calm) {
+      return;
+    }
+    const box = document.getElementById("tabbrowser-tabbox").getBoundingClientRect();
+    const shot = (this._pageShot = { box });
+    try {
+      window.browsingContext.currentWindowGlobal
+        .drawSnapshot(new DOMRect(box.x, box.y, box.width, box.height), window.devicePixelRatio, "rgb(255, 255, 255)")
+        .then(
+          image => {
+            if (this._pageShot == shot) {
+              shot.image = image;
+            } else {
+              image.close();
+            }
+          },
+          () => {}
+        );
+    } catch (ex) {}
+  },
+
+  dropPageShot() {
+    this._pageShot?.image?.close();
+    this._pageShot = null;
+  },
+
+  /* The page area has just changed at once (one page became two side by side, or two became one): what it
+   * showed fades out over what it shows now, so no frame is without a page, and the two `panels` of a
+   * new split move apart into their halves under it. */
+  fadePage(panels = []) {
+    const shot = this._pageShot;
+    this._pageShot = null;
+    if (!shot?.image || this.calm) {
+      shot?.image?.close();
+      return;
+    }
+    const canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+    canvas.id = "arcla-page-fade";
+    canvas.width = shot.image.width;
+    canvas.height = shot.image.height;
+    canvas.getContext("2d").drawImage(shot.image, 0, 0);
+    shot.image.close();
+    Object.assign(canvas.style, {
+      left: shot.box.x + "px",
+      top: shot.box.y + "px",
+      width: shot.box.width + "px",
+      height: shot.box.height + "px",
+    });
+    document.getElementById("browser").append(canvas);
+    const done = () => canvas.remove();
+    canvas.animate({ opacity: [1, 0] }, { duration: 220, easing: "ease-out" }).finished.then(done, done);
+    const rtl = document.documentElement.matches(":-moz-locale-dir(rtl)");
+    panels.forEach((panel, i) => {
+      const inward = (i == 0) != rtl ? 20 : -20;
+      panel?.animate({ translate: [`${inward}px 0px`, "0px 0px"] }, { duration: 220, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" });
+    });
+  },
+
+  /* ---------- Dropping a tab on the page: a split with the page on screen ---------- */
+
+  /* The tab a dragged one would share the page area with: the one that was on screen when the drag began
+   * (Firefox shows the dragged tab as soon as it is pressed). For a tab that was on screen itself, the
+   * tab of this space that was looked at last before it. */
+  pagePartner(dragged) {
+    if (
+      this._dragTabs?.length != 1 ||
+      !this.canSplit(dragged) ||
+      !Services.prefs.getBoolPref("browser.tabs.splitView.enabled", false)
+    ) {
+      return null;
+    }
+    const shown = this._shownBefore;
+    if (shown?.isConnected && shown != dragged) {
+      return this.canSplit(shown) ? shown : null;
+    }
+    return (
+      this.tabsIn(this.activeId)
+        .filter(t => t != dragged && this.canSplit(t) && !t.hasAttribute("arcla-blank"))
+        .sort((a, b) => b.lastAccessed - a.lastAccessed)[0] || null
+    );
+  },
+
+  /* The area over the page that takes the dragged tab: its left or right half shows, softly, which half
+   * the tab will have, and both halves name their tabs. */
+  placePageDrop(dragged) {
+    const other = (this._pagePartner = this.pagePartner(dragged));
+    if (!other) {
+      return;
+    }
+    const box = document.getElementById("tabbrowser-tabbox").getBoundingClientRect();
+    Object.assign(this.pageDrop.style, {
+      left: box.x + "px",
+      top: box.y + "px",
+      width: box.width + "px",
+      height: box.height + "px",
+    });
+    const who = (cls, tab) =>
+      this.pageDrop.querySelector(cls).replaceChildren(this.iconOf(tab), this.el("span", { class: "name", text: tab.label }));
+    who(".dragged", dragged);
+    who(".other", other);
+    clearTimeout(this._pageDropTimer);
+    for (const name of ["over", "seen", "leaving"]) {
+      this.pageDrop.removeAttribute(name);
+    }
+    this.pageDrop.hidden = false;
+  },
+
+  /* ---------- Dragging a tab out of its split ----------
+   * A drag that starts on one of a split's two tabs takes that tab out: the other one stays where the
+   * split was, a row like any other, and the dragged one is a tab like any other from then on (it can
+   * go anywhere a tab can, also onto another tab or the page for a new split). By its edge, or by the
+   * gap between its tabs, the split is dragged whole. This runs before Firefox's own dragstart
+   * handler, which would take the whole split. */
+  leaveSplitByDrag(e) {
+    const from = e.target.nodeType == Node.ELEMENT_NODE ? e.target : e.target.parentElement;
+    const tab = from?.closest(".tabbrowser-tab");
+    const row = tab?.splitview;
+    if (
+      !row ||
+      row.tabs.length != 2 ||
+      tab.multiselected ||
+      this.spaceOf(tab) != this.activeId ||
+      gBrowser.tabContainer._isCustomizing || // (Firefox starts no drag then)
+      // A copy (Ctrl held; Option on a Mac) takes nothing out of anything.
+      (AppConstants.platform == "macosx" ? e.altKey : e.ctrlKey)
+    ) {
+      return;
+    }
+    const other = row.tabs.find(t => t != tab);
+    const first = row.tabs[0] == tab;
+    const before = this.rowBoxes();
+    row.unsplitTabs();
+    if (tab.splitview || other.splitview) {
+      return;
+    }
+    // Firefox takes the emptied split out of the list only once this handler is done, or later still: by
+    // then its own drag code has measured the rows with an empty row among them.
+    row.remove();
+    // The one that stays keeps the split's place: the dragged one's own place is right after it.
+    if (first) {
+      gBrowser.moveTabAfter(tab, other);
+    }
+    this._leftSplit = { tab, other, first };
+    // The two are still drawn as the split they were: the other one's row is the box, and the dragged tab
+    // is the half of it that it was, as a split is shown before a drop makes it (showSplitDrop). So
+    // nothing moves as the drag begins, and a drop right there makes the split again. The dragged tab's
+    // own row is the one after: until Firefox has lifted it (placeOverTab) only its tile is moved up.
+    for (const t of [tab, other]) {
+      t.style.setProperty("--arcla-split-indent", other.group ? "24px" : "8px");
+      t.toggleAttribute("arcla-split-side", first);
+    }
+    other.setAttribute("arcla-split-target", "ready");
+    tab.setAttribute("arcla-split-drag", "ready");
+    tab.style.setProperty("--arcla-split-pulled", other.getBoundingClientRect().top - tab.getBoundingClientRect().top + "px");
+    tab.setAttribute("arcla-split-pulled", "true");
+    // The rows after it make room. (1 px short: Firefox, which lifts the dragged row on the first move,
+    // holds in place the rows that are lower than it by then.)
+    this.slideRows(before, new Map([[other, before.get(row)]]), { skip: tab, short: true });
+    this.fadePage();
+  },
+
+  /* Firefox has started the drag of a tab that leaveSplitByDrag took out of its split: the tab is held
+   * over the other one's row, as if it had been dragged there and kept still (trackSplitDrop). Firefox
+   * draws a dragged row at its own place plus how far the pointer has moved; this one is drawn a row
+   * above its place, so the drag is told to have begun a row lower. */
+  startOutOfSplit(tab, e) {
+    const left = this._leftSplit;
+    if (left?.tab != tab) {
+      return;
+    }
+    if (!tab._dragData || !this.canSplit(left.other)) {
+      this.clearSplitMarks();
+      return;
+    }
+    const r = left.other.getBoundingClientRect();
+    tab._dragData.screenY += tab.getBoundingClientRect().top - r.top;
+    this._split = {
+      y: e.clientY,
+      time: performance.now(),
+      speed: 0,
+      height: e.clientY,
+      at: { tab: left.other, top: r.top, bottom: r.bottom },
+      down: false,
+      over: left.other,
+      rest: e.clientY,
+      restAt: (r.top + r.bottom) / 2,
+      shown: "ready",
+      swap: left.first,
+    };
+  },
+
+  /* The drag that took a tab out of its split came to nothing: the split is as it was again. */
+  rejoinSplit(left = this._leftSplit) {
+    if (!left) {
+      return;
+    }
+    if (this._leftSplit == left) {
+      this._leftSplit = null;
+    }
+    this.clearSplitMarks();
+    if (this.canSplit(left.tab) && this.canSplit(left.other) && left.tab.group == left.other.group) {
+      this.makeSplit(left.other, left.tab, { swap: left.first });
+    }
   },
 
   endTabDrag() {
     this.clearSplitDrop();
     this._split = null;
+    this._leftSplit = null;
+    gBrowser.tabContainer.removeAttribute("arcla-dragging");
+    gBrowser.tabContainer.removeAttribute("arcla-over-page");
+    if (this.pageDrop && !this.pageDrop.hidden && !this.pageDrop.hasAttribute("leaving")) {
+      // What it showed fades out; it takes no more drags from now.
+      this.pageDrop.removeAttribute("over");
+      this.pageDrop.setAttribute("leaving", "true");
+      this._pageDropTimer = setTimeout(() => {
+        this.pageDrop.hidden = true;
+        this.pageDrop.removeAttribute("leaving");
+      }, this.calm ? 0 : 200);
+    }
+    // A picture of the page taken for a split that was not made, in the end.
+    setTimeout(() => this._dragTabs || this.dropPageShot(), 0);
     if (this._dragWatch) {
       clearInterval(this._dragWatch.timer);
       for (const type of ["mousemove", "mousedown", "mouseup"]) {
@@ -2358,6 +2919,9 @@ var Arcla = {
     const dragged = this._dragTabs;
     this._dragTabs = null;
     this._midFrozen = undefined;
+    this._nothingAbove = false;
+    this._lineRest = null;
+    this.endOverPin();
     for (const row of this.splits()) {
       row.removeAttribute("arcla-gap-next");
       delete row.currentIndex;
@@ -3050,6 +3614,12 @@ var Arcla = {
         if (!this._favGrow && !(held && !held.down && this.isRowPinned(held.tab))) {
           open = this.openPlaceTop(anchor);
         }
+      } else if (this._nothingAbove) {
+        // With nothing above the line there is no place up there to drop between rows (the Pin slot is
+        // for that): a row carried to the first place is the first row under New Tab. The line and New
+        // Tab stay where they are while the first row moves down a place for it; following that row
+        // would put them under the dragged one.
+        open = gap.getBoundingClientRect().top - Math.max(0, this.shiftOf(gap));
       } else if (held?.down && held.tab == gap) {
         // And over the first unpinned one, coming from above, it is before that row and under the line.
         const box = gap.getBoundingClientRect();
@@ -3057,7 +3627,12 @@ var Arcla = {
       }
       const box = anchor?.getBoundingClientRect();
       // (A row that is not drawn has no place to follow.)
-      const target = box?.height ? Math.min(box.top, open) - 51 : (this._midFrozen ?? this.divider.getBoundingClientRect().top);
+      let target = box?.height ? Math.min(box.top, open) - 51 : (this._midFrozen ?? this.divider.getBoundingClientRect().top);
+      if (this._nothingAbove) {
+        // Over the Pin slot the dragged row is shown above the line, which is a row lower for it (setOverPin).
+        this._lineRest = target;
+        target += this.pinLineBy();
+      }
       top = Math.round((current + target - this.divider.getBoundingClientRect().top) * 100) / 100;
     }
     if (top != current) {
@@ -3078,14 +3653,7 @@ var Arcla = {
     if (!next?.isConnected) {
       return Infinity;
     }
-    const moved = e => {
-      try {
-        const t = getComputedStyle(e).transform;
-        return new DOMMatrixReadOnly(t == "none" ? undefined : t).m42;
-      } catch (ex) {
-        return 0;
-      }
-    };
+    const moved = e => this.shiftOf(e);
     const laidOut = e => e.getBoundingClientRect().top - moved(e) - (parseFloat(e.style.top) || 0);
     const place = laidOut(next);
     const list = document.getElementById("tabbrowser-arrowscrollbox");
@@ -3095,6 +3663,16 @@ var Arcla = {
       }
     }
     return place;
+  },
+
+  /* How far down an element is drawn from its place by a transform (Firefox parts rows for a dragged one so). */
+  shiftOf(e) {
+    try {
+      const t = getComputedStyle(e).transform;
+      return new DOMMatrixReadOnly(t == "none" ? undefined : t).m42;
+    } catch (ex) {
+      return 0;
+    }
   },
 
   /* Rows open, close and move with short animations: follow them for a moment (all through a drag). */
