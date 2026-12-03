@@ -94,6 +94,7 @@ and `smoke.py` skips its second-window step.
 | Script | In CI | Runs on CI |
 |---|---|---|
 | `test_preview.py`, `test_mar.py` | yes | a few seconds |
+| `test_macsign.py` | yes, since 2026-12-03 | a few seconds; downloads the pinned `rcodesign` (10 MB) and checks its SHA-256 |
 | `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
 | `sync.py` | yes, since 2026-12-02 | two browsers at once; added with Sync (see below) |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
@@ -1310,6 +1311,11 @@ Both use Firefox's own cross-compile path (clang, with the SDKs fetched by the b
   copy `Arcla.app` to Applications, then in Terminal run
   `xattr -cr /Applications/Arcla.app && codesign --force --deep --sign - /Applications/Arcla.app`.
   These steps are the usual ones for unsigned apps and are untested for this build.
+  **Since 2026-12-03 this is out of date:** the maintainer's Mac called the 0.1.1 `.dmg` damaged (issue #55),
+  and `package.sh macos-cross` now signs the app ad-hoc. How, what was checked, and how to open it the first
+  time: [The Mac app's signature](updates.md#the-mac-apps-signature). The release workflow now runs it on
+  one of GitHub's Macs ([Tested on a Mac by the release workflow](updates.md#tested-on-a-mac-by-the-release-workflow));
+  no person has opened it on a Mac yet.
 - Intel Macs are not covered: this is an Apple Silicon build only.
 
 ## Rebuild
