@@ -388,9 +388,42 @@ def main():
         s.drag("tab", tabs[0], ("below", "tab", tabs[1]), "reorder-first")
         s.check(s.order("tab") == [tabs[1], tabs[0]] + tabs[2:], f"after dragging {tabs[0]} down one: {s.order('tab')}")
 
-        s.step("Lift the first row (nothing pinned): the divider stays and the Pin slot is on it")
         def marks():
             return m.js(DRAG_MARKS)
+
+        s.step("Carry the second row up to the first place (nothing pinned): the divider, New Tab and the Pin slot stay")
+        # They used to follow the first row down as it made way, and were drawn under the dragged row.
+        tabs = s.order("tab")
+        rest = {(k, l): top for k, l, top, _ in s.layout()}
+        x, y = s.center("tab", tabs[1])
+        with Drag(m, x, y) as d:
+            time.sleep(0.2)
+            _, goal = s.center("sel", "#tabs-newtab-button")
+            d.to(d.x, goal, steps=10)
+            time.sleep(0.5)
+            now = marks()
+            lay = {(k, l): top for k, l, top, _ in s.layout()}
+            for key in (("divider", ""), ("newtab", "")):
+                s.check(abs(lay.get(key, -99) - rest[key]) <= 1,
+                        f"{key[0]} moved from {rest[key]} to {lay.get(key)} as {tabs[1]!r} was carried to the first place")
+            s.check(now["pinDrop"] and abs(now["pinDrop"][1] - now["divider"][1]) <= 1, f"the Pin slot is not on the divider line: {now}")
+            s.check(abs(lay[("tab", tabs[0])] - rest[("tab", tabs[1])]) <= 1,
+                    f"{tabs[0]!r} did not move down a place for {tabs[1]!r}: {lay} (at rest {rest})")
+            rects = m.js(RECTS)
+            pin = m.js("const r = Arcla.pinDrop.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]")
+            boxes = [["the dragged row", *rects["row " + tabs[1]]], ["New Tab", *rects["newtab"]], ["the Pin slot", *pin], [tabs[0], *rects["row " + tabs[0]]]]
+            over = [pair for pair in overlapping(boxes) if "the dragged row" in pair]
+            s.check(not over, f"drawn over each other: {over} ({boxes})")
+            s.shot("carried-to-first")
+            d.drop()
+        s.check(s.order("tab") == [tabs[1], tabs[0]] + tabs[2:], f"after dropping {tabs[1]!r} in the first place: {s.order('tab')}")
+        s.check(s.kinds().get(tabs[1]) == "tab", f"{tabs[1]} is {s.kinds().get(tabs[1])}, expected an ordinary tab")
+        left = marks()
+        s.check(left["clean"], f"the drag left this behind: {left}")
+        s.check({(k, l): top for k, l, top, _ in s.layout() if k in ("divider", "newtab")} == {k: v for k, v in rest.items() if k[0] in ("divider", "newtab")},
+                "the divider or New Tab is not where it was after the drop")
+
+        s.step("Lift the first row (nothing pinned): the divider stays and the Pin slot is on it")
         rest = {(k, l): top for k, l, top, _ in s.layout()}
         first = s.order("tab")[0]
         x, y = s.center("tab", first)
@@ -428,7 +461,15 @@ def main():
         s.check({(k, l): top for k, l, top, _ in s.layout()} == rest, "the sidebar moved after a dragstart with no drag")
 
         s.step("Drag a tab onto the Pin zone (nothing pinned yet)")
-        s.drag("tab", "Delta", ("zone", "#arcla-pin-drop"), "pin-zone")
+        def over_slot(_drag):
+            # Over the slot the row is shown where a drop puts it: above the line, which with New Tab is a row lower.
+            r = m.js(RECTS)
+            row, line, new = r["row Delta"], r["divider"], r["newtab"]
+            s.check(row[1] + row[3] <= line[1] + 1 and line[1] + line[3] <= new[1] + 1,
+                    f"over the Pin slot: the dragged row {row}, the divider {line} and New Tab {new} are not one under the other")
+            rows = [[k, *v] for k, v in r.items() if k.startswith("row ") or k == "newtab"]
+            s.check(not overlapping(rows), f"over the Pin slot these are drawn over each other: {overlapping(rows)}")
+        s.drag("tab", "Delta", ("zone", "#arcla-pin-drop"), "pin-zone", during=over_slot)
         s.check(s.kinds().get("Delta") == "pinned", f"Delta is {s.kinds().get('Delta')}, expected pinned")
 
         s.step("Drag a tab up among the pinned rows")

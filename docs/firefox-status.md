@@ -461,6 +461,19 @@ new check (it took the first 60 ms of a drag out as "still in the row"; it goes 
   right-to-left language (the halves are mirrored in code, not looked at). The area over the page was looked at in
   a dark space, in one picture.
 
+**Found by the maintainer's try, and fixed here (#54).** In a space with nothing pinned, a row carried up to the
+first place had the divider, New Tab and the Pin slot drawn under and over it. Reproduced with three tabs: as the
+first row moved down 34 px to make way, the divider went from y=115 to 149 and New Tab from 133 to 167, which is
+where the dragged row was (167 to 199). The code that places them followed the first row; it is the same on `main`,
+so this was not new with the split work. Now, with nothing above the line, they stay where they are and the row is
+the first one under New Tab. Over the Pin slot the result of a drop is shown instead: the row above the line, the
+line and New Tab a row lower, eased; before, they jumped there at the drop. `e2e.py` has a step for the first
+(nothing moves, nothing is drawn over the dragged row, the drop makes it the first row and does not pin it) and a
+check in its Pin slot step for the second.
+
+The third picture in #54 (two tabs side by side in one row, both cut short) is the split that a tab makes with the
+row it is held over for half a second, as it looks before the drop. It was left as it is.
+
 ### 2026-12-01: making a split by dragging is easy to hit, and never jumps
 
 With a real mouse the maintainer found the drag nearly impossible to hit, with a little jump before it worked and a

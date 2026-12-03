@@ -1107,6 +1107,13 @@
       color: var(--arcla-fg);
     }
   }
+  /* With nothing above the line, the dragged row itself is drawn in the slot's place while the pointer
+   * is over it (setOverPin in arcla.js): the slot still takes the drop, and shows nothing. */
+  #arcla-pin-drop[holds] {
+    border-color: transparent;
+    background: none;
+    color: transparent;
+  }
   /* Firefox's own drop target for pinning opens above the list and pushes everything down. */
   #pinned-drop-indicator {
     display: none !important;

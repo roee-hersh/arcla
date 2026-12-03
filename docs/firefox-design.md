@@ -104,11 +104,17 @@ and letting go changes nothing more on screen (only the dragged tab settles into
 - When the row of favorites is full (or there are none yet), the next place is the first of a new row: it appears,
   and the list moves down to make room for it, once the pointer is over the favorites.
 - With nothing pinned yet there is no row to drop between: the divider shows a quiet "Pin" slot instead, in the
-  sidebar's own colour. The slot is on the divider line (the line through its middle) and moves with it; it is
-  there only while a drag is really on.
+  sidebar's own colour. The slot is on the divider line (the line through its middle); it is there only while a
+  drag is really on. While the pointer is over the slot, what a drop gives is shown: the dragged row is drawn right
+  above the line, in the slot's place, and the line and New Tab move down a row for it (140 ms, ease-out; at once
+  with reduced motion). The slot itself shows nothing then. With rows or a folder above the line, or for a favorite
+  on its way down, the slot stays as drawn and nothing moves.
 - The divider and New Tab stay right above the first unpinned row while rows part for a dragged tab. When that row
   is the one lifted, the place it came from stays open under New Tab until the pointer carries it elsewhere, so the
   divider and New Tab do not move as it is lifted (over the favorites the list closes up, as above).
+- With nothing above the line (no pinned row, no folder), the divider and New Tab do not follow the first row down
+  when it makes way for a row carried to the first place: that row is the first one under New Tab, not one above
+  the line. (They did follow, and were drawn under the dragged row, with the Pin slot over it: #54.)
 - Nothing of a drag stays on screen after it, however it ends: let go, Escape, the dragged tab closed or dropped in
   another window, or a drag Firefox drops without telling the page (it does not always send `dragend`). Arcla ends
   the drag's state as soon as the pointer moves or a button is pressed or let go with no drag on, and checks every
