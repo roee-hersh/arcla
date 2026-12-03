@@ -176,8 +176,10 @@ row under New Tab.
   are given the last place explicitly, and `pill.py` remembers a tab, not its number.
 - Run on a Firefox 161.0 preview copy, headless, on Windows 11: `smoke`, `e2e`, `blank`, `edges`, `look`, `github`,
   `split`, `pill`, `arc`, `touches`, `peek`, `logins`, `archive`, `sync`, `ai`, `update`, and of those CI leaves
-  out `design` (53), `appearance`, `drag`, `tour`, `web`: all pass. Not run: `window.py` (moves the real mouse),
-  `update_e2e.py` (needs a signed build). Not tried: a real mouse or keyboard, a Mac, Linux other than CI.
+  out `design` (53), `drag`, `tour`, `web`: all pass. `appearance.py` passed in two runs of four and stopped in
+  the other two at "the Dark space's restored tabs" after its restart, the step issue #24 has for unchanged
+  `main`; everything before it passed each time. Not run: `window.py` (moves the real mouse), `update_e2e.py`
+  (needs a signed build). Not tried: a real mouse or keyboard, a Mac, Linux other than CI.
 
 ### 2026-12-02: updates from Arcla's GitHub releases
 
