@@ -1,6 +1,7 @@
 name: Release
 
-# Builds Arcla for Windows and macOS, makes the update files and puts everything in a DRAFT release
+# Builds Arcla for Windows and macOS, signs the macOS app ad-hoc (no certificate; docs/updates.md, "The
+# Mac app's signature"), makes the update files and puts everything in a DRAFT release
 # for the maintainer to publish (docs/updates.md). Nothing reaches users until that draft is
 # published as the latest release.
 #
@@ -103,6 +104,14 @@ jobs:
             bash firefox/scripts/make-update.sh mac "$dist/arcla/Arcla.app" "arcla-$(cat firefox/VERSION)" out
           fi
           ls -l out
+      - name: Check the Mac app's signature
+        if: matrix.target == 'macos-cross'
+        run: |
+          # The .dmg that is about to be uploaded: unpack it and check the app inside. Fails unless every
+          # Mach-O file is signed and every bundle sealed, ad-hoc with the hardened runtime and Firefox's
+          # entitlements, and update-mac.xml names the same build. It cannot tell whether macOS opens it.
+          set -euo pipefail
+          bash firefox/scripts/check-mac-dmg.sh out/arcla-*.mac.dmg out/update-mac.xml
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.target }}

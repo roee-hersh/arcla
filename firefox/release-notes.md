@@ -10,14 +10,28 @@ Arcla @VERSION@, built on **Firefox @FIREFOX@** by the release workflow. It is a
 | `arcla-@VERSION@-win64.complete.mar`, `update-win64.xml`, `update-mac.xml` | Updates. Arcla reads these by itself; there is nothing to download by hand. |
 | `SHA256SUMS.txt` | Checksums of the files above. |
 
-The files are not signed by Microsoft or Apple. On Windows, if SmartScreen warns you, choose **More info**, then **Run anyway**. On a Mac, drag **Arcla** to **Applications** and before opening it run this once in Terminal:
+The files are not signed by Microsoft or Apple. On Windows, if SmartScreen warns you, choose **More info**, then **Run anyway**.
+
+### Opening it on a Mac the first time
+
+Arcla for Mac has no Apple Developer ID and is not notarized by Apple: its signature is "ad-hoc", which tells macOS the app is whole but not who made it. macOS therefore stops it the first time and has to be told once that you want it:
+
+1. Open the `.dmg` and drag **Arcla** to **Applications**.
+2. Open **Arcla** from Applications. macOS says it could not verify the app. Choose **Done** (not **Move to Trash**).
+3. Open **System Settings → Privacy & Security**, scroll down to the line about Arcla, and choose **Open Anyway**. Confirm with your password or Touch ID, then **Open**.
+
+On macOS 14 and older, step 3 can be replaced by: Control-click (right-click) **Arcla** in Applications, choose **Open**, then **Open** again.
+
+If macOS still refuses, or says the app is damaged, run this once in Terminal and open Arcla again. It removes the mark macOS puts on downloaded files, and changes nothing else:
 
 ```sh
-xattr -cr /Applications/Arcla.app && codesign --force --deep --sign - /Applications/Arcla.app
+xattr -cr /Applications/Arcla.app
 ```
+
+After the first time Arcla opens like any other app. The same steps are needed again after installing a newer `.dmg`.
 
 ## Updates
 
 - **Windows:** Arcla checks for updates by itself, downloads them in the background and checks their signature. When one is ready, the sidebar shows **Update ready**, and **Restart** installs it. Arcla installed in Program Files asks for administrator permission at that point.
-- **Mac:** the sidebar shows **New Arcla version**, and **Download** opens this page. Install the new `.dmg` as above.
+- **Mac:** the sidebar shows **New Arcla version**, and **Download** opens this page. Install the new `.dmg` as above, over the old one.
 - Arcla 0.1.0 does not update itself: install this version by hand once.
