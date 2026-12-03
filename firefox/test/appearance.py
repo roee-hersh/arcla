@@ -26,8 +26,10 @@ PAGE = ("data:text/html,<title>?</title><script>const q=matchMedia('(prefers-col
 
 SETUP = """
   const [page] = arguments;
+  // Each tab is given the last place: these are made for spaces that are not on screen, and a new tab
+  // left to itself goes to the top of the list of the space that is.
   const open = (url, space) => {
-    const t = gBrowser.addTrustedTab(url);
+    const t = gBrowser.addTrustedTab(url, { tabIndex: gBrowser.tabs.length });
     Arcla.setSpace(t, space);
     return t;
   };

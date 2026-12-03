@@ -26,6 +26,8 @@ from dev import ARCLA_PREFS, inject  # noqa: E402
 PORT = [0]
 # Each link sits at a fixed place on the page, so it can be clicked from the window.
 LINKS = [("other", "http://localhost:{port}/c"), ("same", "/b"), ("blank", "http://localhost:{port}/d")]
+# One more, beside the first: a link to the same site that the page sends to a new tab.
+SAME_BLANK = "<a id='sameblank' href='/f' target=_blank style='position:absolute;left:300px;top:20px;width:80px;height:30px;font:18px sans-serif'>new</a>"
 
 
 def page(title, body=""):
@@ -33,7 +35,7 @@ def page(title, body=""):
         f"<a id='{name}' href='{href.format(port=PORT[0])}'{' target=_blank' if name == 'blank' else ''} "
         f"style='position:absolute;left:20px;top:{20 + 50 * i}px;width:260px;height:30px;font:18px sans-serif'>{name}</a>"
         for i, (name, href) in enumerate(LINKS))
-    return (f"<!doctype html><title>{title}</title><body style='margin:0;background:#fff'>{links}"
+    return (f"<!doctype html><title>{title}</title><body style='margin:0;background:#fff'>{links}{SAME_BLANK}"
             f"<h1 style='position:absolute;left:20px;top:180px;font:28px sans-serif'>{title}</h1>"
             "<p style='position:absolute;left:20px;top:240px;width:600px;font:16px/1.6 sans-serif'>"
             + "Lorem ipsum dolor sit amet, consectetur adipiscing elit. " * 12 + f"</p>{body}</body>")
@@ -52,7 +54,7 @@ BOX = (450, 35)
 class Pages(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         name = self.path.strip("/") or "a"
-        titles = {"a": "Page A", "b": "Page B", "c": "Page C", "d": "Page D", "e": "Page E"}
+        titles = {"a": "Page A", "b": "Page B", "c": "Page C", "d": "Page D", "e": "Page E", "f": "Page F"}
         if name not in titles:
             self.send_error(404)
             return
@@ -156,6 +158,8 @@ def main():
         return m.js(STATE)
 
     def link(name):
+        if name == "sameblank":
+            return 340, 35
         i = [x[0] for x in LINKS].index(name)
         return 60, 35 + 50 * i
 
@@ -372,6 +376,28 @@ def main():
         m.js(f"Arcla.newFolder([{TAB % 'Page A'}])")
         time.sleep(0.5)
         m.js(f"gBrowser.selectedTab = {TAB % 'Page A'}")
+
+        step("A new-tab link to the same site, from a tab in a closed folder: a tab at the top of the list below the line")
+        open_tab(m, base + "/d", "Page D")  # a row below the line, for the new one to go above
+        m.js(f"gBrowser.selectedTab = {TAB % 'Page A'}; {TAB % 'Page A'}.group.collapsed = true;")
+        time.sleep(0.5)
+        click_link(m, "sameblank", shift=False)
+        m.wait("return gBrowser.selectedTab.label == 'Page F'", what="Page F in a new tab")
+        time.sleep(0.5)
+        s = state(m)
+        got = m.js(f"""
+          const t = {TAB % 'Page F'}, loose = Arcla.tabsIn(Arcla.activeId).filter(t => !Arcla.isRowPinned(t));
+          return {{ folder: !!t.group, pinned: Arcla.isRowPinned(t), loose: loose.map(t => t.label),
+                   closed: {TAB % 'Page A'}.group.collapsed, app: t.linkedBrowser.browsingContext.isAppTab }};
+        """)
+        check(s["peek"] is None and not got["folder"] and not got["pinned"] and got["app"] is False,
+              f"the link's tab joined the folder: {got}, {s}")
+        check(got["loose"][:2] == ["Page F", "Page D"], f"the link's tab is not the first below the line: {got}")
+        check(got["closed"], "the closed folder was opened by the link")
+        shot(m, "folder-link")
+        m.js(f"gBrowser.removeTab({TAB % 'Page F'}); gBrowser.removeTab({TAB % 'Page D'});"
+             f"{TAB % 'Page A'}.group.collapsed = false; gBrowser.selectedTab = {TAB % 'Page A'};")
+        time.sleep(0.5)
 
         step("Over a tab in a folder: links to other sites stay in the Peek; kept, it is in the folder")
         click_link(m, "other", shift=False)

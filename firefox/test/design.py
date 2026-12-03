@@ -23,7 +23,8 @@ PAGE = "data:text/html,<title>%s</title><body style='font:16px system-ui;margin:
 SETUP = """
   const [page] = arguments;
   const sp = Services.scriptSecurityManager.getSystemPrincipal();
-  const open = t => gBrowser.addTab(page.replaceAll('%s', t), { triggeringPrincipal: sp });
+  // In the order they are named: each is given the last place (a new tab left to itself goes to the top).
+  const open = t => gBrowser.addTab(page.replaceAll('%s', t), { triggeringPrincipal: sp, tabIndex: gBrowser.tabs.length });
   const first = gBrowser.tabs[0];
   const favs = ['Mail', 'Calendar', 'Notes', 'Music'].map(open);
   const inbox = open('Inbox'), design = open('Design System'), roadmap = open('Roadmap'), docs = open('Docs');

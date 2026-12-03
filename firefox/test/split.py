@@ -224,8 +224,12 @@ def main():
             if not folder:
                 check(g[0] == pinned and g[3] == pinned, f"{label!r}: pinned {g[0]}, saved as pinned {g[3]}; expected {pinned}")
 
+    # The lists here are laid out in the order the pages are named: each page is given the last place.
+    # (Left to itself a new tab goes to the top of the list: blank.py.)
+    LAST = "{ tabIndex: gBrowser.tabs.length }"
+
     def open_page(m, title):
-        m.js("gBrowser.selectedTab = gBrowser.addTrustedTab(arguments[0])", PAGE % (title, title))
+        m.js(f"gBrowser.selectedTab = gBrowser.addTrustedTab(arguments[0], {LAST})", PAGE % (title, title))
         m.wait("return gBrowser.selectedTab.label == arguments[0]", title, what=f"page {title}")
 
     def alt_click(m, current, other):
@@ -758,7 +762,7 @@ def main():
         # ---- Every frame of the three drags: nothing is ever missing, and nothing jumps ----
         COLOURS = {"Mango": "f0a030", "Nectar": "30a0f0", "Olive": "80a030", "Peach": "f08080"}
         for title, colour in COLOURS.items():
-            m.js("gBrowser.selectedTab = gBrowser.addTrustedTab(arguments[0])",
+            m.js(f"gBrowser.selectedTab = gBrowser.addTrustedTab(arguments[0], {LAST})",
                  f"data:text/html,<title>{title}</title><body style='margin:60px;font:16px system-ui;background:%23{colour}'><h1>{title}</h1>")
             m.wait("return gBrowser.selectedTab.label == arguments[0]", title, what=f"page {title}")
         four = list(COLOURS)
@@ -1168,7 +1172,7 @@ def main():
 
         step("A row scrolled out of view is not a place to drop on")
         for i in range(28):
-            m.js("gBrowser.addTrustedTab(arguments[0])", PAGE % (f"Many {i}", f"Many {i}"))
+            m.js(f"gBrowser.addTrustedTab(arguments[0], {LAST})", PAGE % (f"Many {i}", f"Many {i}"))
         time.sleep(1.5)
         m.js("gBrowser.tabs.at(-1).scrollIntoView({ block: 'end', behavior: 'instant' })")
         time.sleep(0.8)

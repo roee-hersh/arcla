@@ -364,8 +364,8 @@ def main():
         for title in ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"]:
             s.open(title)
         tabs = s.order("tab")
-        s.check(tabs[-6:] == ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"] or
-                tabs[:6] == ["Foxtrot", "Echo", "Delta", "Charlie", "Bravo", "Alpha"], f"tabs are {tabs}")
+        # As in Arc, each new tab is the first row under New Tab: the newest is on top.
+        s.check(tabs[:6] == ["Foxtrot", "Echo", "Delta", "Charlie", "Bravo", "Alpha"], f"new tabs are not listed newest first: {tabs}")
         s.check("New Tab" not in tabs, f"an empty New Tab row was left behind: {tabs}")
         lay = s.layout()
         kinds = [k for k, *_ in lay]
@@ -378,10 +378,11 @@ def main():
 
         s.step("Drag a tab up two rows to reorder")
         tabs = s.order("tab")
-        i = tabs.index("Echo")
-        s.drag("tab", "Echo", ("above", "tab", tabs[i - 2]), "reorder-up")
-        want = tabs[:i - 2] + ["Echo"] + tabs[i - 2:i] + tabs[i + 1:]
-        s.check(s.order("tab") == want, f"after dragging Echo up two rows: {s.order('tab')}, expected {want}")
+        i = tabs.index("Bravo")
+        s.check(i >= 2, f"Bravo has no two rows above it: {tabs}")
+        s.drag("tab", "Bravo", ("above", "tab", tabs[i - 2]), "reorder-up")
+        want = tabs[:i - 2] + ["Bravo"] + tabs[i - 2:i] + tabs[i + 1:]
+        s.check(s.order("tab") == want, f"after dragging Bravo up two rows: {s.order('tab')}, expected {want}")
 
         s.step("Drag the first tab below the divider down one row")
         tabs = s.order("tab")

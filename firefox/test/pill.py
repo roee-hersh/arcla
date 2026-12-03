@@ -282,11 +282,11 @@ def main():
         expect(GOOD, "before the picture")
         now = expect(f"Not secure · {GOOD}", "after a picture without https")
         check(now["state"] & 1, f"Firefox does not call the page broken: {now}")  # STATE_IS_BROKEN
-        mixed = m.js("return gBrowser.tabs.indexOf(gBrowser.selectedTab)")
+        m.js("window.__mixed = gBrowser.selectedTab")  # (not its number in the list: a new tab goes above it)
         open_tab(f"{G}/clean")
         loaded("a clean page in another tab")
         expect(GOOD, "another tab")
-        m.js("gBrowser.selectedTab = gBrowser.tabs[arguments[0]]", mixed)
+        m.js("gBrowser.selectedTab = window.__mixed")
         expect(f"Not secure · {GOOD}", "back on the tab with the picture")
         load(f"{G}/clean")
         expect(GOOD, "a clean page in the same tab")
