@@ -157,6 +157,10 @@ def main():
              " build: '20991231000000', url: 'https://github.com/roee-hersh/arcla/releases/tag/arcla-9.9.9'}))")
         check(m.js(CARD)["shown"], "the card did not come back for a good offer")
         has_updater = m.js("return AppConstants.MOZ_UPDATER")
+        # Only the macOS build is made without it. Anywhere else that is a broken build, not a
+        # reason to test less.
+        if not has_updater:
+            check(m.js("return AppConstants.platform") == "macosx", "this build has no Firefox updater, and it is not a macOS build")
     finally:
         close(proc, m, profile)
 

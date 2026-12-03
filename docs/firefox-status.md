@@ -1313,7 +1313,9 @@ Both use Firefox's own cross-compile path (clang, with the SDKs fetched by the b
   These steps are the usual ones for unsigned apps and are untested for this build.
   **Since 2026-12-03 this is out of date:** the maintainer's Mac called the 0.1.1 `.dmg` damaged (issue #55),
   and `package.sh macos-cross` now signs the app ad-hoc. How, what was checked, and how to open it the first
-  time: [The Mac app's signature](updates.md#the-mac-apps-signature). Still not run on a Mac.
+  time: [The Mac app's signature](updates.md#the-mac-apps-signature). The release workflow now runs it on
+  one of GitHub's Macs ([Tested on a Mac by the release workflow](updates.md#tested-on-a-mac-by-the-release-workflow));
+  no person has opened it on a Mac yet.
 - Intel Macs are not covered: this is an Apple Silicon build only.
 
 ## Rebuild
