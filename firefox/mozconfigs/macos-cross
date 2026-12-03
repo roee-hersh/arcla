@@ -1,12 +1,14 @@
 # macOS Apple Silicon, cross-compiled from Linux the way Mozilla's release automation does
 # it: clang + lld, with the macOS SDK fetched from Apple by the build's own bootstrap
-# (needs `rustup target add aarch64-apple-darwin`). The result is unsigned.
+# (needs `rustup target add aarch64-apple-darwin`). The build itself signs nothing; package.sh signs
+# the packaged app ad-hoc (docs/updates.md, "The Mac app's signature").
 . "$(dirname "$MOZCONFIG")/common"
 ac_add_options --target=aarch64-apple-darwin
 ac_add_options --enable-bootstrap
 ac_add_options --enable-optimize
 ac_add_options --with-ccache=sccache
 mk_add_options MOZ_OBJDIR="${ARCLA_WORK}/obj-macos-cross"
-# Not yet on macOS: an update rewrites files inside the app, which would break the signature that
-# each Mac gives the unsigned app (docs/updates.md). Arcla's sidebar offers the new .dmg instead.
+# Not yet on macOS: an update rewrites files inside the app, which have to match the app's signature
+# file for file, and nobody could try that on a Mac (docs/updates.md). Arcla's sidebar offers the new
+# .dmg instead.
 ac_add_options --disable-updater

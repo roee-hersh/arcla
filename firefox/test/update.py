@@ -11,6 +11,8 @@
    Firefox's restart action (replaced here, so nothing restarts).
 3. Firefox's "update available" and "update couldn't install" notifications: their cards, and their
    buttons running Firefox's actions (also replaced).
+On a build without Firefox's updater (macOS), 2 and 3 do not exist; it checks instead that Firefox's
+notification does not become a card.
 Nothing is downloaded or installed: the whole update on a real build is in docs/updates.md.
 Screenshots go to DIR (default test/out), named update-NN-*.png.
 """
@@ -154,8 +156,34 @@ def main():
         m.js("Services.prefs.setStringPref('arcla.update.offer', JSON.stringify({version: '9.9.9', firefox: '999.0',"
              " build: '20991231000000', url: 'https://github.com/roee-hersh/arcla/releases/tag/arcla-9.9.9'}))")
         check(m.js(CARD)["shown"], "the card did not come back for a good offer")
+        has_updater = m.js("return AppConstants.MOZ_UPDATER")
+        # Only the macOS build is made without it. Anywhere else that is a broken build, not a
+        # reason to test less.
+        if not has_updater:
+            check(m.js("return AppConstants.platform") == "macosx", "this build has no Firefox updater, and it is not a macOS build")
     finally:
         close(proc, m, profile)
+
+    if not has_updater:
+        # A build without Firefox's updater (macOS: mozconfigs/macos-cross). Parts 3 and 4 are about
+        # that updater's notifications, which such a build never gets; what it must do instead is
+        # leave them alone. The feed here answers 404, so nothing is read from github.com.
+        print("3. No Firefox updater in this build: its notifications must not become the card", flush=True)
+        proc, m, profile = start({"arcla.update.feed": feed.replace("/update-mac.xml", "/missing.xml")})
+        try:
+            time.sleep(1)
+            check(not m.js(CARD)["shown"], "the card showed with no update")
+            m.js("""
+              const { AppMenuNotifications } = ChromeUtils.importESModule("resource://gre/modules/AppMenuNotifications.sys.mjs");
+              AppMenuNotifications.showNotification("update-restart",
+                { callback() {}, dismiss: true }, { callback() {}, dismiss: true }, {});
+            """)
+            time.sleep(2)
+            check(not m.js(CARD)["shown"], f"Firefox's notification became a card: {m.js(CARD)}")
+        finally:
+            close(proc, m, profile)
+        finish(server, problems, "update: all checks passed (a build without Firefox's updater: parts 1 to 3 of this build)")
+        return
 
     print("3. Firefox's updater: an update ready to install", flush=True)
     proc, m, profile = start({})
@@ -211,13 +239,17 @@ def main():
     finally:
         close(proc, m, profile)
 
+    finish(server, problems, "update: all checks passed")
+
+
+def finish(server, problems, passed):
     server.shutdown()
     if problems:
         print(f"\n{len(problems)} PROBLEM(S)")
         for p in problems:
             print(" -", p)
         sys.exit(1)
-    print("\nupdate: all checks passed")
+    print("\n" + passed)
 
 
 if __name__ == "__main__":

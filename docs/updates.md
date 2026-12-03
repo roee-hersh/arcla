@@ -17,9 +17,9 @@ every few weeks, and Arcla is only as safe as the Firefox it is built on.
     latest release's page.
 - **macOS.** The card says **New Arcla version** and **Download** opens the release page, where the
   new `.dmg` is. Installing it is by hand. The reason: Firefox's updater rewrites files inside the app,
-  and on a Mac that breaks the signature each Mac gives the unsigned app
-  (`codesign --force --deep --sign -`), after which macOS may refuse to start it. Nobody could try it on a
-  Mac. With an Apple Developer ID (signed and notarized builds) the Mac could use the updater too.
+  which have to match the app's signature ([below](#the-mac-apps-signature)) file for file, or macOS
+  refuses to start it. Nobody could try that on a Mac, so the Mac build has no updater. With an Apple
+  Developer ID (signed and notarized builds, issue #35) the Mac could use the updater too.
 - **Arcla 0.1.0** was built without an updater. Everyone installs the first release after it by hand once.
 
 ## How it works
@@ -50,7 +50,96 @@ GitHub release "arcla-X.Y.Z", published as the latest release
 - The pieces: `scripts/mar.py` makes and checks signed `.mar` files (Python's standard library and
   `openssl`); `scripts/make-update.sh` makes a release's update files from a build, using Firefox's own
   `tools/update-packaging/make_full_update.sh`; `scripts/make-mar-key.sh` makes the keys;
-  `scripts/bump-firefox.sh` moves Arcla to another Firefox release. Each script's header says how to run it.
+  `scripts/bump-firefox.sh` moves Arcla to another Firefox release; `scripts/macsign.py`,
+  `scripts/get-rcodesign.sh` and `scripts/check-mac-dmg.sh` sign the Mac app and check its signature
+  ([below](#the-mac-apps-signature)). Each script's header says how to run it.
+
+## The Mac app's signature
+
+The Mac app is **ad-hoc signed and not notarized**. Ad-hoc means signed without a certificate: the
+signature says the app is whole and unchanged, not who made it. There is no Apple Developer ID yet
+(issue #35), so macOS still asks before it opens Arcla the first time.
+
+- **Why it is signed at all.** Firefox's packaging leaves `Arcla.app` with only the signature the linker
+  puts on each program, and no seal over the app. Downloaded, such an app is what macOS on Apple Silicon
+  calls "damaged": that happened with the `.dmg` of Arcla 0.1.1 (issue #55).
+- **How.** `package.sh macos-cross` signs the packaged app (`dist/arcla/Arcla.app`) where it lies, then
+  has Firefox's own packaging step make the `.dmg` again from it, so the `.dmg` and `update-mac.xml` both
+  come from the signed app. `scripts/macsign.py sign` does the signing with
+  [rcodesign](https://github.com/indygreg/apple-platform-rs), which makes Apple signatures on Linux;
+  `scripts/get-rcodesign.sh` downloads one pinned release of it and checks its SHA-256. Every program,
+  library, the framework and the three helper apps are signed, then the app, in the way Firefox signs a
+  build without a certificate (`taskcluster/config.yml`, `mac-signing`): with the hardened runtime, and
+  with the entitlements from Firefox's own `security/mac/hardenedruntime/developer/` files: the JIT for
+  the app and the page processes, camera, microphone, location, USB and smart cards for the app, and
+  loading its own libraries without a team ID for every program. Two of Firefox's developer entitlements
+  are left out, as in Firefox's released builds: letting a debugger attach (`get-task-allow`) and letting
+  `DYLD_` variables load code into the app.
+- **The check.** `scripts/macsign.py verify` checks a signature without Apple's tools: every Mach-O file
+  has its own signature and each of its pages matches its hash; each app and framework is sealed, with
+  its program bound to its `Info.plist` and its `CodeResources`, and `CodeResources` listing every file
+  with its hash. `scripts/check-mac-dmg.sh` unpacks a `.dmg` and runs it on the app inside. The release
+  workflow runs that on the `.dmg` it is about to upload and fails if anything is off; `package.sh` runs
+  it too. `test/test_macsign.py` (in CI) signs a made-up app and checks that 20 kinds of change to it
+  are each refused. The same check accepts Mozilla's own signed Firefox 161.0 for Mac, which is how it
+  was compared with what Apple's `codesign` writes.
+- **What that does not show.** Whether macOS opens the app: only a Mac can. The check covers what macOS
+  checks in a signature, not macOS itself. For that the release workflow tries the `.dmg` on a Mac
+  ([below](#tested-on-a-mac-by-the-release-workflow)).
+- **Opening it the first time** (the release notes say the same, `firefox/release-notes.md`): drag Arcla
+  to Applications and open it; macOS says it could not verify the app; choose **Done**; then **System
+  Settings → Privacy & Security → Open Anyway**. On macOS 14 and older, Control-click the app and choose
+  **Open** instead. If macOS still refuses or says the app is damaged: `xattr -cr /Applications/Arcla.app`
+  in Terminal, which removes the mark macOS puts on downloads. Do not run `codesign --force --deep --sign -`
+  on it, as releases up to 0.1.1 asked: it would replace the signature with one that has no entitlements.
+
+## Tested on a Mac by the release workflow
+
+The release workflow's job **test on a Mac** takes the `.dmg` the macOS build made and tries it on one of
+GitHub's Macs with Apple Silicon (`macos-15`). `scripts/check-on-mac.sh DMG OUT-DIR` does all of it, and
+runs the same way on any Apple Silicon Mac. The draft release is made only if it passes.
+
+1. **Apple's own check.** It mounts the `.dmg`, copies `Arcla.app` out, and runs
+   `codesign --verify --deep --strict --verbose=2` on it. That, `macsign.py verify`, or a signature that is
+   not ad-hoc with the hardened runtime fails the job.
+2. **Gatekeeper.** It marks a copy as a download, with the mark a browser writes
+   (`com.apple.quarantine`), and records what `spctl --assess --type execute -vv` and
+   `syspolicy_check distribution` say. Gatekeeper rejects an app that is not notarized, so "rejected" and
+   "Notary Ticket Missing" are expected until there is a Developer ID (issue #35) and do not fail the
+   job. An answer that calls the app damaged, modified, unsigned or its signature invalid does.
+3. **Running it.** After `xattr -cr`, as the release notes tell people, it starts `Contents/MacOS/arcla`
+   and runs `test/smoke.py` and `test/update.py`, headless, each on a new profile; neither asks a real
+   site for anything. A failing test fails the job. The Mac build has no Firefox updater, so `update.py`
+   there runs its parts 1 and 2 (the Mac card and the offers that must not show) and, instead of the
+   parts that need the updater, checks that this build really has none and that its notifications do
+   not become the card. It says so in its last line. No other test is run on the Mac: the rest of the
+   interface tests run on Linux in CI.
+4. **A picture.** It starts the app once more with a window and takes a picture of the screen
+   (`window.png`).
+5. **First open.** It opens another copy still marked as a download, as a person would, and keeps two
+   pictures of the screen (after 15 seconds and after a minute: `first-open-15s.png`, `first-open.png`)
+   and the system log's lines about it (`first-open.txt`). Nobody is there to click, so macOS is expected
+   not to start the app. A log that calls the app damaged fails the job.
+
+Everything is in the run's `mac-test` artifact, kept 30 days, and `summary.md` from it is shown on the
+run's page.
+
+**Not covered: a person clicking through the first-open prompts** (Done, then System Settings → Privacy &
+Security → Open Anyway). That needs someone at a Mac (issue #36).
+
+**Without a new build.** Actions → Release → Run workflow, with **mac_test_run** set to the number of an
+earlier run of the workflow (the digits at the end of its address): the build is left out and only this
+job runs, on that run's `.dmg` (build artifacts are kept 7 days). Nothing is signed or published by such
+a run. The job takes about four minutes; GitHub charges more for Mac minutes than for Linux ones in a
+private repository, which is why it is in the release workflow only and not in CI.
+
+**When it does not pass.** Every step that could wait (mounting, copying, `codesign`, Gatekeeper's tools,
+starting the app, each test, the pictures) has its own time limit, and a step that runs into it fails
+the job with `STOPPED after N seconds without finishing:` and the command. That is a real failure to look
+into: the first version of this job hung for 30 minutes on `open`, which does not return while macOS shows
+its prompt. Only one case is GitHub's and can simply be run again: the job ends as cancelled without
+having run a single step, with the note "The job was not acquired by Runner of type hosted even after
+multiple attempts". Then no Mac was free.
 
 ## From a new Firefox to people's computers
 
@@ -63,7 +152,9 @@ GitHub release "arcla-X.Y.Z", published as the latest release
 2. **Review and merge** it like any other pull request. CI runs the interface tests on the new Firefox, and
    the release workflow shows both apps still build.
 3. **Release** (`.github/workflows/release.yaml`) starts when `firefox/VERSION` changes on `main`, or by hand
-   (Actions → Release → Run workflow). It builds Windows and macOS on GitHub's runners, signs the update with
+   (Actions → Release → Run workflow). It builds Windows and macOS on GitHub's runners, signs the Mac app
+   ad-hoc and checks the signature of the app in the `.dmg`, tries the `.dmg` on a Mac
+   ([above](#tested-on-a-mac-by-the-release-workflow)), signs the update with
    the key from the `release` environment, checks the signature against `firefox/update/certs/primary.der`,
    and makes a **draft** release `arcla-X.Y.Z` with every file.
 4. **Publish** the draft as the latest release (not as a pre-release). From then on Windows copies update
@@ -140,9 +231,44 @@ On 2 December 2026, with a Windows build of this branch (Firefox 161.0, made in 
 its first pull request run, a copy in Program Files (the administrator prompt), and anything on a Mac
 beyond the card.
 
+On 3 December 2026, for the Mac app's signature (issue #55), on Linux (WSL), with the macOS build of
+Firefox 161.0 made there earlier:
+
+- The `.dmg` of release 0.1.1 and the app that build's packaging leaves both fail `check-mac-dmg.sh`:
+  21 Mach-O files with only the linker's signature, and no sealed bundle.
+- The steps of `package.sh macos-cross` after Firefox's packaging: `macsign.py sign` signed the app,
+  Firefox's step made the `.dmg` again, and `check-mac-dmg.sh` on that `.dmg` passed: 21 Mach-O files
+  signed, 5 bundles sealed, ad-hoc with the hardened runtime, entitlements as in the Firefox source.
+  `make-update.sh mac` on the signed app wrote the same `update-mac.xml` as before (it reads only the
+  version and build number).
+- `macsign.py verify` accepted Mozilla's signed `Firefox 161.0.dmg` (27 Mach-O files for two processor
+  types, 8 sealed bundles), and `test_macsign.py` passed.
+
+The same day, on GitHub's Mac (macOS 15.8.2, Apple Silicon), the job above with the `.dmg` of that pull
+request's build (Firefox 161.0):
+
+- `codesign --verify --deep --strict` called the app valid, with its 19 nested parts, and showed
+  `Signature=adhoc` with `flags=0x10002(adhoc,runtime)`. `macsign.py verify` said the same there.
+- Gatekeeper on the copy marked as a download: `spctl` answered `Arcla.app: rejected` (exit code 3).
+  `syspolicy_check distribution` listed "Notary Ticket Missing" and "Internal Xprotect Error: One or more
+  files in your application triggered an Xprotect error" (exit code 70). Nothing called the app damaged
+  or its signature invalid. The first is what "not notarized" means. **The second is not explained**: it
+  names no file (issue #57).
+- Opened as a download, macOS showed "“Arcla” Not Opened. Apple could not verify “Arcla” is free of
+  malware that may harm your Mac or compromise your privacy", with **Done** and **Move to Trash**, which
+  is the prompt the first-open steps start from. The system log's reason: "The file is adhoc signed or
+  signed by an unknown certificate chain".
+- After `xattr -cr`: `arcla --version` answered `Arcla Arcla 161.0`, `smoke.py` and `update.py` passed
+  headless, and the app started with a window and stayed up (`window.png` shows the sidebar and an
+  empty page).
+- **Not tried: a person clicking through the prompts.** That **Open Anyway** then opens this build is
+  what Apple documents for apps that are not notarized, not something seen (issue #36). The release
+  0.1.1 `.dmg` was not put through the job, so "damaged" was seen only on the maintainer's Mac.
+
 ## Not done
 
-- Signed Windows binaries (no SmartScreen warning, no administrator prompt for Program Files) and signed,
-  notarized Mac apps (Firefox's updater on macOS). Both need certificates that cost money.
+- Signed Windows binaries (no SmartScreen warning, no administrator prompt for Program Files) and Mac
+  apps signed with an Apple Developer ID and notarized (no "Open Anyway" step, Firefox's updater on macOS;
+  issue #35). Both need certificates that cost money.
 - Partial updates (only what changed). Every update is the whole app, about 100 MB.
 - Linux: there is no Linux release.
