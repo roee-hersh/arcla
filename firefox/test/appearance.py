@@ -383,9 +383,18 @@ def main():
         check(one == ["dark", "dark", "CS-dark"], f"window 1 on the Dark space: {one}")
         check(two == ["light", "light", "CS-light"], f"window 2 on the Light space: {two}")
         m.js("window._two.close()")
-        time.sleep(0.8)
+        # Firefox takes a window closed just before a quit for part of the quit and opens it again at the
+        # next start, unless something was done in another window since: the restart then came up with
+        # two windows at times, and the checks below on the wrong one (#24). So do something here, as a
+        # user would (another tab and back), and have the session written as it now is.
+        m.wait("return SessionStore.getClosedWindowCount() >= 1", what="the second window closed")
+        m.js("""const tab = gBrowser.selectedTab;
+                gBrowser.selectedTab = gBrowser.visibleTabs.find(t => t != tab && !t.pinned);
+                gBrowser.selectedTab = tab;""")
+        m.js_async("""const done = arguments[0];
+          ChromeUtils.importESModule("moz-src:///browser/components/sessionstore/SessionSaver.sys.mjs")
+            .SessionSaver.run().then(() => done(), () => done());""")
     finally:
-        m.js("try { SessionStore.forceSaveState?.() } catch (e) {}")
         close(proc, m, None)
 
     # Restored tabs: start again on the same profile.

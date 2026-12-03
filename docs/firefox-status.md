@@ -177,10 +177,18 @@ row under New Tab.
   are given the last place explicitly, and `pill.py` remembers a tab, not its number.
 - Run on a Firefox 161.0 preview copy, headless, on Windows 11: `smoke`, `e2e`, `blank`, `edges`, `look`, `github`,
   `split`, `pill`, `arc`, `touches`, `peek`, `logins`, `archive`, `sync`, `ai`, `update`, and of those CI leaves
-  out `design` (53), `drag`, `tour`, `web`: all pass. `appearance.py` passed in two runs of four and stopped in
-  the other two at "the Dark space's restored tabs" after its restart, the step issue #24 has for unchanged
-  `main`; everything before it passed each time. Not run: `window.py` (moves the real mouse), `update_e2e.py`
-  (needs a signed build). Not tried: a real mouse or keyboard, a Mac, Linux other than CI.
+  out `design` (53), `drag`, `tour`, `web`: all pass. Not run: `window.py` (moves the real mouse), `update_e2e.py`
+  (needs a signed build), `test_macsign.py` (needs `rcodesign`; CI runs it). Not tried: a real mouse or
+  keyboard, a Mac, Linux other than CI.
+- `appearance.py` stopped at "the Dark space's restored tabs" after its restart in four runs of eight on this
+  branch. Unchanged `main` passed four of four, then failed one of three with a copy of the test that prints
+  the windows, and the print showed why: Firefox takes a window closed just before a quit for part of the
+  quit and opens it again at the next start, and the test then looked at that window, not at the first. Not
+  every time, since the test's quit is a forced one and the session on disk is whatever Firefox last wrote
+  (the `SessionStore.forceSaveState` the test called does not exist in Firefox 161). The test now does
+  something in the first window after closing the second (another tab and back, which tells Firefox the
+  window was not closed to quit) and has the session written (`SessionSaver.run()`): it passed in eight runs of eight. This is the
+  first of the two failures in issue #24, on Windows; Linux and the contrast failure there are not checked.
 
 ### 2026-12-02: updates from Arcla's GitHub releases
 
