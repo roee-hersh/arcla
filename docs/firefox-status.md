@@ -471,6 +471,13 @@ line and New Tab a row lower, eased; before, they jumped there at the drop. `e2e
 (nothing moves, nothing is drawn over the dragged row, the drop makes it the first row and does not pin it) and a
 check in its Pin slot step for the second.
 
+**CI's first run of `split.py` on this branch failed** in two checks of the "as a hand drags" step, which had not
+run in CI before (it came with the unmerged `split-feel` commit): a row was lit during a 3 s drag past the rows, and
+the dragged row was 5.7 px off the pointer for a frame in a 0.3 s one (the limit is 5). Both go by frame timing.
+A row was lit when no move had come for 100 ms, so a move that came late (a slow frame) lit it: now a pointer that
+was still travelling when last heard of gets until its next move, or 80 ms more with none. The jump check counts a
+frame longer than 17 ms for as much less. Here both passed before and after.
+
 The third picture in #54 (two tabs side by side in one row, both cut short) is the split that a tab makes with the
 row it is held over for half a second, as it looks before the drop. It was left as it is.
 

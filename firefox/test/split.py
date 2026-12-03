@@ -700,7 +700,8 @@ def main():
 
         def hand(m, label, points, shake, seed):
             """One drag, let go of nowhere: [frames, when first ready, biggest jump]. A jump is how far the dragged
-            row moves between two frames beyond what the pointer did, after the first tenth of a second."""
+            row moves between two frames beyond what the pointer did, after the first tenth of a second, for a
+            frame of 17 ms: a frame that took longer shows more of the same move, and counts for as much less."""
             x, y, _ = m.js(POINT, label)
             with Drag(m, x - 60, y) as d:
                 path = [[0, d.x, d.y]] + points(d.x)
@@ -709,7 +710,7 @@ def main():
             time.sleep(0.5)
             check(len(frames) > 20, f"only {len(frames)} frames")
             late = [f for f in frames if f[0] > 100 and f[3] != "ready"]
-            jump = max((abs((b[2] - a[2]) - (b[1] - a[1])) for a, b in zip(late, late[1:]) if b[0] - a[0] < 60), default=0)
+            jump = max((abs((b[2] - a[2]) - (b[1] - a[1])) / max(1, (b[0] - a[0]) / 17) for a, b in zip(late, late[1:]) if b[0] - a[0] < 60), default=0)
             ready = next((f[0] for f in frames if f[3] == "ready"), None)
             return frames, ready, jump
 

@@ -2394,6 +2394,10 @@ var Arcla = {
       }
     }
     if (s.over == at.tab && Math.abs(s.height - s.rest) <= (s.shown ? this.SPLIT_STILL : this.SPLIT_LIT_STILL)) {
+      if (s.litDue) {
+        clearTimeout(s.litTimer);
+        s.light();
+      }
       return; // it stays here: the timers below run on
     }
     if (s.over != at.tab) {
@@ -2407,8 +2411,27 @@ var Arcla = {
         this.showSplitDrop(shown);
       }
     };
+    s.litDue = false;
+    s.light = () => {
+      s.litDue = false;
+      if (!s.shown) {
+        show("lit");
+      }
+    };
     if (!s.shown) {
-      s.litTimer = setTimeout(() => show("lit"), this.SPLIT_LIT_MS);
+      // The time is up when no move has said otherwise. A pointer that was still travelling when last
+      // heard of (as fast as takes it out of reach within the wait) has not stopped for all that is
+      // known: the next move says whether it is still here, or a little more time with none does (it
+      // has stopped, and a pointer at rest sends few). Without this a slow drag past the rows lit one
+      // whenever a move came a moment late (a slow frame).
+      s.litTimer = setTimeout(() => {
+        if (Math.abs(s.speed) > this.SPLIT_LIT_STILL / this.SPLIT_LIT_MS) {
+          s.litDue = true;
+          s.litTimer = setTimeout(() => s.litDue && s.light(), this.SPLIT_LIT_MS * 0.8);
+        } else {
+          s.light();
+        }
+      }, this.SPLIT_LIT_MS);
     }
     s.readyTimer = setTimeout(() => show("ready"), this.SPLIT_READY_MS);
   },
@@ -2442,6 +2465,7 @@ var Arcla = {
     }
     clearTimeout(s.litTimer);
     clearTimeout(s.readyTimer);
+    s.litDue = false;
     if (s.shown) {
       const dragged =
         back && s.shown == "ready" ? gBrowser.tabs.find(t => t.hasAttribute("arcla-split-drag") && t.hasAttribute("dragtarget")) : null;
