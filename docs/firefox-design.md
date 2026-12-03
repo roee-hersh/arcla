@@ -197,16 +197,37 @@ Two pages side by side are Firefox's own split view. Arcla decides where it is i
   over about 80 ms, and not its moves sideways: once that stays within 3 px for 100 ms the row is lit and the
   dragged tab shrinks, over 120 ms, to the right half, at the pointer's height, so that both names can be read.
   300 ms after the average settles (it starts again when it travels more than 8 px) the split is shown as it will
-  be, outlined, and a drop makes it. Then the pointer can be up to 6 px off the row; further off closes it. A drag
+  be, and a drop makes it. Then the pointer can be up to 6 px off the row; further off closes it. A drag
   past rows keeps travelling, so it makes none. The tab dropped onto is on the left; the dragged one is on the
   right and is selected.
+- **How the split is shown (2026-12-03):** by the two rows themselves, never by something drawn in their place.
+  The row under the pointer becomes the split's box, softly filled with the space's accent at 12%, and keeps its
+  name in the left half; the dragged tab moves into the right half of that row, 2 in from its edges, and stays
+  there. Each step takes 140 ms, eased. No outline. (Before, both rows were hidden and a picture of the split
+  faded in from nothing: for some frames neither was there. Seen in frames recorded during a drag.)
+- **Letting go:** the split is made in the same frame, where it was shown. Rows that have to move (the list is one
+  row shorter) slide there in 180 ms. The page area fades over 220 ms from what it showed to the two pages, which
+  move 20 px apart into their halves; there is never a frame without a page.
+- **On the page:** a tab dragged out over the page makes a split with the page that was on screen when the drag
+  began (Firefox shows a tab as soon as it is pressed; for a tab that was on screen itself, with the tab of the
+  space looked at last before it). The half under the pointer is filled softly (accent at 20%, in over 160 ms,
+  across to the other half in 200 ms), each half names its tab, and the tab's row in the list stays, fainter. A
+  drop puts the tab in that half; the split takes the place of the other tab's row. Nothing is offered when that
+  page cannot be in a split (a favorite, half of a split, a GitHub folder's row) or when several tabs are dragged.
+- **Dragging a tab out of a split:** a drag that starts on one of its two tabs takes that tab out, at once: the
+  other one stays where the split was, a row of its own, the rows after it slide down a row, and the page area
+  fades from two pages to one. From then on it is a tab like any other: it can be dropped anywhere in the list,
+  on another tab, or on the page. A drag that is given up (Esc, or let go outside every place) puts the split
+  back as it was.
+- **Reduced motion:** with the system's setting none of this is animated; the drags do the same.
 - **While it is dragged:** the dragged tab is at the pointer in every frame, also while it is small: Firefox's
   200 ms animation for the rows that move aside is off for it. So that there is a row to hold over, a row moves
   aside only once the pointer is near its far end (in a fast drag, past its middle). Until then the place shown,
   the line and a drop all go by the place beside that row, on the side the pointer came from.
   (The drawing has the small tab a little lower, and half a second. Tried with a real mouse on 2026-12-01, that
   was too hard to hit, and it jumped.)
-- **Moving:** either half drags the whole row: across the line (both tabs pinned or both not), into or out of a
+- **Moving:** a split is dragged whole by its edge or by the gap between its tabs (by a tab, that tab comes out:
+  see above): across the line (both tabs pinned or both not), into or out of a
   folder. Pin, Move to New Folder and Remove from Folder act on both tabs.
 - **Separating or closing one half:** the tabs left stay in the same place, also in the last row of a folder.
 - **Not by dragging:** favorites, a GitHub folder's rows, several selected tabs, a third tab. Add to Favorites is not

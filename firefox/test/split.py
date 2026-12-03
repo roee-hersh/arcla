@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from marionette import launch, close  # noqa: E402
 from dev import ARCLA_PREFS, inject  # noqa: E402
-from drag import Drag  # noqa: E402
+from drag import Drag, SEND, END  # noqa: E402
 from e2e import CLICK, DRAG_MARKS, PAGE  # noqa: E402
 
 # What is drawn in the sidebar, top to bottom: [name, top, height]. A split is "A+B"; "line" is the
@@ -71,6 +71,85 @@ HAND = """
   };
   requestAnimationFrame(frame);
 """
+# A whole drag, watched in every frame: press at `start`, wait, move along `path` ([[ms, x, y], ...]), let go at
+# `dropMs` and watch for `tailMs` more. Gives for every frame the tile of each tab in `labels` as [how
+# visible, left, top, width, height] and how many pages are drawn, and for every picture taken of the window
+# (as fast as they come) the colours at `points`.
+WATCH = """
+  const [start, wait, path, dropMs, tailMs, labels, points, done] = arguments;
+  const send = function () { %s };
+  const end = function () { %s };
+  const seen = e => {
+    if (!e?.isConnected) return 0;
+    const cs = getComputedStyle(e), r = e.getBoundingClientRect();
+    if (cs.visibility != "visible" || r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= innerHeight) return 0;
+    let o = 1;
+    for (let p = e; p?.nodeType == 1; p = p.parentNode) o *= +getComputedStyle(p).opacity;
+    return o;
+  };
+  const tabs = labels.map(l => gBrowser.tabs.find(t => t.label == l));
+  const frames = [], shots = [];
+  let running = true, dropped = 0, t0 = 0;
+  const fail = e => { running = false; done({ error: String(e) }); };
+  const canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const snap = async () => {
+    while (running) {
+      const ms = performance.now() - t0;
+      const bmp = await browsingContext.currentWindowGlobal.drawSnapshot(new DOMRect(0, 0, innerWidth, innerHeight), 1, "rgb(255,0,255)");
+      canvas.width = bmp.width; canvas.height = bmp.height;
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close();
+      shots.push([ms, points.map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data.slice(0, 3)])]);
+      await new Promise(r => setTimeout(r, 25)); // (taken any faster, they leave few frames to watch)
+    }
+  };
+  const frame = () => {
+    const ms = performance.now() - t0;
+    if (!dropped) {
+      const j = ms > path.at(-1)[0] ? path.length - 1 : Math.max(1, path.findIndex(p => ms <= p[0]));
+      const [a, ax, ay] = path[j - 1], [b, bx, by] = path[j], f = Math.min(1, Math.max(0, (ms - a) / (b - a)));
+      const x = ax + (bx - ax) * f, y = ay + (by - ay) * f;
+      const r = send("dragover", x, y);
+      if (ms >= dropMs) {
+        if (r.accepted) send("drop", x, y);
+        end();
+        dropped = ms;
+      }
+    }
+    const zone = document.getElementById("arcla-page-drop");
+    frames.push({ ms, dropped: !!dropped, shown: Arcla._split?.shown || "",
+      rows: tabs.map(t => { const e = t.querySelector(".tab-background"), r = e.getBoundingClientRect(); return [seen(e), r.left, r.top, r.width, r.height]; }),
+      splits: document.querySelectorAll("#tabbrowser-tabs tab-split-view-wrapper").length,
+      pages: [...document.querySelectorAll("#tabbrowser-tabpanels > .deck-selected, #tabbrowser-tabpanels > .split-view-panel-active")].filter(p => seen(p) > 0.9).length,
+      zone: zone && !zone.hidden && zone.hasAttribute("over") ? zone.getAttribute("side") : "",
+      fill: zone && !zone.hidden ? [+getComputedStyle(zone.querySelector(".fill")).opacity, zone.querySelector(".fill").getBoundingClientRect().left] : null,
+      fade: !!document.getElementById("arcla-page-fade") });
+    if (dropped && ms > dropped + tailMs) {
+      running = false;
+      return done({ frames, shots, dropped });
+    }
+    requestAnimationFrame(() => { try { frame(); } catch (e) { fail(e); } });
+  };
+  (async () => {
+    const [x, y] = start;
+    window._drag = { x, y };
+    const mouse = (type, px, py) => window.synthesizeMouseEvent(type, px, py, { button: 0, clickCount: 1, buttons: 1 }, {});
+    mouse("mousedown", x, y);
+    await new Promise(r => setTimeout(r, wait));
+    t0 = performance.now();
+    mouse("mousemove", x + 6, y + 6);
+    mouse("mousemove", x + 12, y + 12);
+    const session = window.windowUtils.dragSession;
+    if (!session) {
+      window.synthesizeMouseEvent("mouseup", x + 12, y + 12, { button: 0, clickCount: 1, buttons: 0 }, {});
+      throw new Error("no drag started");
+    }
+    window._drag.session = session;
+    snap().catch(fail);
+    frame();
+  })().catch(fail);
+""" % (SEND, END)
 # The middle of a row, by its name as in DRAWN.
 POINT = """
   const [name] = arguments;
@@ -171,6 +250,8 @@ def main():
         """Drag a row (by its name as drawn) to above, below or onto another one. A split can be
         grabbed by the gap between its tabs ("gap") or by its bottom edge ("edge")."""
         x, y, h = m.js(POINT, name)
+        if "+" in name and grab == "row":
+            grab = "gap"  # by one of its tabs, that tab is dragged out of the split
         gx, gy = {"row": (x - 60, y), "gap": (x, y), "edge": (x - 60, y + h / 2 - 2)}[grab]
         if grab != "row":
             on = m.js("return document.elementFromPoint(arguments[0], arguments[1])?.localName", gx, gy)
@@ -446,14 +527,16 @@ def main():
             return m.js("""
               const s = Arcla._split, box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };
               const at = k => gBrowser.tabs.filter(t => t.hasAttribute(k)).map(t => t.label + ":" + t.getAttribute(k));
-              const drop = document.getElementById("arcla-split-drop");
-              return { target: at("arcla-split-target"), drag: at("arcla-split-drag"),
-                       preview: drop && !drop.hidden ? [box(drop), [...drop.querySelectorAll(".name")].map(n => n.textContent)] : null };
+              // The split as it is shown: the box of the row under the pointer, and the dragged tab's tile in it.
+              const tile = k => { const t = gBrowser.tabs.find(t => t.getAttribute(k) == "ready"); return t && getComputedStyle(t.querySelector(".tab-stack")).visibility == "visible" ? box(t.querySelector(".tab-background")) : null; };
+              const preview = [tile("arcla-split-target"), tile("arcla-split-drag")];
+              return { target: at("arcla-split-target"), drag: at("arcla-split-drag"), preview: preview[0] && preview[1] ? preview : null,
+                       old: !!document.getElementById("arcla-split-drop") };
             """)
 
         def clean(m):
             h = held(m)
-            check(h == {"target": [], "drag": [], "preview": None}, f"left over from the split drag: {h}")
+            check(h == {"target": [], "drag": [], "preview": None, "old": False}, f"left over from the split drag: {h}")
             marks = m.js(DRAG_MARKS)
             check(marks["clean"], f"left over after the drag: {marks['left']}")
 
@@ -475,9 +558,11 @@ def main():
                 time.sleep(0.6)
                 h = held(m)
                 check(h["target"] == [target + ":ready"] and h["drag"] == [dragged + ":ready"], f"held over {target}: {h}")
-                if check(h["preview"], "the split is not shown before the drop"):
-                    (_, top, _, bottom), names = h["preview"]
-                    check(names == [target, dragged] and top <= ty <= bottom and bottom - top == 32, f"the split shown is {h['preview']}, pointer at {ty}")
+                if check(h["preview"], "the two rows do not show the split before the drop"):
+                    (left, top, right, bottom), (dl, dt, dr, db) = h["preview"]
+                    check(top <= ty <= bottom and bottom - top == 32, f"the split shown is {h['preview']}, pointer at {ty}")
+                    # The dragged tab is the right half of that row: 2 in from its edges, 2 from the other half.
+                    check((dt, dr, db) == (top + 2, right - 2, bottom - 2) and abs((dr - dl) - (right - left - 6) / 2) <= 1, f"the dragged tab is not the right half of the row: {h['preview']}")
                 shot(m, "ready")
                 then.preview = h["preview"]
                 d.drop()
@@ -516,8 +601,12 @@ def main():
         drawn(m, base[:7] + ["India+Juliet"], "made-unpinned")
         state(m, {"India": (False, "", True), "Juliet": (False, "", True)})
         check(m.js("return gBrowser.selectedTab.label") == "Juliet", "the dragged tab is not selected")
-        real = m.js("return (r => [r.left, r.top + 1, r.right, r.bottom - 1].map(Math.round))(document.querySelector('tab-split-view-wrapper').getBoundingClientRect())")
-        check(then.preview and then.preview[0] == real, f"the split was shown at {then.preview and then.preview[0]} and is at {real}")
+        real = m.js(f"""
+          const box = r => [r.left, r.top, r.right, r.bottom].map(Math.round);
+          const row = document.querySelector('tab-split-view-wrapper').getBoundingClientRect();
+          return [box(new DOMRect(row.x, row.y + 1, row.width, row.height - 2)), box({TAB % 'Juliet'}.getBoundingClientRect())];
+        """)
+        check(then.preview == real, f"the split was shown at {then.preview} and is at {real}: something moves when it is let go")
 
         step("A pinned tab held over an unpinned one: both unpinned. An unpinned one over a pinned one: both pinned")
         separate(m, "India")
@@ -565,7 +654,7 @@ def main():
             m.js("Arcla.SPLIT_LIT_MS = Arcla.SPLIT_READY_MS = 1e6")
             d.to(d.x, ty + 26, steps=2)
             time.sleep(0.3)
-            check(held(m) == {"target": [], "drag": [], "preview": None}, f"moved away from {b}: {held(m)}")
+            check(held(m) == {"target": [], "drag": [], "preview": None, "old": False}, f"moved away from {b}: {held(m)}")
             d.drop()
             m.js("Arcla.SPLIT_LIT_MS = 100; Arcla.SPLIT_READY_MS = 300")
         hold(m, a, b, away, "away")
@@ -658,6 +747,223 @@ def main():
             check(jump <= 5, f"reordering down in {ms} ms: the dragged row jumped {jump:.1f} px")
         m.js("Services.prefs.clearUserPref('browser.tabs.allowTabDetach')")
         clean(m)
+
+        # ---- Every frame of the three drags: nothing is ever missing, and nothing jumps ----
+        COLOURS = {"Mango": "f0a030", "Nectar": "30a0f0", "Olive": "80a030", "Peach": "f08080"}
+        for title, colour in COLOURS.items():
+            m.js("gBrowser.selectedTab = gBrowser.addTrustedTab(arguments[0])",
+                 f"data:text/html,<title>{title}</title><body style='margin:60px;font:16px system-ui;background:%23{colour}'><h1>{title}</h1>")
+            m.wait("return gBrowser.selectedTab.label == arguments[0]", title, what=f"page {title}")
+        four = list(COLOURS)
+        m.js("Services.prefs.setBoolPref('browser.tabs.allowTabDetach', false)")  # a drag let go of nowhere would make a window of the tab
+        time.sleep(0.8)
+        area = m.js("return (r => [r.left, r.top, r.width, r.height])(document.getElementById('tabbrowser-tabbox').getBoundingClientRect())")
+        # Two places in each half of the page area, away from its middle, and one beside it (the window itself).
+        points = [[area[0] + area[2] * f, area[1] + area[3] * g] for f in (0.12, 0.38, 0.62, 0.88) for g in (0.2, 0.8)]
+        window_colour = m.js("return getComputedStyle(document.documentElement).getPropertyValue('--arcla-bg1')")
+
+        def rgb(colour):
+            return [int(colour[i:i + 2], 16) for i in (0, 2, 4)]
+
+        def far(a, b):
+            return max(abs(x - y) for x, y in zip(a, b))
+
+        def watch(start, path, drop_ms, wait=0, tail=900):
+            res = m.js_async(WATCH, start, wait, path, drop_ms, tail, four, points)
+            time.sleep(0.8)
+            if not check("error" not in res, f"the drag could not be watched: {res.get('error')}"):
+                return None
+            check(len(res["frames"]) > 60 and len(res["shots"]) > 20, f"only {len(res['frames'])} frames and {len(res['shots'])} pictures")
+            return res
+
+        def fastest(frames, i, upto=None):
+            """How far row i moves in one frame (a 60th of a second) at most, in px."""
+            pairs = [(a, b) for a, b in zip(frames, frames[1:]) if upto is None or not b[upto]]
+            return max((abs(b["rows"][i][2] - a["rows"][i][2]) / max(1, (b["ms"] - a["ms"]) / 16.7) for a, b in pairs), default=0)
+
+        def never_missing(res, what, pages, moved=()):
+            """No frame without every row, none without a page, and no picture of the page area that shows
+            anything but the pages `pages` (or one fading into another). Rows not in `moved` never jump."""
+            frames, shots = res["frames"], res["shots"]
+            for i, label in enumerate(four):
+                faint = min(frames, key=lambda f: f["rows"][i][0])
+                check(faint["rows"][i][0] >= 0.4, f"{what}: {label}'s row is missing at {faint['ms']:.0f} ms ({faint['rows'][i]})")
+                if label not in moved:
+                    # (A row is 34 px apart from the next. Firefox moves a row aside fast at first: up to 18 px.)
+                    jump = fastest(frames, i)
+                    check(jump <= 26, f"{what}: {label}'s row jumped {jump:.1f} px in one frame")
+            none = [round(f["ms"]) for f in frames if f["pages"] < 1]
+            check(not none, f"{what}: no page is drawn at {none[:5]} ms")
+            ok = [rgb(COLOURS[p]) for p in pages]
+            for ms, colours in shots:
+                for at, c in zip(points, colours):
+                    # (A fade from one page to another is between the two; the soft fill tints it a little.)
+                    between = all(min(o[k] for o in ok) - 40 <= c[k] <= max(o[k] for o in ok) + 40 for k in range(3))
+                    if not check(between, f"{what}: at {ms:.0f} ms the page area shows {c} at {[round(v) for v in at]}, not {pages}"):
+                        return
+            print(f"   {what}: {len(frames)} frames and {len(shots)} pictures, every row and a page in each", flush=True)
+
+        def below_line():
+            rows = [x[0] for x in m.js(DRAWN)]
+            return rows[rows.index("new") + 1:]
+
+        step("Making a split by dragging, frame by frame: the two rows become the split, nothing is hidden or swapped")
+        m.js(f"gBrowser.selectedTab = {TAB % 'Mango'}")
+        time.sleep(0.6)
+        splits = m.js("return document.querySelectorAll('#tabbrowser-tabs tab-split-view-wrapper').length")
+        x, y, _ = m.js(POINT, "Nectar")
+        _, ty, _ = m.js(POINT, "Mango")
+        gx, gy = x - 60 + 12, y + 12
+        res = watch([x - 60, y], [[0, gx, gy], [250, gx, ty + 20], [450, gx, ty], [1400, gx, ty]], 1300)
+        if res:
+            never_missing(res, "making a split", ["Mango", "Nectar"])
+            frames = res["frames"]
+            ready = [f for f in frames if f["shown"] == "ready" and not f["dropped"]]
+            if check(len(ready) > 8, f"the split was ready in {len(ready)} frames only"):
+                # Eased: the dragged tab comes to its half by degrees, and then is exactly where the split's tab is.
+                lefts = sorted({round(f["rows"][1][1]) for f in ready})
+                check(len(lefts) >= 4, f"the dragged tab did not come to its half by degrees: left edges {lefts}")
+                last, final = ready[-1]["rows"], frames[-1]["rows"]
+                check(all(abs(a - b) <= 1 for a, b in zip(last[1][1:], final[1][1:])), f"the dragged tab was shown at {last[1][1:]} and is at {final[1][1:]}")
+                check(abs(last[0][2] - final[0][2]) <= 3, f"the other tab was at {last[0][1:]} and is at {final[0][1:]}")
+            # From the frame it is let go there is a split, with no frame of two rows apart between.
+            first = next((f for f in frames if f["dropped"]), None)
+            check(first and first["splits"] == splits + 1, f"no split in the first frame after the drop: {first}")
+            check(any(f["fade"] for f in frames), "the page area did not fade from one page to two")
+            check(m.js("return !document.getElementById('arcla-page-fade')"), "the picture of the old page is still there")
+        check(below_line()[-3:] == ["Mango+Nectar", "Olive", "Peach"], f"after the drop: {below_line()}")
+        shot(m, "smooth-made")
+        clean(m)
+
+        step("Dragging a tab out of its split, frame by frame: it comes out, the other stays where the split was")
+        tops = {name: top for name, top, _ in m.js(DRAWN)}
+        splits = m.js("return document.querySelectorAll('#tabbrowser-tabs tab-split-view-wrapper').length")
+        tile = m.js(f"return (r => [r.left, r.top, r.width, r.height])({TAB % 'Nectar'}.querySelector('.tab-background').getBoundingClientRect())")
+        nx, ny = m.js(f"return (r => [r.left + r.width / 2, r.top + r.height / 2])({TAB % 'Nectar'}.getBoundingClientRect())")
+        _, py, ph = m.js(POINT, "Peach")
+        # (Peach is a row lower once Nectar is a row of its own.)
+        res = watch([nx, ny], [[0, nx + 12, ny + 12], [500, nx - 30, py + ph * 1.45], [1400, nx - 30, py + ph * 1.45]], 1300, wait=250)
+        if res:
+            never_missing(res, "dragging out of a split", ["Mango", "Nectar"], moved=["Nectar"])
+            frames = res["frames"]
+            check(frames[0]["splits"] == splits - 1, f"the split is still there in the first frame of the drag: {frames[0]}")
+            # As the drag begins nothing has moved: the tab that stays is where the split was, and the dragged
+            # tab's tile is where it was in the split, for as long as the pointer stays in that row.
+            early = [f for f in frames if f["ms"] < 60]
+            for f in early:
+                check(abs(f["rows"][0][2] - (tops["Mango+Nectar"] + 1)) <= 2, f"the tab that stays is not where the split was ({tops['Mango+Nectar']}) at {f['ms']:.0f} ms: {f['rows'][0]}")
+                check(all(abs(a - b) <= 2 for a, b in zip(f["rows"][1][1:], tile)), f"the dragged tab's tile was at {tile} in the split and is at {f['rows'][1][1:]} at {f['ms']:.0f} ms")
+            # On its way out it goes with the pointer (which crosses 3 rows in half a second: 4 px a frame).
+            jump = fastest(frames, 1, upto="dropped")
+            check(jump <= 16, f"the dragged tab jumped {jump:.1f} px in one frame on its way out")
+            check(any(f["fade"] for f in frames), "the page area did not fade from two pages to one")
+        check(below_line()[-4:] == ["Mango", "Olive", "Peach", "Nectar"], f"after dragging Nectar out: {below_line()}")
+        state(m, {"Mango": (False, "", False), "Nectar": (False, "", False)})
+        check(m.js("return gBrowser.selectedTab.label") == "Nectar", "the tab dragged out is not the one on screen")
+        shot(m, "smooth-out")
+        clean(m)
+
+        step("The left tab can be dragged out too, and a drag that is given up puts the split back")
+        alt_click(m, "Olive", "Peach")
+        drawn(m, (rows := [x[0] for x in m.js(DRAWN)]))
+        check(rows[-3:] == ["Mango", "Olive+Peach", "Nectar"], f"rows: {rows}")
+        ox, oy = m.js(f"return (r => [r.left + r.width / 2, r.top + r.height / 2])({TAB % 'Olive'}.getBoundingClientRect())")
+        tiles = "return ['Olive', 'Peach'].map(l => (r => [r.left, r.top, r.width, r.height].map(Math.round))(gBrowser.tabs.find(t => t.label == l).querySelector('.tab-background').getBoundingClientRect()))"
+        in_split = m.js(tiles)
+        with Drag(m, ox, oy) as d:
+            time.sleep(0.3)
+            mid = [x[0] for x in m.js(DRAWN)]
+            check("Olive+Peach" not in mid and "Peach" in mid, f"while Olive is dragged: {mid}")
+            # Still in its row, it is drawn as the left half it was, over the other tab's row.
+            now = m.js(tiles)
+            check(all(abs(a - b) <= 2 for a, b in zip(now[0], in_split[0])) and abs(now[1][1] - in_split[1][1]) <= 2, f"in the split the tiles were at {in_split}, as the drag begins they are at {now}")
+            shot(m, "smooth-left-held")
+            # (No drop: the drag ends as Esc ends it.)
+        time.sleep(0.6)
+        drawn(m, rows)
+        check(m.js(f"return {TAB % 'Olive'}.splitview.tabs.map(t => t.label)") == ["Olive", "Peach"], "the split came back the other way round")
+        with Drag(m, ox, oy) as d:
+            _, my, mh = m.js(POINT, "Mango")
+            for _ in range(3):
+                d.to(d.x, m.js(POINT, "Mango")[1] - mh * 0.45, steps=5)
+            d.drop()
+        time.sleep(0.6)
+        drawn(m, rows[:-3] + ["Olive", "Mango", "Peach", "Nectar"], "smooth-left-out")
+        state(m, {"Olive": (False, "", False), "Peach": (False, "", False)})
+        clean(m)
+
+        step("Dragging a tab over the page, frame by frame: the half it will take is shown softly, and a drop makes the split there")
+        m.js(f"gBrowser.selectedTab = {TAB % 'Mango'}")
+        time.sleep(0.6)
+        splits = m.js("return document.querySelectorAll('#tabbrowser-tabs tab-split-view-wrapper').length")
+        x, y, _ = m.js(POINT, "Peach")
+        gx, gy = x - 60 + 12, y + 12
+        left_x, right_x = area[0] + area[2] * 0.25, area[0] + area[2] * 0.75
+        res = watch([x - 60, y], [[0, gx, gy], [300, area[0] + 40, 400], [600, left_x, 420], [900, left_x, 420], [1100, right_x, 420], [1700, right_x, 420]], 1600)
+        if res:
+            never_missing(res, "dropping on the page", ["Mango", "Peach"], moved=["Peach"])
+            frames = res["frames"]
+            sides = [f["zone"] for f in frames if not f["dropped"]]
+            check("left" in sides and sides[-1] == "right", f"the half shown: {sorted(set(sides))}, at the end {sides[-1]!r}")
+            # Soft: it comes in by degrees, and moves from one half to the other by degrees.
+            shown = sorted({round(f["fill"][0], 2) for f in frames if f["fill"]})
+            where = sorted({round(f["fill"][1]) for f in frames if f["fill"] and f["zone"]})
+            check(len(shown) >= 4 and shown[-1] == 1, f"the half did not come in by degrees: {shown}")
+            check(len(where) >= 4, f"the half did not move across by degrees: {where}")
+            first = next((f for f in frames if f["dropped"]), None)
+            check(first and first["splits"] == splits + 1, f"no split in the first frame after the drop: {first}")
+            check(any(f["fade"] for f in frames), "the page area did not fade from one page to two")
+        check(m.js(f"return {TAB % 'Peach'}.splitview?.tabs.map(t => t.label)") == ["Mango", "Peach"], "dropped on the right half, the tab is not on the right")
+        check(below_line()[-3:] == ["Olive", "Mango+Peach", "Nectar"], f"the split is not where the page's tab was: {below_line()}")
+        check(m.js("return gBrowser.selectedTab.label") == "Peach", "the dragged tab is not selected")
+        shot(m, "smooth-on-page")
+        clean(m)
+        zone = m.js("const z = document.getElementById('arcla-page-drop'); return [z.hidden, z.hasAttribute('over')]")
+        check(zone == [True, False], f"the area over the page is still there: {zone}")
+
+        step("Dropped on the left half the tab is on the left; a tab that cannot be in a split gets no area")
+        separate(m, "Peach")
+        m.js(f"gBrowser.selectedTab = {TAB % 'Olive'}")
+        time.sleep(0.6)
+        x, y, _ = m.js(POINT, "Nectar")
+        with Drag(m, x - 60, y) as d:
+            d.to(area[0] + 60, 400, steps=6)
+            d.to(left_x, 420, steps=6)
+            check(d.last["target"] == "arcla-page-drop" and d.last["accepted"], f"over the page the drag is on {d.last}")
+            shot(m, "smooth-left-half")
+            d.drop()
+        time.sleep(0.8)
+        check(m.js(f"return {TAB % 'Nectar'}.splitview?.tabs.map(t => t.label)") == ["Nectar", "Olive"], "dropped on the left half, the tab is not on the left")
+        clean(m)
+        # The page on screen is half of a split already: Firefox's splits have two tabs.
+        x, y, _ = m.js(POINT, "Mango")
+        with Drag(m, x - 60, y) as d:
+            d.to(area[0] + 60, 400, steps=6)
+            check(m.js("return document.getElementById('arcla-page-drop').hidden"), "an area is offered though the page on screen is in a split")
+        time.sleep(0.6)
+        clean(m)
+
+        step("With reduced motion nothing is animated, and the drags do the same")
+        separate(m, "Nectar")
+        m.js("Services.prefs.setIntPref('ui.prefersReducedMotion', 1)")
+        time.sleep(0.5)
+        m.js(f"gBrowser.selectedTab = {TAB % 'Mango'}")
+        x, y, _ = m.js(POINT, "Peach")
+        _, ty, _ = m.js(POINT, "Mango")
+        gx, gy = x - 60 + 12, y + 12
+        res = watch([x - 60, y], [[0, gx, gy], [250, gx, ty + (20 if y > ty else -20)], [450, gx, ty], [1400, gx, ty]], 1300)
+        if res:
+            check(not any(f["fade"] for f in res["frames"]), "the page area fades though motion is reduced")
+            anims = m.js("return document.getAnimations().filter(a => a.effect?.target?.closest?.('#tabbrowser-tabs, #tabbrowser-tabpanels')).length")
+            check(anims == 0, f"{anims} animations are running in the list or the page area")
+        check(m.js(f"return {TAB % 'Peach'}.splitview?.tabs.map(t => t.label)") == ["Mango", "Peach"], "no split was made with reduced motion")
+        m.js("Services.prefs.clearUserPref('ui.prefersReducedMotion')")
+        m.js("Services.prefs.clearUserPref('browser.tabs.allowTabDetach')")
+        separate(m, "Peach")
+        clean(m)
+        for label in four:
+            m.js(f"gBrowser.removeTab({TAB % label}, {{ animate: false }})")
+        time.sleep(0.8)
 
         step("On the way over a row, the place beside it is open, and a drop there changes nothing more")
         for title in ("Quebec", "Romeo", "Sierra"):
@@ -803,7 +1109,7 @@ def main():
             m.js("for (const type of ['dragover', 'drop']) document.defaultView.windowRoot.removeEventListener(type, window._copy, true)")
         time.sleep(1.2)
         check(row == [None, ["copy"]], f"the row that waits, and the drop effect: {row}")
-        check(h == {"target": [], "drag": [], "preview": None}, f"a copy held over U1 shows {h}")
+        check(h == {"target": [], "drag": [], "preview": None, "old": False}, f"a copy held over U1 shows {h}")
         check(m.js("return !document.querySelector('tab-split-view-wrapper')"), "a copy made a split")
         copies = m.js("return gBrowser.tabs.filter(t => t.label == 'U2').length")
         print("   tabs called U2 after the copy:", copies, flush=True)
