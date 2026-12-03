@@ -11,8 +11,8 @@
 # 3. Clears the mark with "xattr -cr", as the release notes tell people to, starts the app and runs
 #    smoke.py and update.py on it, headless, each on a new profile. A failing test fails the run.
 # 4. Starts it once more with a window and takes a picture of the screen.
-# 5. Opens another copy marked as downloaded, as a person would, and takes a picture of the prompt
-#    macOS shows. A prompt or log that calls the app damaged fails the run.
+# 5. Opens another copy marked as downloaded, as a person would, and takes pictures of the screen
+#    and the system log's lines about it. A log that calls the app damaged fails the run.
 # Everything it records goes to OUT-DIR; summary.md there says what happened.
 # Not covered: a person clicking through the first-open prompts.
 set -uo pipefail
@@ -26,9 +26,25 @@ failed=0
 say() { echo "$*" | tee -a "$summary"; }
 fail() { say "- **FAILED:** $*"; failed=1; }
 quote() { echo '```' >> "$summary"; cat "$1" >> "$summary"; echo '```' >> "$summary"; }
-# limit SECONDS COMMAND...: stop the command if it takes longer (macOS has no "timeout"). Nothing
-# here may wait for a click nobody will make.
-limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; }
+# limit SECONDS COMMAND...: stop the command, and whatever it started, if it takes longer, and say
+# so (macOS has no "timeout"). Nothing here may wait for a click nobody will make: a step that
+# hangs must fail by name within minutes, not run into the job's time limit.
+limit() {
+  perl -e '
+    my $seconds = shift;
+    my $pid = fork;
+    if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127; }
+    $SIG{ALRM} = sub {
+      kill "KILL", -$pid;
+      print STDERR "STOPPED after $seconds seconds without finishing: @ARGV
+";
+      exit 124;
+    };
+    alarm $seconds;
+    waitpid $pid, 0;
+    exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+  ' "$@"
+}
 
 : > "$summary"
 say "## Arcla on a Mac"
@@ -38,32 +54,32 @@ say "- macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion)), $(uname -m),
 work="$(mktemp -d)"
 mount="$work/mount"
 cleanup() {
-  hdiutil detach "$mount" -force > /dev/null 2>&1
+  limit 60 hdiutil detach "$mount" -force > /dev/null 2>&1
   rm -rf "$work"
 }
 trap cleanup EXIT
 
 # 1. The app as it is in the .dmg.
 mkdir "$mount" "$work/clean" "$work/download" "$work/first-open"
-if ! hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount" > "$out/hdiutil.txt" 2>&1; then
+if ! limit 120 hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount" > "$out/hdiutil.txt" 2>&1; then
   fail "macOS cannot mount the .dmg"; quote "$out/hdiutil.txt"; exit 1
 fi
 [ -d "$mount/Arcla.app" ] || { fail "no Arcla.app in the .dmg"; exit 1; }
-ditto "$mount/Arcla.app" "$work/clean/Arcla.app"
-ditto "$mount/Arcla.app" "$work/download/Arcla.app"
-ditto "$mount/Arcla.app" "$work/first-open/Arcla.app"
-hdiutil detach "$mount" > /dev/null 2>&1
+for copy in clean download first-open; do
+  limit 120 ditto "$mount/Arcla.app" "$work/$copy/Arcla.app" || { fail "could not copy Arcla.app out of the .dmg"; exit 1; }
+done
+limit 60 hdiutil detach "$mount" > /dev/null 2>&1
 app="$work/clean/Arcla.app"
 
-if codesign --verify --deep --strict --verbose=2 "$app" > "$out/codesign-verify.txt" 2>&1; then
+if limit 300 codesign --verify --deep --strict --verbose=2 "$app" > "$out/codesign-verify.txt" 2>&1; then
   say "- \`codesign --verify --deep --strict\`: valid ($(grep -c 'validated' "$out/codesign-verify.txt") nested parts validated)"
 else
   fail "\`codesign --verify --deep --strict\` refuses the app"; quote "$out/codesign-verify.txt"
 fi
-codesign --display --verbose=4 --entitlements - "$app" > "$out/codesign-display.txt" 2>&1
+limit 60 codesign --display --verbose=4 --entitlements - "$app" > "$out/codesign-display.txt" 2>&1
 grep -q '^Signature=adhoc' "$out/codesign-display.txt" && grep -q 'flags=.*runtime' "$out/codesign-display.txt" ||
   fail "codesign does not show an ad-hoc signature with the hardened runtime (codesign-display.txt)"
-if python3 "$layer/scripts/macsign.py" verify "$app" --adhoc-hardened > "$out/macsign-verify.txt" 2>&1; then
+if limit 120 python3 "$layer/scripts/macsign.py" verify "$app" --adhoc-hardened > "$out/macsign-verify.txt" 2>&1; then
   say "- \`macsign.py verify\` agrees: $(tail -1 "$out/macsign-verify.txt" | sed 's/^[^:]*: //')"
 else
   fail "\`macsign.py verify\` refuses the app that codesign was asked about"; quote "$out/macsign-verify.txt"
@@ -142,17 +158,22 @@ started="$(date '+%Y-%m-%d %H:%M:%S')"
 # "open" does not return while macOS shows its prompt, so it runs beside this script.
 open "$unopened" > "$out/first-open.txt" 2>&1 &
 opener=$!
+# macOS first shows "Verifying ...", then its answer: one picture early, one after a minute.
 sleep 15
-limit 30 screencapture -x "$out/first-open.png" 2> /dev/null || echo "no picture: screencapture failed" >> "$out/first-open.txt"
+limit 30 screencapture -x "$out/first-open-15s.png" 2> /dev/null || echo "no picture after 15 seconds: screencapture failed" >> "$out/first-open.txt"
+sleep 45
+limit 30 screencapture -x "$out/first-open.png" 2> /dev/null || echo "no picture after a minute: screencapture failed" >> "$out/first-open.txt"
 kill "$opener" > /dev/null 2>&1
 limit 90 log show --start "$started" --style compact \
   --predicate '(process == "syspolicyd" OR process == "CoreServicesUIAgent" OR process == "amfid" OR process == "launchservicesd") AND eventMessage CONTAINS[c] "arcla"' \
   2> /dev/null | sed "s|$work/first-open/||g" | tail -60 >> "$out/first-open.txt"
-if pgrep -f "$unopened/Contents/MacOS/arcla" > /dev/null; then
-  say "- Opening the downloaded copy: it started without a prompt (first-open.png)."
-  pkill -f "$unopened/Contents/MacOS/arcla"
+# macOS runs a downloaded app from another folder (App Translocation), so look for it by name; the
+# copies started above have all been closed by now.
+if pgrep -f 'Arcla\.app/Contents/MacOS/arcla' > /dev/null; then
+  say "- Opening the downloaded copy: it started without anyone allowing it (first-open.png)."
+  pkill -f 'Arcla\.app/Contents/MacOS/arcla'
 else
-  say "- Opening the downloaded copy: macOS did not start it and shows its prompt (first-open.png, first-open.txt). Expected: it has to be allowed once in System Settings."
+  say "- Opening the downloaded copy: a minute later macOS had not started it. Expected: it has to be allowed once in System Settings. first-open.png is the screen at that moment, first-open.txt what the system log says."
 fi
 grep -Eiq 'is damaged|damaged and can' "$out/first-open.txt" && fail "the system log says macOS called the downloaded app damaged (first-open.txt)"
 killall CoreServicesUIAgent > /dev/null 2>&1
