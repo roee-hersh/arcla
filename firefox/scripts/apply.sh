@@ -13,10 +13,16 @@ rm -rf "$SRC/browser/branding/arcla"
 cp -a "$SRC/browser/branding/unofficial" "$SRC/browser/branding/arcla"
 cp -a "$LAYER/branding/arcla/." "$SRC/browser/branding/arcla/"
 
-# Arcla's own version (firefox/VERSION), shown in the update card. The app's version stays Firefox's.
+# Arcla's own version (firefox/VERSION) is what people are shown: the About window and the update
+# card read the pref, the Windows installer's title and the entry in Windows' list of installed apps
+# use ArclaVersion (patch 0005). The app's version stays Firefox's: websites, add-ons and the updater
+# depend on it.
 ARCLA_VERSION="$(tr -d '[:space:]' < "$LAYER/VERSION")"
 [[ "$ARCLA_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "firefox/VERSION is not x.y.z: $ARCLA_VERSION" >&2; exit 1; }
 printf '\npref("arcla.version", "%s", locked);\n' "$ARCLA_VERSION" >> "$SRC/browser/branding/arcla/pref/firefox-branding.js"
+printf '\n!define ArclaVersion "%s"\n' "$ARCLA_VERSION" >> "$SRC/browser/branding/arcla/branding.nsi"
+# The title of the small window that unpacks the installer (Firefox's file says "Mozilla Firefox").
+printf ';!@Install@!UTF-8!\nTitle="Arcla %s"\nRunProgram="setup.exe"\n;!@InstallEnd@!' "$ARCLA_VERSION" > "$SRC/browser/installer/windows/app.tag"
 
 ORIG="$ARCLA_WORK/orig-$FIREFOX_VERSION"
 STAGE="$(mktemp -d)"

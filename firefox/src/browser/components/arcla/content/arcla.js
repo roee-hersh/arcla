@@ -63,6 +63,7 @@ var Arcla = {
     this.setUpAI();
     this.setUpKeys();
     this.setUpUpdates();
+    this.setUpAbout();
     this.setUpSwipe();
 
     this.setUpAppearance();
@@ -7533,12 +7534,12 @@ var Arcla = {
     this.showUpdate(this.updateShown);
   },
 
-  /* "Arcla 0.1.2 · Firefox 161.0.2", the Firefox part only when that changes too. */
+  /* "Arcla 0.1.3, based on Firefox 162.0": Arcla's version, and Firefox's only when that changes too. */
   describeUpdate(version, firefox) {
     if (!/^\d+\.\d+\.\d+$/.test(version || "")) {
       return "A new version of Arcla";
     }
-    const ff = firefox && firefox != Services.appinfo.version ? ` · Firefox ${firefox}` : "";
+    const ff = firefox && firefox != Services.appinfo.version ? `, based on Firefox ${firefox}` : "";
     return `Arcla ${version}${ff}`;
   },
 
@@ -7676,6 +7677,49 @@ var Arcla = {
   isNewer(o) {
     const c = Services.vc.compare(o.firefox, Services.appinfo.version);
     return c > 0 || (c == 0 && o.build > Services.appinfo.appBuildID);
+  },
+
+  /* ---------- About (issue #62) ----------
+   *
+   * Firefox's About window shows the app's version, which in Arcla is Firefox's (161.0) and has to
+   * stay that: websites, add-ons and the updater go by it. What people are shown is Arcla's own version
+   * (firefox/VERSION, which a build carries as the locked pref arcla.version), with Firefox's on the
+   * line below as "Based on Firefox 161.0". A preview copy made from stock Firefox has no Arcla version
+   * and keeps Firefox's line. The window is Firefox's own and is changed after it has filled itself in. */
+  ABOUT_WINDOW: "chrome://browser/content/aboutDialog.xhtml",
+
+  setUpAbout() {
+    const opened = win => win.addEventListener("load", () => this.showVersionInAbout(win), { once: true });
+    Services.obs.addObserver(opened, "domwindowopened");
+    window.addEventListener("unload", () => Services.obs.removeObserver(opened, "domwindowopened"), { once: true });
+  },
+
+  showVersionInAbout(win) {
+    const doc = win.document;
+    const arcla = Services.prefs.getStringPref("arcla.version", "");
+    // Every browser window watches for the About window; the first one there changes it.
+    if (doc.documentURI != this.ABOUT_WINDOW || !/^\d+\.\d+\.\d+$/.test(arcla) || doc.documentElement.hasAttribute("arcla-version")) {
+      return;
+    }
+    const version = doc.getElementById("version");
+    if (!version) {
+      return;
+    }
+    doc.documentElement.setAttribute("arcla-version", arcla);
+    // The same line as Firefox's, "161.0 (64-bit)", with Arcla's version in it.
+    const { id, args } = doc.l10n.getAttributes(version);
+    doc.l10n.setAttributes(version, id, { ...args, version: arcla });
+    // Its own line under the version's row (the version shares a row with Firefox's "What's new").
+    // The two go into one box in the row's place: where Firefox's updater is built in, the row is one
+    // of exactly three in a grid, and a fourth would be drawn over the next.
+    const based = doc.createXULElement("label");
+    based.id = "arcla-based-on";
+    based.className = "text-blurb";
+    based.setAttribute("value", `Based on Firefox ${Services.appinfo.version}`);
+    const row = version.closest("hbox") || version;
+    const box = doc.createXULElement("vbox");
+    row.replaceWith(box);
+    box.append(row, based);
   },
 
   /* ---------- Peek (agreed 2026-12-02; drawing: docs/firefox/20-peek.png) ----------

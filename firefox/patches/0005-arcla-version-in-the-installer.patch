@@ -1,0 +1,51 @@
+--- a/browser/installer/windows/nsis/installer.nsi
++++ b/browser/installer/windows/nsis/installer.nsi
+@@ -158,6 +158,8 @@
+ !insertmacro PreDirectoryCommon
+ 
+ Name "${BrandFullName}"
++; Arcla: the title names Arcla's version (ArclaVersion: shared.nsh).
++Caption "${BrandFullName} ${ArclaVersion} Setup"
+ OutFile "setup.exe"
+ !ifdef HAVE_64BIT_BUILD
+   InstallDir "$PROGRAMFILES64\${BrandFullName}\"
+--- a/browser/installer/windows/nsis/shared.nsh
++++ b/browser/installer/windows/nsis/shared.nsh
+@@ -641,6 +641,12 @@
+ !macroend
+ !define SetAppKeys "!insertmacro SetAppKeys"
+ 
++; Arcla: what people see is Arcla's own version (firefox/VERSION), which scripts/apply.sh defines
++; in branding.nsi. AppVersion stays Firefox's: registry paths and the updater depend on it.
++!ifndef ArclaVersion
++!define ArclaVersion "${AppVersion}"
++!endif
++
+ !macro RegistryWriteVersion
+   Exch $0
+   Push $R0
+@@ -653,7 +659,7 @@
+   IntOp $R2 $R2 & 0x0000FFFF ; $R2 now contains major version
+   IntOp $R3 $R0 & 0x0000FFFF ; $R3 now contains minor version
+ 
+-  ${WriteRegStr2} $RegHive "$0" "DisplayVersion" "${AppVersion}" 0
++  ${WriteRegStr2} $RegHive "$0" "DisplayVersion" "${ArclaVersion}" 0
+   ${WriteRegStr2} $RegHive "$0" "VersionMajor" "$R2" 0
+   ${WriteRegStr2} $RegHive "$0" "VersionMinor" "$R3" 0
+ 
+@@ -696,12 +702,12 @@
+     ${GetLongPath} "$INSTDIR" $8
+ 
+     ; Write the uninstall registry keys
+-    ${WriteRegStr2} $RegHive "$0" "Comments" "${BrandFullNameInternal} ${AppVersion}$3 (${ARCH} ${AB_CD})" 0
++    ${WriteRegStr2} $RegHive "$0" "Comments" "${BrandFullNameInternal} ${ArclaVersion}, based on Firefox ${AppVersion}$3 (${ARCH} ${AB_CD})" 0
+     ${WriteRegStr2} $RegHive "$0" "DisplayIcon" "$8\${FileMainEXE},${IDI_APPICON_ZERO_BASED}" 0
+-    ${WriteRegStr2} $RegHive "$0" "DisplayName" "${BrandFullNameInternal}$3 (${ARCH} ${AB_CD})" 0
++    ${WriteRegStr2} $RegHive "$0" "DisplayName" "${BrandFullNameInternal}$3" 0
+     ${WriteRegStr2} $RegHive "$0" "HelpLink" "${HelpLink}" 0
+     ${WriteRegStr2} $RegHive "$0" "InstallLocation" "$8" 0
+-    ${WriteRegStr2} $RegHive "$0" "Publisher" "Mozilla" 0
++    ${WriteRegStr2} $RegHive "$0" "Publisher" "${CompanyName}" 0
+     ${WriteRegStr2} $RegHive "$0" "UninstallString" "$\"$8\uninstall\helper.exe$\"" 0
+     DeleteRegValue SHCTX "$0" "URLInfoAbout"
+ ; Don't add URLUpdateInfo which is the release notes url except for the release

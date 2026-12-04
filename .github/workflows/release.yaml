@@ -11,9 +11,12 @@ name: Release
 # - On a pull request that changes how Arcla is built, or started on any other branch (the Firefox
 #   watch starts it on its own branch): the same builds, with a throwaway key, and no release. It
 #   shows that the build still works.
-# - Every build's macOS .dmg is then tried on a GitHub-hosted Mac (firefox/scripts/check-on-mac.sh),
-#   and there is no release unless that passes. Started by hand with "mac_test_run", it does only
-#   that, on the .dmg an earlier run built: no build and no release.
+# - Every build's macOS .dmg is then tried on a GitHub-hosted Mac (firefox/scripts/check-on-mac.sh)
+#   and its Windows installer on a GitHub-hosted Windows (firefox/scripts/check-on-windows.ps1),
+#   and there is no release unless both pass. Started by hand with "mac_test_run", it does only
+#   those two, on what an earlier run built: no build and no release.
+# - The downloads are named after Arcla's version (firefox/VERSION), not Firefox's:
+#   firefox/scripts/release-files.sh names them and checks the set before it becomes a release.
 
 on:
   push:
@@ -22,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       mac_test_run:
-        description: "Only test on a Mac: the id of an earlier run of this workflow, whose macOS build is tested again. Nothing is built or released."
+        description: "Only test on a Mac and on Windows: the id of an earlier run of this workflow, whose builds are tested again. Nothing is built or released."
         required: false
         type: string
   pull_request:
@@ -102,13 +105,15 @@ jobs:
           set -euo pipefail
           dist="$ARCLA_WORK/obj-$TARGET/dist"
           mkdir -p out
+          # Out of Firefox's packaging the files are named after Firefox's version; from here on they
+          # have their release names, with Arcla's.
           if [ "$TARGET" = windows-cross ]; then
-            cp "$dist"/arcla-*.win64.zip "$dist"/arcla-*.win64.installer.exe out/
+            bash firefox/scripts/release-files.sh collect windows "$dist" out
             # Firefox's packaging script, for the job that makes the update file.
             . firefox/upstream.conf
             tar -czf out/update-packaging.tgz -C "$ARCLA_WORK/firefox-$FIREFOX_VERSION" tools/update-packaging
           else
-            cp "$dist"/arcla-*.mac.dmg out/
+            bash firefox/scripts/release-files.sh collect mac "$dist" out
             # dist/arcla/Arcla.app is the packaged app (dist/Arcla.app is the build's own).
             bash firefox/scripts/make-update.sh mac "$dist/arcla/Arcla.app" "arcla-$(cat firefox/VERSION)" out
           fi
@@ -120,7 +125,7 @@ jobs:
           # Mach-O file is signed and every bundle sealed, ad-hoc with the hardened runtime and Firefox's
           # entitlements, and update-mac.xml names the same build. It cannot tell whether macOS opens it.
           set -euo pipefail
-          bash firefox/scripts/check-mac-dmg.sh out/arcla-*.mac.dmg out/update-mac.xml
+          bash firefox/scripts/check-mac-dmg.sh out/Arcla-*-mac.dmg out/update-mac.xml
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.target }}
@@ -151,7 +156,7 @@ jobs:
           run-id: ${{ inputs.mac_test_run || github.run_id }}
           github-token: ${{ github.token }}
       - name: Try Arcla on this Mac
-        run: bash firefox/scripts/check-on-mac.sh in/arcla-*.mac.dmg mac-test
+        run: bash firefox/scripts/check-on-mac.sh in/Arcla-*-mac.dmg mac-test
       - name: Summary
         if: always()
         run: cat mac-test/summary.md >> "$GITHUB_STEP_SUMMARY" || true
@@ -160,6 +165,47 @@ jobs:
         with:
           name: mac-test
           path: mac-test
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The installer on a real Windows: its window's title, and the name and version Windows lists
+  # for the installed app, which must be Arcla's and not Firefox's. Windows runners cost more than
+  # Linux ones, so this is one short job here and not part of CI.
+  windows-test:
+    name: test on Windows
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.mac_test_run)) }}
+    runs-on: windows-2025
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read # another run's build, with mac_test_run
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-cross
+          path: in
+          run-id: ${{ inputs.mac_test_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Try Arcla's installer on this Windows
+        shell: pwsh
+        run: |
+          $setup = @(Get-Item in/Arcla-*-windows-setup.exe)
+          $zip = @(Get-Item in/Arcla-*-windows.zip)
+          if ($setup.Count -ne 1 -or $zip.Count -ne 1) { throw "expected one installer and one .zip in the build, found $($setup.Count) and $($zip.Count)" }
+          ./firefox/scripts/check-on-windows.ps1 -Installer $setup[0].FullName -Zip $zip[0].FullName -Out windows-test
+      - name: Summary
+        if: always()
+        shell: bash
+        run: cat windows-test/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: windows-test
+          path: windows-test
           if-no-files-found: warn
           retention-days: 30
 
@@ -192,7 +238,7 @@ jobs:
           . firefox/upstream.conf
           mkdir -p "$ARCLA_WORK/firefox-$FIREFOX_VERSION"
           tar -xzf in/update-packaging.tgz -C "$ARCLA_WORK/firefox-$FIREFOX_VERSION"
-          bash firefox/scripts/make-update.sh win64 in/arcla-*.win64.zip "arcla-$(cat firefox/VERSION)" out
+          bash firefox/scripts/make-update.sh win64 in/Arcla-*-windows.zip "arcla-$(cat firefox/VERSION)" out
           # The updater of every build accepts only files signed by the key behind this certificate.
           python3 firefox/scripts/mar.py verify --cert firefox/update/certs/primary.der out/*.complete.mar
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -226,14 +272,60 @@ jobs:
           . firefox/upstream.conf
           mkdir -p "$ARCLA_WORK/firefox-$FIREFOX_VERSION"
           tar -xzf in/update-packaging.tgz -C "$ARCLA_WORK/firefox-$FIREFOX_VERSION"
-          bash firefox/scripts/make-update.sh win64 in/arcla-*.win64.zip "arcla-$(cat firefox/VERSION)" out
+          bash firefox/scripts/make-update.sh win64 in/Arcla-*-windows.zip "arcla-$(cat firefox/VERSION)" out
           python3 firefox/scripts/mar.py verify --cert "$RUNNER_TEMP/certs/primary.der" out/*.complete.mar
           python3 firefox/scripts/mar.py list out/*.complete.mar | head -5
           cat out/update-win64.xml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: update-win64-throwaway
+          path: out
+          if-no-files-found: error
+          retention-days: 7
+
+  # The files of the release, under their release names, with SHA256SUMS.txt, and the check that
+  # they are exactly those (firefox/scripts/release-files.sh). On main they become the draft
+  # release. Anywhere else the update file among them is signed with a throwaway key that no
+  # installed Arcla accepts, and the artifact's name says so.
+  files:
+    name: release files
+    needs: [build, sign, sign-check]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.sign.result == 'success' || needs.sign-check.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: "{windows-cross,macos-cross,update-win64,update-win64-throwaway}"
+          path: in
+      - name: Put them together and check them
+        run: |
+          set -euo pipefail
+          update=in/update-win64
+          [ -d "$update" ] || update=in/update-win64-throwaway
+          mkdir files
+          cp in/windows-cross/Arcla-* in/macos-cross/Arcla-* in/macos-cross/update-mac.xml "$update"/* files/
+          (cd files && sha256sum -- * > SHA256SUMS.txt)
+          bash firefox/scripts/release-files.sh check files
+          ls -l files
+          cat files/SHA256SUMS.txt
+          { echo "## Release files"; echo '```'; cat files/SHA256SUMS.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ needs.sign.result == 'success' && 'release-files' || 'release-files-throwaway-key-not-for-release' }}
+          path: files
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   publish:
-    needs: [sign, mac-test]
-    if: github.ref == 'refs/heads/main'
+    needs: [files, mac-test, windows-test]
+    # Spelled out, because "sign-check" behind "files" is always skipped on main, and a job with a
+    # skipped job anywhere behind it is skipped too unless its condition says what it needs.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.files.result == 'success' && needs.mac-test.result == 'success' && needs.windows-test.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -246,7 +338,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          path: in
+          name: release-files # only made with the real key
+          path: files
       - name: Draft release
         run: |
           set -euo pipefail
@@ -257,9 +350,7 @@ jobs:
             echo "Release $tag already exists; raise firefox/VERSION for a new one"
             exit 1
           fi
-          mkdir files
-          cp in/windows-cross/arcla-* in/macos-cross/arcla-* in/macos-cross/update-mac.xml in/update-win64/* files/
-          (cd files && sha256sum -- * > SHA256SUMS.txt)
+          bash firefox/scripts/release-files.sh check files
           sed -e "s/@VERSION@/$version/g" -e "s/@FIREFOX@/$FIREFOX_VERSION/g" firefox/release-notes.md > notes.md
           gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Arcla $version" --notes-file notes.md files/*
           echo "Draft release $tag is ready to check and publish: $(gh release view "$tag" --json url -q .url)"
