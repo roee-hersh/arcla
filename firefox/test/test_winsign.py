@@ -408,14 +408,20 @@ def tests(work):
     check(r.returncode == 0, f"the rehearsed installer: {r.stdout}{r.stderr}")
     r = run("check", "--signer", name_, "--timestamp", path("rehearsed", "sent.zip"))
     check(r.returncode == 1 and "no timestamp" in r.stderr, "a rehearsal's signatures have no timestamp, and the check says so")
-    subprocess.run([tool, "x", "-y", "-o" + path("rehearsed-unpacked"), path("rehearsed", "Arcla-setup.exe")],
+    # 7z does not look for the archive inside a signed program, so the signature is taken off first.
+    with open(path("rehearsed", "Arcla-setup.exe"), "rb") as f:
+        data = f.read()
+    with open(path("rehearsed-plain.exe"), "wb") as f:
+        f.write(data[:winsign.PE(data).certificate_table()[0]])
+    subprocess.run([tool, "x", "-y", "-o" + path("rehearsed-unpacked"), path("rehearsed-plain.exe")],
                    check=True, stdout=subprocess.DEVNULL)
     inside = winsign.read_files(path("rehearsed-unpacked"))
     zipped = winsign.read_files(path("rehearsed", "sent.zip"))
     check({n: d for n, d in inside.items() if n != "setup.exe"} == {"core/" + n[len("arcla/"):]: d for n, d in zipped.items()},
-          "the rehearsed installer holds the files of the rehearsed .zip")
-    check(hashlib.sha256(inside["core/other.dll"]).digest() == hashlib.sha256(before["arcla/other.dll"]).digest(),
+          f"the rehearsed installer holds {sorted(inside)}, not the files of the rehearsed .zip")
+    check(hashlib.sha256(inside.get("core/other.dll", b"")).digest() == hashlib.sha256(before["arcla/other.dll"]).digest(),
           "another project's file went through unchanged")
+    check(winsign.PE(inside.get("setup.exe", setup)).signatures() != [], "setup.exe in the rehearsed installer is signed")
 
 
 if __name__ == "__main__":

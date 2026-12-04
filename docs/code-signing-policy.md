@@ -61,8 +61,9 @@ anyone's own computer.
 3. It builds Arcla for Windows and packages it.
 4. From the first signed release on: the build's files are sent from the workflow to SignPath, which
    checks that they come from this repository's workflow. The maintainer approves the request, and
-   SignPath signs the files. The workflow then checks the signatures and makes the update file from the
-   signed files.
+   SignPath signs the files. The workflow builds the installer again from the signed files and sends it
+   the same way. It checks every signature, and that nothing but signatures was added, and makes the
+   update file from the signed files ([details](updates.md#windows-code-signing)).
 5. The workflow puts everything in a draft release, which the maintainer publishes.
 
 Arcla is a modified Firefox, and says so: it is built from Mozilla's unmodified Firefox release source plus
