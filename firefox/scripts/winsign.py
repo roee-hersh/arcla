@@ -341,17 +341,22 @@ def set_version_strings(data, changes):
 # ----- what a file is -----
 
 def describe(data):
-    """None for anything but a program or library; else its product, version and signatures."""
+    """None for anything but a program or library; else its product, version and signatures.
+    A file or a signature that cannot be read is a Problem, never a guess."""
     if not is_pe(data):
         return None
-    pe = PE(data)
-    strings = pe.version_strings()
+    try:
+        pe = PE(data)
+        strings = pe.version_strings()
+        signatures = [read_signature(blob) for blob in pe.signatures()]
+    except (IndexError, struct.error) as e:
+        raise Problem(f"cannot be read ({e})") from None
     return {
         "pe": pe,
         "product": strings.get("ProductName", ""),
         "version": strings.get("ProductVersion", ""),
         "company": strings.get("CompanyName", ""),
-        "signatures": [read_signature(blob) for blob in pe.signatures()],
+        "signatures": signatures,
     }
 
 
@@ -378,8 +383,8 @@ def arcla_files(files):
     for name in sorted(files):
         try:
             about = describe(files[name])
-        except Problem:
-            about = None
+        except Problem as e:
+            raise Problem(f"{name}: {e}") from None
         if about and about["product"] == PRODUCT:
             out.append(name)
     return out

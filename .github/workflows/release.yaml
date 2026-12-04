@@ -153,6 +153,7 @@ jobs:
         continue-on-error: ${{ vars.SIGNPATH_ENABLED != 'true' }}
         run: |
           set -euo pipefail
+          command -v 7z >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q p7zip-full; }
           python3 firefox/scripts/winsign.py to-sign out/Arcla-*-windows.zip out/Arcla-*-windows-setup.exe to-sign
           python3 firefox/scripts/winsign.py config-check firefox/signpath/app.xml to-sign/Arcla-*-windows.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
