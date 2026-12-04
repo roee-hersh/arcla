@@ -4006,8 +4006,8 @@ var Arcla = {
   },
 
   clearTabs() {
-    // (Not an open Peek's own tab: it is no row. Over a row that is cleared it closes with it, as it does
-    // whenever another tab is brought up; over a pinned row or a favorite it stays.)
+    // (Not an open Peek's own tab: it is no row. Over a pinned row or a favorite it stays; over a row that
+    // is cleared it closes, as it does whenever another tab is brought up: see below.)
     const loose = this.tabsIn(this.activeId).filter(
       t => !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && !this.isPeek(t)
     );
@@ -4015,7 +4015,8 @@ var Arcla = {
       return;
     }
     // Keep something on screen: a pinned row if there is one, otherwise a fresh blank tab.
-    if (loose.includes(gBrowser.selectedTab)) {
+    // (A Peek over a row that goes counts as that row: bringing up another tab closes it.)
+    if (loose.includes(gBrowser.selectedTab) || loose.includes(this.peekTab()?._arclaPeekFrom)) {
       const keep = this.tabsIn(this.activeId).find(
         t => this.isRowPinned(t) && !this.isHolder(t) && !t.hasAttribute("arcla-gh-signin")
       );

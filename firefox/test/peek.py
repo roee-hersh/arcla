@@ -664,6 +664,18 @@ def main():
         check(s["peek"] == other + "/c" and s["from"] == "Page D", f"the Peek over a pinned row after Clear: {s}")
         key(m, ESC)
         peek_closed(m, "Page D")
+
+        step("Clear with a Shift+click Peek open over a row below the line: the Peek closes with its row")
+        open_tab(m, base + "/b", "Page B")
+        click_link(m, "other")
+        s = peek_open(m, other + "/c")
+        check(s["from"] == "Page B", f"from Page B: {s}")
+        m.js("Arcla.clearTabs()")
+        m.wait(f"return !{TAB % 'Page B'}", what="Page B cleared")
+        s = peek_closed(m, "Page E")  # the first pinned row is what stays on screen
+        check(s["tabs"] == ["Page A*", "Page E", "Page D", "Page F"], f"tabs left after Clear: {s}")
+        archived = m.js("return Arcla.archive.map(e => e.url)")
+        check(other + "/c" not in archived and archived.count(base + "/b") == 2, f"the Archive after the second Clear: {archived}")
     finally:
         close(proc, m)
         server.shutdown()

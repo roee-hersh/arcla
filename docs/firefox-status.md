@@ -152,6 +152,50 @@ play at a lower quality; only a signed-in try on the real site would tell which.
 
 ## Windows 11, on a real PC
 
+### 2026-12-04: a Peek leaves the sidebar alone, no Firefox promos, a setting for Peek (#63, #64, #65)
+
+Seen by the maintainer in Arcla 0.1.2: a link clicked in a pinned tab opened in Peek, and the line with Clear and
+the New Tab row jumped up onto the last pinned row, with the rows below following; and Firefox's own callout
+"Split view: a better way to multitask" sat next to a tab row.
+
+- **The sidebar (#63).** A Peek is a real tab that is not drawn as a row, and Firefox puts it right after the tab it
+  is over: among the pinned rows when that is one. `updateDivider` took it for the first row below the line, the
+  row that keeps 51 px above itself for the line and New Tab. It is not drawn, so that room was gone, and the line
+  was placed where the Peek's tab would have been. Reproduced on `main` before the fix: with a Peek open, Clear at
+  y 254 instead of 305, New Tab at 272 over the last pinned row at 271, the rows below 51 px higher. Since #59
+  only `topPlace` left a Peek's tab out. Now `isPeek(tab)` does, wherever rows are counted or placed:
+  `updateDivider`, `orderPinned` (it stays beside its tab), `onTabMove` (a row moved next to it kept getting
+  unpinned, and the Peek's own tab could be pinned), Clear (its page went to the Archive), Sync (over a tab in a
+  folder it was sent as a row of the folder), and three lookups of the first row below the line. The dashed
+  outline round the row a Peek is over is the design (`firefox-design.md`, "Peek") and stays. The 14 px by which
+  the address box sat lower in the second picture of the report is the picture's crop (the whole window is 14 px
+  lower in it, the page too); the test measures the address box and the favorites and they do not move.
+- **Firefox's promos (#64).** The callout is not in Firefox's files: Firefox's messaging system (ASRouter) fetches
+  it. Its four sources are turned off in Arcla's default preferences, with the other promo switches; the list and
+  what each does is in `firefox-design.md` ("Firefox's own promos and onboarding"). A preview copy takes the same
+  file. With them off Firefox also no longer asks Windows to pin it to the taskbar on a first start (its
+  `PIN_FIREFOX_TASKBAR_WIN_OS_PROMPT`, noted below as left alone).
+- **The setting (#65).** The sidebar's right-click menu: Links in pinned tabs and favorites > Open in Peek / Open
+  in a new tab (`arcla.peek.pinnedLinks`). Ctrl+click and a middle click already opened a tab at the top of the
+  list, never a Peek, since Firefox opens their tab from the click itself; that is now tested.
+- Tests: `peek.py` has nine more steps (27): the place of every row, the line, New Tab, the address box and the
+  favorites before, during and after a Peek from a pinned row (the middle one and the last), a favorite and
+  Shift+click on the first and last row below the line; rows moved beside a Peek; Ctrl+click and middle click in
+  a pinned row and Ctrl+click in a favorite; the setting both ways, by the menu's own items, with Shift+click
+  still a Peek; Clear with a Peek open, over a pinned row and over a row that is cleared. Each step that covers
+  a fix failed without it. `smoke.py` step 10b: the messaging system has no source and no message, the moments
+  it shows messages at are set off and nothing is drawn, and Firefox's own test callout handed straight to the
+  part that draws it is seen by the same look at the window. `github.py` lists the menu's new item.
+- Run on a Firefox 161.0 preview copy, headless (1440 x 900), on Windows 11, all passed: `smoke`, `e2e`, `blank`,
+  `edges`, `look`, `github`, `split`, `pill`, `arc`, `touches`, `peek`, `logins`, `archive`, `sync`, `ai`,
+  `update`, `design` (53), `appearance`, `test_preview.py`, `test_mar.py`. `peek.py` timed out waiting for its
+  first page once in seven runs, before any Peek step, as noted on 2026-12-02, and passed when run again.
+  Not run: `test_macsign.py` (needs `rcodesign`; CI runs it), `window.py` (moves the real mouse), `web.py` (needs
+  the real web), `update_e2e.py` (needs a signed build).
+- Not verified: the callout of the report itself going away on the maintainer's profile (it comes from a list
+  Firefox fetches; the test shows the sources are off and that a callout would be seen), the real mouse and
+  keyboard, a compiled build, a Mac, how the menu's two items look (a menu is not in the tests' pictures).
+
 ### 2026-12-03: new tabs open at the top of the list (#58)
 
 The maintainer asked whether new tabs starting at the bottom is like Arc. It is not: in Arc a new tab is the first
