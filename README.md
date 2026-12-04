@@ -50,9 +50,9 @@ In a dark space, in a conversation: the provider's page under Arcla's header
 - **Picture-in-picture by itself** – a video playing in a tab moves to a small window of its own when you switch to another tab or space, and back when you return (Firefox's setting, on by default in Arcla).
 - **Copy the link** – `Ctrl+Shift+C` copies the page's address and says so in a small note in the corner of the page.
 - **AI panel** – a provider's own chat site beside the page, one per space, with a start screen to summarize the page, ask about it or ask anything, and a popup to explain a selection. Not in private windows.
-- **Peek** – Shift+click a link and it opens floating over the page instead of in a new window. In a favorite or a pinned tab, a link to another site opens there too. `Esc`, a click beside it or its close button closes it; its buttons keep it as a tab right under the one you were on (nothing reloads) or as a split view with it.
+- **Peek** – Shift+click a link and it opens floating over the page instead of in a new window. In a favorite or a pinned tab, a link to another site opens there too, unless you choose **Open in a new tab** under **Links in pinned tabs and favorites** in the sidebar's right-click menu; `Ctrl+click` or a middle click on such a link always opens a tab, at the top of the list, and Shift+click always a Peek. `Esc`, a click beside it or its close button closes it; its buttons keep it as a tab right under the one you were on (nothing reloads) or as a split view with it.
 - **Sync** – spaces, pinned tabs, folders and favorites follow you to your other computers through Firefox Sync (sign in with a Mozilla account in Settings › Sync; "Spaces and pinned tabs" in its list). Changes merge item by item, and the later change wins; tabs below the line stay on each computer. The sidebar's right-click menu says when it last synced. With more than one window, the first window's are the ones synced.
-- **Everything else is Firefox's**: history, downloads, extensions, settings, and syncing them.
+- **Everything else is Firefox's**: history, downloads, extensions, settings, and syncing them. Firefox's own promos are off: no feature tips over the window ("Split view: a better way to multitask"), recommendations, what's-new pages, onboarding or "make this your default browser" questions.
 
 Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere):
 
@@ -69,7 +69,7 @@ Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere):
 
 Like Arc's, these keys are Arcla's even inside a page: a web page that uses `Ctrl+Shift+C` (a terminal in the browser, for example) or `Ctrl+1` … `Ctrl+9` for itself does not get them.
 
-`Shift+click` on a link opens it in Peek, not in a new window.
+`Shift+click` on a link opens it in Peek, not in a new window. `Ctrl+click` and a middle click open a tab, also in a favorite or a pinned tab, whose plain links to other sites open in Peek.
 
 ## Layout
 

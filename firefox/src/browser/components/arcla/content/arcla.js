@@ -1251,7 +1251,7 @@ var Arcla = {
     if (!sp || !tabs.length) {
       return;
     }
-    const top = this.tabsIn(id).find(t => !this.isRowPinned(t) && !this.isHolder(t));
+    const top = this.tabsIn(id).find(t => !this.isRowPinned(t) && !this.isHolder(t) && !this.isPeek(t));
     this._ordering = true;
     try {
       for (const row of this.rowsOf(tabs)) {
@@ -1554,6 +1554,7 @@ var Arcla = {
           t =>
             !this.isRowPinned(t) &&
             !t.hidden &&
+            !this.isPeek(t) &&
             !t.hasAttribute("arcla-blank") &&
             !t.hasAttribute(this.TAB_PLACEHOLDER) &&
             !this._dragTabs.includes(t)
@@ -3056,7 +3057,7 @@ var Arcla = {
   /* The first tab below the divider in the space on screen. (Not an open Peek's own tab, which is no row
    * and sits beside the tab it is over, among the pinned rows if that is one.) */
   firstLoose(except) {
-    return this.tabsIn(this.activeId).find(t => t != except && !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PEEK));
+    return this.tabsIn(this.activeId).find(t => t != except && !this.isRowPinned(t) && !this.isPeek(t));
   },
 
   topPlace(params) {
@@ -3661,9 +3662,13 @@ var Arcla = {
   orderPinned() {
     const list = document.getElementById("tabbrowser-arrowscrollbox");
     const isFolder = e => e.localName == "tab-group";
+    // (Not an open Peek's own tab: it is no row, and stays beside the tab it is over.)
     const items = () =>
-      [...list.children].filter(e =>
-        (isFolder(e) || this.isRow(e)) && (isFolder(e) ? e.tabs : this.tabsOf(e)).some(t => this.spaceOf(t) == this.activeId)
+      [...list.children].filter(
+        e =>
+          (isFolder(e) || this.isRow(e)) &&
+          !this.isPeek(e) &&
+          (isFolder(e) ? e.tabs : this.tabsOf(e)).some(t => this.spaceOf(t) == this.activeId)
       );
     // While a window is being restored a tab's pinned state is in the session before adoptTab has
     // put it on the tab: read it there too, or a row pinned above a folder is sorted below it.
@@ -3691,7 +3696,10 @@ var Arcla = {
   },
 
   updateDivider() {
-    const mine = this.tabsIn(this.activeId);
+    // (Not an open Peek's own tab. It is no row, and sits right after the tab it is over: among the pinned
+    // rows when that is one, where it would be taken for the first row below the line, which keeps the
+    // room for the line and New Tab above itself.)
+    const mine = this.tabsIn(this.activeId).filter(t => !this.isPeek(t));
     const loose = mine.filter(
       t => !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && !t.hasAttribute("arcla-blank")
     );
@@ -3965,14 +3973,16 @@ var Arcla = {
 
   /* Dragging a row across the divider pins or unpins it. */
   onTabMove(tab) {
-    if (this._ordering || tab.pinned || tab.group || this.spaceOf(tab) != this.activeId) {
+    // (A Peek's own tab is no row: wherever it is put, it is neither pinned nor unpinned by it.)
+    if (this._ordering || tab.pinned || tab.group || this.isPeek(tab) || this.spaceOf(tab) != this.activeId) {
       return;
     }
     // While Firefox is still putting a split together its place says nothing yet (see adoptSplits).
     if (tab.splitview && !tab.splitview._arclaTabs) {
       return;
     }
-    const mine = this.rowsOf(this.tabsIn(this.activeId).filter(t => !t.group));
+    // (An open Peek's own tab is no neighbour: it is not drawn, and sits after the tab it is over.)
+    const mine = this.rowsOf(this.tabsIn(this.activeId).filter(t => !t.group && !this.isPeek(t)));
     const i = mine.indexOf(this.rowOf(tab));
     const before = mine[i - 1];
     const after = mine[i + 1];
@@ -3997,12 +4007,17 @@ var Arcla = {
   },
 
   clearTabs() {
-    const loose = this.tabsIn(this.activeId).filter(t => !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER));
+    // (Not an open Peek's own tab: it is no row. Over a pinned row or a favorite it stays; over a row that
+    // is cleared it closes, as it does whenever another tab is brought up: see below.)
+    const loose = this.tabsIn(this.activeId).filter(
+      t => !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && !this.isPeek(t)
+    );
     if (!loose.length) {
       return;
     }
     // Keep something on screen: a pinned row if there is one, otherwise a fresh blank tab.
-    if (loose.includes(gBrowser.selectedTab)) {
+    // (A Peek over a row that goes counts as that row: bringing up another tab closes it.)
+    if (loose.includes(gBrowser.selectedTab) || loose.includes(this.peekTab()?._arclaPeekFrom)) {
       const keep = this.tabsIn(this.activeId).find(
         t => this.isRowPinned(t) && !this.isHolder(t) && !t.hasAttribute("arcla-gh-signin")
       );
@@ -4491,7 +4506,7 @@ var Arcla = {
       })
     );
     const first = this.tabsIn(this.activeId).find(
-      t => t != tab && !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && !this.isHolder(t)
+      t => t != tab && !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && !this.isHolder(t) && !this.isPeek(t)
     );
     if (first) {
       gBrowser.moveTabBefore(tab, this.rowOf(first));
@@ -4897,9 +4912,32 @@ var Arcla = {
       item("Sync Now", () => this.syncCommand(), "arcla-sidebar-sync")
     );
     popup.querySelector("#arcla-sidebar-sync-state").setAttribute("disabled", "true");
+    // Where a link to another site opens from a pinned tab or a favorite: in Peek, or in a new tab.
+    const peek = document.createXULElement("menu");
+    peek.id = "arcla-sidebar-peek";
+    peek.setAttribute("label", "Links in pinned tabs and favorites");
+    const peekPopup = document.createXULElement("menupopup");
+    const choice = (label, on, id) => {
+      const mi = item(label, () => Services.prefs.setBoolPref(this.PREF_PEEK_PINNED, on), id);
+      mi.setAttribute("type", "radio");
+      mi.setAttribute("name", "arcla-sidebar-peek");
+      return mi;
+    };
+    peekPopup.append(choice("Open in Peek", true, "arcla-sidebar-peek-peek"), choice("Open in a new tab", false, "arcla-sidebar-peek-tab"));
+    peek.append(peekPopup);
+    popup.append(document.createXULElement("menuseparator"), peek);
     popup.addEventListener("popupshowing", e => {
       if (e.target == popup) {
         this.updateSyncItems();
+        const on = Services.prefs.getBoolPref(this.PREF_PEEK_PINNED, true);
+        for (const [id, checked] of [["arcla-sidebar-peek-peek", on], ["arcla-sidebar-peek-tab", !on]]) {
+          const mi = popup.querySelector("#" + id);
+          if (checked) {
+            mi.setAttribute("checked", "true");
+          } else {
+            mi.removeAttribute("checked");
+          }
+        }
       }
     });
     document.getElementById("mainPopupSet").append(popup);
@@ -5718,7 +5756,14 @@ var Arcla = {
     };
     const addRow = (row, space, folder, order) => {
       const tabs = this.tabsOf(row).filter(
-        t => !t.closing && !this.isHolder(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && !t.hasAttribute(this.TAB_GH) && !t.hasAttribute("arcla-gh-signin")
+        t =>
+          !t.closing &&
+          !this.isHolder(t) &&
+          // (A Peek over a tab in a folder is in the folder too, as Firefox files it, but is no row of it.)
+          !this.isPeek(t) &&
+          !t.hasAttribute(this.TAB_PLACEHOLDER) &&
+          !t.hasAttribute(this.TAB_GH) &&
+          !t.hasAttribute("arcla-gh-signin")
       );
       const ids = tabs.map(t => this.syncIdOf(t, used));
       tabs.forEach((tab, i) => {
@@ -7730,6 +7775,9 @@ var Arcla = {
    * It opens by Firefox's own means (openLinkIn, the browser window's new-tab handler), so the link is
    * loaded with the page's principal, referrer and container exactly as a new tab would be. */
   TAB_PEEK: "arcla-peek",
+  // Links to other sites in pinned tabs and favorites: in Peek (true, the default) or in a new tab.
+  // The sidebar's right-click menu sets it. Shift+click opens a Peek either way.
+  PREF_PEEK_PINNED: "arcla.peek.pinnedLinks",
   PEEK_OUT_MS: 140,
   PEEK_GROW_MS: 200,
 
@@ -7845,6 +7893,11 @@ var Arcla = {
     window.addEventListener("keydown", e => this.onPeekKey(e));
   },
 
+  /* A Peek's own tab: a real tab, but no row of the sidebar. Whatever counts or places rows leaves it out. */
+  isPeek(tab) {
+    return !!tab?.hasAttribute?.(this.TAB_PEEK);
+  },
+
   /* The tab shown in Peek, if any. */
   peekTab() {
     const tab = gBrowser.selectedTab;
@@ -7853,8 +7906,14 @@ var Arcla = {
 
   /* A favorite, or a row above the line (pinned or in a folder), whose new tab for this address opens in
    * Peek: one to another site. Firefox only sends a link of these tabs to a new tab when it leads
-   * elsewhere, but a link the page itself marks for a new tab comes here too; one to the same site stays a tab. */
+   * elsewhere, but a link the page itself marks for a new tab comes here too; one to the same site stays a tab.
+   * With the setting on "a new tab" none does: the tab Firefox makes for the link stays a tab, at the top
+   * of the list below the line (topPlace). Ctrl+click and a middle click never come here: Firefox opens
+   * their tab from the click itself (openLinkIn), not as the page's new window. */
   peeksLink(browser, uri) {
+    if (!Services.prefs.getBoolPref(this.PREF_PEEK_PINNED, true)) {
+      return false;
+    }
     const tab = browser && gBrowser.getTabForBrowser(browser);
     if (!tab || !(tab.pinned || this.isRowPinned(tab)) || tab.hasAttribute(this.TAB_PEEK)) {
       return false;

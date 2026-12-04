@@ -6,6 +6,9 @@
 Shift+click, a link from a favorite or a pinned row to another site, closing (Esc, a click beside it,
 the close button, picking another tab, closing the tab), Esc that the page uses itself, keeping it as
 a tab (nothing reloads) or as a split view, a Peek opened from inside a Peek, and a dark space.
+The sidebar's rows stay where they are while a Peek is open (issue #63). Ctrl+click and a middle click
+in a pinned row or a favorite open a tab, never a Peek, and the sidebar menu's setting sends their plain
+links to a new tab too (issue #65).
 The pages come from a server of its own on 127.0.0.1; "another site" is the same server as localhost.
 The real mouse and keyboard are not used.
 """
@@ -54,7 +57,7 @@ BOX = (450, 35)
 class Pages(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         name = self.path.strip("/") or "a"
-        titles = {"a": "Page A", "b": "Page B", "c": "Page C", "d": "Page D", "e": "Page E", "f": "Page F"}
+        titles = {"a": "Page A", "b": "Page B", "c": "Page C", "d": "Page D", "e": "Page E", "f": "Page F", "g": "Page G"}
         if name not in titles:
             self.send_error(404)
             return
@@ -94,15 +97,39 @@ STATE = """
   };
 """
 TAB = "gBrowser.tabs.find(t => t.label == %r)"
-# A click (Shift held, or not) at a point of the page on screen, given in the page's own pixels.
+# A click at a point of the page on screen, given in the page's own pixels: plain, with Shift held, with
+# Ctrl held (Cmd on a Mac: "accel"), or with the middle button ("middle").
 CLICK_PAGE = """
-  const [x, y, shift] = arguments;
+  const [x, y, how] = arguments;
   const r = gBrowser.selectedBrowser.getBoundingClientRect();
-  const modifiers = shift ? Ci.nsIDOMWindowUtils.MODIFIER_SHIFT : 0;
+  const utils = Ci.nsIDOMWindowUtils;
+  const modifiers = how === true || how == "shift" ? utils.MODIFIER_SHIFT
+    : how == "accel" ? (AppConstants.platform == "macosx" ? utils.MODIFIER_META : utils.MODIFIER_CONTROL) : 0;
+  const button = how == "middle" ? 1 : 0;
   for (const type of ["mousemove", "mousedown", "mouseup"]) {
-    window.synthesizeMouseEvent(type, r.x + x, r.y + y, { button: 0, clickCount: 1, buttons: type == "mousedown" ? 1 : 0, modifiers }, {});
+    window.synthesizeMouseEvent(type, r.x + x, r.y + y, { button, clickCount: 1, buttons: type == "mousedown" ? (button ? 4 : 1) : 0, modifiers }, {});
   }
 """
+# The sidebar as drawn: every row with its place, the line with Clear, the New Tab row, the address box and
+# the favorites. A Peek's own tab is no row; were it drawn as one, it would be listed here.
+SIDEBAR = """
+  const r = x => Math.round(x);
+  const box = e => { const b = e.getBoundingClientRect(); return [r(b.left), r(b.top), r(b.width), r(b.height)]; };
+  const id = x => box(document.getElementById(x));
+  return {
+    rows: gBrowser.tabs.filter(t => !t.closing && t.getBoundingClientRect().height > 0).map(t => [t.label + (t.pinned ? "*" : ""), ...box(t)]),
+    clear: id("arcla-divider"),
+    newTab: id("tabs-newtab-button"),
+    address: id("urlbar-container"),
+    favorites: id("pinned-tabs-container"),
+    list: id("tabbrowser-arrowscrollbox"),
+  };
+"""
+# The rows below the line, in order.
+LOOSE = "return Arcla.tabsIn(Arcla.activeId).filter(t => !Arcla.isRowPinned(t) && !t.hasAttribute('arcla-peek')).map(t => t.label)"
+# The pinned rows, in order. (Rows that are drawn: a folder's stand-in tab is none.)
+PINNED = "return Arcla.tabsIn(Arcla.activeId).filter(t => Arcla.isRowPinned(t) && t.getBoundingClientRect().height > 0).map(t => t.label)"
+PREF = "arcla.peek.pinnedLinks"
 CLICK_AT = """
   const [x, y] = arguments;
   for (const type of ["mousemove", "mousedown", "mouseup"]) {
@@ -187,6 +214,25 @@ def main():
 
     def key(m, k):
         m.js(KEY, *k)
+
+    def sidebar(m):
+        time.sleep(1)  # rows and the line settle (slides, the Peek growing or shrinking)
+        return m.js(SIDEBAR)
+
+    def same_sidebar(got, want, when):
+        diff = {k: (want[k], got[k]) for k in want if got[k] != want[k]}
+        check(not diff, f"the sidebar changed {when} (was, is): {diff}")
+
+    def loose(m):
+        return m.js(LOOSE)
+
+    def set_links(m, where):
+        """The setting, by the sidebar's own menu: its item is chosen as a click on it would."""
+        m.js("""
+          const menu = document.getElementById("arcla-sidebar-menu");
+          menu.dispatchEvent(new Event("popupshowing"));
+          document.getElementById(arguments[0]).doCommand();
+        """, "arcla-sidebar-peek-" + where)
 
     proc, m, _ = launch(args.binary, prefs={**(ARCLA_PREFS if args.inject else {}), "arcla.github.base": "http://localhost:9"}, profile=profile)
     try:
@@ -404,6 +450,8 @@ def main():
         s = peek_open(m, other + "/c")
         check(s["from"] == "Page A", f"from the folder: {s}")
         check(m.js("return Arcla.peekTab().linkedBrowser.browsingContext.isAppTab") is False, "the Peek is marked as an app tab")
+        synced = m.js("return [...Arcla.syncProject().values()].filter(r => r.kind == 'pin').map(r => r.url)")
+        check(base + "/a" in synced and other + "/c" not in synced, f"Sync's rows with a Peek open over a folder's tab: {synced}")
         m.js("gBrowser.selectedBrowser.fixupAndLoadURIString(arguments[0], { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() })", base + "/b")
         s = peek_open(m, base + "/b")
         click_link(m, "other", shift=False)  # 127.0.0.1 to localhost, inside the Peek
@@ -452,6 +500,182 @@ def main():
         s = state(m)
         check(s["peeks"] == 0 and s["listed"] == ["Page E", "Page C", "Page B"], f"kept from a favorite: {s}")
         check(m.js(f"return !Arcla.isRowPinned({TAB % 'Page C'})"), "kept from a favorite, it was pinned")
+
+        # From here: the favorite Page A; pinned rows Page E, Page D, Page F; below the line Page B, Page G.
+        m.js(f"gBrowser.removeTab({TAB % 'Page C'})")
+        for name, title in (("d", "Page D"), ("f", "Page F")):
+            open_tab(m, base + "/" + name, title)
+            m.js(f"Arcla.setPinned({TAB % title}, true)")
+        open_tab(m, base + "/g", "Page G")
+        m.js(f"gBrowser.moveTabAfter({TAB % 'Page D'}, {TAB % 'Page E'}); gBrowser.moveTabAfter({TAB % 'Page G'}, {TAB % 'Page B'})")
+        time.sleep(0.5)
+        pinned = m.js(PINNED)
+        check(pinned == ["Page E", "Page D", "Page F"] and loose(m) == ["Page B", "Page G"], f"the rows to start from: {pinned}, {loose(m)}")
+
+        step("A Peek from a pinned row leaves every row of the sidebar where it was (issue #63)")
+        m.js(f"gBrowser.selectedTab = {TAB % 'Page D'}")  # the middle one of three
+        before = sidebar(m)
+        check([r[0] for r in before["rows"]] == ["Page A*", "Page E", "Page D", "Page F", "Page B", "Page G"], f"the rows drawn: {before['rows']}")
+        # (A row is [label, left, top, width, height]; the others [left, top, width, height].)
+        check(before["clear"][1] >= before["rows"][3][2] + before["rows"][3][4] and before["newTab"][1] >= before["clear"][1]
+              and before["rows"][4][2] >= before["newTab"][1] + before["newTab"][3],
+              f"the line and New Tab are not between the last pinned row and the first one below: {before}")
+        shot(m, "sidebar-before")
+        click_link(m, "other", shift=False)
+        s = peek_open(m, other + "/c")
+        check(s["from"] == "Page D", f"from the pinned row: {s}")
+        same_sidebar(sidebar(m), before, "with a Peek open over a pinned row")
+        shot(m, "sidebar-peek")
+        key(m, ESC)
+        peek_closed(m, "Page D")
+        same_sidebar(sidebar(m), before, "after the Peek over a pinned row closed")
+        # Again from the last pinned row, and closed by its button.
+        m.js(f"gBrowser.selectedTab = {TAB % 'Page F'}")
+        before = sidebar(m)
+        click_link(m, "other", shift=False)
+        peek_open(m, other + "/c")
+        same_sidebar(sidebar(m), before, "with a Peek open over the last pinned row")
+        m.js("document.getElementById('arcla-peek-close').click()")
+        peek_closed(m, "Page F")
+        same_sidebar(sidebar(m), before, "after the Peek over the last pinned row closed")
+
+        step("A row dragged next to the tab under a Peek keeps its side of the line")
+        m.js(f"gBrowser.selectedTab = {TAB % 'Page D'}")
+        click_link(m, "other", shift=False)
+        peek_open(m, other + "/c")
+        m.js(f"gBrowser.moveTabAfter({TAB % 'Page F'}, {TAB % 'Page D'})")  # where it already is, but for the Peek's own tab
+        m.js(f"gBrowser.moveTabBefore({TAB % 'Page E'}, {TAB % 'Page F'})")
+        time.sleep(0.5)
+        pinned = m.js(PINNED)
+        check(pinned == ["Page D", "Page E", "Page F"] and loose(m) == ["Page B", "Page G"], f"rows moved beside a Peek: {pinned}, {loose(m)}")
+        # The Peek's own tab moved (an extension can): it is not made a pinned row by the rows around it.
+        m.js(f"gBrowser.moveTabBefore(Arcla.peekTab(), {TAB % 'Page F'})")
+        time.sleep(0.5)
+        check(m.js("const p = Arcla.peekTab(); return !!p && !Arcla.isRowPinned(p)"), "the Peek's own tab was pinned by a move")
+        check(m.js(PINNED) == ["Page D", "Page E", "Page F"], f"rows after the Peek's own tab moved: {m.js(PINNED)}")
+        key(m, ESC)
+        peek_closed(m, "Page D")
+        m.js(f"gBrowser.moveTabBefore({TAB % 'Page E'}, {TAB % 'Page D'})")
+        time.sleep(0.5)
+
+        step("A Peek from a favorite leaves the sidebar as it was")
+        m.js(f"gBrowser.selectedTab = {TAB % 'Page A'}")
+        before = sidebar(m)
+        click_link(m, "other", shift=False)
+        s = peek_open(m, other + "/c")
+        check(s["from"] == "Page A", f"from the favorite: {s}")
+        same_sidebar(sidebar(m), before, "with a Peek open over a favorite")
+        key(m, ESC)
+        peek_closed(m, "Page A")
+        same_sidebar(sidebar(m), before, "after the Peek over a favorite closed")
+
+        step("A Peek by Shift+click from a row below the line leaves the sidebar as it was")
+        for title in ("Page B", "Page G"):  # the first row below the line, and the last
+            m.js(f"gBrowser.selectedTab = {TAB % title}")
+            before = sidebar(m)
+            click_link(m, "other")
+            s = peek_open(m, other + "/c")
+            check(s["from"] == title, f"from {title}: {s}")
+            same_sidebar(sidebar(m), before, f"with a Peek open over {title}")
+            key(m, ESC)
+            peek_closed(m, title)
+            same_sidebar(sidebar(m), before, f"after the Peek over {title} closed")
+
+        step("Ctrl+click and a middle click on a link in a pinned row open a tab at the top of the list, never a Peek")
+        check(m.js(f"return Services.prefs.getBoolPref('{PREF}', true)") is True, "links of pinned rows do not open in Peek to start with")
+        for how in ("accel", "middle"):
+            m.js(f"gBrowser.selectedTab = {TAB % 'Page D'}")
+            click_link(m, "other", shift=how)
+            m.wait(f"return {TAB % 'Page C'} && !{TAB % 'Page C'}.hasAttribute('busy')", what=f"Page C in a tab ({how})")
+            time.sleep(0.5)
+            s = state(m)
+            check(s["peeks"] == 0 and s["root"] is None and s["windows"] == 1, f"{how}: a Peek, or a window: {s}")
+            check(loose(m) == ["Page C", "Page B", "Page G"], f"{how}: the new tab is not the first row below the line: {loose(m)}")
+            check(m.js(f"return !{TAB % 'Page C'}.group && !Arcla.isRowPinned({TAB % 'Page C'})"), f"{how}: the new tab is pinned")
+            m.js(f"gBrowser.removeTab({TAB % 'Page C'})")
+            time.sleep(0.3)
+        m.js(f"gBrowser.selectedTab = {TAB % 'Page A'}")  # the favorite
+        click_link(m, "other", shift="accel")
+        m.wait(f"return {TAB % 'Page C'} && !{TAB % 'Page C'}.hasAttribute('busy')", what="Page C in a tab, from the favorite")
+        time.sleep(0.5)
+        s = state(m)
+        check(s["peeks"] == 0 and loose(m) == ["Page C", "Page B", "Page G"], f"Ctrl+click in a favorite: {s}, {loose(m)}")
+        m.js(f"gBrowser.removeTab({TAB % 'Page C'})")
+
+        step("The setting: links in pinned tabs and favorites open in a new tab; Shift+click still opens a Peek")
+        radio = "return ['peek', 'tab'].map(x => document.getElementById('arcla-sidebar-peek-' + x).getAttribute('checked') == 'true')"
+        m.js("document.getElementById('arcla-sidebar-menu').dispatchEvent(new Event('popupshowing'))")
+        check(m.js(radio) == [True, False], f"the menu does not show Peek as the choice: {m.js(radio)}")
+        set_links(m, "tab")
+        check(m.js(f"return Services.prefs.getBoolPref('{PREF}', true)") is False, "choosing A New Tab did not change the setting")
+        m.js("document.getElementById('arcla-sidebar-menu').dispatchEvent(new Event('popupshowing'))")
+        check(m.js(radio) == [False, True], f"the menu does not show A New Tab as the choice: {m.js(radio)}")
+        for title in ("Page D", "Page A"):  # a pinned row, the favorite
+            m.js(f"gBrowser.selectedTab = {TAB % title}")
+            time.sleep(0.3)
+            click_link(m, "other", shift=False)
+            m.wait("return gBrowser.selectedTab.label == 'Page C' && !gBrowser.selectedTab.hasAttribute('busy')", what=f"Page C in a new tab, from {title}")
+            time.sleep(0.5)
+            s = state(m)
+            check(s["peeks"] == 0 and s["root"] is None and s["from"] is None and s["windows"] == 1, f"from {title} with Peek off: {s}")
+            check(loose(m) == ["Page C", "Page B", "Page G"], f"from {title}: the new tab is not the first row below the line: {loose(m)}")
+            check(m.js(f"return !{TAB % 'Page C'}.group && !Arcla.isRowPinned({TAB % 'Page C'})"), f"from {title}: the new tab is pinned")
+            check(m.js(f"return {TAB % title}.linkedBrowser.currentURI.spec") == base + ("/d" if title == "Page D" else "/a"),
+                  f"{title} itself went to the link")
+            if title == "Page D":
+                shot(m, "setting-tab")
+            m.js("gBrowser.removeTab(gBrowser.selectedTab)")
+            time.sleep(0.3)
+        m.js(f"gBrowser.selectedTab = {TAB % 'Page D'}")
+        tabs = len(state(m)["tabs"])
+        click_link(m, "same", shift=False)  # a link on the same site: in place, as with Peek on
+        m.wait(f"return {TAB % 'Page B'} && gBrowser.selectedTab.label == 'Page B'", what="Page B in place")
+        time.sleep(0.5)
+        s = state(m)
+        check(s["peek"] is None and len(s["tabs"]) == tabs, f"a link on the same site with Peek off: {s}")
+        m.js("gBrowser.goBack()")
+        m.wait("return gBrowser.selectedTab.label == 'Page D'", what="back to Page D")
+        before = sidebar(m)
+        click_link(m, "other")  # Shift+click
+        s = peek_open(m, other + "/c")
+        check(s["from"] == "Page D" and s["windows"] == 1, f"Shift+click in a pinned row with Peek off: {s}")
+        same_sidebar(sidebar(m), before, "with a Shift+click Peek open over a pinned row")
+        key(m, ESC)
+        peek_closed(m, "Page D")
+
+        step("The setting back to Peek: a plain click in a pinned row opens a Peek again")
+        set_links(m, "peek")
+        check(m.js(f"return Services.prefs.getBoolPref('{PREF}', true)") is True, "choosing Peek did not change the setting")
+        click_link(m, "other", shift=False)
+        s = peek_open(m, other + "/c")
+        check(s["from"] == "Page D", f"with the setting back to Peek: {s}")
+        key(m, ESC)
+        peek_closed(m, "Page D")
+
+        step("Clear with a Peek open over a pinned row: the rows below the line go to the Archive, the Peek's page does not")
+        click_link(m, "other", shift=False)
+        peek_open(m, other + "/c")
+        m.js("Arcla.clearTabs()")
+        m.wait(f"return !{TAB % 'Page B'} && !{TAB % 'Page G'}", what="the rows below the line cleared")
+        time.sleep(0.8)
+        archived = m.js("return Arcla.archive.map(e => e.url)")
+        check(sorted(archived) == sorted([base + "/b", base + "/g"]), f"the Archive after Clear: {archived}")
+        s = state(m)
+        check(s["peek"] == other + "/c" and s["from"] == "Page D", f"the Peek over a pinned row after Clear: {s}")
+        key(m, ESC)
+        peek_closed(m, "Page D")
+
+        step("Clear with a Shift+click Peek open over a row below the line: the Peek closes with its row")
+        open_tab(m, base + "/b", "Page B")
+        click_link(m, "other")
+        s = peek_open(m, other + "/c")
+        check(s["from"] == "Page B", f"from Page B: {s}")
+        m.js("Arcla.clearTabs()")
+        m.wait(f"return !{TAB % 'Page B'}", what="Page B cleared")
+        s = peek_closed(m, "Page E")  # the first pinned row is what stays on screen
+        check(s["tabs"] == ["Page A*", "Page E", "Page D", "Page F"], f"tabs left after Clear: {s}")
+        archived = m.js("return Arcla.archive.map(e => e.url)")
+        check(other + "/c" not in archived and archived.count(base + "/b") == 2, f"the Archive after the second Clear: {archived}")
     finally:
         close(proc, m)
         server.shutdown()

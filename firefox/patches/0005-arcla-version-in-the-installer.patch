@@ -1,14 +1,3 @@
---- a/browser/installer/windows/nsis/installer.nsi
-+++ b/browser/installer/windows/nsis/installer.nsi
-@@ -158,6 +158,8 @@
- !insertmacro PreDirectoryCommon
- 
- Name "${BrandFullName}"
-+; Arcla: the title names Arcla's version (ArclaVersion: shared.nsh).
-+Caption "${BrandFullName} ${ArclaVersion} Setup"
- OutFile "setup.exe"
- !ifdef HAVE_64BIT_BUILD
-   InstallDir "$PROGRAMFILES64\${BrandFullName}\"
 --- a/browser/installer/windows/nsis/shared.nsh
 +++ b/browser/installer/windows/nsis/shared.nsh
 @@ -641,6 +641,12 @@

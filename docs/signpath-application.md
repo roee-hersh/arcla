@@ -25,7 +25,7 @@ Each line is from their terms. The right column says where Arcla stands today.
 | No proprietary parts. "System libraries" may be included. | The repository has none. The Windows package includes Microsoft's Windows App SDK libraries, as Firefox does. They are signed by Microsoft and Arcla does not sign them. SignPath may ask about them. |
 | No malware and no "hacking tools". | Yes. |
 | The project is actively maintained. | Yes. |
-| The project is already released in the form that is to be signed. | Yes: releases 0.1.0 to 0.1.2, with an installer and a `.zip`. |
+| The project is already released in the form that is to be signed. | Yes: releases since 0.1.0, each with an installer and a `.zip`. |
 | The download page says what the software does. | Yes: `README.md`. |
 | The project has a reputation that can be checked. The form asks for links: press, blog posts, download numbers, community talk. | **Weak.** See [The weak point](#the-weak-point). |
 | You sign only your own project, and only files built from your own source. A changed copy of another project ("upstream") may be signed if upstream publishes signed builds, the project clearly shows it is a fork, and it is based on upstream's released branches. | Arcla is a changed Firefox. Mozilla signs Firefox, Arcla says it is built on Firefox, and it builds from Mozilla's release source. Another Firefox-based browser (Floorp) is in the program. Arcla is not a "fork" on GitHub, so SignPath may ask how it is built: point them to the [code signing policy](code-signing-policy.md#how-a-release-is-built). |

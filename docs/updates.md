@@ -67,8 +67,8 @@ version is Arcla's own, with Firefox's only as what it is based on:
 |---|---|---|
 | **About Arcla** | `0.1.2 (64-bit)`, and under it `Based on Firefox 161.0` | `arcla.js` changes Firefox's About window after it opens (`showVersionInAbout`), from the locked pref `arcla.version` that `apply.sh` writes into a build. |
 | The update card | `Arcla 0.1.3`, or `Arcla 0.1.3, based on Firefox 162.0` when Firefox changes too | `describeUpdate` in `arcla.js`, from `displayVersion` and `appVersion` in the update feed. |
-| The Windows installer's window | Title `Arcla 0.1.2 Setup` | Patch `0005`, with `ArclaVersion` that `apply.sh` defines in `branding.nsi`. The small window that unpacks the installer first only says `7% Extracting`; the name it uses in its own messages was `Mozilla Firefox` and is now `Arcla 0.1.2` (`app.tag`, written by `apply.sh`), which nobody has seen. |
-| Windows' list of installed apps | Name `Arcla`, version `0.1.2`, publisher `Arcla`; comment `Arcla 0.1.2, based on Firefox 161.0 (x64 en-US)` | Patch `0005`. An update writes them again, so a copy updated from 0.1.2 gets them too. |
+| The Windows installer's window | Title `Arcla 0.1.2 Setup` | `apply.sh` writes it into Firefox's installer strings (`SetupCaption` in `override.properties`; a `Caption` line in the installer script loses to that string). The small window that unpacks the installer first only says `7% Extracting`; the name it uses in its own messages was `Mozilla Firefox` and is now `Arcla 0.1.2` (`app.tag`, written by `apply.sh`), which nobody has seen. |
+| Windows' list of installed apps | Name `Arcla`, version `0.1.2`, publisher `Arcla`; comment `Arcla 0.1.2, based on Firefox 161.0 (x64 en-US)` | Patch `0005`, with `ArclaVersion` that `apply.sh` defines in `branding.nsi`. An update writes them again, so a copy updated from 0.1.2 gets them too. |
 | The downloads' names | `Arcla-0.1.2-windows-setup.exe` and so on | [A release's files](#a-releases-files). |
 
 Not changed, and still Firefox's version:

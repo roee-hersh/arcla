@@ -335,7 +335,8 @@ pull requests, newest change first, as Arc's and Zen's live folders do.
   Dragging a pull request out (or Remove from Folder) keeps it as an ordinary tab, and the folder stops managing
   it while that tab is open. A row closed with its close button stays away until that pull request changes again.
 - Made from the sidebar's right-click menu (right-click an empty part of the sidebar): New Tab, New Folder, New
-  GitHub folder > Pull requests / Issues assigned to me, New Space. This menu takes the place of Firefox's own menu
+  GitHub folder > Pull requests / Issues assigned to me, New Space. (The menu also has Archived Tabs, Sync, Links
+  in pinned tabs and favorites, which is Peek's setting, and Import from Arc.) This menu takes the place of Firefox's own menu
   on an empty part of the tab list (its Reopen Closed Tab stays on Ctrl+Shift+T). "Issues assigned to me" is the same folder
   over `https://github.com/issues/assigned` (`is:issue is:open archived:false sort:updated-desc assignee:@me`,
   HTML only), with an issue icon and no pull-request options in its menu.
@@ -469,6 +470,11 @@ A link opened in Peek floats over the page it came from, as in Arc, instead of o
   page opens and keeps hold of, `window.open` without `noopener`, opens in Peek even on the same site: Firefox
   only says where it goes after it is open.) Firefox's own
   "link preview" (an AI summary card on a long press) is a different thing and stays as it is.
+- **The setting** (issue #65): the sidebar's right-click menu has **Links in pinned tabs and favorites**, with
+  **Open in Peek** (the default) and **Open in a new tab** (the pref `arcla.peek.pinnedLinks`, true or false).
+  On "a new tab" those links open a tab, brought up, at the top of the list below the line, where new tabs go.
+  Whatever it says: Shift+click opens a Peek, and Ctrl+click (Cmd on a Mac) and a middle click open a tab at the
+  top of the list, never a Peek.
 - **Card:** 56 in from the page's left and right, 28 from its top and bottom (`[312, 64, 1064, 800]` in a
   1440 x 900 window, with the page at `[256, 36, 1176, 856]`), corners 12, one large soft shadow. A bar 36 high in
   the space's colours (`--arcla-bg1` to `--arcla-bg2` across), then the page. On the bar: the site's icon and host
@@ -476,7 +482,8 @@ A link opened in Peek floats over the page it came from, as in Arc, instead of o
   under the pointer: **Open in split view**, **Open as tab**, **Close**. No split button over a favorite.
 - **Behind it:** a still picture of the page it opened over, under black at 32% (50% in a dark space). The tab it
   opened over stays lit in the sidebar, with a 1.5 px dashed outline in the accent colour; the Peek is not listed.
-  The address pill shows the Peek's address.
+  Nothing else in the sidebar changes: every row, the line with Clear, New Tab, the address pill and the
+  favorites stay where they are (issue #63). The address pill shows the Peek's address.
 - **Moves:** opening, the card grows from 94% at its top middle and fades in, 180 ms, as the page behind dims in
   150 ms; closing, the reverse in 140 ms. Kept as a tab, the page grows from the card to the whole page in 200 ms.
 - **Closes:** Esc (unless the page uses that Esc itself, to close a box of its own), a click on the dimmed page,
@@ -585,6 +592,30 @@ and containers; no AI in a space; a private window; a restart.
   tabs, group today's tabs into folders and suggest what to archive. Nothing leaves the PC; off until turned on.
 - Optional API key, per space, separate billing: things the chat site cannot do (AI answers in the command bar,
   a bigger model for tidying). Never asked for; Arcla works fully without one; kept in Firefox's password store.
+
+## Firefox's own promos and onboarding: none (issue #64)
+
+Firefox advertises its features and Mozilla's products over the window, in Firefox's words: feature callouts
+("Split view: a better way to multitask. Right-click this tab and choose Add Split View", next to a tab row),
+recommendation doorhangers (CFR), spotlights, infobars, what's-new, onboarding and "make this your default
+browser". Arcla shows none of them. They are turned off by default preferences
+(`firefox/branding/arcla/pref/firefox-branding.js`, which a preview copy takes its preferences from too):
+
+- Firefox's messaging system (ASRouter) draws all of the above from four sources, each a JSON preference
+  `browser.newtabpage.activity-stream.asrouter.providers.NAME` with `"enabled"`: `onboarding` (the messages inside
+  Firefox, among them "pin Firefox to your taskbar" and "set as default"), `cfr` and `message-groups` (lists it
+  fetches), `messaging-experiments` (messages that come with experiments). All four are set to `"enabled":false`,
+  so it has no message to show. The callout in issue #64 is not in Firefox's files: it comes from a fetched list.
+- `browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons` and `.cfr.features` false (the two
+  "Recommend ... as you browse" boxes in Firefox's settings), `messaging-system.askForFeedback` false.
+- `browser.vpn_promo.enabled`, `browser.promo.pin.enabled`, `browser.promo.relay.enabled`,
+  `browser.preferences.moreFromMozilla` and `browser.uitour.enabled` false.
+- `browser.shell.checkDefaultBrowser` false (the button in Settings > General stays) and
+  `browser.startup.upgradeDialog.enabled` false; `browser.aboutwelcome.enabled` and the pages after a first
+  start or an update (`startup.homepage_welcome_url`, `startup.homepage_override_url`) were already off, as was
+  `sidebar.verticalTabs.dragToPinPromo.dismissed`.
+
+Left as Firefox has them: the recommended extensions and themes on the Add-ons page (a page you open yourself).
 
 ## Not in the design yet
 
