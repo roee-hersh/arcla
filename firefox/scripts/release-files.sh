@@ -24,13 +24,13 @@ zip="Arcla-$version-windows.zip"
 dmg="Arcla-$version-mac.dmg"
 names=("$setup" "$zip" "$dmg" "arcla-$version-win64.complete.mar" update-win64.xml update-mac.xml SHA256SUMS.txt)
 
-# one PATTERN...: the single file matching, or fail saying how many there were.
+# one DIR PATTERN: the single file in DIR matching, or fail saying how many there were.
 one() {
   local found=()
   shopt -s nullglob
-  found=($@)
+  found=("$1"/$2)
   shopt -u nullglob
-  [ "${#found[@]}" -eq 1 ] || { echo "expected one file matching $*, found ${#found[@]}" >&2; return 1; }
+  [ "${#found[@]}" -eq 1 ] || { echo "expected one file matching $1/$2, found ${#found[@]}" >&2; return 1; }
   echo "${found[0]}"
 }
 
@@ -44,13 +44,13 @@ case "${1:-}" in
     mkdir -p "$out"
     case "$2" in
       windows)
-        from_zip="$(one "$dist/arcla-*.win64.zip")"
-        from_setup="$(one "$dist/arcla-*.win64.installer.exe")"
+        from_zip="$(one "$dist" "arcla-*.win64.zip")"
+        from_setup="$(one "$dist" "arcla-*.win64.installer.exe")"
         cp "$from_zip" "$out/$zip"
         cp "$from_setup" "$out/$setup"
         ;;
       mac)
-        from_dmg="$(one "$dist/arcla-*.mac.dmg")"
+        from_dmg="$(one "$dist" "arcla-*.mac.dmg")"
         cp "$from_dmg" "$out/$dmg"
         ;;
       *) echo "collect takes windows or mac, not $2" >&2; exit 2 ;;

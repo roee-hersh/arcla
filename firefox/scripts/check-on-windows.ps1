@@ -100,18 +100,23 @@ if (Test-Path $ini) {
 # 2. The installer's window, as a person starting it sees it.
 $before = @(Get-Process | ForEach-Object Id)
 $shown = Start-Process -FilePath $Installer -PassThru
-$titles = Wait-Until 120 {
-  $found = @(Get-Process | Where-Object { $before -notcontains $_.Id -and $_.MainWindowTitle -like '*Setup*' } |
-    ForEach-Object { $_.MainWindowTitle })
-  if ($found.Count) { , $found }
+# Every window title the installer's processes show on the way is kept: the small window that
+# unpacks it comes first and is often gone too fast to be seen here.
+$seen = New-Object System.Collections.Generic.List[string]
+$title = Wait-Until 120 {
+  $setup = $null
+  foreach ($p in Get-Process | Where-Object { $before -notcontains $_.Id -and $_.MainWindowTitle }) {
+    $line = "$($p.ProcessName): $($p.MainWindowTitle)"
+    if (-not $seen.Contains($line)) { $seen.Add($line) }
+    if ($p.MainWindowTitle -like '*Setup*') { $setup = $p.MainWindowTitle }
+  }
+  $setup
 }
-# The small window that unpacks the installer comes first; its title is recorded when seen.
-Get-Process | Where-Object { $before -notcontains $_.Id -and $_.MainWindowTitle } |
-  ForEach-Object { "$($_.ProcessName): $($_.MainWindowTitle)" } | Set-Content (Join-Path $Out 'installer-window.txt')
-if ($titles) {
+$seen | Set-Content (Join-Path $Out 'installer-window.txt')
+if ($title) {
   Start-Sleep -Seconds 2
   if (Save-Screen (Join-Path $Out 'installer-window.png')) { $picture = ' (installer-window.png)' } else { $picture = '' }
-  Expect "The installer's window title$picture" $titles[0] "Arcla $version Setup"
+  Expect "The installer's window title$picture" $title "Arcla $version Setup"
 } else {
   Fail 'the installer showed no window titled "... Setup" within 120 seconds (installer-window.txt has what was there)'
 }
