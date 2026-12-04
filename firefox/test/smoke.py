@@ -6,6 +6,7 @@
 Needs a display (run under `xvfb-run -a -s "-screen 0 1440x900x24"` on headless Linux).
 --inject loads the interface files into a stock Firefox of the pinned version instead of
 testing a built Arcla; see dev.py.
+Step 10b checks that none of Firefox's own promos and onboarding messages can show (issue #64).
 Screenshots of each stage are written to DIR (default: test/out).
 """
 import argparse
@@ -78,6 +79,53 @@ SIDEBAR = """
 RECT = """
   const r = document.querySelector(arguments[0]).getBoundingClientRect();
   return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom };
+"""
+
+# Firefox's promos and onboarding (issue #64). Its messaging system (ASRouter) is asked what it has, then the
+# moments it shows messages at are set off for real, and the window is searched for anything it drew: a
+# feature callout, a recommendation doorhanger, a spotlight dialog, an infobar.
+PROMOS = """
+  const done = arguments[arguments.length - 1];
+  (async () => {
+    const { ASRouter } = ChromeUtils.importESModule("resource:///modules/asrouter/ASRouter.sys.mjs");
+    const { PanelTestProvider } = ChromeUtils.importESModule("resource:///modules/asrouter/PanelTestProvider.sys.mjs");
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    await ASRouter.waitForInitialized;
+    await ASRouter.loadMessagesFromAllProviders();
+    const shown = () =>
+      [...document.querySelectorAll(
+        "#feature-callout, .featureCallout, #contextual-feature-recommendation-notification, window[role=dialog] #multi-stage-message-root, notification-message[value^=asrouter]"
+      )].filter(e => e.getBoundingClientRect().height > 0 || e.state == "open").map(e => e.localName + "#" + e.id);
+    const browser = gBrowser.selectedBrowser;
+    for (const id of ["featureCalloutCheck", "defaultBrowserCheck", "nthTabOpened", "nthTabClosed", "splitViewUsed", "tabGroupCreated", "activityAfterIdle", "messagesLoaded"]) {
+      await ASRouter.sendTriggerMessage({ browser, id, context: { source: "newtab", tabsOpenedCount: 5, tabsClosedCount: 5, splitViewCreateCount: 2 } });
+    }
+    await sleep(1500);
+    const out = {
+      sources: ASRouter.state.providers.map(p => p.id),
+      messages: ASRouter.state.messages.length,
+      prefs: [
+        "browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", "browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features",
+        "browser.vpn_promo.enabled", "browser.promo.pin.enabled", "browser.promo.relay.enabled", "browser.preferences.moreFromMozilla",
+        "browser.uitour.enabled", "browser.shell.checkDefaultBrowser", "browser.aboutwelcome.enabled", "browser.startup.upgradeDialog.enabled",
+        "messaging-system.askForFeedback",
+      ].map(name => Services.prefs.getBoolPref(name)),
+      shown: shown(),
+    };
+    const test = (await PanelTestProvider.getMessages()).find(x => x.id == "FEATURE_CALLOUT_ADDON_TEST");
+    // (Under a trigger of its own: "featureCalloutCheck" is a callout asking for its next message, and is not drawn.)
+    await ASRouter.routeCFRMessage(test, browser, { id: "nthTabClosed" }, true);
+    for (let i = 0; i < 50 && !shown().length; i++) {
+      await sleep(100);
+    }
+    out.control = shown().some(x => x.endsWith("#feature-callout"));
+    const callout = document.getElementById("feature-callout");
+    callout?.hidePopup?.();
+    callout?.remove();
+    await sleep(300);
+    out.after = shown();
+    done(out);
+  })().catch(e => done({ error: String(e) }));
 """
 
 
@@ -493,6 +541,17 @@ def main():
         m.wait("return [...Services.wm.getEnumerator('navigator:browser')].length == 1", what="popup closed")
         # Or the restored session would open the popup again.
         m.js("gBrowser.removeTab(gBrowser.tabs.find(t => t.label == 'Opener'), { animate: false })")
+
+        step("10b. None of Firefox's own promos: its messaging system has no source, and shows no callout")
+        promos = m.js_async(PROMOS)
+        assert "error" not in promos, promos
+        # (Firefox's defaults have four sources, and dozens of messages from the one inside Firefox alone.)
+        assert promos["sources"] == [] and promos["messages"] == 0, promos
+        assert promos["prefs"] == [False] * len(promos["prefs"]), promos
+        assert promos["shown"] == [], f"a promo of Firefox's is on screen: {promos}"
+        # The same look at the window does see a callout when there is one: Firefox's own test callout,
+        # handed straight to the part that draws it.
+        assert promos["control"] and promos["after"] == [], f"the check for a callout sees none when one is shown: {promos}"
     finally:
         close(proc, m)
 
