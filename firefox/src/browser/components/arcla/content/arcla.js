@@ -7702,12 +7702,12 @@ var Arcla = {
       return;
     }
     const version = doc.getElementById("version");
-    if (!version) {
-      return;
+    // The same line as Firefox's, "161.0 (64-bit)", with Arcla's version in it.
+    const { id, args } = version ? doc.l10n.getAttributes(version) : {};
+    if (!id) {
+      return; // not the window Firefox 161 makes: leave it as it is
     }
     doc.documentElement.setAttribute("arcla-version", arcla);
-    // The same line as Firefox's, "161.0 (64-bit)", with Arcla's version in it.
-    const { id, args } = doc.l10n.getAttributes(version);
     doc.l10n.setAttributes(version, id, { ...args, version: arcla });
     // Its own line under the version's row (the version shares a row with Firefox's "What's new").
     // The two go into one box in the row's place: where Firefox's updater is built in, the row is one

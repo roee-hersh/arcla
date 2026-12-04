@@ -154,8 +154,11 @@ if (-not $install.WaitForExit(600000)) {
 
   # 4. Remove it again. The uninstaller copies itself elsewhere and returns at once.
   $helper = Join-Path $dir 'uninstall\helper.exe'
-  Start-Process -FilePath $helper -ArgumentList '/S' -Wait
-  if (Wait-Until 180 { (@(Get-ArclaEntries).Count -eq 0) -and -not (Test-Path (Join-Path $dir 'arcla.exe')) }) {
+  $uninstall = Start-Process -FilePath $helper -ArgumentList '/S' -PassThru
+  if (-not $uninstall.WaitForExit(120000)) {
+    Fail 'STOPPED after 120 seconds without finishing: the uninstaller'
+    $uninstall | Stop-Process -Force -ErrorAction SilentlyContinue
+  } elseif (Wait-Until 180 { (@(Get-ArclaEntries).Count -eq 0) -and -not (Test-Path (Join-Path $dir 'arcla.exe')) }) {
     Say '- Uninstalled: the app and its entry in the list are gone.'
   } else {
     Fail 'STOPPED after 180 seconds without finishing: the uninstall (the app or its entry is still there)'

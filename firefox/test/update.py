@@ -205,7 +205,8 @@ def main():
         print("About: Arcla's version, and Firefox's as what it is based on", flush=True)
         about = m.js_async(ABOUT)
         print("   About:", about, flush=True)
-        arcla, firefox = about.get("arcla"), about.get("firefox")
+        arcla, firefox = about.get("arcla", ""), about.get("firefox", "?")
+        check(not about.get("error"), f"the About window: {about.get('error')}")
         check(arcla and about.get("version", "").startswith(arcla + " ("), f"the About window does not show Arcla {arcla}: {about}")
         check(firefox not in about.get("version", ""), f"the About window's version line has Firefox's version: {about}")
         check(about.get("based") == f"Based on Firefox {firefox}" and about.get("basedShown"),
