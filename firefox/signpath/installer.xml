@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "installer": the second signing request of a release.
+     What is sent is the "windows-installer-to-sign" artifact of the release workflow's "sign for
+     Windows" job: the installer, built again from the files the first request signed
+     (firefox/scripts/winsign.py repack). productVersion is the Firefox version the build is made
+     from (firefox/upstream.conf). -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="productVersion" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="Arcla-*-windows-setup.exe" product-name="Arcla" product-version="${productVersion}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

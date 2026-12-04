@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "app": the first signing request of a release.
+     Made by `python3 firefox/scripts/winsign.py config ZIP`; the release workflow fails when it
+     no longer names exactly the files of the build whose product name is Arcla. What is sent is
+     the build job's "windows-to-sign" artifact: the app's .zip and the installer's setup.exe.
+     productVersion is the Firefox version the build is made from (firefox/upstream.conf). -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="productVersion" required="true" />
+  </parameters>
+  <zip-file>
+    <zip-file path="Arcla-*-windows.zip">
+      <directory path="arcla">
+        <pe-file-set product-name="Arcla" product-version="${productVersion}">
+          <include path="AccessibleMarshal.dll" />
+          <include path="InstallationDirLayout.dll" />
+          <include path="arcla.exe" />
+          <include path="desktop-launcher/desktop-launcher.exe" />
+          <include path="freebl3.dll" />
+          <include path="gkcodecs.dll" />
+          <include path="gmp-clearkey/0.1/clearkey.dll" />
+          <include path="installation_dir_layout/versioned/InstallationDirLayout.dll" />
+          <include path="lgpllibs.dll" />
+          <include path="mozavcodec.dll" />
+          <include path="mozavutil.dll" />
+          <include path="mozglue.dll" />
+          <include path="mozinference.dll" />
+          <include path="msixcomserver.dll" />
+          <include path="nmhproxy.exe" />
+          <include path="notification-helper.exe" />
+          <include path="notificationserver.dll" />
+          <include path="nss3.dll" />
+          <include path="pingsender.exe" />
+          <include path="plugin-container.exe" />
+          <include path="private_browsing.exe" />
+          <include path="softokn3.dll" />
+          <include path="uninstall/helper.exe" />
+          <include path="updater.exe" />
+          <include path="xul.dll" />
+          <for-each>
+            <authenticode-sign />
+          </for-each>
+        </pe-file-set>
+      </directory>
+    </zip-file>
+    <pe-file path="setup.exe" product-name="Arcla" product-version="${productVersion}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

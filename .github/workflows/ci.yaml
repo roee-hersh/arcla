@@ -53,6 +53,18 @@ jobs:
           persist-credentials: false
       - run: python3 firefox/test/test_release_files.py
 
+  windows-signing:
+    name: test_winsign.py
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # For the parts that build an installer again and rehearse signing with a throwaway certificate.
+      - run: sudo apt-get update -q && sudo apt-get install -y -q osslsigncode p7zip-full
+      - run: python3 firefox/test/test_winsign.py
+
   firefox:
     name: ${{ matrix.script }}.py
     runs-on: ubuntu-latest

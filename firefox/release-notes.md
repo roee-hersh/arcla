@@ -12,9 +12,14 @@ Arcla @VERSION@, built on **Firefox @FIREFOX@** by the release workflow. It is a
 
 **Help → About Arcla** shows this version, @VERSION@, with "Based on Firefox @FIREFOX@" under it. To websites and add-ons Arcla is Firefox @FIREFOX@.
 
+<!-- windows-unsigned -->
 The files are not signed by Microsoft or Apple. On Windows, if SmartScreen warns you, choose **More info**, then **Run anyway**.
 
 [Code signing policy](https://github.com/roee-hersh/arcla/blob/main/docs/code-signing-policy.md): Arcla plans to sign its Windows releases through SignPath Foundation. This release is not signed.
+<!-- /windows-unsigned -->
+<!-- windows-signed -->
+The Windows files are signed. Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org): Windows shows **SignPath Foundation** as the publisher ([code signing policy](https://github.com/roee-hersh/arcla/blob/main/docs/code-signing-policy.md)). If SmartScreen still warns you, check that the publisher it names is SignPath Foundation, then choose **More info** and **Run anyway**. The Mac app is not signed by Apple; see below.
+<!-- /windows-signed -->
 
 ### Opening it on a Mac the first time
 
