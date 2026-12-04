@@ -83,7 +83,8 @@ RECT = """
 
 # Firefox's promos and onboarding (issue #64). Its messaging system (ASRouter) is asked what it has, then the
 # moments it shows messages at are set off for real, and the window is searched for anything it drew: a
-# feature callout, a recommendation doorhanger, a spotlight dialog, an infobar.
+# feature callout (which the control at the end proves this finds), and, by the elements Firefox draws them
+# in, a recommendation doorhanger, a dialog over the window or the tab (a spotlight is one) and an infobar.
 PROMOS = """
   const done = arguments[arguments.length - 1];
   (async () => {
@@ -94,7 +95,8 @@ PROMOS = """
     await ASRouter.loadMessagesFromAllProviders();
     const shown = () =>
       [...document.querySelectorAll(
-        "#feature-callout, .featureCallout, #contextual-feature-recommendation-notification, window[role=dialog] #multi-stage-message-root, notification-message[value^=asrouter]"
+        "#feature-callout, .featureCallout, #contextual-feature-recommendation-notification, notification-message, " +
+        "#window-modal-dialog[open], .dialogStack.tab-dialog-box:not([hidden]), .dialogStack.content-prompt-dialog:not([hidden])"
       )].filter(e => e.getBoundingClientRect().height > 0 || e.state == "open").map(e => e.localName + "#" + e.id);
     const browser = gBrowser.selectedBrowser;
     for (const id of ["featureCalloutCheck", "defaultBrowserCheck", "nthTabOpened", "nthTabClosed", "splitViewUsed", "tabGroupCreated", "activityAfterIdle", "messagesLoaded"]) {
@@ -104,12 +106,7 @@ PROMOS = """
     const out = {
       sources: ASRouter.state.providers.map(p => p.id),
       messages: ASRouter.state.messages.length,
-      prefs: [
-        "browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", "browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features",
-        "browser.vpn_promo.enabled", "browser.promo.pin.enabled", "browser.promo.relay.enabled", "browser.preferences.moreFromMozilla",
-        "browser.uitour.enabled", "browser.shell.checkDefaultBrowser", "browser.aboutwelcome.enabled", "browser.startup.upgradeDialog.enabled",
-        "messaging-system.askForFeedback",
-      ].map(name => Services.prefs.getBoolPref(name)),
+      prefs: arguments[0].map(name => Services.prefs.getBoolPref(name)),
       shown: shown(),
     };
     const test = (await PanelTestProvider.getMessages()).find(x => x.id == "FEATURE_CALLOUT_ADDON_TEST");
@@ -127,6 +124,14 @@ PROMOS = """
     done(out);
   })().catch(e => done({ error: String(e) }));
 """
+
+# The switches besides the messaging system's sources. All false in Arcla's defaults.
+PROMO_PREFS = [
+    "browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", "browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features",
+    "browser.vpn_promo.enabled", "browser.promo.pin.enabled", "browser.promo.relay.enabled", "browser.preferences.moreFromMozilla",
+    "browser.uitour.enabled", "browser.shell.checkDefaultBrowser", "browser.aboutwelcome.enabled", "browser.startup.upgradeDialog.enabled",
+    "messaging-system.askForFeedback",
+]
 
 
 def main():
@@ -543,7 +548,11 @@ def main():
         m.js("gBrowser.removeTab(gBrowser.tabs.find(t => t.label == 'Opener'), { animate: false })")
 
         step("10b. None of Firefox's own promos: its messaging system has no source, and shows no callout")
-        promos = m.js_async(PROMOS)
+        # In Arcla's own defaults, which a build and a preview copy both take: the test launcher sets two of
+        # these in every test profile itself, so the running browser alone would not show them missing.
+        missing = [name for name in PROMO_PREFS if ARCLA_PREFS.get(name) is not False]
+        assert not missing, f"not turned off in firefox-branding.js: {missing}"
+        promos = m.js_async(PROMOS, PROMO_PREFS)
         assert "error" not in promos, promos
         # (Firefox's defaults have four sources, and dozens of messages from the one inside Firefox alone.)
         assert promos["sources"] == [] and promos["messages"] == 0, promos

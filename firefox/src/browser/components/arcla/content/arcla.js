@@ -3972,7 +3972,8 @@ var Arcla = {
 
   /* Dragging a row across the divider pins or unpins it. */
   onTabMove(tab) {
-    if (this._ordering || tab.pinned || tab.group || this.spaceOf(tab) != this.activeId) {
+    // (A Peek's own tab is no row: wherever it is put, it is neither pinned nor unpinned by it.)
+    if (this._ordering || tab.pinned || tab.group || this.isPeek(tab) || this.spaceOf(tab) != this.activeId) {
       return;
     }
     // While Firefox is still putting a split together its place says nothing yet (see adoptSplits).
@@ -3980,7 +3981,7 @@ var Arcla = {
       return;
     }
     // (An open Peek's own tab is no neighbour: it is not drawn, and sits after the tab it is over.)
-    const mine = this.rowsOf(this.tabsIn(this.activeId).filter(t => !t.group && (t == tab || !this.isPeek(t))));
+    const mine = this.rowsOf(this.tabsIn(this.activeId).filter(t => !t.group && !this.isPeek(t)));
     const i = mine.indexOf(this.rowOf(tab));
     const before = mine[i - 1];
     const after = mine[i + 1];
@@ -4005,7 +4006,11 @@ var Arcla = {
   },
 
   clearTabs() {
-    const loose = this.tabsIn(this.activeId).filter(t => !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER));
+    // (Not an open Peek's own tab: it is no row. Over a row that is cleared it closes with it, as it does
+    // whenever another tab is brought up; over a pinned row or a favorite it stays.)
+    const loose = this.tabsIn(this.activeId).filter(
+      t => !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && !this.isPeek(t)
+    );
     if (!loose.length) {
       return;
     }
@@ -5749,7 +5754,14 @@ var Arcla = {
     };
     const addRow = (row, space, folder, order) => {
       const tabs = this.tabsOf(row).filter(
-        t => !t.closing && !this.isHolder(t) && !t.hasAttribute(this.TAB_PLACEHOLDER) && !t.hasAttribute(this.TAB_GH) && !t.hasAttribute("arcla-gh-signin")
+        t =>
+          !t.closing &&
+          !this.isHolder(t) &&
+          // (A Peek over a tab in a folder is in the folder too, as Firefox files it, but is no row of it.)
+          !this.isPeek(t) &&
+          !t.hasAttribute(this.TAB_PLACEHOLDER) &&
+          !t.hasAttribute(this.TAB_GH) &&
+          !t.hasAttribute("arcla-gh-signin")
       );
       const ids = tabs.map(t => this.syncIdOf(t, used));
       tabs.forEach((tab, i) => {
