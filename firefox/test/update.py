@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The update card in the sidebar, both ways it is fed (docs/updates.md).
+"""The update card in the sidebar, both ways it is fed (docs/updates.md), and the About window.
 
   update.py BINARY [--inject] [--out DIR]
 
@@ -13,6 +13,9 @@
    buttons running Firefox's actions (also replaced).
 On a build without Firefox's updater (macOS), 2 and 3 do not exist; it checks instead that Firefox's
 notification does not become a card.
+About: the About window shows Arcla's version (the pref arcla.version: a build's own, or 7.8.9 set here
+for stock Firefox) where Firefox shows its own, and "Based on Firefox <version>" below it; without an
+Arcla version (a preview copy) it is left as Firefox made it.
 Nothing is downloaded or installed: the whole update on a real build is in docs/updates.md.
 Screenshots go to DIR (default test/out), named update-NN-*.png.
 """
@@ -64,6 +67,42 @@ class Feed(http.server.BaseHTTPRequestHandler):
         pass
 
 
+# Opens the About window, waits for its version line to be filled in and settle, reads it, closes it.
+ABOUT = """
+  const done = arguments[arguments.length - 1];
+  (async () => {
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    for (const w of Services.wm.getEnumerator("Browser:About")) {
+      w.close();
+    }
+    window.openAboutDialog();
+    let win = null, text = "", same = 0;
+    for (let i = 0; i < 150 && same < 5; i++) {
+      await sleep(100);
+      win = [...Services.wm.getEnumerator("Browser:About")].find(w => w.document.readyState == "complete");
+      const now = win?.document.getElementById("version")?.textContent || "";
+      same = now && now == text ? same + 1 : 0;
+      text = now;
+    }
+    if (!win) {
+      return { error: "the About window did not open" };
+    }
+    const based = win.document.getElementById("arcla-based-on");
+    const line = win.document.getElementById("version").getBoundingClientRect();
+    const out = {
+      version: text,
+      based: based ? based.getAttribute("value") : "",
+      basedShown: !!based && based.getBoundingClientRect().height > 0 && based.getBoundingClientRect().top >= line.bottom - 1,
+      arcla: Services.prefs.getStringPref("arcla.version", ""),
+      locked: Services.prefs.prefIsLocked("arcla.version"),
+      firefox: Services.appinfo.version,
+    };
+    win.close();
+    return out;
+  })().then(done, e => done({ error: String(e) }));
+"""
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("binary")
@@ -100,7 +139,8 @@ def main():
         return proc, m, profile
 
     print("1. Arcla's own check: a newer version on the feed", flush=True)
-    proc, m, profile = start({"arcla.update.feed": feed})
+    # A build has its own arcla.version, locked; stock Firefox takes this one.
+    proc, m, profile = start({"arcla.update.feed": feed, "arcla.version": "7.8.9"})
     try:
         m.wait(CARD.replace("return {", "return c.hidden ? null : {"), what="the update card", timeout=30)
         card = m.js(CARD)
@@ -108,7 +148,7 @@ def main():
         check(Feed.hits == 1, f"the feed was read {Feed.hits} times")
         check(card and card["shown"], "the card is not on screen")
         check(card and card["title"] == "New Arcla version" and card["go"] == "Download", f"wrong card: {card}")
-        check(card and card["detail"] == "Arcla 9.9.9 · Firefox 999.0", f"wrong detail: {card}")
+        check(card and card["detail"] == "Arcla 9.9.9, based on Firefox 999.0", f"wrong detail: {card}")
         bottom = m.js("return [document.getElementById('arcla-update').getBoundingClientRect().bottom,"
                       " document.getElementById('arcla-bottom').getBoundingClientRect().top]")
         check(bottom[0] <= bottom[1] + 0.5, f"the card is not above the space switcher: {bottom}")
@@ -156,6 +196,28 @@ def main():
         m.js("Services.prefs.setStringPref('arcla.update.offer', JSON.stringify({version: '9.9.9', firefox: '999.0',"
              " build: '20991231000000', url: 'https://github.com/roee-hersh/arcla/releases/tag/arcla-9.9.9'}))")
         check(m.js(CARD)["shown"], "the card did not come back for a good offer")
+        # The same version as an Arcla-only release: no Firefox in the line.
+        m.js("Services.prefs.setStringPref('arcla.update.offer', JSON.stringify({version: '9.9.9',"
+             " firefox: Services.appinfo.version, build: '20991231000000',"
+             " url: 'https://github.com/roee-hersh/arcla/releases/tag/arcla-9.9.9'}))")
+        check(m.js(CARD)["detail"] == "Arcla 9.9.9", f"wrong detail for an Arcla-only release: {m.js(CARD)}")
+
+        print("About: Arcla's version, and Firefox's as what it is based on", flush=True)
+        about = m.js_async(ABOUT)
+        print("   About:", about, flush=True)
+        arcla, firefox = about.get("arcla", ""), about.get("firefox", "?")
+        check(not about.get("error"), f"the About window: {about.get('error')}")
+        check(arcla and about.get("version", "").startswith(arcla + " ("), f"the About window does not show Arcla {arcla}: {about}")
+        check(firefox not in about.get("version", ""), f"the About window's version line has Firefox's version: {about}")
+        check(about.get("based") == f"Based on Firefox {firefox}" and about.get("basedShown"),
+              f"no 'Based on Firefox {firefox}' under the version in the About window: {about}")
+        if not about.get("locked"):
+            # Without an Arcla version (a preview copy of stock Firefox): Firefox's own window.
+            m.js("Services.prefs.clearUserPref('arcla.version')")
+            plain = m.js_async(ABOUT)
+            print("   About, no Arcla version:", plain, flush=True)
+            check(plain.get("version", "").startswith(firefox + " (") and not plain.get("basedShown"),
+                  f"the About window was changed without an Arcla version: {plain}")
         has_updater = m.js("return AppConstants.MOZ_UPDATER")
         # Only the macOS build is made without it. Anywhere else that is a broken build, not a
         # reason to test less.

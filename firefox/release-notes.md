@@ -4,11 +4,13 @@ Arcla @VERSION@, built on **Firefox @FIREFOX@** by the release workflow. It is a
 
 | File | For |
 |---|---|
-| `arcla-@FIREFOX@.en-US.win64.zip` | Windows (64-bit). Unzip it and run `arcla.exe` in the `arcla` folder. |
-| `arcla-@FIREFOX@.en-US.win64.installer.exe` | Windows (64-bit) installer. |
-| `arcla-@FIREFOX@.en-US.mac.dmg` | Macs with Apple Silicon (M1 or later), not Intel. |
+| `Arcla-@VERSION@-windows-setup.exe` | Windows (64-bit) installer. |
+| `Arcla-@VERSION@-windows.zip` | Windows (64-bit), without installing. Unzip it and run `arcla.exe` in the `arcla` folder. |
+| `Arcla-@VERSION@-mac.dmg` | Macs with Apple Silicon (M1 or later), not Intel. |
 | `arcla-@VERSION@-win64.complete.mar`, `update-win64.xml`, `update-mac.xml` | Updates. Arcla reads these by itself; there is nothing to download by hand. |
 | `SHA256SUMS.txt` | Checksums of the files above. |
+
+**Help → About Arcla** shows this version, @VERSION@, with "Based on Firefox @FIREFOX@" under it. To websites and add-ons Arcla is Firefox @FIREFOX@.
 
 The files are not signed by Microsoft or Apple. On Windows, if SmartScreen warns you, choose **More info**, then **Run anyway**.
 

@@ -8,7 +8,8 @@ every few weeks, and Arcla is only as safe as the Firefox it is built on.
 
 - **Windows.** Arcla uses Firefox's own updater. It checks every 12 hours, downloads an update in the
   background and checks its signature. When the update is ready, a card above the space switcher says
-  **Update ready**, with the new version (and the new Firefox version, when that changes), **Restart** and
+  **Update ready**, with the new version ("Arcla 0.1.3", or "Arcla 0.1.3, based on Firefox 162.0" when
+  Firefox changes too), **Restart** and
   **Later**. Restart closes Arcla, installs the update and opens Arcla again with the same tabs. Later hides
   the card until the next start. The card stands in for Firefox's own prompt; the menu button keeps its badge.
   - A copy installed in Program Files asks for administrator permission when the update is installed.
@@ -29,8 +30,65 @@ GitHub release "arcla-X.Y.Z", published as the latest release
 ├── arcla-X.Y.Z-win64.complete.mar   the whole app, signed with Arcla's update key
 ├── update-win64.xml                 says which version that is, and the .mar's address, size and SHA-512
 ├── update-mac.xml                   the same without a .mar, for the Mac card
-└── the .zip, installer, .dmg and SHA256SUMS.txt
+├── Arcla-X.Y.Z-windows-setup.exe    the Windows installer
+├── Arcla-X.Y.Z-windows.zip          the Windows app without an installer
+├── Arcla-X.Y.Z-mac.dmg              the Mac app
+└── SHA256SUMS.txt                   checksums of the six files above
 ```
+
+## A release's files
+
+X.Y.Z in every name is Arcla's version, from `firefox/VERSION`. Up to 0.1.2 the three downloads were
+named by Firefox's packaging after the Firefox version (`arcla-161.0.en-US.win64.installer.exe`), so two
+Arcla releases on the same Firefox had the same file names (issue #62).
+
+- `scripts/release-files.sh` is the one place the names are written. The release workflow's build takes
+  what Firefox's packaging made and gives it its release name (`release-files.sh collect`); from there on
+  every job uses that name.
+- The three update files keep their names, because installed copies ask for them by name:
+  `update-win64.xml` and `update-mac.xml` at the latest release's address, and the `.mar` that
+  `update-win64.xml` names.
+- Before anything becomes a release, the workflow's job **release files** puts the seven files together
+  and runs `release-files.sh check` on them: exactly those seven, none empty, and `SHA256SUMS.txt`
+  listing the other six with their real checksums. It does that on pull requests too, where the `.mar`
+  is signed with a throwaway key and the artifact is called `release-files-throwaway-key-not-for-release`.
+  `test/test_release_files.py` (in CI) checks the names and that the check refuses a missing file, a
+  file under an old name, a wrong checksum and so on.
+- Builds made by hand (`package.sh`) keep Firefox's names in `obj-<target>/dist/`.
+
+## Arcla's version and Firefox's
+
+The app's real version is Firefox's: `Version=161.0` in `application.ini`. Websites (the user agent says
+`Firefox/161.0`), add-ons (which state the Firefox versions they work with) and the updater (which
+compares versions and build numbers) all go by it, so it stays. What a person is shown as Arcla's
+version is Arcla's own, with Firefox's only as what it is based on:
+
+| Where | Shows | How |
+|---|---|---|
+| **About Arcla** | `0.1.2 (64-bit)`, and under it `Based on Firefox 161.0` | `arcla.js` changes Firefox's About window after it opens (`showVersionInAbout`), from the locked pref `arcla.version` that `apply.sh` writes into a build. |
+| The update card | `Arcla 0.1.3`, or `Arcla 0.1.3, based on Firefox 162.0` when Firefox changes too | `describeUpdate` in `arcla.js`, from `displayVersion` and `appVersion` in the update feed. |
+| The Windows installer's window | Title `Arcla 0.1.2 Setup` | `apply.sh` writes it into Firefox's installer strings (`SetupCaption` in `override.properties`; a `Caption` line in the installer script loses to that string). The small window that unpacks the installer first only says `7% Extracting`; the name it uses in its own messages was `Mozilla Firefox` and is now `Arcla 0.1.2` (`app.tag`, written by `apply.sh`), which nobody has seen. |
+| Windows' list of installed apps | Name `Arcla`, version `0.1.2`, publisher `Arcla`; comment `Arcla 0.1.2, based on Firefox 161.0 (x64 en-US)` | Patch `0005`, with `ArclaVersion` that `apply.sh` defines in `branding.nsi`. An update writes them again, so a copy updated from 0.1.2 gets them too. |
+| The downloads' names | `Arcla-0.1.2-windows-setup.exe` and so on | [A release's files](#a-releases-files). |
+
+Not changed, and still Firefox's version:
+
+- **Troubleshooting Information** (`about:support`) and the user agent: these are what support, websites
+  and add-ons need, the real version.
+- **The properties of `arcla.exe`** and of the installer file in Windows Explorer (product version
+  161.0). The updater's helper programs and Windows read the same numbers from the program file.
+- **Finder's Get Info for `Arcla.app`** (`CFBundleShortVersionString` 161.0). macOS uses it to tell
+  copies of an app apart; it was left alone because nobody could try a change on a person's Mac.
+- **The registry keys under `Software\Mozilla\Arcla`** and the name of the uninstall key
+  (`Arcla 161.0 (x64 en-US)`), which nobody is shown and which the installer, uninstaller and updater
+  look up by Firefox's version.
+- A preview copy made from stock Firefox has no Arcla version, so its About window stays Firefox's.
+- With no browser window open (possible on a Mac), nothing changes the About window, and it shows
+  Firefox's version.
+
+`update.py` (in CI, and on a Mac in the release workflow) checks the About window and the card's text.
+The installer and Windows' list are checked by the release workflow on a real Windows
+([below](#tested-on-windows-by-the-release-workflow)).
 
 - Every Windows build reads `https://github.com/roee-hersh/arcla/releases/latest/download/update-win64.xml`
   (patch `0004-update-from-arcla-releases.patch`). macOS builds read `update-mac.xml` from the same place,
@@ -129,7 +187,7 @@ Security → Open Anyway). That needs someone at a Mac (issue #36).
 
 **Without a new build.** Actions → Release → Run workflow, with **mac_test_run** set to the number of an
 earlier run of the workflow (the digits at the end of its address): the build is left out and only this
-job runs, on that run's `.dmg` (build artifacts are kept 7 days). Nothing is signed or published by such
+job and the Windows one run, on that run's builds (build artifacts are kept 7 days). Nothing is signed or published by such
 a run. The job takes about four minutes; GitHub charges more for Mac minutes than for Linux ones in a
 private repository, which is why it is in the release workflow only and not in CI.
 
@@ -140,6 +198,31 @@ into: the first version of this job hung for 30 minutes on `open`, which does no
 its prompt. Only one case is GitHub's and can simply be run again: the job ends as cancelled without
 having run a single step, with the note "The job was not acquired by Runner of type hosted even after
 multiple attempts". Then no Mac was free.
+
+## Tested on Windows by the release workflow
+
+The release workflow's job **test on Windows** takes the installer and the `.zip` the Windows build made
+and tries them on one of GitHub's Windows machines (`windows-2025`). `scripts/check-on-windows.ps1` does
+it. The draft release is made only if it passes.
+
+1. **The real version.** `application.ini` in the `.zip` still says Firefox's version.
+2. **The installer's window.** It starts the installer as a person would, reads the title of its window
+   (`Arcla X.Y.Z Setup`), takes a picture of the screen (`installer-window.png`), and closes it without
+   clicking anything.
+3. **Windows' list of installed apps.** It installs silently (`/S`) into `C:\arcla-check` and reads the
+   entry Windows keeps for the app: name `Arcla`, version X.Y.Z, publisher `Arcla`, and Firefox's version
+   only in the comment, as "based on Firefox". Exactly one entry. The installed `application.ini` still
+   says Firefox's version.
+4. **Uninstall.** It runs the uninstaller and checks that the app and its entry are gone.
+
+Everything is in the run's `windows-test` artifact, kept 30 days, and `summary.md` from it is shown on
+the run's page. Every wait has its own time limit and fails by name, as on the Mac. Started with
+**mac_test_run** ([above](#tested-on-a-mac-by-the-release-workflow)), the workflow runs this job and the
+Mac one on that earlier run's builds.
+
+**Not covered:** a person clicking through the installer's pages, SmartScreen's warning on a downloaded
+copy, an update from an older installed version (see [Trying an update locally](#trying-an-update-locally)),
+and the interface tests, which run on Linux in CI.
 
 ## From a new Firefox to people's computers
 
@@ -154,9 +237,11 @@ multiple attempts". Then no Mac was free.
 3. **Release** (`.github/workflows/release.yaml`) starts when `firefox/VERSION` changes on `main`, or by hand
    (Actions → Release → Run workflow). It builds Windows and macOS on GitHub's runners, signs the Mac app
    ad-hoc and checks the signature of the app in the `.dmg`, tries the `.dmg` on a Mac
-   ([above](#tested-on-a-mac-by-the-release-workflow)), signs the update with
+   ([above](#tested-on-a-mac-by-the-release-workflow)) and the installer on Windows
+   ([above](#tested-on-windows-by-the-release-workflow)), signs the update with
    the key from the `release` environment, checks the signature against `firefox/update/certs/primary.der`,
-   and makes a **draft** release `arcla-X.Y.Z` with every file.
+   checks that the files are exactly a release's ([A release's files](#a-releases-files)),
+   and makes a **draft** release `arcla-X.Y.Z` with them.
 4. **Publish** the draft as the latest release (not as a pre-release). From then on Windows copies update
    within about 12 hours, and Macs show the card.
 
@@ -264,6 +349,26 @@ request's build (Firefox 161.0):
 - **Not tried: a person clicking through the prompts.** That **Open Anyway** then opens this build is
   what Apple documents for apps that are not notarized, not something seen (issue #36). The release
   0.1.1 `.dmg` was not put through the job, so "damaged" was seen only on the maintainer's Mac.
+
+On 4 December 2026, for the names and versions (issue #62):
+
+- **Before the change**, the Windows job above on the build that became release 0.1.2 (Windows Server
+  2025): the installer's window was titled `Arcla Setup`; Windows listed the app as `Arcla (x64 en-US)`,
+  version `161.0`, publisher `Mozilla`, comment `Arcla 161.0 (x64 en-US)`; the About window said
+  `161.0 (64-bit)`; the downloads were `arcla-161.0.en-US.win64.installer.exe`,
+  `arcla-161.0.en-US.win64.zip` and `arcla-161.0.en-US.mac.dmg`. The window that unpacks the installer
+  was titled `7% Extracting` and so on. The job installed and uninstalled in 70 seconds.
+- **The About window and the card**: `update.py` passed headless on Windows 11 on a preview copy of
+  Firefox 161.0: `7.8.9 (64-bit)` with `Based on Firefox 161.0` under it, Firefox's own line without an
+  Arcla version, and `Arcla 9.9.9, based on Firefox 999.0` on the card. `smoke.py` passed there too.
+  A picture of the About window was looked at: the new line sits under the version, over nothing.
+- **The names**: `test_release_files.py` passed on Linux (WSL).
+- **The installer's title and Windows' list with the new texts** need a build, which the release
+  workflow made on the pull request for issue #62; its **test on Windows**, **test on a Mac** and
+  **release files** jobs passing there are the check. The pull request says what they showed.
+- **Not tried:** a release from `main` with the new jobs (the draft release step runs only there), an
+  update from an installed 0.1.2 to a build with the new texts, and a person looking at Windows'
+  Settings → Apps → Installed apps (the job reads the registry values that page shows).
 
 ## Not done
 
