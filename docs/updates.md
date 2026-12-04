@@ -267,8 +267,10 @@ request's build (Firefox 161.0):
 
 ## Not done
 
-- Signed Windows binaries (no SmartScreen warning, no administrator prompt for Program Files) and Mac
-  apps signed with an Apple Developer ID and notarized (no "Open Anyway" step, Firefox's updater on macOS;
-  issue #35). Both need certificates that cost money.
+- Signed Windows binaries (no SmartScreen warning, no administrator prompt for Program Files): free for
+  open-source projects through SignPath Foundation, once it accepts Arcla
+  ([code signing policy](code-signing-policy.md), [how to apply](signpath-application.md), issue #66).
+- Mac apps signed with an Apple Developer ID and notarized (no "Open Anyway" step, Firefox's updater on
+  macOS; issue #35). That certificate costs money.
 - Partial updates (only what changed). Every update is the whole app, about 100 MB.
 - Linux: there is no Linux release.
