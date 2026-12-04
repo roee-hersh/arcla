@@ -6,7 +6,9 @@ A sidebar-first desktop browser: vertical tabs, spaces with their own colours or
 
 ## Download
 
-Early test version: [Arcla 0.1.0](https://github.com/roee-hersh/arcla/releases/tag/arcla-0.1.0), built on Firefox 161.0, for Windows and Macs with Apple Silicon. Read its notes first: the apps are not signed and 0.1.0 does not update itself, the Windows installer has not been run, and the Mac app has never been opened on a Mac. Releases after it update themselves on Windows and offer the new version on a Mac ([Updates](docs/updates.md)). What Arcla sends anywhere: [privacy](docs/privacy.md).
+Early test version: the [latest Arcla release](https://github.com/roee-hersh/arcla/releases/latest), built on Firefox, for Windows and Macs with Apple Silicon. Read its notes first: the apps are not signed yet, so Windows SmartScreen warns and macOS asks before it opens Arcla the first time. Arcla updates itself on Windows and offers the new version on a Mac ([Updates](docs/updates.md)). What Arcla sends anywhere: [privacy](docs/privacy.md).
+
+[Code signing policy](docs/code-signing-policy.md): Arcla plans to sign its Windows releases through SignPath Foundation's program for open-source projects. Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). No release is signed yet.
 
 ## Themes
 
@@ -74,11 +76,24 @@ Like Arc's, these keys are Arcla's even inside a page: a web page that uses `Ctr
 - [`firefox/`](firefox/README.md) – Arcla: the interface, branding, patches, build scripts and tests. How to build it, test it and try it without a build is in its README.
 - [`docs/updates.md`](docs/updates.md) – updates: how they reach people, the release steps, and the signing keys.
 - [`docs/privacy.md`](docs/privacy.md) – what Arcla sends anywhere (Sync).
+- [`docs/code-signing-policy.md`](docs/code-signing-policy.md) – the code signing policy: who may sign a release, what is signed, and how a release is built. [`docs/signpath-application.md`](docs/signpath-application.md) – for the maintainer: applying to SignPath Foundation for free Windows code signing.
+- [`LICENSE`](LICENSE) – the Mozilla Public License 2.0.
 - [`docs/firefox-design.md`](docs/firefox-design.md) – the design. [`docs/firefox-status.md`](docs/firefox-status.md) – what was tested, and what was not. [`docs/firefox-handoff.md`](docs/firefox-handoff.md) – notes for whoever continues the work.
 - [`.github/workflows/ci.yaml`](.github/workflows/ci.yaml) – CI: on every pull request and on `main` it runs the Firefox interface tests against stock Firefox 161.0 on Linux. Which ones, and which are run only by hand: [`docs/firefox-status.md`](docs/firefox-status.md).
 - [`.github/workflows/firefox-watch.yaml`](.github/workflows/firefox-watch.yaml) – once a day, a pull request moving Arcla to a newer Firefox when there is one. [`.github/workflows/release.yaml`](.github/workflows/release.yaml) – builds Windows and macOS and makes a draft release when `firefox/VERSION` changes on `main`; on pull requests that change the build, builds only.
 
 ## Not built yet
 
-Signed apps (and with them updates that need no administrator permission on Windows and that install themselves on a Mac), Google Safe Browsing (Firefox's warnings about phishing and malware sites need a key Arcla does not have), syncing GitHub folders and the pinned tabs of a second window, AI that tidies tabs with a model on your computer, and using your own API key in the AI panel instead of the provider's site.
+Signed apps (and with them updates that need no administrator permission on Windows and that install themselves on a Mac): Windows signing waits for SignPath Foundation to accept Arcla ([code signing policy](docs/code-signing-policy.md)), Mac signing needs an Apple Developer ID. Also: Google Safe Browsing (Firefox's warnings about phishing and malware sites need a key Arcla does not have), syncing GitHub folders and the pinned tabs of a second window, AI that tidies tabs with a model on your computer, and using your own API key in the AI panel instead of the provider's site.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). That is the plan for Arcla's Windows releases, once SignPath Foundation accepts the project; no release is signed yet. Who may sign a release, what is signed and how a release is built: [docs/code-signing-policy.md](docs/code-signing-policy.md).
+
+## License
+
+Arcla is open source under the [Mozilla Public License 2.0](LICENSE), the license of Firefox. That covers everything in this repository: the interface code, the patches, the build scripts, the tests, the documentation, and Arcla's own icon and pictures. Nothing in it is proprietary.
+
+A built Arcla is Firefox with these changes, so it also contains everything Firefox contains, under Firefox's licenses (`about:license` in Arcla lists them). On Windows that includes a few libraries from Microsoft (the Windows App SDK), which Firefox ships too.
+
+Arcla is not made or endorsed by Mozilla. Firefox is a trademark of the Mozilla Foundation; Arcla uses its own name and icon, not Firefox's.
