@@ -179,7 +179,7 @@ That is one secret and two variables, or up to four variables.
 2. After the builds, about two hours, SignPath shows a **signing request**. Check that it is from the
    `main` branch of `roee-hersh/arcla` and approve it.
 3. A few minutes later SignPath shows a **second request**, for the installer. Approve it too.
-4. If you approve later than two and a half hours after a request appeared, the workflow gives up. On the
+4. If you approve later than two hours after a request appeared, the workflow gives up. On the
    run's page choose **Re-run failed jobs** and approve the new requests.
 5. The workflow checks every signature, tests the signed installer on Windows, and makes the draft
    release. Its notes then say the Windows files are signed. Try the installer yourself before you publish.
@@ -190,7 +190,9 @@ that text against SignPath before), the error names the line. Fix it in SignPath
 
 After every release with a new Firefox, look at the release workflow on the pull request: if the step
 "What Windows code signing would sign" fails, Arcla has a new file to sign. The step's message says how to
-make `firefox/signpath/app.xml` again; paste the new text into SignPath's `app` configuration.
+make `firefox/signpath/app.xml` again. The `.zip` the command needs is in the run's `windows-to-sign`
+artifact (bottom of the run's page): download it, unzip it, and give the command the `.zip` inside. Then
+paste the new text into SignPath's `app` configuration.
 
 ## What nobody has seen yet
 

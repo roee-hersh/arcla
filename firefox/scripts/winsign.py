@@ -253,10 +253,7 @@ class PE:
                     out.setdefault(child["key"], child["text"])
                 walk(child)
 
-        try:
-            walk(parse_version(self.data[at:at + size], 0)[0])
-        except (struct.error, IndexError, UnicodeDecodeError):
-            return {}
+        walk(parse_version(self.data[at:at + size], 0)[0])
         return out
 
 
@@ -270,7 +267,9 @@ def parse_version(blob, at):
     key_end = pos
     while blob[key_end:key_end + 2] != b"\0\0":
         key_end += 2
-    key = blob[pos:key_end].decode("utf-16-le")
+        if key_end >= end:
+            raise Problem("version details this cannot read")
+    key =blob[pos:key_end].decode("utf-16-le")
     pos = (key_end + 2 + 3) & ~3
     node = {"key": key, "kind": kind, "value": b"", "text": None, "children": []}
     if value_length and pos < end:
@@ -349,7 +348,7 @@ def describe(data):
         pe = PE(data)
         strings = pe.version_strings()
         signatures = [read_signature(blob) for blob in pe.signatures()]
-    except (IndexError, struct.error) as e:
+    except (IndexError, struct.error, UnicodeDecodeError) as e:
         raise Problem(f"cannot be read ({e})") from None
     return {
         "pe": pe,
@@ -546,7 +545,7 @@ def check(path, signer, version=None, unsigned=None, timestamp=False):
                     problems.append(f"{name}: was signed already when it was sent")
                 elif was.digest(s["algorithm"]) != s["digest"]:
                     problems.append(f"{name}: is not the file that was sent plus a signature")
-            except Problem as e:
+            except (Problem, IndexError, struct.error) as e:
                 problems.append(f"{name}: what was sent: {e}")
     if not count:
         problems.append(f"{path}: no file whose product name is {PRODUCT}")

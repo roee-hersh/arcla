@@ -11,9 +11,12 @@
 # involved (docs/updates.md, "Windows code signing"): the same files are signed that
 # firefox/signpath/app.xml names, the same checks run (winsign.py check), and the installer is
 # built again from the signed files (winsign.py repack) and signed.
+# When app.xml no longer names exactly the build's Arcla files, this fails; with
+# ARCLA_SIGNPATH_DRIFT=warn it says so and signs the build's own list (the release workflow sets
+# that while signing is off, so that a new Firefox is not held up by a switched-off feature).
 # Needs osslsigncode, openssl, 7z, unzip and python3. Prints the signer's name on its last line.
 set -euo pipefail
-[ $# -eq 3 ] || { sed -n '2,15s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[ $# -eq 3 ] || { sed -n '2,18s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 LAYER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 winsign() { python3 "$LAYER/scripts/winsign.py" "$@"; }
 to_sign="$1"; installer="$2"; out="$3"
@@ -40,7 +43,12 @@ sign() { osslsigncode sign -certs "$work/cert.pem" -key "$work/key.pem" -h sha25
 
 # 1. What SignPath's "app" configuration does: a signature on each file it names, in the .zip, and
 #    on setup.exe. Everything else in the .zip stays as it is.
-winsign config-check "$config" "$zip"
+if ! winsign config-check "$config" "$zip"; then
+  [ "${ARCLA_SIGNPATH_DRIFT:-fail}" = warn ] || exit 1
+  echo "::warning title=Windows code signing::$config does not name exactly the Arcla files of this build (see the log). Make it again before signing is switched on."
+  winsign config "$zip" > "$work/app.xml"
+  config="$work/app.xml"
+fi
 unzip -q "$zip" -d "$work/app"
 while IFS= read -r name; do
   sign "$work/app/arcla/$name" "$work/signed.tmp"

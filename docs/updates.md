@@ -256,7 +256,7 @@ off; **nothing has been signed by SignPath yet**, so the two SignPath steps them
      repository's workflow.
   2. **First signing request**, SignPath artifact configuration `app`
      ([`firefox/signpath/app.xml`](../firefox/signpath/app.xml)): Arcla's files inside the `.zip`, and
-     `setup.exe`. The job waits, up to two and a half hours, for the maintainer to approve the request in
+     `setup.exe`. The job waits, up to two hours, for the maintainer to approve the request in
      SignPath.
   3. The job checks what came back and builds the installer again from it (`winsign.py repack`): Firefox's
      own self-extracting part, the signed `setup.exe`, and the files of the signed `.zip`, packed as
@@ -290,7 +290,11 @@ off; **nothing has been signed by SignPath yet**, so the two SignPath steps them
   - The build fails, on the pull request already, when it makes an Arcla file that `firefox/signpath/app.xml`
     does not name, or no longer makes one it names (a new Firefox can do either). Then make the file again,
     `python3 firefox/scripts/winsign.py config ZIP > firefox/signpath/app.xml`, and paste the new text into
-    SignPath. While the switch is off this only shows as a failed step, and stops no release.
+    SignPath (`ZIP` is the `.zip` in the run's `windows-to-sign` artifact). While the switch is off this
+    only shows as a failed step in the build and a warning on the rehearsal, which then signs the build's
+    own list of Arcla files; it stops no pull request and no release.
+  - A program or library whose version details cannot be read is a failure everywhere, never "not
+    Arcla's": it could be an Arcla file that would otherwise go out unsigned.
 - **The rehearsal.** SignPath only signs releases from `main`, so on pull requests and other branches the
   job **rehearse signing for Windows** does every step with a certificate it makes on the spot in SignPath's
   place (`scripts/winsign-rehearsal.sh`, with `osslsigncode`): it signs the files `app.xml` names, runs the
@@ -298,11 +302,11 @@ off; **nothing has been signed by SignPath yet**, so the two SignPath steps them
   installer and has Windows compare each signature with its file. Nobody trusts the certificate and nothing
   signed with it is released; the artifact is called `windows-rehearsal-not-for-release`. This is what shows,
   before any release, that an installer built again from signed files still installs and uninstalls.
-  `test/test_winsign.py` (in CI) does the same on made-up programs, and checks that 19 ways a signed set of
+  `test/test_winsign.py` (in CI) does the same on made-up programs, and checks that 21 ways a signed set of
   files can be wrong are each refused.
 - **Each release, for the maintainer.** After the builds (about two hours), SignPath shows a signing
   request: approve it. A few minutes later it shows a second one, for the installer: approve it too. If an
-  approval comes later than two and a half hours, the job fails: choose **Re-run failed jobs** on the run's
+  approval comes later than two hours, the job fails: choose **Re-run failed jobs** on the run's
   page and approve the new requests. Then check and publish the draft release as before.
 - **What nobody has seen**: SignPath accepting Arcla; a signing request going through (the names of the
   artifact configurations, the project and the policy have to match what is set up in SignPath, and

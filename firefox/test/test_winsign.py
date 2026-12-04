@@ -153,6 +153,27 @@ def sign(data, **how):
     return attach(data, signature(winsign.PE(data).digest(algorithm), **how))
 
 
+def unsigned(data):
+    """A signed file without its signature: the table cut off, and the entry that points at it
+    cleared. (The few zero bytes signing padded the file with stay.)"""
+    pe = winsign.PE(data)
+    out = bytearray(data[:pe.certificate_table()[0]])
+    struct.pack_into("<II", out, pe.certificates_at, 0, 0)
+    return bytes(out)
+
+
+def unpack(tool, installer, to):
+    """What a signed installer holds. 7z sees a signed program as a program with a certificate,
+    not as the archive in it, so the signature is taken off first; it then warns (exit 1) about
+    the padding after the archive, which is fine."""
+    with open(installer, "rb") as f:
+        data = f.read()
+    with open(to + ".exe", "wb") as f:
+        f.write(unsigned(data))
+    r = subprocess.run([tool, "x", "-y", "-o" + to, to + ".exe"], capture_output=True, text=True, check=False)
+    return winsign.read_files(to) if r.returncode in (0, 1) and os.path.isdir(to) else {}
+
+
 def write_zip(path, files):
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         for name_, data in files.items():
@@ -307,6 +328,20 @@ def tests(work):
     table = winsign.PE(bytes(garbage)).certificate_table()[0]
     garbage[table + 8:table + 12] = b"\x30\x84\xff\xff"
     refused("a signature that cannot be read", {**good, "arcla/arcla.exe": bytes(garbage)}, "arcla/arcla.exe: ")
+    # A file whose version details cannot be read may be Arcla's: that is a problem, not "another project's".
+    for what, damage in (("too long for the file", lambda at: (at, b"\xff\xff")),
+                         ("a name without an end", lambda at: (at + 6, b"V\0" * 400))):
+        size = len(good["arcla/other.dll"])
+        broken = bytearray(good["arcla/other.dll"])
+        at, patch = damage(winsign.PE(bytes(broken)).version_entry()[1])
+        broken[at:at + len(patch)] = patch
+        broken = bytes(broken[:size])
+        refused(f"version details that cannot be read ({what})", {**good, "arcla/other.dll": broken},
+                "arcla/other.dll: version details this cannot read")
+        write_zip(path("unreadable.zip"), {**before, "arcla/other.dll": broken})
+        r = run("config", path("unreadable.zip"))
+        check(r.returncode == 1 and "arcla/other.dll: version details this cannot read" in r.stderr,
+              f"config on a build with such a file ({what}): exit {r.returncode}, said: {r.stderr.strip()}")
 
     step("5. One file is checked the same way (setup.exe, the installer)")
     setup = program(details(description="Arcla Installer"), body=b"setup")
@@ -381,6 +416,13 @@ def tests(work):
         got = winsign.read_files(path("unpacked"))
         want = {"setup.exe": sign(setup), **{"core/" + n[len("arcla/"):]: d for n, d in good.items()}}
         check(got == want, f"the new installer holds {sorted(got)}; expected the signed files")
+        with open(path("repacked.exe"), "rb") as f:
+            whole = f.read()
+        with open(path("repacked-signed.exe"), "wb") as f:
+            f.write(sign(whole))
+        check(unsigned(sign(whole)) == whole + b"\0" * (-len(whole) % 8), "taking a signature off gives the file back")
+        check(unpack(tool, path("repacked-signed.exe"), path("unpacked-signed")) == want,
+              "the new installer, signed, still holds the signed files")
     installer(path("other-setup.exe"), {"setup.exe": setup, **core, "core/left-over.dll": b"x"})
     r = run("repack", path("other-setup.exe"), path("good.zip"), path("setup-signed.exe"), path("no.exe"))
     check(r.returncode == 1 and "do not hold the same files" in r.stderr and not os.path.exists(path("no.exe")),
@@ -401,6 +443,20 @@ def tests(work):
     if not check(r.returncode == 0, f"the rehearsal: {r.stdout}{r.stderr}"):
         return
     name_ = r.stdout.strip().splitlines()[-1]
+    # A build with a file the configuration does not name: refused, or a warning and the build's own list.
+    os.makedirs(path("to-sign-newer"))
+    shutil.copy(path("newer.zip"), path("to-sign-newer", "newer.zip"))
+    shutil.copy(path("to-sign", "setup.exe"), path("to-sign-newer", "setup.exe"))
+    installer(path("newer-setup.exe"), {"setup.exe": setup, **core, "core/new.dll": program(details())})
+    drift = ["bash", REHEARSAL, path("to-sign-newer"), path("newer-setup.exe")]
+    r = subprocess.run(drift + [path("no-rehearsal")], env=env, capture_output=True, text=True, check=False)
+    check(r.returncode == 1 and "new.dll is in the build and not in" in r.stderr and not os.listdir(path("no-rehearsal")),
+          f"a rehearsal on a build with a new file: exit {r.returncode}: {r.stdout}{r.stderr}")
+    r = subprocess.run(drift + [path("rehearsed-newer")], env=dict(env, ARCLA_SIGNPATH_DRIFT="warn"),
+                       capture_output=True, text=True, check=False)
+    check(r.returncode == 0 and "::warning" in r.stdout, f"the same, told to warn: exit {r.returncode}: {r.stdout}{r.stderr}")
+    r = run("check", "--signer", name_, "--unsigned", path("newer.zip"), path("rehearsed-newer", "newer.zip"))
+    check(r.returncode == 0 and "3 Arcla files signed" in r.stdout, f"it signed the new file too: {r.stdout}{r.stderr}")
     check(sorted(os.listdir(path("rehearsed"))) == ["Arcla-setup.exe", "sent.zip"], f"it left {os.listdir(path('rehearsed'))}")
     r = run("check", "--signer", name_, "--version", "161.0", "--unsigned", path("sent.zip"), path("rehearsed", "sent.zip"))
     check(r.returncode == 0 and "2 Arcla files signed" in r.stdout, f"the rehearsed .zip: {r.stdout}{r.stderr}")
@@ -408,14 +464,7 @@ def tests(work):
     check(r.returncode == 0, f"the rehearsed installer: {r.stdout}{r.stderr}")
     r = run("check", "--signer", name_, "--timestamp", path("rehearsed", "sent.zip"))
     check(r.returncode == 1 and "no timestamp" in r.stderr, "a rehearsal's signatures have no timestamp, and the check says so")
-    # 7z does not look for the archive inside a signed program, so the signature is taken off first.
-    with open(path("rehearsed", "Arcla-setup.exe"), "rb") as f:
-        data = f.read()
-    with open(path("rehearsed-plain.exe"), "wb") as f:
-        f.write(data[:winsign.PE(data).certificate_table()[0]])
-    subprocess.run([tool, "x", "-y", "-o" + path("rehearsed-unpacked"), path("rehearsed-plain.exe")],
-                   check=True, stdout=subprocess.DEVNULL)
-    inside = winsign.read_files(path("rehearsed-unpacked"))
+    inside = unpack(tool, path("rehearsed", "Arcla-setup.exe"), path("rehearsed-unpacked"))
     zipped = winsign.read_files(path("rehearsed", "sent.zip"))
     check({n: d for n, d in inside.items() if n != "setup.exe"} == {"core/" + n[len("arcla/"):]: d for n, d in zipped.items()},
           f"the rehearsed installer holds {sorted(inside)}, not the files of the rehearsed .zip")

@@ -41,6 +41,7 @@ on:
       - firefox/patches/**
       - firefox/mozconfigs/**
       - firefox/scripts/**
+      - firefox/signpath/**
       - .github/workflows/release.yaml
 
 permissions:
@@ -279,9 +280,10 @@ jobs:
     needs: build
     if: ${{ vars.SIGNPATH_ENABLED == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    # Two waits of up to two and a half hours for the maintainer's approval. Too late: approve
-    # nothing more for this run and choose "Re-run failed jobs", which asks SignPath again.
-    timeout-minutes: 340
+    # Two waits of up to two hours for the maintainer's approval, and an hour for everything
+    # else. Too late: approve nothing more for this run and choose "Re-run failed jobs", which
+    # asks SignPath again (the uploads below replace the ones of the earlier try).
+    timeout-minutes: 300
     environment: release
     permissions:
       contents: read
@@ -327,7 +329,7 @@ jobs:
           artifact-configuration-slug: app
           github-artifact-id: ${{ steps.sent.outputs.id }}
           wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 9000
+          wait-for-completion-timeout-in-seconds: 7200
           output-artifact-directory: signed
           parameters: |
             productVersion: "${{ steps.sent.outputs.version }}"
@@ -348,6 +350,7 @@ jobs:
           name: windows-installer-to-sign
           path: installer
           if-no-files-found: error
+          overwrite: true
           compression-level: 0
           retention-days: 7
       - name: "SignPath: the installer (waits for the maintainer's approval)"
@@ -360,7 +363,7 @@ jobs:
           artifact-configuration-slug: installer
           github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
           wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 9000
+          wait-for-completion-timeout-in-seconds: 7200
           output-artifact-directory: signed-installer
           parameters: |
             productVersion: "${{ steps.sent.outputs.version }}"
@@ -380,6 +383,7 @@ jobs:
           name: windows-signed
           path: out
           if-no-files-found: error
+          overwrite: true
           compression-level: 0
           retention-days: 7
 
@@ -405,6 +409,10 @@ jobs:
           name: windows-to-sign
           path: to-sign
       - name: Sign with a throwaway certificate, check, and build the installer again
+        env:
+          # While signing is off, a build whose Arcla files firefox/signpath/app.xml does not name
+          # exactly is a warning here, and the rehearsal signs the build's own list.
+          ARCLA_SIGNPATH_DRIFT: ${{ vars.SIGNPATH_ENABLED == 'true' && 'fail' || 'warn' }}
         run: |
           set -euo pipefail
           sudo apt-get update -q
