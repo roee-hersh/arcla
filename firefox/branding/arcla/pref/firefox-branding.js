@@ -85,6 +85,11 @@ pref("browser.ctrlTab.sortByRecentlyUsed", true);
 // or space, and back when you return, as in Arc. Firefox's setting is under General > Browsing.
 pref("media.videocontrols.picture-in-picture.enable-when-switching-tabs.enabled", true);
 
+// A video (or anything else) going full screen switches at once, as in Arc and Chrome. Firefox fades
+// the whole screen to black and back, 200 ms each way, going in and coming out (issue #76).
+pref("full-screen-api.transition-duration.enter", "0 0");
+pref("full-screen-api.transition-duration.leave", "0 0");
+
 // Each space's logins are a Firefox container (arcla.js, "Logins"). Firefox's own Container Tabs setting stays
 // off and cannot be changed: turning it off closes every container tab and deletes the containers' cookies.
 pref("privacy.userContext.enabled", false, locked);

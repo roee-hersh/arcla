@@ -7,6 +7,7 @@ Needs a display (run under `xvfb-run -a -s "-screen 0 1440x900x24"` on headless 
 --inject loads the interface files into a stock Firefox of the pinned version instead of
 testing a built Arcla; see dev.py.
 Step 10b checks that none of Firefox's own promos and onboarding messages can show (issue #64).
+Step 10c checks that full screen has no fade to black, in or out (issue #76).
 Screenshots of each stage are written to DIR (default: test/out).
 """
 import argparse
@@ -132,6 +133,9 @@ PROMO_PREFS = [
     "browser.uitour.enabled", "browser.shell.checkDefaultBrowser", "browser.aboutwelcome.enabled", "browser.startup.upgradeDialog.enabled",
     "messaging-system.askForFeedback",
 ]
+
+# How long Firefox fades to black and back when a page goes full screen and when it leaves: "0 0" in Arcla's defaults.
+FULLSCREEN_FADE_PREFS = ["full-screen-api.transition-duration.enter", "full-screen-api.transition-duration.leave"]
 
 
 def main():
@@ -561,6 +565,15 @@ def main():
         # The same look at the window does see a callout when there is one: Firefox's own test callout,
         # handed straight to the part that draws it.
         assert promos["control"] and promos["after"] == [], f"the check for a callout sees none when one is shown: {promos}"
+
+        step("10c. Full screen switches at once: no fade to black going in or coming out")
+        fade = {name: ARCLA_PREFS.get(name) for name in FULLSCREEN_FADE_PREFS}
+        assert fade == dict.fromkeys(FULLSCREEN_FADE_PREFS, "0 0"), f"not \"0 0\" in firefox-branding.js: {fade}"
+        # What the running browser has as its defaults (Firefox's own are "200 200"): a build and a preview
+        # copy take them from that file; with --inject the test profile is given them as user values instead.
+        branch = "getBranch" if args.inject else "getDefaultBranch"
+        running = m.js(f"return arguments[0].map(name => Services.prefs.{branch}('').getStringPref(name))", FULLSCREEN_FADE_PREFS)
+        assert running == ["0 0", "0 0"], f"the running browser fades for {running} ms (fade out, fade in)"
     finally:
         close(proc, m)
 
