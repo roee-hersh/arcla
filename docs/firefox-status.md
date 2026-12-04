@@ -154,6 +154,20 @@ play at a lower quality; only a signed-in try on the real site would tell which.
 
 ## Windows 11, on a real PC
 
+### 2026-12-04: full screen without the black pulse (#76)
+
+Firefox's fade to black when a page enters or leaves full screen is off: both
+`full-screen-api.transition-duration` preferences are `"0 0"` in Arcla's defaults.
+
+- `smoke.py` step 10c checks the two values in `firefox-branding.js` and in the running browser's defaults.
+  Passed headless on a Windows preview copy of Firefox 161.0 made from this branch.
+- Measured once by hand on that copy, in a visible window, on a blank page (not a video site, and not part
+  of a test): the time from asking for full screen to being in it, and the same for leaving, three times each.
+  With `"0 0"`: 17 to 26 ms in, 36 to 54 ms out. With Firefox's `"200 200"` set in the same copy: 221 to 235 ms
+  in, 253 to 273 ms out.
+- Not looked at: the owner's installed copy, a Mac, and a real video site. A flicker left after this on some
+  PC would be the graphics driver changing mode, which these preferences do not touch.
+
 ### 2026-12-04: a Peek leaves the sidebar alone, no Firefox promos, a setting for Peek (#63, #64, #65)
 
 Seen by the maintainer in Arcla 0.1.2: a link clicked in a pinned tab opened in Peek, and the line with Clear and

@@ -617,6 +617,14 @@ browser". Arcla shows none of them. They are turned off by default preferences
 
 Left as Firefox has them: the recommended extensions and themes on the Add-ons page (a page you open yourself).
 
+## Full screen: no fade to black (issue #76)
+
+When a page goes full screen (a video on YouTube, say), Firefox fades the whole screen to black and back,
+200 ms each way, and again on the way out: one black pulse each time. Arc and Chrome switch at once. Arcla's
+defaults set `full-screen-api.transition-duration.enter` and `full-screen-api.transition-duration.leave` to
+`"0 0"` (fade out, fade in, in milliseconds), which is Firefox's own way to turn the fade off. Nothing else
+about full screen changes: Firefox's "is now full screen" notice and `Esc` stay.
+
 ## Not in the design yet
 
 The colours of dark spaces, hover states and the hidden-sidebar state keep what they had; they follow the same
