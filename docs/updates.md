@@ -302,7 +302,7 @@ off; **nothing has been signed by SignPath yet**, so the two SignPath steps them
   installer and has Windows compare each signature with its file. Nobody trusts the certificate and nothing
   signed with it is released; the artifact is called `windows-rehearsal-not-for-release`. This is what shows,
   before any release, that an installer built again from signed files still installs and uninstalls.
-  `test/test_winsign.py` (in CI) does the same on made-up programs, and checks that 21 ways a signed set of
+  `test/test_winsign.py` (in CI) does the same on made-up programs, and checks that 22 ways a signed set of
   files can be wrong are each refused.
 - **Each release, for the maintainer.** After the builds (about two hours), SignPath shows a signing
   request: approve it. A few minutes later it shows a second one, for the installer: approve it too. If an

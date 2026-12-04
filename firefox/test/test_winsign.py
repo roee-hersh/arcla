@@ -328,6 +328,13 @@ def tests(work):
     table = winsign.PE(bytes(garbage)).certificate_table()[0]
     garbage[table + 8:table + 12] = b"\x30\x84\xff\xff"
     refused("a signature that cannot be read", {**good, "arcla/arcla.exe": bytes(garbage)}, "arcla/arcla.exe: ")
+    with zipfile.ZipFile(path("twice.zip"), "w") as z:
+        z.writestr("arcla/application.ini", b"[App]\nVersion=666\n")
+        for name_, data in good.items():
+            z.writestr(name_, data)
+    r = run("check", "--signer", SIGNER, "--unsigned", path("sent.zip"), path("twice.zip"))
+    check(r.returncode == 1 and "more than one entry named arcla/application.ini" in r.stderr,
+          f"a .zip with two entries of one name: exit {r.returncode}, said: {r.stderr.strip()}")
     # A file whose version details cannot be read may be Arcla's: that is a problem, not "another project's".
     for what, damage in (("too long for the file", lambda at: (at, b"\xff\xff")),
                          ("a name without an end", lambda at: (at + 6, b"V\0" * 400))):

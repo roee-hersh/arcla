@@ -371,6 +371,10 @@ def read_files(path):
         return out
     if zipfile.is_zipfile(path) and not is_pe(open(path, "rb").read(0x1000) + b"\0" * 0x40):
         with zipfile.ZipFile(path) as z:
+            # Two entries with one name: tools disagree about which one is the file.
+            twice = sorted({n for n in z.namelist() if z.namelist().count(n) > 1})
+            if twice:
+                raise Problem(f"{path}: more than one entry named {', '.join(twice)}")
             return {name: z.read(name) for name in z.namelist() if not name.endswith("/")}
     with open(path, "rb") as f:
         return {os.path.basename(path): f.read()}
