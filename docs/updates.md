@@ -67,7 +67,7 @@ version is Arcla's own, with Firefox's only as what it is based on:
 |---|---|---|
 | **About Arcla** | `0.1.2 (64-bit)`, and under it `Based on Firefox 161.0` | `arcla.js` changes Firefox's About window after it opens (`showVersionInAbout`), from the locked pref `arcla.version` that `apply.sh` writes into a build. |
 | The update card | `Arcla 0.1.3`, or `Arcla 0.1.3, based on Firefox 162.0` when Firefox changes too | `describeUpdate` in `arcla.js`, from `displayVersion` and `appVersion` in the update feed. |
-| The Windows installer's window | Title `Arcla 0.1.2 Setup`; the small window that unpacks it first is titled `Arcla 0.1.2` | Patch `0005`, with `ArclaVersion` that `apply.sh` defines in `branding.nsi`; `apply.sh` writes the unpacker's title (`app.tag`). |
+| The Windows installer's window | Title `Arcla 0.1.2 Setup` | Patch `0005`, with `ArclaVersion` that `apply.sh` defines in `branding.nsi`. The small window that unpacks the installer first only says `7% Extracting`; the name it uses in its own messages was `Mozilla Firefox` and is now `Arcla 0.1.2` (`app.tag`, written by `apply.sh`), which nobody has seen. |
 | Windows' list of installed apps | Name `Arcla`, version `0.1.2`, publisher `Arcla`; comment `Arcla 0.1.2, based on Firefox 161.0 (x64 en-US)` | Patch `0005`. An update writes them again, so a copy updated from 0.1.2 gets them too. |
 | The downloads' names | `Arcla-0.1.2-windows-setup.exe` and so on | [A release's files](#a-releases-files). |
 
@@ -356,8 +356,8 @@ On 4 December 2026, for the names and versions (issue #62):
   2025): the installer's window was titled `Arcla Setup`; Windows listed the app as `Arcla (x64 en-US)`,
   version `161.0`, publisher `Mozilla`, comment `Arcla 161.0 (x64 en-US)`; the About window said
   `161.0 (64-bit)`; the downloads were `arcla-161.0.en-US.win64.installer.exe`,
-  `arcla-161.0.en-US.win64.zip` and `arcla-161.0.en-US.mac.dmg`. The job installed and uninstalled in
-  70 seconds.
+  `arcla-161.0.en-US.win64.zip` and `arcla-161.0.en-US.mac.dmg`. The window that unpacks the installer
+  was titled `7% Extracting` and so on. The job installed and uninstalled in 70 seconds.
 - **The About window and the card**: `update.py` passed headless on Windows 11 on a preview copy of
   Firefox 161.0: `7.8.9 (64-bit)` with `Based on Firefox 161.0` under it, Firefox's own line without an
   Arcla version, and `Arcla 9.9.9, based on Firefox 999.0` on the card. `smoke.py` passed there too.

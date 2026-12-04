@@ -21,7 +21,7 @@ ARCLA_VERSION="$(tr -d '[:space:]' < "$LAYER/VERSION")"
 [[ "$ARCLA_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "firefox/VERSION is not x.y.z: $ARCLA_VERSION" >&2; exit 1; }
 printf '\npref("arcla.version", "%s", locked);\n' "$ARCLA_VERSION" >> "$SRC/browser/branding/arcla/pref/firefox-branding.js"
 printf '\n!define ArclaVersion "%s"\n' "$ARCLA_VERSION" >> "$SRC/browser/branding/arcla/branding.nsi"
-# The title of the small window that unpacks the installer (Firefox's file says "Mozilla Firefox").
+# The name the installer's unpacker uses in its own messages (Firefox's file says "Mozilla Firefox").
 printf ';!@Install@!UTF-8!\nTitle="Arcla %s"\nRunProgram="setup.exe"\n;!@InstallEnd@!' "$ARCLA_VERSION" > "$SRC/browser/installer/windows/app.tag"
 
 ORIG="$ARCLA_WORK/orig-$FIREFOX_VERSION"
