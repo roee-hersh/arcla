@@ -8,7 +8,7 @@ A sidebar-first desktop browser: vertical tabs, spaces with their own colours or
 
 Early test version: the [latest Arcla release](https://github.com/roee-hersh/arcla/releases/latest), built on Firefox, for Windows and Macs with Apple Silicon. Read its notes first: the apps are not signed yet, so Windows SmartScreen warns and macOS asks before it opens Arcla the first time. Arcla updates itself on Windows and offers the new version on a Mac ([Updates](docs/updates.md)). What Arcla sends anywhere: [privacy](docs/privacy.md).
 
-[Code signing policy](docs/code-signing-policy.md): Arcla is applying for Windows code signing from SignPath Foundation, for open-source projects. Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). No release is signed yet.
+[Code signing policy](docs/code-signing-policy.md): Arcla plans to sign its Windows releases through SignPath Foundation's program for open-source projects. Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). No release is signed yet.
 
 ## Themes
 
@@ -88,11 +88,11 @@ Signed apps (and with them updates that need no administrator permission on Wind
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Arcla is applying; no release is signed yet. Who may sign a release, what is signed and how a release is built: [docs/code-signing-policy.md](docs/code-signing-policy.md).
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). That is the plan for Arcla's Windows releases, once SignPath Foundation accepts the project; no release is signed yet. Who may sign a release, what is signed and how a release is built: [docs/code-signing-policy.md](docs/code-signing-policy.md).
 
 ## License
 
-Arcla is open source under the [Mozilla Public License 2.0](LICENSE), the license of Firefox. That covers everything in this repository: the interface code, the patches, the build scripts, the tests, the documentation, and Arcla's own name, icon and pictures. Nothing in it is proprietary.
+Arcla is open source under the [Mozilla Public License 2.0](LICENSE), the license of Firefox. That covers everything in this repository: the interface code, the patches, the build scripts, the tests, the documentation, and Arcla's own icon and pictures. Nothing in it is proprietary.
 
 A built Arcla is Firefox with these changes, so it also contains everything Firefox contains, under Firefox's licenses (`about:license` in Arcla lists them). On Windows that includes a few libraries from Microsoft (the Windows App SDK), which Firefox ships too.
 

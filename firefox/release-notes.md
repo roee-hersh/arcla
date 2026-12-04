@@ -12,7 +12,7 @@ Arcla @VERSION@, built on **Firefox @FIREFOX@** by the release workflow. It is a
 
 The files are not signed by Microsoft or Apple. On Windows, if SmartScreen warns you, choose **More info**, then **Run anyway**.
 
-[Code signing policy](https://github.com/roee-hersh/arcla/blob/main/docs/code-signing-policy.md): Arcla is applying for free Windows code signing from SignPath Foundation. This release is not signed.
+[Code signing policy](https://github.com/roee-hersh/arcla/blob/main/docs/code-signing-policy.md): Arcla plans to sign its Windows releases through SignPath Foundation. This release is not signed.
 
 ### Opening it on a Mac the first time
 
