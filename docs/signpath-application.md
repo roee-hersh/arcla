@@ -25,7 +25,7 @@ Each line is from their terms. The right column says where Arcla stands today.
 | No proprietary parts. "System libraries" may be included. | The repository has none. The Windows package includes Microsoft's Windows App SDK libraries, as Firefox does. They are signed by Microsoft and Arcla does not sign them. SignPath may ask about them. |
 | No malware and no "hacking tools". | Yes. |
 | The project is actively maintained. | Yes. |
-| The project is already released in the form that is to be signed. | Yes: releases 0.1.0 to 0.1.2, with an installer and a `.zip`. |
+| The project is already released in the form that is to be signed. | Yes: releases since 0.1.0, each with an installer and a `.zip`. |
 | The download page says what the software does. | Yes: `README.md`. |
 | The project has a reputation that can be checked. The form asks for links: press, blog posts, download numbers, community talk. | **Weak.** See [The weak point](#the-weak-point). |
 | You sign only your own project, and only files built from your own source. A changed copy of another project ("upstream") may be signed if upstream publishes signed builds, the project clearly shows it is a fork, and it is based on upstream's released branches. | Arcla is a changed Firefox. Mozilla signs Firefox, Arcla says it is built on Firefox, and it builds from Mozilla's release source. Another Firefox-based browser (Floorp) is in the program. Arcla is not a "fork" on GitHub, so SignPath may ask how it is built: point them to the [code signing policy](code-signing-policy.md#how-a-release-is-built). |
@@ -130,26 +130,77 @@ and in the table above.
 
 ## After approval
 
-SignPath's pages do not describe this part step by step, so follow their email first. What their
-documentation says the GitHub side needs:
+SignPath's pages do not describe their side step by step, so follow their email first. The release
+workflow is ready and switched off ([how it works](updates.md#windows-code-signing)). To turn it on:
 
-1. **In SignPath** (app.signpath.io), with the account they made for you: turn on two-factor login. Then
-   check that there is an organization, a project for Arcla, and a signing policy for releases that uses
-   the SignPath Foundation certificate. Link the project to the trusted build system **GitHub.com**. Set
-   the project's artifact configuration: the workflow change of issue #66 comes with the text to paste.
-2. **An API token.** In SignPath, make a user for CI (or use your own), give it the "submitter" right on
-   the signing policy, and make an API token for it.
-3. **In GitHub**, in this repository's settings, add the values the release workflow reads. Their exact
-   names come with the workflow change of issue #66 and will be listed here: the SignPath organization
-   id, the project and signing policy names, a switch that turns signing on, and the API token as a
-   secret of the `release` environment (Settings → Environments → release), next to `MAR_SIGNING_KEY`.
-4. **Each release.** The release workflow sends the Windows build to SignPath and waits. You get a
-   signing request in SignPath; check that it is the release you expect and approve it. The workflow then
-   checks the signatures and makes the draft release as today.
+### 1. In SignPath
+
+Sign in at app.signpath.io with the account they made for you, and turn on two-factor login. Then check,
+or set up, these. The names matter: the workflow asks for them.
+
+| What | Name ("slug") the workflow uses |
+|---|---|
+| The project | `arcla` |
+| The signing policy for releases, using the SignPath Foundation certificate | `release-signing` |
+| An artifact configuration | `app`, with the text of [`firefox/signpath/app.xml`](../firefox/signpath/app.xml) |
+| A second artifact configuration | `installer`, with the text of [`firefox/signpath/installer.xml`](../firefox/signpath/installer.xml) |
+
+- Link the project to the trusted build system **GitHub.com**, and the project to the repository
+  `https://github.com/roee-hersh/arcla`.
+- In the signing policy, make yourself the **approver**, and allow signing only from the `main` branch if
+  SignPath offers that.
+- If SignPath set up other names for the project or the policy, you do not have to rename them: give
+  GitHub the names in step 3. The two artifact configurations have to be called `app` and `installer`.
+- Copy the **organization id** (a long code with dashes, on the organization's page in SignPath).
+
+### 2. An API token
+
+In SignPath, make a user for CI ("submitter") or use the one SignPath made, give it the right to submit
+signing requests for the `release-signing` policy, and create an **API token** for it. SignPath shows the
+token once. Do not paste it anywhere except in step 3.
+
+### 3. In GitHub
+
+In the repository on GitHub, open **Settings**.
+
+| Where | Name | Value |
+|---|---|---|
+| Environments → `release` → Environment secrets → Add secret | `SIGNPATH_API_TOKEN` | The API token from step 2. It sits next to `MAR_SIGNING_KEY`, and only a release from `main` can read it. |
+| Secrets and variables → Actions → **Variables** tab → New repository variable | `SIGNPATH_ORGANIZATION_ID` | The organization id from step 1. |
+| the same place | `SIGNPATH_ENABLED` | `true`. **This is the switch.** Add it last. To switch signing off again, delete it or set it to anything else. |
+| the same place, only if the names differ | `SIGNPATH_PROJECT_SLUG` | The project's name in SignPath, if it is not `arcla`. |
+| the same place, only if the names differ | `SIGNPATH_SIGNING_POLICY_SLUG` | The signing policy's name in SignPath, if it is not `release-signing`. |
+
+That is one secret and two variables, or up to four variables.
+
+### 4. The first signed release
+
+1. Make a release as usual (raise `firefox/VERSION` in a pull request and merge it).
+2. After the builds, about two hours, SignPath shows a **signing request**. Check that it is from the
+   `main` branch of `roee-hersh/arcla` and approve it.
+3. A few minutes later SignPath shows a **second request**, for the installer. Approve it too.
+4. If you approve later than two hours after a request appeared, the workflow gives up. On the
+   run's page choose **Re-run failed jobs** and approve the new requests.
+5. The workflow checks every signature, tests the signed installer on Windows, and makes the draft
+   release. Its notes then say the Windows files are signed. Try the installer yourself before you publish.
+
+If the first request fails in SignPath because of the text of an artifact configuration (nobody could try
+that text against SignPath before), the error names the line. Fix it in SignPath and in the file in
+`firefox/signpath/`, and run the failed job again.
+
+After every release with a new Firefox, look at the release workflow on the pull request: if the step
+"What Windows code signing would sign" fails, Arcla has a new file to sign. The step's message says how to
+make `firefox/signpath/app.xml` again. The `.zip` the command needs is in the run's `windows-to-sign`
+artifact (bottom of the run's page): download it, unzip it, and give the command the `.zip` inside. Then
+paste the new text into SignPath's `app` configuration.
 
 ## What nobody has seen yet
 
 - That SignPath accepts Arcla.
-- That a signed Arcla installs and runs, and that SmartScreen stops warning. A new certificate name can
-  still get a SmartScreen warning for a while, until enough people have run the file.
+- A signing request going through. The workflow's steps around it were rehearsed with a made-up
+  certificate, and the installer built again from signed files was installed on Windows by the workflow.
+  SignPath's own part could not be tried: the two configuration texts, the names above, and whether
+  SignPath accepts the second request, whose file comes from the signing job and not from the build job.
+- That a SignPath-signed Arcla installs and runs, and that SmartScreen stops warning. A new certificate
+  name can still get a SmartScreen warning for a while, until enough people have run the file.
 - Mac signing is a different thing (an Apple Developer ID, issue #35). SignPath does not cover it.

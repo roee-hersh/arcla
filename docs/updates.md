@@ -215,14 +215,105 @@ it. The draft release is made only if it passes.
    says Firefox's version.
 4. **Uninstall.** It runs the uninstaller and checks that the app and its entry are gone.
 
-Everything is in the run's `windows-test` artifact, kept 30 days, and `summary.md` from it is shown on
-the run's page. Every wait has its own time limit and fails by name, as on the Mac. Started with
+5. **Signatures**, when the files are signed ([Windows code signing](#windows-code-signing)): the
+   installer, every file in the `.zip` whose product name is Arcla, and the same files once installed have
+   to be signed by the expected name. For a release, Windows has to call each signature `Valid` and each
+   needs a timestamp. On pull requests the job runs twice: on the files as built, and as **test on Windows
+   (rehearsal)** on the files of the signing rehearsal, where Windows only has to find that each signature
+   matches its file (the certificate is made up). `signatures.txt` lists what Windows said about each file.
+
+Everything is in the run's `windows-test` artifact (`windows-test-rehearsal` for the rehearsal), kept 30
+days, and `summary.md` from it is shown on the run's page. Every wait has its own time limit and fails by name, as on the Mac. Started with
 **mac_test_run** ([above](#tested-on-a-mac-by-the-release-workflow)), the workflow runs this job and the
 Mac one on that earlier run's builds.
 
 **Not covered:** a person clicking through the installer's pages, SmartScreen's warning on a downloaded
 copy, an update from an older installed version (see [Trying an update locally](#trying-an-update-locally)),
 and the interface tests, which run on Linux in CI.
+
+## Windows code signing
+
+**Off today.** No Windows file of a release is signed yet, and SmartScreen warns about them. The release
+workflow can have them signed by [SignPath](https://about.signpath.io) with SignPath Foundation's
+certificate, free for open-source projects, once SignPath Foundation accepts Arcla
+([how to apply](signpath-application.md), [code signing policy](code-signing-policy.md), issue #66).
+Windows then shows **SignPath Foundation** as the publisher. Everything below is in place and switched
+off; **nothing has been signed by SignPath yet**, so the two SignPath steps themselves are untried.
+
+- **The switch** is the repository variable `SIGNPATH_ENABLED`. Unless it is `true`, the workflow does what
+  it did before: the Windows files of a release are the files as built. What the maintainer adds on GitHub
+  to turn it on is in [signpath-application.md](signpath-application.md#after-approval).
+- **What is signed.** The programs and libraries the build makes from source, which carry the product name
+  "Arcla" (25 in Arcla 0.1.2: `arcla.exe`, `xul.dll`, `updater.exe`, the uninstaller `uninstall/helper.exe`
+  and so on), the installer's own `setup.exe`, and the installer file. Not signed by Arcla: files that are
+  another project's and carry its name. Microsoft's Windows App SDK libraries come signed by Microsoft;
+  `dxcompiler.dll`, `onnxruntime.dll` and the two ANGLE libraries stay unsigned. SignPath's terms ask for
+  exactly this split, and enforce the product name and one product version on every file it signs.
+- **The order**, for a release from `main` with the switch on (job **sign for Windows**):
+  1. The Windows build uploads what is to be signed as its own artifact, `windows-to-sign`: the app's `.zip`
+     and `setup.exe` taken out of the installer (`scripts/winsign.py to-sign`). SignPath signs an artifact of
+     the job that built it, on GitHub's own runners; that is how it knows the files come from this
+     repository's workflow.
+  2. **First signing request**, SignPath artifact configuration `app`
+     ([`firefox/signpath/app.xml`](../firefox/signpath/app.xml)): Arcla's files inside the `.zip`, and
+     `setup.exe`. The job waits, up to two hours, for the maintainer to approve the request in
+     SignPath.
+  3. The job checks what came back and builds the installer again from it (`winsign.py repack`): Firefox's
+     own self-extracting part, the signed `setup.exe`, and the files of the signed `.zip`, packed as
+     Firefox's packaging packs them. An installer cannot be signed from the inside afterwards, which is why
+     it is built again and why there are two requests.
+  4. **Second signing request**, configuration `installer`
+     ([`firefox/signpath/installer.xml`](../firefox/signpath/installer.xml)): the installer. Again the
+     maintainer approves, and the job checks what came back.
+  5. The signed `.zip` and installer are the artifact `windows-signed`. From here on every job uses them in
+     place of the built ones: the **update file is made from the signed `.zip`**, so an update puts the same
+     signed files on a computer as the installer does; **test on Windows** installs the signed installer;
+     **release files** takes them, and `SHA256SUMS.txt` is written after that, over the signed files.
+- **The installer's own details.** Firefox's self-extracting part is a ready-made program in the Firefox
+  source, and its file details say "Firefox" by "Mozilla". SignPath enforces the product name, so
+  `winsign.py repack` sets its details to Arcla (product and company "Arcla", description "Arcla Setup", the
+  same product version as the other files) and the title of its unpacking window to "Arcla". An unsigned
+  release keeps the installer as Firefox's packaging makes it (issue #67).
+- **The checks**, all by `scripts/winsign.py check`, which reads signatures without Microsoft's tools:
+  - After each request: every Arcla file has exactly one signature, by "SignPath Foundation", with a
+    timestamp, over the file as it is; each signed file is the file that was sent plus a signature (the
+    digest the signature is made over is the sent file's); every other file is byte for byte what was sent;
+    no file was added or dropped.
+  - Before the update file is made, in **release files** and again before the draft release: the Windows
+    files are signed. With the switch on there is **no release with an unsigned Windows file**: a failed or
+    skipped signing job stops the run. The release notes say "signed" or "not signed" from the files
+    themselves.
+  - `winsign.py` does not check that the certificate is one Windows trusts or that the signature's
+    arithmetic is right. Windows does: **test on Windows** asks Windows about every Arcla file in the `.zip`,
+    the installer, and the installed app, and each has to be `Valid`, signed by SignPath Foundation, with a
+    timestamp ([above](#tested-on-windows-by-the-release-workflow)).
+  - The build fails, on the pull request already, when it makes an Arcla file that `firefox/signpath/app.xml`
+    does not name, or no longer makes one it names (a new Firefox can do either). Then make the file again,
+    `python3 firefox/scripts/winsign.py config ZIP > firefox/signpath/app.xml`, and paste the new text into
+    SignPath (`ZIP` is the `.zip` in the run's `windows-to-sign` artifact). While the switch is off this
+    only shows as a failed step in the build and a warning on the rehearsal, which then signs the build's
+    own list of Arcla files; it stops no pull request and no release.
+  - A program or library whose version details cannot be read is a failure everywhere, never "not
+    Arcla's": it could be an Arcla file that would otherwise go out unsigned.
+- **The rehearsal.** SignPath only signs releases from `main`, so on pull requests and other branches the
+  job **rehearse signing for Windows** does every step with a certificate it makes on the spot in SignPath's
+  place (`scripts/winsign-rehearsal.sh`, with `osslsigncode`): it signs the files `app.xml` names, runs the
+  same checks, builds the installer again and signs it. **test on Windows (rehearsal)** then installs that
+  installer and has Windows compare each signature with its file. Nobody trusts the certificate and nothing
+  signed with it is released; the artifact is called `windows-rehearsal-not-for-release`. This is what shows,
+  before any release, that an installer built again from signed files still installs and uninstalls.
+  `test/test_winsign.py` (in CI) does the same on made-up programs, and checks that 22 ways a signed set of
+  files can be wrong are each refused.
+- **Each release, for the maintainer.** After the builds (about two hours), SignPath shows a signing
+  request: approve it. A few minutes later it shows a second one, for the installer: approve it too. If an
+  approval comes later than two hours, the job fails: choose **Re-run failed jobs** on the run's
+  page and approve the new requests. Then check and publish the draft release as before.
+- **What nobody has seen**: SignPath accepting Arcla; a signing request going through (the names of the
+  artifact configurations, the project and the policy have to match what is set up in SignPath, and
+  SignPath has to accept the second artifact, which the signing job uploads, as coming from this workflow);
+  the text of `app.xml` and `installer.xml` accepted by SignPath; a SignPath-signed Arcla installed; and
+  whether SmartScreen then stays quiet. A certificate new to SmartScreen can still be warned about for a
+  while. The workflow's own steps around the signing were rehearsed as above.
 
 ## From a new Firefox to people's computers
 
@@ -238,7 +329,8 @@ and the interface tests, which run on Linux in CI.
    (Actions → Release → Run workflow). It builds Windows and macOS on GitHub's runners, signs the Mac app
    ad-hoc and checks the signature of the app in the `.dmg`, tries the `.dmg` on a Mac
    ([above](#tested-on-a-mac-by-the-release-workflow)) and the installer on Windows
-   ([above](#tested-on-windows-by-the-release-workflow)), signs the update with
+   ([above](#tested-on-windows-by-the-release-workflow)), has the Windows files signed by SignPath when
+   that is switched on ([Windows code signing](#windows-code-signing)), signs the update with
    the key from the `release` environment, checks the signature against `firefox/update/certs/primary.der`,
    checks that the files are exactly a release's ([A release's files](#a-releases-files)),
    and makes a **draft** release `arcla-X.Y.Z` with them.
@@ -372,9 +464,11 @@ On 4 December 2026, for the names and versions (issue #62):
 
 ## Not done
 
-- Signed Windows binaries (no SmartScreen warning, no administrator prompt for Program Files): free for
-  open-source projects through SignPath Foundation, once it accepts Arcla
-  ([code signing policy](code-signing-policy.md), [how to apply](signpath-application.md), issue #66).
+- Signed Windows binaries (no SmartScreen warning): free for open-source projects through SignPath
+  Foundation, once it accepts Arcla. The release workflow's part is built and switched off
+  ([Windows code signing](#windows-code-signing), [how to apply](signpath-application.md), issue #66).
+  Firefox's maintenance service (updates in Program Files without the administrator prompt) is still left
+  out of the build; turning it on for signed builds is a change of its own.
 - Mac apps signed with an Apple Developer ID and notarized (no "Open Anyway" step, Firefox's updater on
   macOS; issue #35). That certificate costs money.
 - Partial updates (only what changed). Every update is the whole app, about 100 MB.

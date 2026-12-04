@@ -1,4 +1,4 @@
-# check-on-windows.ps1 -Installer SETUP.EXE -Zip APP.ZIP -Out DIR
+# check-on-windows.ps1 -Installer SETUP.EXE -Zip APP.ZIP -Out DIR [-Signer NAME [-Trusted]]
 #
 # Tries a built Arcla for Windows on a real Windows: what the installer and Windows show a person
 # as Arcla's name and version. The release workflow runs it on one of GitHub's Windows machines
@@ -14,12 +14,20 @@
 #    "Arcla", the version is Arcla's (firefox/VERSION), the publisher is Arcla, and Firefox's
 #    version is there only as "based on Firefox".
 # 4. Uninstalls.
+# With -Signer NAME (Windows code signing, docs/updates.md), also: the installer, every file in the
+# .zip whose product name is Arcla, and the same files once installed, carry a signature by NAME
+# that matches the file. With -Trusted, Windows itself has to call each signature valid (a
+# certificate it trusts, nothing changed since) and each has to have a timestamp. Without -Trusted
+# the certificate may be one Windows does not know: that is the rehearsal, whose certificate is
+# made up for the run.
 # Everything it sees goes to DIR; summary.md there says what happened. Every wait has a time limit
 # and failing it fails the run by name.
 param(
   [Parameter(Mandatory = $true)][string]$Installer,
   [Parameter(Mandatory = $true)][string]$Zip,
-  [Parameter(Mandatory = $true)][string]$Out
+  [Parameter(Mandatory = $true)][string]$Out,
+  [string]$Signer = '',
+  [switch]$Trusted
 )
 $ErrorActionPreference = 'Stop'
 $layer = Split-Path -Parent $PSScriptRoot
@@ -73,6 +81,37 @@ function Get-ArclaEntries {
   }
 }
 
+# Test-Signatures WHAT FOLDER-OR-FILE: every program and library there whose product name is Arcla
+# has to be signed by $Signer. Returns nothing; says what it found.
+function Test-Signatures([string]$what, [string]$path) {
+  if (-not $Signer) { return }
+  $files = @(Get-ChildItem -LiteralPath $path -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll' })
+  $count = 0
+  $bad = 0
+  foreach ($file in $files) {
+    if ($file.VersionInfo.ProductName -cne 'Arcla') { continue }
+    $count++
+    $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+    $by = if ($signature.SignerCertificate) {
+      $signature.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+    } else { '' }
+    $wrong = $null
+    if ($signature.Status -eq 'NotSigned' -or -not $signature.SignerCertificate) { $wrong = 'is not signed' }
+    elseif ($by -cne $Signer) { $wrong = "is signed by ``$by``, not ``$Signer``" }
+    elseif ($signature.Status -eq 'HashMismatch') { $wrong = 'was changed after it was signed' }
+    elseif ($Trusted -and $signature.Status -ne 'Valid') { $wrong = "has a signature Windows calls ``$($signature.Status)``: $($signature.StatusMessage)" }
+    elseif ($Trusted -and -not $signature.TimeStamperCertificate) { $wrong = 'has a signature without a timestamp' }
+    elseif (-not $Trusted -and $signature.Status -notin 'Valid', 'UnknownError', 'NotTrusted') { $wrong = "has a signature Windows calls ``$($signature.Status)``: $($signature.StatusMessage)" }
+    if ($wrong) { $bad++; Fail "${what}: ``$($file.Name)`` $wrong" }
+    "$what`t$($file.FullName)`t$($signature.Status)`t$by" | Add-Content (Join-Path $Out 'signatures.txt')
+  }
+  if ($count -eq 0) { Fail "${what}: no program or library whose product name is Arcla" }
+  elseif ($bad -eq 0) {
+    $how = if ($Trusted) { 'Windows calls each signature valid, each has a timestamp' } else { 'each signature matches its file; the certificate is a rehearsal''s, which Windows does not trust' }
+    Say "- ${what}: $count Arcla file$(if ($count -ne 1) { 's' }) signed by ``$Signer`` ($how)"
+  }
+}
+
 Set-Content $summary '## Arcla on Windows'
 $os = Get-CimInstance Win32_OperatingSystem
 Say "- $($os.Caption) $($os.Version), $(Split-Path -Leaf $Installer), $(Split-Path -Leaf $Zip)"
@@ -96,6 +135,8 @@ if (Test-Path $ini) {
 } else {
   Fail 'no arcla\application.ini in the .zip'
 }
+Test-Signatures 'The installer' $Installer
+Test-Signatures 'The .zip' $unzipped
 
 # 2. The installer's window, as a person starting it sees it.
 $before = @(Get-Process | ForEach-Object Id)
@@ -151,6 +192,7 @@ if (-not $install.WaitForExit(600000)) {
   $installedIni = Join-Path $dir 'application.ini'
   $real = ((Get-Content $installedIni) -match '^Version=')[0].Split('=')[1].Trim()
   Expect 'The installed app''s real version (application.ini)' $real $firefox
+  Test-Signatures 'The installed app' $dir
 
   # 4. Remove it again. The uninstaller copies itself elsewhere and returns at once.
   $helper = Join-Path $dir 'uninstall\helper.exe'

@@ -17,6 +17,13 @@ name: Release
 #   those two, on what an earlier run built: no build and no release.
 # - The downloads are named after Arcla's version (firefox/VERSION), not Firefox's:
 #   firefox/scripts/release-files.sh names them and checks the set before it becomes a release.
+# - Windows code signing (docs/updates.md, "Windows code signing") is OFF unless the repository
+#   variable SIGNPATH_ENABLED is "true". Off, a release's Windows files are the files as built.
+#   On, a release from main sends them to SignPath ("sign for Windows"), waits for the maintainer
+#   to approve there, and the update file, the Windows test and the release use the signed files;
+#   there is no release with an unsigned Windows file then. Anywhere but main the same steps are
+#   rehearsed with a throwaway certificate ("rehearse signing for Windows"), which shows that they
+#   still work and that the installer built again from signed files still installs.
 
 on:
   push:
@@ -34,10 +41,16 @@ on:
       - firefox/patches/**
       - firefox/mozconfigs/**
       - firefox/scripts/**
+      - firefox/signpath/**
       - .github/workflows/release.yaml
 
 permissions:
   contents: read
+
+env:
+  SIGNPATH_ENABLED: ${{ vars.SIGNPATH_ENABLED }}
+  # The name on SignPath Foundation's certificate: the publisher Windows shows.
+  WINDOWS_SIGNER: SignPath Foundation
 
 concurrency:
   group: release-${{ github.ref }}
@@ -132,6 +145,27 @@ jobs:
           path: out
           if-no-files-found: error
           retention-days: 7
+      # What Windows code signing works on: the app's .zip and the installer's setup.exe, as an
+      # artifact of their own, because SignPath signs an artifact of the job that built it. Made by
+      # every build, so that a file SignPath's configuration does not name yet (a new Firefox can add
+      # one) shows here, on the pull request. While signing is off this cannot fail a build.
+      - name: What Windows code signing would sign
+        if: matrix.target == 'windows-cross'
+        continue-on-error: ${{ vars.SIGNPATH_ENABLED != 'true' }}
+        run: |
+          set -euo pipefail
+          command -v 7z >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q p7zip-full; }
+          python3 firefox/scripts/winsign.py to-sign out/Arcla-*-windows.zip out/Arcla-*-windows-setup.exe to-sign
+          python3 firefox/scripts/winsign.py config-check firefox/signpath/app.xml to-sign/Arcla-*-windows.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.target == 'windows-cross'
+        continue-on-error: ${{ vars.SIGNPATH_ENABLED != 'true' }}
+        with:
+          name: windows-to-sign
+          path: to-sign
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   # The .dmg on a real Mac: Apple's own check of the signature, what Gatekeeper says about it as a
   # download, and the app started and tested. macOS runners cost more than Linux ones, so this is one
@@ -171,12 +205,22 @@ jobs:
   # The installer on a real Windows: its window's title, and the name and version Windows lists
   # for the installed app, which must be Arcla's and not Firefox's. Windows runners cost more than
   # Linux ones, so this is one short job here and not part of CI.
+  #
+  # Which files: "built" are the build's own. With Windows code signing on, a release from main tests
+  # the "signed" ones instead, the ones that are released, and Windows has to call every signature
+  # valid. Anywhere but main the "rehearsal" ones are tested as well: signed with a throwaway
+  # certificate Windows does not trust, they show that the installer built again from signed files
+  # installs, and that each signature matches its file.
   windows-test:
-    name: test on Windows
-    needs: build
-    if: ${{ !cancelled() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.mac_test_run)) }}
+    name: test on Windows${{ matrix.files != 'built' && format(' ({0})', matrix.files) || '' }}
+    needs: [build, windows-sign, windows-sign-check]
+    if: ${{ !cancelled() && needs.windows-sign.result != 'failure' && needs.windows-sign.result != 'cancelled' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.mac_test_run)) }}
     runs-on: windows-2025
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        files: ${{ fromJSON(needs.windows-sign.result == 'success' && '["signed"]' || needs.windows-sign-check.result == 'success' && '["built", "rehearsal"]' || '["built"]') }}
     permissions:
       contents: read
       actions: read # another run's build, with mac_test_run
@@ -190,13 +234,25 @@ jobs:
           path: in
           run-id: ${{ inputs.mac_test_run || github.run_id }}
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: matrix.files != 'built'
+        with:
+          name: ${{ matrix.files == 'signed' && 'windows-signed' || 'windows-rehearsal-not-for-release' }}
+          path: signed
       - name: Try Arcla's installer on this Windows
         shell: pwsh
+        env:
+          FILES: ${{ matrix.files }}
         run: |
+          # The signed .zip and installer take the built ones' places (the same names).
+          if (Test-Path signed) { Copy-Item signed/Arcla-* in/ -Force }
           $setup = @(Get-Item in/Arcla-*-windows-setup.exe)
           $zip = @(Get-Item in/Arcla-*-windows.zip)
           if ($setup.Count -ne 1 -or $zip.Count -ne 1) { throw "expected one installer and one .zip in the build, found $($setup.Count) and $($zip.Count)" }
-          ./firefox/scripts/check-on-windows.ps1 -Installer $setup[0].FullName -Zip $zip[0].FullName -Out windows-test
+          $signing = @{}
+          if ($env:FILES -eq 'signed') { $signing = @{ Signer = $env:WINDOWS_SIGNER; Trusted = $true } }
+          if ($env:FILES -eq 'rehearsal') { $signing = @{ Signer = 'Arcla rehearsal (not for release)' } }
+          ./firefox/scripts/check-on-windows.ps1 -Installer $setup[0].FullName -Zip $zip[0].FullName -Out windows-test @signing
       - name: Summary
         if: always()
         shell: bash
@@ -204,15 +260,179 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: windows-test
+          name: windows-test${{ matrix.files == 'rehearsal' && '-rehearsal' || '' }}
           path: windows-test
           if-no-files-found: warn
           retention-days: 30
 
-  # The signed update file. Only this job sees the signing key.
-  sign:
+  # Windows code signing by SignPath (docs/updates.md, "Windows code signing"). Only with the
+  # repository variable SIGNPATH_ENABLED set to "true", and only for a release from main. Two
+  # signing requests, each approved by the maintainer in SignPath while this job waits:
+  #   1. the build job's "windows-to-sign" artifact: Arcla's own programs and libraries inside the
+  #      app's .zip, and the installer's setup.exe (SignPath artifact configuration "app");
+  #   2. the installer, built again here from those signed files ("installer").
+  # After each, winsign.py checks that what came back is what was sent plus signatures by SignPath
+  # Foundation, and nothing else changed. The update file, the Windows test and the release then
+  # take the signed .zip and installer from the "windows-signed" artifact.
+  # Only this job sees the SignPath token, which goes to SignPath's own action and nowhere else.
+  windows-sign:
+    name: sign for Windows
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: ${{ vars.SIGNPATH_ENABLED == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    # Two waits of up to two hours for the maintainer's approval, and an hour for everything
+    # else. Too late: approve nothing more for this run and choose "Re-run failed jobs", which
+    # asks SignPath again (the uploads below replace the ones of the earlier try).
+    timeout-minutes: 300
+    environment: release
+    permissions:
+      contents: read
+      actions: read # SignPath's action reads this run and its artifact
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-cross
+          path: in
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-to-sign
+          path: to-sign
+      - name: What is sent
+        id: sent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          command -v 7z >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q p7zip-full; }
+          # The artifact the build job uploaded in this run (the newest, after a re-run).
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            -q '[.artifacts[] | select(.name == "windows-to-sign" and .expired == false)] | sort_by(.created_at) | last | .id')"
+          [[ "$id" =~ ^[0-9]+$ ]] || { echo "This run has no windows-to-sign artifact"; exit 1; }
+          # The product version SignPath enforces on every file: the Firefox version of the build.
+          version="$(sed -n 's/^FIREFOX_VERSION=//p' firefox/upstream.conf)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "unexpected FIREFOX_VERSION: $version"; exit 1; }
+          zip="$(basename to-sign/Arcla-*-windows.zip)"
+          setup="$(basename in/Arcla-*-windows-setup.exe)"
+          [ -f "to-sign/$zip" ] && [ -f "in/$setup" ] && [ -f to-sign/setup.exe ]
+          python3 firefox/scripts/winsign.py config-check firefox/signpath/app.xml "to-sign/$zip"
+          { echo "id=$id"; echo "version=$version"; echo "zip=$zip"; echo "setup=$setup"; } >> "$GITHUB_OUTPUT"
+      - name: "SignPath: the app's files and setup.exe (waits for the maintainer's approval)"
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'arcla' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.sent.outputs.id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed
+          parameters: |
+            productVersion: "${{ steps.sent.outputs.version }}"
+      - name: Check what came back, and build the installer again from it
+        env:
+          VERSION: ${{ steps.sent.outputs.version }}
+          ZIP: ${{ steps.sent.outputs.zip }}
+          SETUP: ${{ steps.sent.outputs.setup }}
+        run: |
+          set -euo pipefail
+          python3 firefox/scripts/winsign.py check --signer "$WINDOWS_SIGNER" --version "$VERSION" --timestamp --unsigned "to-sign/$ZIP" "signed/$ZIP"
+          python3 firefox/scripts/winsign.py check --signer "$WINDOWS_SIGNER" --version "$VERSION" --timestamp --unsigned to-sign/setup.exe signed/setup.exe
+          mkdir installer
+          python3 firefox/scripts/winsign.py repack "in/$SETUP" "signed/$ZIP" signed/setup.exe "installer/$SETUP" --version "$VERSION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: installer
+        with:
+          name: windows-installer-to-sign
+          path: installer
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+      - name: "SignPath: the installer (waits for the maintainer's approval)"
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'arcla' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed-installer
+          parameters: |
+            productVersion: "${{ steps.sent.outputs.version }}"
+      - name: Check the signed installer
+        env:
+          VERSION: ${{ steps.sent.outputs.version }}
+          ZIP: ${{ steps.sent.outputs.zip }}
+          SETUP: ${{ steps.sent.outputs.setup }}
+        run: |
+          set -euo pipefail
+          python3 firefox/scripts/winsign.py check --signer "$WINDOWS_SIGNER" --version "$VERSION" --timestamp --unsigned "installer/$SETUP" "signed-installer/$SETUP"
+          mkdir out
+          cp "signed/$ZIP" "signed-installer/$SETUP" out/
+          python3 firefox/scripts/winsign.py list out/* | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-signed
+          path: out
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+
+  # Anywhere but main: the same steps with a certificate made on the spot in SignPath's place
+  # (firefox/scripts/winsign-rehearsal.sh). Nobody trusts that certificate and nothing signed
+  # with it is released; the artifact's name says so. "test on Windows (rehearsal)" installs it.
+  windows-sign-check:
+    name: rehearse signing for Windows
+    needs: build
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-cross
+          path: in
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-to-sign
+          path: to-sign
+      - name: Sign with a throwaway certificate, check, and build the installer again
+        env:
+          # While signing is off, a build whose Arcla files firefox/signpath/app.xml does not name
+          # exactly is a warning here, and the rehearsal signs the build's own list.
+          ARCLA_SIGNPATH_DRIFT: ${{ vars.SIGNPATH_ENABLED == 'true' && 'fail' || 'warn' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q osslsigncode p7zip-full
+          bash firefox/scripts/winsign-rehearsal.sh to-sign in/Arcla-*-windows-setup.exe out
+          python3 firefox/scripts/winsign.py list out/* | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-rehearsal-not-for-release
+          path: out
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # The signed update file. Only this job sees the update signing key. With Windows code signing
+  # on it waits for the signed files and makes the update from them: an update has to put the
+  # same signed files on a computer as the installer does.
+  sign:
+    needs: [build, windows-sign]
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (needs.windows-sign.result == 'success' || (needs.windows-sign.result == 'skipped' && vars.SIGNPATH_ENABLED != 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: release
@@ -226,12 +446,22 @@ jobs:
         with:
           name: windows-cross
           path: in
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.windows-sign.result == 'success'
+        with:
+          name: windows-signed
+          path: signed
       - name: Make and check the update file
         env:
           MAR_SIGNING_KEY: ${{ secrets.MAR_SIGNING_KEY }}
         run: |
           set -euo pipefail
           [ -n "$MAR_SIGNING_KEY" ] || { echo "The release environment has no MAR_SIGNING_KEY secret (docs/updates.md)"; exit 1; }
+          if [ "$SIGNPATH_ENABLED" = true ]; then
+            # Windows code signing is on: the update is made from the signed .zip, or not at all.
+            cp -f signed/Arcla-*-windows.zip in/
+            python3 firefox/scripts/winsign.py check --signer "$WINDOWS_SIGNER" --timestamp in/Arcla-*-windows.zip
+          fi
           export ARCLA_MAR_KEY="$RUNNER_TEMP/mar-key.pem"
           (umask 077 && printf '%s\n' "$MAR_SIGNING_KEY" > "$ARCLA_MAR_KEY")
           trap 'rm -f "$ARCLA_MAR_KEY"' EXIT
@@ -299,7 +529,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: "{windows-cross,macos-cross,update-win64,update-win64-throwaway}"
+          pattern: "{windows-cross,windows-signed,macos-cross,update-win64,update-win64-throwaway}"
           path: in
       - name: Put them together and check them
         run: |
@@ -308,6 +538,13 @@ jobs:
           [ -d "$update" ] || update=in/update-win64-throwaway
           mkdir files
           cp in/windows-cross/Arcla-* in/macos-cross/Arcla-* in/macos-cross/update-mac.xml "$update"/* files/
+          if [ "$SIGNPATH_ENABLED" = true ] && [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            # Windows code signing is on: the signed .zip and installer take the built ones' places,
+            # and nothing unsigned becomes a release.
+            cp -f in/windows-signed/Arcla-* files/
+            python3 firefox/scripts/winsign.py check --signer "$WINDOWS_SIGNER" --timestamp files/Arcla-*-windows.zip
+            python3 firefox/scripts/winsign.py check --signer "$WINDOWS_SIGNER" --timestamp files/Arcla-*-windows-setup.exe
+          fi
           (cd files && sha256sum -- * > SHA256SUMS.txt)
           bash firefox/scripts/release-files.sh check files
           ls -l files
@@ -351,6 +588,17 @@ jobs:
             exit 1
           fi
           bash firefox/scripts/release-files.sh check files
-          sed -e "s/@VERSION@/$version/g" -e "s/@FIREFOX@/$FIREFOX_VERSION/g" firefox/release-notes.md > notes.md
+          # The notes say whether the Windows files are signed, from the files themselves.
+          signed() { python3 firefox/scripts/winsign.py check --signer "$WINDOWS_SIGNER" --timestamp "$1" 2>/dev/null; }
+          if signed files/Arcla-*-windows.zip && signed files/Arcla-*-windows-setup.exe; then
+            leave_out=windows-unsigned
+          elif [ "$SIGNPATH_ENABLED" = true ]; then
+            echo "Windows code signing is on and the Windows files are not signed by $WINDOWS_SIGNER"
+            exit 1
+          else
+            leave_out=windows-signed
+          fi
+          sed -e "/<!-- $leave_out -->/,/<!-- \/$leave_out -->/d" -e '/<!-- \/\{0,1\}windows-\(un\)\{0,1\}signed -->/d' \
+            -e "s/@VERSION@/$version/g" -e "s/@FIREFOX@/$FIREFOX_VERSION/g" firefox/release-notes.md > notes.md
           gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Arcla $version" --notes-file notes.md files/*
           echo "Draft release $tag is ready to check and publish: $(gh release view "$tag" --json url -q .url)"
