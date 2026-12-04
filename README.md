@@ -36,7 +36,7 @@ In a dark space, in a conversation: the provider's page under Arcla's header
 
 ## What's in it
 
-- **Sidebar** – the address as a pill, favorites, pinned tabs, folders and the day's tabs; `Clear` sends the unpinned tabs of the space to the Archive. It can be hidden.
+- **Sidebar** – the address as a pill, favorites, pinned tabs, folders and the day's tabs, newest first: a new tab, or a link opened in one, is the first row under **New Tab**, as in Arc; `Clear` sends the unpinned tabs of the space to the Archive. It can be hidden.
 - **Spaces** – each has its own tabs, and its own colour or Firefox theme, light or dark. Switch with the dots at the bottom, a two-finger swipe sideways on the sidebar, or the shortcuts below.
 - **Logins per space** – each space can have its own cookies and sign-ins (a Firefox container), so you can be signed in to the same site as two people in two spaces; history and bookmarks stay shared. A new space starts signed out everywhere; in its **…** menu, **Logins → Shared** puts it on another space's logins instead (two Work spaces on one login). Changing it reopens the space's open tabs in place with the new logins. Favorites go with the logins: spaces that share logins share favorites. Right-click a tab for **Move to Space**; to a space with other logins, the tab opens again with those. Deleting the last space with a set of logins asks first, since those cookies are deleted. Spaces you had before this change keep Firefox's own logins together, so nobody is signed out.
 - **Command bar** – Firefox's address bar, centred for a new tab; a page's address is edited in the pill.

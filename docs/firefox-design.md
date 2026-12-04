@@ -137,6 +137,16 @@ and letting go changes nothing more on screen (only the dragged tab settles into
   It becomes a row as soon as a page starts loading in it. A tab opened on an address or by a page is a row from
   the first frame. A blank tab restored from the last session is not a row either, and like a new one it closes
   when you leave it.
+- A new tab is the first row under New Tab, as in Arc: one from the New Tab row, `Ctrl+T` or the command bar, a
+  link a page opens in a tab (also from a pinned row or from a folder, which it does not join; a closed folder
+  stays closed), an address from another app. Several opened at once (a folder of bookmarks) are the first rows,
+  in their order. A tab that is given a place keeps it: tabs restored after a restart, a closed tab opened again
+  (`Ctrl+Shift+T`), a duplicate (right after its original), a tab opened again with other logins, tabs made by
+  Sync and Import from Arc, a GitHub folder's rows, a Peek kept as a tab (under the tab it was over) and a row
+  dropped somewhere by hand. A row that is unpinned, moved to another space or opened from the Archive is the
+  first row below the line too.
+- When a row appears, the rows under it slide down from where they were (180 ms, the list's own slide) and the
+  new row fades in; nothing jumps. With reduced motion they are in place at once.
 - Titles start beside their icon whatever their language, and fade out at the right.
 - With more tabs than fit, the list fades at whichever end has more; no scrollbar is drawn; the selected row is
   brought into view.

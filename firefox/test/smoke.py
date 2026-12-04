@@ -51,9 +51,11 @@ class Pages(http.server.BaseHTTPRequestHandler):
         pass
 
 
+# The list is laid out in the order the pages are named: each one is given the last place. (Left to
+# itself a new tab goes to the top of the list, which blank.py and step 2b here check.)
 OPEN = """
   const [url] = arguments;
-  const tab = gBrowser.addTrustedTab(url);
+  const tab = gBrowser.addTrustedTab(url, { tabIndex: gBrowser.tabs.length });
   gBrowser.selectedTab = tab;
 """
 LOADED = "return gBrowser.tabs.every(t => t.hidden || !t.hasAttribute('busy'))"
@@ -185,6 +187,13 @@ def main():
         m.js("Arcla.togglePinned()")
         s = m.js(SIDEBAR)
         assert s["pinned"] == ["Design System", "Roadmap", "Pull Requests"] and s["tabs"][0] == "Weather", s
+
+        step("2b. A new tab is the first row below the divider, as in Arc")
+        m.js("gBrowser.addTrustedTab(arguments[0])", f"{base}/Newest")
+        m.wait("return gBrowser.tabs.some(t => t.label == 'Newest')", what="page Newest")
+        s = m.js(SIDEBAR)
+        assert s["pinned"] == ["Design System", "Roadmap", "Pull Requests"] and s["tabs"][:2] == ["Newest", "Weather"], s
+        m.js("gBrowser.removeTab(gBrowser.tabs.find(t => t.label == 'Newest'), { animate: false })")
 
         step("3b. The address pill shows the site's name only, and says so when the page is not secure")
         m.js("gURLBar.blur(); gBrowser.selectedBrowser.focus()")

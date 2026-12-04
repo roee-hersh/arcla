@@ -851,6 +851,8 @@ var Arcla = {
         }
       },
     });
+    // Rows slide into place (slideIn) only once the window and its saved session are there.
+    SessionStore.promiseAllWindowsRestored.then(() => setTimeout(() => (this._settled = true), 500));
     container.addEventListener("SSTabRestoring", e => {
       // A tab restored from the session (or reopened) whose page is a blank one is a New Tab left
       // behind: not a row, and it closes itself when left, like one just opened.
@@ -993,7 +995,12 @@ var Arcla = {
 
   /* A blank tab that is never a row, never selected and never counted (see TAB_HOLDER). */
   makeHolder(spaceId) {
-    const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true, userContextId: this.containerOf(spaceId) });
+    // (At the end: it may be for another space than the one on screen, whose top is no place for it.)
+    const tab = gBrowser.addTrustedTab("about:blank", {
+      skipAnimation: true,
+      userContextId: this.containerOf(spaceId),
+      tabIndex: Infinity,
+    });
     tab.setAttribute(this.TAB_HOLDER, "true");
     SessionStore.setCustomTabValue(tab, this.TAB_HOLDER, "1");
     this.setPlaceholder(tab, true);
@@ -3015,7 +3022,7 @@ var Arcla = {
           params = { ...params, userContextId: container };
         }
       }
-      return addTab.call(this, uri, params);
+      return Arcla.addAtTop(params, placed => addTab.call(this, uri, placed));
     };
     window.addEventListener("unload", () => (gBrowser.addTab = addTab), { once: true });
     // A new window's first tab was made before Arcla was here: when the space it starts on has its own
@@ -3032,6 +3039,117 @@ var Arcla = {
         this.reopen([[first, this.containerOf(this.spaceOf(first))]]);
       }
     });
+  },
+
+  /* ---------- New tabs open at the top ----------
+   * As in Arc, a new tab is the first row under New Tab: one from the New Tab row, Ctrl+T or the command
+   * bar, a link a page opens in a tab (also from a pinned row or a folder: it does not join them), an
+   * address from another app. Several opened at once (a folder of bookmarks) go there in their order.
+   * A tab that is given a place keeps it: anything restored from the session (a restart, a closed tab
+   * opened again, a duplicate, a tab opened again with other logins), a folder's stand-in tab, a tab
+   * that waits unloaded (Sync, Import from Arc, a GitHub folder's rows), a favorite, and a Peek, which
+   * Firefox puts after the tab it is over (keepPeek).
+   * The place is given to Firefox as it makes the tab (addTab is wrapped in setUpLogins), so the tab is
+   * never somewhere else first. */
+
+  /* The first tab below the divider in the space on screen. (Not an open Peek's own tab, which is no row
+   * and sits beside the tab it is over, among the pinned rows if that is one.) */
+  firstLoose(except) {
+    return this.tabsIn(this.activeId).find(t => t != except && !this.isRowPinned(t) && !t.hasAttribute(this.TAB_PEEK));
+  },
+
+  topPlace(params) {
+    if (
+      this._peekOpening ||
+      typeof params.tabIndex == "number" ||
+      typeof params.elementIndex == "number" ||
+      params.tabGroup ||
+      params.pinned ||
+      // Left for someone else to fill: the session, mostly. A page that opens a tab fills it itself.
+      (params.skipLoad && !params.openWindowInfo) ||
+      params.createLazyBrowser ||
+      params.insertTab === false
+    ) {
+      return null;
+    }
+    const mine = this.tabsIn(this.activeId);
+    // One of several opened together goes after the one before it.
+    const bulk = params.bulkOrderedOpen && this._bulkLast;
+    if (bulk && mine.includes(bulk) && !this.isRowPinned(bulk)) {
+      return this.tabsOf(this.rowOf(bulk)).at(-1).index + 1;
+    }
+    const first = this.firstLoose();
+    if (first) {
+      return first.index;
+    }
+    // Nothing below the divider yet: after the space's last pinned row or folder.
+    return mine.length ? mine.at(-1).index + 1 : null;
+  },
+
+  addAtTop(params, add) {
+    const tabIndex = this.topPlace(params);
+    if (tabIndex == null) {
+      return add(params);
+    }
+    // The tab it is opened from, as Firefox works it out. From a page in a folder, Firefox puts the new tab
+    // in the folder, and opens a closed one for it.
+    const opener =
+      (params.openerBrowser && gBrowser.getTabForBrowser(params.openerBrowser)) ||
+      ((params.relatedToCurrent ?? !!params.referrerInfo?.originalReferrer) && gBrowser.selectedTab) ||
+      null;
+    const closed = !!opener?.group?.collapsed;
+    // Only a tab a page opens is a row at once (see TabOpen): the others get their row later, in markBlank.
+    const before = opener && !params.bulkOrderedOpen && this._settled && !this.calm ? this.rowBoxes() : null;
+    const tab = add({ ...params, tabIndex });
+    if (params.bulkOrderedOpen) {
+      this._bulkLast = tab;
+      Promise.resolve().then(() => (this._bulkLast = null));
+    }
+    if (tab.group) {
+      const group = tab.group;
+      const next = this.firstLoose(tab);
+      const last = this.tabsIn(this.activeId).findLast(t => t != tab);
+      this._ordering = true;
+      try {
+        if (next) {
+          gBrowser.moveTabBefore(tab, this.rowOf(next));
+        } else {
+          gBrowser.moveTabAfter(tab, last?.group || this.rowOf(last) || group);
+        }
+        if (closed && !group.collapsed) {
+          group.collapsed = true;
+        }
+      } finally {
+        this._ordering = false;
+      }
+    }
+    if (before && !tab.hidden && !tab.hasAttribute("arcla-blank")) {
+      this.slideIn(tab, before);
+    }
+    return tab;
+  },
+
+  /* A row that has just appeared: the rows that were drawn at `before` slide to where they are now, and
+   * the new one fades in, so nothing jumps. Firefox gives a new tab its row a frame after it is made
+   * (`fadein`): the slide starts then, before that frame is drawn. */
+  slideIn(tab, before) {
+    if (this.calm || !tab.isConnected || tab.closing) {
+      return;
+    }
+    if (!tab.hasAttribute("fadein")) {
+      const drawn = new MutationObserver(() => {
+        drawn.disconnect();
+        if (tab.hasAttribute("fadein")) {
+          this.slideIn(tab, before);
+        }
+      });
+      drawn.observe(tab, { attributes: true, attributeFilter: ["fadein"] });
+      // (A tab closed before it was ever drawn never gets there.)
+      setTimeout(() => drawn.disconnect(), 2000);
+      return;
+    }
+    this.slideRows(before);
+    this.rowOf(tab).animate({ opacity: [0, 1] }, { duration: this.SLIDE_MS, easing: "ease-out" });
   },
 
   validContainer(id) {
@@ -3513,7 +3631,11 @@ var Arcla = {
    * listed in the sidebar; it becomes an ordinary tab once it loads a page, and goes away
    * when another tab is opened in the space. */
   openBlankTab(spaceId) {
-    const tab = gBrowser.addTrustedTab("about:blank", { skipAnimation: true, userContextId: this.containerOf(spaceId) });
+    const tab = gBrowser.addTrustedTab("about:blank", {
+      skipAnimation: true,
+      userContextId: this.containerOf(spaceId),
+      tabIndex: Infinity, // as makeHolder
+    });
     this.setSpace(tab, spaceId);
     this.setPlaceholder(tab, true);
     return tab;
@@ -3713,8 +3835,17 @@ var Arcla = {
           : openedBlank || (!browser.webProgress?.isLoadingDocument && !this.addressOnTheWay(browser)));
     } catch (e) {}
     if (tab.hasAttribute("arcla-blank") != blank) {
+      // A row that appears in the list on screen (a new tab that got its page) does not make the others jump.
+      // (Not while the window is still being put together at startup.)
+      const before =
+        !blank && this._settled && !this.calm && !tab.hidden && !tab.closing && this.spaceOf(tab) == this.activeId
+          ? this.rowBoxes()
+          : null;
       tab.toggleAttribute("arcla-blank", blank);
       this.updateDivider();
+      if (before) {
+        this.slideIn(tab, before);
+      }
     }
   },
 
@@ -7732,9 +7863,12 @@ var Arcla = {
     // (Before Arcla's own TabOpen handlers, which file the tab in the sidebar.)
     gBrowser.tabContainer.addEventListener("TabOpen", mark, { capture: true, once: true });
     let result;
+    // (A Peek is not a new row at the top of the list: see topPlace.)
+    this._peekOpening = true;
     try {
       result = open();
     } finally {
+      this._peekOpening = false;
       gBrowser.tabContainer.removeEventListener("TabOpen", mark, { capture: true });
     }
     if (made && !made.closing) {
