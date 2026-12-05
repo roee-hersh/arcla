@@ -273,8 +273,9 @@ the build job (`scripts/make-mac-update-test.sh`):
    the feed with the macOS policy `AppUpdateURL` (written to `/Library/Preferences` with `sudo`, removed
    afterwards), so nothing inside the app changes.
 2. `test/update_mac.py`, with a window: serves the feed on 127.0.0.1, starts the old app on a new
-   profile, has it check; the card has to say **Update ready**, Arcla X.Y.Z. It opens a tab and clicks
-   **Restart**: Arcla has to close and come back by itself with the tab, without the card, with the
+   profile, and lets Arcla's check at start ask the updater (it starts the check itself only if that did
+   not ask); the card has to say **Update ready**, Arcla X.Y.Z. It opens a tab, makes the feed offer
+   nothing (as the real one would once this version is installed) and clicks **Restart**: Arcla has to close and come back by itself with the tab, without the card, with the
    updater's history saying the update succeeded, without the old build's pref (so the files running
    are the new ones) and with the build's BuildID on disk. Pictures: `update-1-ready.png` and
    `update-2-after.png` (Arcla's window), `-screen.png` (the whole screen).

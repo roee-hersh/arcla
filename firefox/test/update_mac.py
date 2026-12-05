@@ -9,7 +9,8 @@ FEED-DIR is served there; IDS is that script's ids.txt. With a window, on a new 
 1. Before: the old app runs (arcla.updateTest is "old"). While it runs, every file of it is marked as
    downloaded (com.apple.quarantine), as an app from a .dmg is; check-update-on-mac.sh looks afterwards
    at what is left of the mark.
-2. It checks, downloads, checks the update file's signature and puts the update together beside the
+2. Arcla's check at start asks the updater (it is started here only if that did not ask); the updater
+   checks, downloads, checks the update file's signature and puts the update together beside the
    app; the card says "Update ready", Arcla X.Y.Z.
 3. Restart: Arcla closes, the updater replaces the app, and Arcla comes back on its own with the tab
    it had open; the card is gone; the updater's history says the update succeeded; the old build's
@@ -86,8 +87,13 @@ def main():
         print("   the updater's folder:", updroot, flush=True)
 
         print("2. Check, download and get the update ready", flush=True)
-        m.js("""const { AppUpdater } = ChromeUtils.importESModule("resource://gre/modules/AppUpdater.sys.mjs");
-                new AppUpdater().check();""")
+        # Arcla asks Firefox's updater about 10 s after a start (docs/updates.md, "When it checks"); a new
+        # profile has never checked, so it asks. Only if it did not is the check started here.
+        start_check = m.wait("return Arcla._updateStartCheck", what="Arcla's check at start", timeout=60)
+        print("   Arcla's check at start:", start_check, flush=True)
+        if start_check != "asked":
+            m.js("""const { AppUpdater } = ChromeUtils.importESModule("resource://gre/modules/AppUpdater.sys.mjs");
+                    new AppUpdater().check();""")
         m.wait(CARD.replace("return {", "return c.hidden ? null : {"), what="the update card", timeout=300)
         card = m.js(CARD)
         updates = m.js_async(UPDATES)
@@ -112,6 +118,13 @@ def main():
         subprocess.run(["xattr", "-rw", "com.apple.quarantine", mark, args.app], check=True)
         check(marked(args.app) > 0, "could not mark the old app as downloaded")
         print(f"   marked as downloaded: {marked(args.app)} files and folders", flush=True)
+        # From now on the feed offers nothing, as the real feed would once this version is installed: the
+        # test feed's buildID is not the build's (make-mac-update-test.sh), so it would be offered again.
+        empty = os.path.join(args.out, "empty-feed")
+        os.makedirs(empty, exist_ok=True)
+        with open(os.path.join(empty, "update-mac.xml"), "w") as f:
+            f.write('<?xml version="1.0" encoding="UTF-8"?>\n<updates></updates>\n')
+        server.RequestHandlerClass = functools.partial(Quiet, directory=empty)
         try:
             m.js("document.querySelector('#arcla-update .go').click()")
         except Exception:
@@ -132,6 +145,10 @@ def main():
         m.wait("return window.Arcla?._ready", what="Arcla after the update", timeout=90)
         m.wait("return gBrowser.tabs.some(t => t.label == 'Kept across the update')", what="the tab after the update",
                timeout=30)
+        # Arcla's check at start runs again in the updated app; let it finish before looking at the card.
+        print("   Arcla's check at start:", m.wait("return Arcla._updateStartCheck", what="Arcla's check at start",
+                                                    timeout=60), flush=True)
+        time.sleep(5)
         after = m.js_async(UPDATES)
         print("   updates:", after, "| arcla.updateTest:", m.js(PREF), "| on disk:", on_disk(), flush=True)
         check(not m.js(CARD)["shown"], "the card is still there after the update")
