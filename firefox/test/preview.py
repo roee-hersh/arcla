@@ -237,8 +237,15 @@ def ublock_file(given=None):
     print(f"downloading uBlock Origin {UBLOCK['UBLOCK_VERSION']} from {UBLOCK['UBLOCK_URL']}")
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
     try:
-        with os.fdopen(fd, "wb") as out, urllib.request.urlopen(UBLOCK["UBLOCK_URL"], timeout=120) as res:
-            shutil.copyfileobj(res, out)
+        try:
+            with os.fdopen(fd, "wb") as out, urllib.request.urlopen(UBLOCK["UBLOCK_URL"], timeout=120) as res:
+                shutil.copyfileobj(res, out)
+        except OSError as e:
+            # A Python without certificates (python.org's on a Mac, often): curl uses the system's.
+            if not shutil.which("curl"):
+                raise
+            print(f"Python could not download it ({e}); trying curl")
+            subprocess.run(["curl", "-fsSL", "--proto", "=https", "--retry", "3", "-o", tmp, UBLOCK["UBLOCK_URL"]], check=True)
         if sha256(tmp) != UBLOCK["UBLOCK_SHA256"]:
             sys.exit(f"the download from {UBLOCK['UBLOCK_URL']} does not have the SHA-256 in firefox/ublock.conf")
         os.replace(tmp, path)

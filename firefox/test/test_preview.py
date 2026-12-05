@@ -267,6 +267,16 @@ class UBlockFile(unittest.TestCase):
         with mock.patch.object(preview.urllib.request, "urlopen", side_effect=AssertionError("no network")):
             self.assertEqual(preview.ublock_file(), self.cached)
 
+    def test_curl_when_python_cannot_download(self):
+        def curl(cmd, check):
+            self.assertEqual(cmd[0], "curl")
+            write(cmd[cmd.index("-o") + 1], XPI)
+        with mock.patch.object(preview.urllib.request, "urlopen", side_effect=preview.urllib.error.URLError("no certificates")), \
+                mock.patch.object(preview.shutil, "which", return_value="/usr/bin/curl"), \
+                mock.patch.object(preview.subprocess, "run", side_effect=curl) as run:
+            self.assertEqual(quiet(preview.ublock_file), self.cached)
+            self.assertEqual(run.call_args[0][0][-1], preview.UBLOCK["UBLOCK_URL"])
+
     def test_a_wrong_download_is_refused_and_not_kept(self):
         with self.download(b"not uBlock Origin"), self.assertRaises(SystemExit):
             quiet(preview.ublock_file)

@@ -10386,9 +10386,9 @@ var Arcla = {
       if (e.target == this.sidebarMenu) {
         this.adBlockAddon()
           .then(addon => {
-            item.disabled = !addon;
+            item.disabled = !addon || addon.appDisabled;
             item.setAttribute("label", addon ? "Block Ads and Trackers" : "Block Ads and Trackers (uBlock Origin was removed)");
-            if (addon?.isActive) {
+            if (addon && !addon.userDisabled && !addon.appDisabled) {
               item.setAttribute("checked", "true");
             } else {
               item.removeAttribute("checked");

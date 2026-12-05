@@ -209,6 +209,7 @@ if (-not $install.WaitForExit(600000)) {
   $test = Start-Process -FilePath 'python' -NoNewWindow -PassThru `
     -ArgumentList @("`"$(Join-Path $layer 'test\adblock.py')`"", "`"$(Join-Path $dir 'arcla.exe')`"", '--out', "`"$(Join-Path $Out 'adblock')`"") `
     -RedirectStandardOutput (Join-Path $Out 'adblock.txt') -RedirectStandardError (Join-Path $Out 'adblock-errors.txt')
+  $null = $test.Handle  # without it ExitCode stays empty once the process has ended
   if (-not $test.WaitForExit(420000)) {
     Fail 'STOPPED after 420 seconds without finishing: adblock.py on the installed app (adblock.txt)'
     $test | Stop-Process -Force -ErrorAction SilentlyContinue

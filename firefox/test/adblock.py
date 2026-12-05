@@ -116,6 +116,8 @@ return {
   button: rect(b), ai: rect(document.getElementById("arcla-ai-button")),
   sidebarButton: rect(document.getElementById("sidebar-button")),
   sidebar: rect(side), urlbar: rect(document.getElementById("urlbar-container")),
+  back: rect(document.getElementById("back-button")), forward: rect(document.getElementById("forward-button")),
+  reload: rect(document.getElementById("stop-reload-button")),
   placement: CustomizableUI.getPlacementOfWidget(id)?.area ?? null,
 };
 """
@@ -275,7 +277,7 @@ def main():
         if s["button"] and s["sidebar"] and s["urlbar"]:
             check(s["button"][3] <= s["urlbar"][1] and s["button"][0] >= s["sidebar"][0] and s["button"][2] <= s["sidebar"][2],
                   f"the button is in the sidebar above the address: {s}")
-            for name in ("ai", "sidebarButton"):
+            for name in ("ai", "sidebarButton", "back", "forward", "reload"):
                 r = s[name]
                 if r:
                     check(r[2] <= s["button"][0] or s["button"][2] <= r[0], f"the button overlaps {name}: {s}")
@@ -305,6 +307,13 @@ def main():
         m.js("document.documentElement.removeAttribute('arcla-ai-off')")
         time.sleep(0.3)
         beside(m.js(BUTTON_STATE, BUTTON), "ai", "back beside the AI button")
+        # Firefox's overflow check runs again when the window changes size: the button must stay.
+        m.js("window.resizeTo(1100, 800)")
+        time.sleep(1)
+        m.js("window.resizeTo(1440, 900)")
+        time.sleep(1)
+        s = m.js(BUTTON_STATE, BUTTON)
+        check(s["parent"] == "nav-bar-customization-target" and s["visible"], f"the button after the window was resized: {s}")
 
         step("A page with an ad: the ad server's script is blocked and never requested")
         state, hits = load(m, site)
@@ -375,6 +384,12 @@ def main():
         command_menu_item(m)
         wait_addon(m, True, "uBlock Origin is still off after the menu turned it on")
         wait_button(m)
+        m.js("window.resizeTo(1100, 800)")
+        time.sleep(1)
+        m.js("window.resizeTo(1440, 900)")
+        time.sleep(1)
+        s = m.js(BUTTON_STATE, BUTTON)
+        check(s["parent"] == "nav-bar-customization-target" and s["visible"], f"the button, back from the extensions panel, after a resize: {s}")
         state, hits = load_until_blocked(m, other)
         check(state == "blocked" and hits == 0, f"on {OTHER} with it on again: the page says {state}, {hits} request(s)")
         close(proc, m)
