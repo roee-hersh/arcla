@@ -1,0 +1,6 @@
+# uBlock Origin, put here by scripts/apply.sh from the pinned download (firefox/ublock.conf). In the app's
+# distribution/extensions/ (beside the program, Contents/Resources/ on macOS) Firefox installs it into
+# each new profile as an ordinary add-on (docs/firefox-design.md, "Ad blocker"). Patch 0006 packages it.
+
+FINAL_TARGET = "dist/bin"
+FINAL_TARGET_FILES.distribution.extensions += ["uBlock0@raymondhill.net.xpi"]

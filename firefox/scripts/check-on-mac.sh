@@ -9,7 +9,8 @@
 #    so Gatekeeper rejects it: that is expected until there is a Developer ID. An answer that says
 #    the signature is broken or the app damaged fails the run.
 # 3. Clears the mark with "xattr -cr", as the release notes tell people to, starts the app and runs
-#    smoke.py and update.py on it, headless, each on a new profile. A failing test fails the run.
+#    smoke.py, update.py and adblock.py (uBlock Origin installed into a new profile, blocking, its
+#    switches) on it, headless, each on a new profile. A failing test fails the run.
 # 4. Starts it once more with a window and takes a picture of the screen.
 # 5. Opens another copy marked as downloaded, as a person would, and takes pictures of the screen
 #    and the system log's lines about it. A log that calls the app damaged fails the run.
@@ -126,7 +127,7 @@ if limit 60 "$binary" --version > "$out/version.txt" 2>&1; then
 else
   fail "the program does not start (version.txt)"; quote "$out/version.txt"
 fi
-for script in smoke update; do
+for script in smoke update adblock; do
   if MOZ_HEADLESS=1 limit 420 python3 "$layer/test/$script.py" "$binary" --out "$out/$script" > "$out/$script.txt" 2>&1; then
     say "- \`$script.py\` (headless): passed"
   else

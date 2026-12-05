@@ -66,6 +66,7 @@ var Arcla = {
     this.setUpSync();
     this.setUpCommandBar();
     this.setUpAI();
+    this.setUpAdBlock();
     this.setUpKeys();
     this.setUpCleanCopy();
     this.setUpUpdates();
@@ -10361,6 +10362,120 @@ var Arcla = {
     const provider = new ArclaAIProvider();
     manager.registerProvider(provider);
     window.addEventListener("unload", () => manager.unregisterProvider(provider), { once: true });
+  },
+
+  /* ---------- Ad blocker (issue #79; docs/firefox-design.md, "Ad blocker") ----------
+   * uBlock Origin comes with Arcla: Firefox installs it into every new profile from the app's
+   * distribution/extensions/, as an ordinary add-on that updates itself from addons.mozilla.org and
+   * can be turned off or removed in about:addons. Firefox puts its button in the toolbar, where Arcla's
+   * narrow top row would push it into the extensions panel; here it stays in the sidebar's top row,
+   * beside the AI button, and opens uBlock Origin's own panel, whose big switch turns it off for the
+   * site. The sidebar's right-click menu turns it off and on altogether, as about:addons would. */
+
+  ADBLOCK_ID: "uBlock0@raymondhill.net",
+  ADBLOCK_BUTTON: "ublock0_raymondhill_net-browser-action", // the id Firefox gives its toolbar button
+
+  setUpAdBlock() {
+    const item = document.createXULElement("menuitem");
+    item.id = "arcla-sidebar-adblock";
+    item.setAttribute("type", "checkbox");
+    item.setAttribute("label", "Block Ads and Trackers");
+    item.addEventListener("command", () => this.adBlockToggle().catch(console.error));
+    this.sidebarMenu.append(document.createXULElement("menuseparator"), item);
+    this.sidebarMenu.addEventListener("popupshowing", e => {
+      if (e.target == this.sidebarMenu) {
+        this.adBlockAddon()
+          .then(addon => {
+            item.disabled = !addon || addon.appDisabled;
+            item.setAttribute("label", addon ? "Block Ads and Trackers" : "Block Ads and Trackers (uBlock Origin was removed)");
+            if (addon && !addon.userDisabled && !addon.appDisabled) {
+              item.setAttribute("checked", "true");
+            } else {
+              item.removeAttribute("checked");
+            }
+          })
+          .catch(console.error);
+      }
+    });
+
+    const place = () => this.adBlockPlaceButton();
+    const items = document.getElementById("nav-bar-customization-target");
+    if (items) {
+      new MutationObserver(place).observe(items, { childList: true });
+    }
+    // Its button comes and goes with the add-on (turned off, on, updated), and Firefox may put a new
+    // one straight into the extensions panel.
+    const ours = node => node?.id == this.ADBLOCK_BUTTON && node.ownerGlobal == window && requestAnimationFrame(place);
+    const listener = {
+      onWidgetOverflow: ours,
+      onWidgetAfterDOMChange: ours,
+      onWidgetAfterCreation: id => id == this.ADBLOCK_BUTTON && requestAnimationFrame(place),
+    };
+    CustomizableUI.addListener(listener);
+    window.addEventListener("unload", () => CustomizableUI.removeListener(listener), { once: true });
+    new ResizeObserver(place).observe(document.getElementById("navigator-toolbox"));
+    new ResizeObserver(place).observe(document.getElementById("sidebar-container"));
+    new MutationObserver(place).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["arcla-sidebar", "arcla-ai-off", "inFullscreen", "inDOMFullscreen"],
+    });
+    if (this.aiButton) {
+      new MutationObserver(place).observe(this.aiButton, { attributes: true, attributeFilter: ["style"] });
+    }
+    window.addEventListener("resize", place);
+    requestAnimationFrame(place);
+  },
+
+  adBlockAddon() {
+    const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+    return AddonManager.getAddonByID(this.ADBLOCK_ID);
+  },
+
+  /* Off or on everywhere: the same as its switch in about:addons. */
+  async adBlockToggle() {
+    const addon = await this.adBlockAddon();
+    if (addon) {
+      await (addon.userDisabled ? addon.enable() : addon.disable());
+    }
+  },
+
+  /* The button in the top row: just left of the AI button (Windows and Linux), or right of it (macOS,
+   * or with the sidebar hidden), as the AI button is to the sidebar button; in the AI button's place
+   * in a space without AI and in private windows. Fixed, like the menu and extensions buttons at the
+   * bottom, so it takes no room in the toolbar row; Firefox would otherwise move it into the
+   * extensions panel because that row looks full. Left alone if the person moved it elsewhere. */
+  adBlockPlaceButton() {
+    const button = document.getElementById(this.ADBLOCK_BUTTON);
+    const target = document.getElementById("nav-bar-customization-target");
+    if (!button || !target) {
+      return;
+    }
+    if (button.parentNode != target) {
+      // Moved into the extensions panel by Firefox's overflow, not by the person: it is still the toolbar's.
+      if (button.getAttribute("overflowedItem") == "true" && CustomizableUI.getPlacementOfWidget(this.ADBLOCK_BUTTON)?.area == "nav-bar") {
+        button.setAttribute("overflows", "false");
+        button.removeAttribute("overflowedItem");
+        button.removeAttribute("cui-anchorid");
+        target.append(button);
+      }
+      return;
+    }
+    button.setAttribute("overflows", "false");
+    const root = document.documentElement;
+    const sb = document.getElementById("sidebar-button")?.getBoundingClientRect();
+    if (!sb?.width || root.hasAttribute("inDOMFullscreen")) {
+      button.style.visibility = "hidden";
+      return;
+    }
+    button.style.visibility = "";
+    // Shown, the sidebar's row has room on its left: the button goes before the leftmost of the sidebar
+    // and AI buttons (on macOS the AI button sits after the sidebar button, at the sidebar's edge). Hidden,
+    // the buttons float over the page and it goes after the rightmost.
+    const after = root.getAttribute("arcla-sidebar") == "hidden";
+    const ai = this.aiButton && !root.hasAttribute("arcla-ai-off") ? this.aiButton.getBoundingClientRect() : null;
+    const next = !ai?.width ? sb : after == ai.left > sb.left ? ai : sb;
+    button.style.left = Math.round(after ? next.right + 2 : next.left - 30) + "px";
+    button.style.top = Math.round(sb.top + (sb.height - 28) / 2) + "px";
   },
 
   /* ---------- Keys ---------- */

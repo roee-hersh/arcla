@@ -500,12 +500,14 @@ def main():
         m.wait("return document.getElementById('arcla-sidebar-menu').state == 'open'", what="sidebar menu")
         items = m.js(MENU_ITEMS, "arcla-sidebar-menu")
         # (Boosts for the page on screen: boosts.py checks it. Then Sync's two items, signed out here: sync.py checks
-        # them. Then Import from Arc, Export Spaces and Import Spaces.)
+        # them. Then Import from Arc, Export Spaces and Import Spaces, and the ad
+        # blocker's switch, which adblock.py checks.)
         check([i[1] for i in items][:8] == ["New Tab", "New Folder", "New GitHub folder", "New Space", "Archived Tabs",
                                             "Boost This Site…", "Spaces are not synced", "Turn On Sync…"]
               and [i[0] for i in items][5:] == ["arcla-sidebar-boosts", "arcla-sidebar-sync-state", "arcla-sidebar-sync",
                                                 "arcla-sidebar-peek", "arcla-sidebar-links", "arcla-sidebar-arc",
-                                                "arcla-sidebar-export", "arcla-sidebar-import"],
+                                                "arcla-sidebar-export", "arcla-sidebar-import",
+                                                "arcla-sidebar-adblock"],
               f"sidebar menu: {items}")
         m.js("document.getElementById('arcla-sidebar-github').open = true")
         m.wait("return document.getElementById('arcla-sidebar-github').menupopup.state == 'open'", what="GitHub submenu")
