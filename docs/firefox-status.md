@@ -97,7 +97,7 @@ and `smoke.py` skips its second-window step.
 | `test_macsign.py` | yes, since 2026-12-03 | a few seconds; downloads the pinned `rcodesign` (10 MB) and checks its SHA-256 |
 | `test_release_files.py` | yes, since 2026-12-04 | a few seconds; made-up files, nothing is built |
 | `test_winsign.py` | yes, since 2026-12-04 | a few seconds, after installing `osslsigncode` and `p7zip-full`; made-up programs, a throwaway certificate, nothing is built |
-| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py`, `miniplayer.py`, `littlearc.py`, `boosts.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
+| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `shortcuts.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
 | `sync.py` | yes, since 2026-12-02 | two browsers at once; added with Sync (see below) |
 | `exportspaces.py` | yes, since 2026-12-05 | two browsers, one after the other; added with Export Spaces (see below) |
 | `adblock.py` | yes, since 2026-12-05 | about a minute; the preview copy has uBlock Origin in it (`preview.py` downloads the pinned `.xpi` from addons.mozilla.org and checks its SHA-256). Since then every script runs with uBlock Origin installed, as in a new profile |
@@ -202,6 +202,26 @@ change of its own.
   at the end of the installer part's resources ([Updates](updates.md#windows-code-signing)). `test_winsign.py`
   has a step for it and passed in WSL with all eight steps; Windows 11 read the moved details, and an
   installer made from Firefox 161.0.1's part with them unpacked and started its `setup.exe`.
+
+### 2026-12-05: the shortcut editor (#86)
+
+Arcla's shortcuts, and Firefox's most used ones, can be given other keys (`docs/firefox-design.md`, "Keyboard
+shortcuts"). Firefox's go through Firefox 161's own `CustomKeys` (the engine of `about:keyboard`).
+
+- `shortcuts.py` (new, in CI): ten steps, keys pressed through `nsITextInputProcessor` into the browser
+  window. The editor opens from the sidebar's menu and lists every shortcut; README's table has the same
+  actions in the same order with the same keys; a clash is refused naming the other shortcut and offers a swap,
+  which swaps; `Ctrl+P` (Firefox's Print), `Ctrl+Tab` and a plain letter are refused; Pin moves to
+  `Alt+Shift+P` (the new keys pin, `Ctrl+D` no longer does) and Firefox's New tab to `Alt+Shift+T` (the new keys
+  open a tab, `Ctrl+T` no longer does) and to `Ctrl+Shift+1` (kept as `Ctrl+!`, which works); `F5` for Reload is
+  refused as a key Reload already has; a focus moved into the page stops a recording; Little Arcla's `Ctrl+Alt+N` moves to
+  `Ctrl+Alt+K` (the new keys open one, the old ones do not) and back; a second window follows, also a change made while it is open; after a
+  restart the keys are still there and work; reset one; reset all (Firefox's too). Passed headless on a Windows
+  preview copy of Firefox 161.0 made from this branch. Its screenshots (the editor, a clash, changed keys) were
+  looked at.
+- `github.py` lists the sidebar's right-click menu exactly; it has the new **Keyboard Shortcuts…** at the end.
+- Not run: a Mac (the ⌘ display and `⌃X` default are written from Firefox's own rules, not seen), a real
+  keyboard, a non-Latin layout, `about:keyboard` and Arcla's editor open side by side.
 
 ### 2026-12-05: Boosts (#85)
 
