@@ -12,6 +12,12 @@ cd "$SRC"
 ./mach package
 obj="$ARCLA_WORK/obj-$name"
 app="$obj/dist/arcla/Arcla.app"
+# uBlock Origin must be in the package as it was downloaded, signature and all (docs/firefox-design.md,
+# "Ad blocker"): Firefox installs it into each new profile only from there.
+packaged="$obj/dist/arcla/distribution/extensions/$UBLOCK_ID.xpi"
+[ -d "$app" ] && packaged="$app/Contents/Resources/distribution/extensions/$UBLOCK_ID.xpi"
+echo "$UBLOCK_SHA256  $packaged" | sha256sum -c ||
+  { echo "the package has no uBlock Origin $UBLOCK_VERSION at $packaged" >&2; exit 1; }
 if [ -d "$app" ]; then
   rcodesign="$(bash "$LAYER/scripts/get-rcodesign.sh")"
   python3 "$LAYER/scripts/macsign.py" sign "$app" --firefox "$SRC" --rcodesign "$rcodesign"

@@ -6,6 +6,7 @@
 Runs anywhere, without Firefox: the macOS commands (ditto, xattr, codesign) are recorded, not run.
 """
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -14,6 +15,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import preview  # noqa: E402
@@ -36,6 +38,16 @@ def snapshot(folder):
             with open(path, "rb") as f:
                 out[os.path.relpath(path, folder)] = f.read()
     return out
+
+
+XPI = b"a made-up uBlock Origin"
+XPI_NAME = preview.UBLOCK["UBLOCK_ID"] + ".xpi"
+
+
+def fake_xpi(folder):
+    path = os.path.join(folder, "ublock.xpi")
+    write(path, XPI)
+    return path
 
 
 def quiet(fn, *args, **kwargs):
@@ -74,13 +86,14 @@ class Mac(unittest.TestCase):
             # Everything must be in place before the bundle is signed, or the signature is broken again.
             res = os.path.join(cmd[-1], "Contents", "Resources")
             for name in ["arcla-preview.cfg", "arcla-preview.manifest", "defaults/pref/arcla-preview.js",
-                         "distribution/policies.json"]:
+                         "distribution/policies.json", "distribution/extensions/" + XPI_NAME]:
                 self.assertTrue(os.path.exists(os.path.join(res, name)), name + " written after signing")
             with open(os.path.join(cmd[-1], "Contents", "Info.plist"), "rb") as f:
                 self.assertEqual(plistlib.load(f)["CFBundleName"], "Arcla Preview")
 
     def build(self, stock=None):
-        return quiet(preview.build, stock or self.stock, self.dest, platform="darwin", run=self.run_cmd)
+        return quiet(preview.build, stock or self.stock, self.dest, platform="darwin", run=self.run_cmd,
+                     ublock=fake_xpi(self.tmp))
 
     def test_files_go_into_the_bundle(self):
         app = self.build()
@@ -99,6 +112,9 @@ class Mac(unittest.TestCase):
         self.assertIn('lockPref(name, value)', cfg)
         with open(os.path.join(res, "arcla-preview.manifest"), encoding="utf-8") as f:
             self.assertIn("override chrome://branding/content/icon32.png file:", f.read())
+        # uBlock Origin where Firefox installs add-ons into a new profile from (Contents/Resources on macOS).
+        with open(os.path.join(res, "distribution", "extensions", XPI_NAME), "rb") as f:
+            self.assertEqual(f.read(), XPI)
         # Nothing at the top of the bundle or beside it, where Firefox would not read it.
         for wrong in [os.path.join(app, "defaults"), os.path.join(app, "Contents", "defaults"),
                       os.path.join(app, "distribution"), os.path.join(app, "Contents", "distribution"),
@@ -183,8 +199,10 @@ class WindowsAndLinux(unittest.TestCase):
     def check(self, platform, exe, icon):
         stock = self.make(exe)
         dest = os.path.join(self.tmp, "copy")
-        root = quiet(preview.build, stock, dest, platform=platform, run=self.fail)
+        root = quiet(preview.build, stock, dest, platform=platform, run=self.fail, ublock=fake_xpi(self.tmp))
         self.assertEqual(root, os.path.abspath(dest))
+        with open(os.path.join(dest, "distribution", "extensions", XPI_NAME), "rb") as f:
+            self.assertEqual(f.read(), XPI)
         self.assertTrue(os.path.exists(os.path.join(dest, exe)))
         for name in ["defaults/pref/arcla-preview.js", "arcla-preview.cfg", "arcla-preview.manifest",
                      "distribution/policies.json"]:
@@ -217,6 +235,68 @@ class WindowsAndLinux(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             preview.build(stock, os.path.join(self.tmp, "copy"), platform="linux", run=self.fail)
         self.assertIn(f"this Firefox is 1.0, Arcla is pinned to {preview.PINNED}", out.getvalue())
+
+
+class UBlockFile(unittest.TestCase):
+    """The pinned .xpi: checked against firefox/ublock.conf, downloaded only when it is not there yet."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="arcla-preview-test-")
+        pins = dict(preview.UBLOCK, UBLOCK_SHA256=hashlib.sha256(XPI).hexdigest())
+        self.enterContext(mock.patch.dict(preview.UBLOCK, pins))
+        self.enterContext(mock.patch.dict(os.environ, {"ARCLA_WORK": self.tmp}))
+        self.cached = os.path.join(self.tmp, "dl", f"ublock_origin-{pins['UBLOCK_VERSION']}.xpi")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def download(self, data):
+        return mock.patch.object(preview.urllib.request, "urlopen", return_value=io.BytesIO(data))
+
+    def test_given_file_must_match(self):
+        self.assertEqual(preview.ublock_file(fake_xpi(self.tmp)), os.path.join(self.tmp, "ublock.xpi"))
+        other = os.path.join(self.tmp, "other.xpi")
+        write(other, b"something else")
+        with self.assertRaises(SystemExit):
+            preview.ublock_file(other)
+
+    def test_downloaded_once_then_from_the_cache(self):
+        with self.download(XPI) as urlopen:
+            self.assertEqual(quiet(preview.ublock_file), self.cached)
+            self.assertEqual(urlopen.call_args[0][0], preview.UBLOCK["UBLOCK_URL"])
+        with mock.patch.object(preview.urllib.request, "urlopen", side_effect=AssertionError("no network")):
+            self.assertEqual(preview.ublock_file(), self.cached)
+
+    def test_curl_when_python_cannot_download(self):
+        def curl(cmd, check):
+            self.assertEqual(cmd[0], "curl")
+            write(cmd[cmd.index("-o") + 1], XPI)
+        with mock.patch.object(preview.urllib.request, "urlopen", side_effect=preview.urllib.error.URLError("no certificates")), \
+                mock.patch.object(preview.shutil, "which", return_value="/usr/bin/curl"), \
+                mock.patch.object(preview.subprocess, "run", side_effect=curl) as run:
+            self.assertEqual(quiet(preview.ublock_file), self.cached)
+            self.assertEqual(run.call_args[0][0][-1], preview.UBLOCK["UBLOCK_URL"])
+
+    def test_a_wrong_download_is_refused_and_not_kept(self):
+        with self.download(b"not uBlock Origin"), self.assertRaises(SystemExit):
+            quiet(preview.ublock_file)
+        self.assertEqual(os.listdir(os.path.dirname(self.cached)), [])
+
+    def test_a_wrong_cached_file_is_downloaded_again(self):
+        write(self.cached, b"half a download")
+        with self.download(XPI):
+            self.assertEqual(quiet(preview.ublock_file), self.cached)
+        with open(self.cached, "rb") as f:
+            self.assertEqual(f.read(), XPI)
+
+    def test_pins(self):
+        with open(os.path.join(preview.LAYER, "ublock.conf"), encoding="utf-8") as f:
+            pins = dict(line.split("=", 1) for line in f.read().splitlines() if line and not line.startswith("#"))
+        self.assertEqual(sorted(pins), ["UBLOCK_ID", "UBLOCK_SHA256", "UBLOCK_URL", "UBLOCK_VERSION"])
+        self.assertEqual(pins["UBLOCK_ID"], "uBlock0@raymondhill.net")
+        self.assertRegex(pins["UBLOCK_SHA256"], r"^[0-9a-f]{64}$")
+        self.assertTrue(pins["UBLOCK_URL"].startswith("https://addons.mozilla.org/"))
+        self.assertIn(pins["UBLOCK_VERSION"], pins["UBLOCK_URL"])
 
 
 if __name__ == "__main__":

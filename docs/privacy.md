@@ -1,6 +1,7 @@
 # Arcla and your data
 
-Arcla is Firefox with a different window around it. This page is about what Arcla itself adds. Everything else
+Arcla is Firefox with a different window around it. This page is about what Arcla itself adds, and the ad
+blocker it comes with. Everything else
 (history, bookmarks, passwords, extensions, Firefox's own online services) works as it does in Firefox.
 
 ## Arcla runs no server
@@ -31,6 +32,30 @@ Arcla is not made or endorsed by Mozilla.
 
 A GitHub folder reads github.com with the GitHub login already in the browser, as the page would if you opened it.
 Nothing is sent anywhere else.
+
+## Ad blocker
+
+Arcla comes with uBlock Origin, which blocks ads and trackers ([design](firefox-design.md#ad-blocker-issue-79)).
+It is an ordinary Firefox add-on made by its own authors, not by Arcla, and it runs on your computer: it
+sends nothing about the pages you visit anywhere. What it downloads:
+
+- **Its filter lists**, the lists of what to block. The add-on comes with copies, so blocking starts at once,
+  then it fetches newer ones a few seconds after it starts and keeps them up to date (each list says how
+  often, usually every few days). The lists it starts with, and where from: uBlock Origin's own lists
+  (filters, privacy, badware, unbreak, quick fixes, bad lists), EasyList and EasyPrivacy from
+  `ublockorigin.github.io`, with `cdn.jsdelivr.net` and `ublockorigin.pages.dev` as mirrors; the list of
+  which lists exist from those and `raw.githubusercontent.com`; the Public Suffix List from `publicsuffix.org`;
+  Peter Lowe's list from `pgl.yoyo.org`; the Online Malicious URL Blocklist from `malware-filter.gitlab.io`
+  (mirror `curbengh.github.io`). Lists you turn on in its dashboard come from where they say. These are
+  plain downloads of public files: the servers see your IP address and the request, nothing else.
+- **Its own updates**: Firefox asks addons.mozilla.org (Mozilla's add-on site) once a day whether there is a
+  newer uBlock Origin and downloads it from there, as it does for every add-on. That request carries the
+  add-on's id and version and Firefox's version, operating system and language. Mozilla's
+  [privacy notice](https://www.mozilla.org/privacy/firefox/) covers it.
+
+Turn it off ("Block Ads and Trackers" in the sidebar's right-click menu, or about:addons) and it fetches
+nothing; remove it and it is gone for good. uBlock Origin's own privacy policy:
+<https://github.com/gorhill/uBlock/wiki/Privacy-policy>.
 
 ## Updates
 

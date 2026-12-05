@@ -314,7 +314,8 @@ runs the same way on any Apple Silicon Mac. The draft release is made only if it
    "Notary Ticket Missing" are expected until there is a Developer ID (issue #35) and do not fail the
    job. An answer that calls the app damaged, modified, unsigned or its signature invalid does.
 3. **Running it.** After `xattr -cr`, as the release notes tell people, it starts `Contents/MacOS/arcla`
-   and runs `test/smoke.py` and `test/update.py`, headless, each on a new profile; neither asks a real
+   and runs `test/smoke.py`, `test/update.py` and `test/adblock.py` (the ad blocker shipped with the app:
+   installed into a new profile, blocking, its switches), headless, each on a new profile; none asks a real
    site for anything. A failing test fails the job. `update.py` checks the card both for Arcla's own
    check and for Firefox's updater, and that the build has the updater. No other interface test is run
    on the Mac: the rest run on Linux in CI.
@@ -362,7 +363,9 @@ it. The draft release is made only if it passes.
 3. **Windows' list of installed apps.** It installs silently (`/S`) into `C:\arcla-check` and reads the
    entry Windows keeps for the app: name `Arcla`, version X.Y.Z, publisher `Arcla`, and Firefox's version
    only in the comment, as "based on Firefox". Exactly one entry. The installed `application.ini` still
-   says Firefox's version.
+   says Firefox's version. **The ad blocker**: uBlock Origin is beside the installed program
+   (`distribution\extensions\`), the file pinned in `firefox/ublock.conf`, and `test/adblock.py` passes on
+   the installed app, headless (`adblock.txt`).
 4. **Uninstall.** It runs the uninstaller and checks that the app and its entry are gone.
 
 5. **Signatures**, when the files are signed ([Windows code signing](#windows-code-signing)): the
@@ -379,7 +382,7 @@ Mac one on that earlier run's builds.
 
 **Not covered:** a person clicking through the installer's pages, SmartScreen's warning on a downloaded
 copy, an update from an older installed version (see [Trying an update locally](#trying-an-update-locally)),
-and the interface tests, which run on Linux in CI.
+and the other interface tests, which run on Linux in CI.
 
 ## Windows code signing
 

@@ -100,6 +100,7 @@ and `smoke.py` skips its second-window step.
 | `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py`, `miniplayer.py`, `littlearc.py`, `boosts.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
 | `sync.py` | yes, since 2026-12-02 | two browsers at once; added with Sync (see below) |
 | `exportspaces.py` | yes, since 2026-12-05 | two browsers, one after the other; added with Export Spaces (see below) |
+| `adblock.py` | yes, since 2026-12-05 | about a minute; the preview copy has uBlock Origin in it (`preview.py` downloads the pinned `.xpi` from addons.mozilla.org and checks its SHA-256). Since then every script runs with uBlock Origin installed, as in a new profile |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
 | `appearance.py` | no: fails every time on Linux, in two ways | In two runs of three the tabs of the Dark space were not back after the restart within the test's 20 seconds ("the Dark space's restored tabs"). In the third, six results in the search box of a Dark space over a light system had blue text (53, 132, 228) on (42, 42, 48), a contrast of 3.8:1, under the 4.5:1 the test asks. Neither was looked into; both need a Linux machine. It passes on Windows. |
 | `window.py` | no | Moves the real mouse; Windows only. |
@@ -211,6 +212,34 @@ Every space, its pinned rows, folders, splits and the favourites, to one JSON fi
   (export reads Sync's picture of the window) and `smoke.py`: all passed.
 - The code review found that an export right after a restart left out every pinned tab not loaded since (they
   say about:blank until loaded); export now takes those addresses from the session, and step 10 checks it.
+### 2026-12-05: the built-in ad blocker (#79)
+
+uBlock Origin 1.77.4 ships in the release build and in preview copies, as a distribution add-on that a new
+profile installs on its first start (`docs/firefox-design.md`, "Ad blocker").
+
+- `adblock.py` (new, in CI): nine steps on a local server only. A new profile has the add-on (profile scope,
+  source "distribution", updatable, removable); its button sits in the top row beside the AI button; the test
+  page's ad script is blocked; the per-site switch in uBlock's own popup lets it through on that site only; the
+  sidebar menu's "Block Ads and Trackers" turns it off and on; a restart keeps it and the site exception; after
+  it is removed and the browser restarts it stays removed. Passed headless on a Windows preview copy of
+  Firefox 161.0 made from this branch, several times. Screenshots `24-ad-blocker-blocked.png` and
+  `24-ad-blocker-allowed.png`.
+- Also run headless on that copy, with the add-on in every test profile: `smoke.py`, `e2e.py`, `blank.py`,
+  `edges.py`, `look.py`, `pill.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `sync.py`,
+  `ai.py`, `update.py`, `github.py`, `miniplayer.py`, and `test_preview.py`.
+- `github.py` expected the old sidebar menu; it now expects the new item last. `sync.py` failed on Linux CI
+  twice: a new profile's blocker holds the first requests until its lists are ready, and B's pinned page was
+  still `about:blank` when it synced. The test now waits for every page to load first.
+- `split.py` failed only its frame-count timing steps (26, 27, 31), twice, while other sessions' browsers
+  loaded the machine; run alone, all 42 steps passed.
+- The Release workflow's Mac test found the button past the sidebar's edge, over the page: it followed the AI
+  button, which on macOS sits after the sidebar button at the sidebar's edge. It now goes before the leftmost
+  of the two (on macOS, before the sidebar button), and `adblock.py` checks overlap in both directions.
+- Test profiles resolve uBlock's list hosts to the local machine (`network.dns.localDomains`), so no test
+  reaches them.
+- Not run: the Windows and Mac release builds on a real machine (the Release workflow builds both on this pull
+  request; its Mac and Windows test jobs run `adblock.py` and check the packaged add-on's SHA-256), real
+  ad-heavy sites, uBlock updating itself from addons.mozilla.org, a Mac by hand.
 
 ### 2026-12-05: the mini player (#83)
 

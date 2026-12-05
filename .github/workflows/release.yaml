@@ -39,6 +39,9 @@ on:
   pull_request:
     paths:
       - firefox/upstream.conf
+      - firefox/ublock.conf
+      - firefox/src/browser/components/arcla/distribution/**
+      - firefox/src/browser/components/arcla/moz.build
       - firefox/patches/**
       - firefox/mozconfigs/**
       - firefox/scripts/**
