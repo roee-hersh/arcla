@@ -54,8 +54,10 @@ PRESS = """
 KEYS = {
     "D": ("d", "KeyD", 68), "T": ("t", "KeyT", 84), "P": ("p", "KeyP", 80), "K": ("k", "KeyK", 75),
     "Left": ("ArrowLeft", "ArrowLeft", 37), "Right": ("ArrowRight", "ArrowRight", 39),
-    "Tab": ("Tab", "Tab", 9), "Esc": ("Escape", "Escape", 27),
+    "Tab": ("Tab", "Tab", 9), "Esc": ("Escape", "Escape", 27), "1": ("1", "Digit1", 49),
+    "F5": ("F5", "F5", 116),
 }
+SHIFTED = {"1": "!"}  # a US keyboard
 
 ROWS = """
   return Arcla.shortcutRows().map(r => ({ id: r.id, label: r.label, keys: Arcla.prettyKeys(r.keys),
@@ -149,7 +151,7 @@ def main():
         *mods, name = combo.split("+")
         key, code, key_code = KEYS[name]
         if "shift" in mods and len(key) == 1:
-            key = key.upper()
+            key = SHIFTED.get(key, key.upper())
         m.js(PRESS, which, mods, key, code, key_code)
         time.sleep(0.4)
 
@@ -221,6 +223,15 @@ def main():
         assert rows(m)["pin"]["keys"] == ("⌘D" if MAC else "Ctrl+D")
         press(m, "Esc")
         assert m.js(SHEET)["recording"] is None and m.js(SHEET)["open"], "Esc should only stop the recording"
+        # A click into the page stops the recording, so typing there works.
+        record(m, "pin", "accel+alt+Left")
+        m.js("gBrowser.selectedBrowser.focus()")
+        m.wait("return Arcla._recordingShortcut == null", what="recording stopped by leaving the editor")
+        m.js("document.getElementById('arcla-keys').querySelector('button.change').focus()")
+        # Firefox's Reload already has F5 as its second key: refused as such.
+        s = record(m, "key_reload", "F5")
+        assert "already does this" in s["note"], s
+        press(m, "Esc")
 
         step("4. Pin gets Alt+Shift+P: the new keys pin, Ctrl+D no longer does")
         s = record(m, "pin", "alt+shift+P")
@@ -255,6 +266,21 @@ def main():
         press(m, "accel+T")
         time.sleep(0.5)
         assert m.js(TABS) == n + 1, "Ctrl+T still opens a tab"
+
+        step("5b. A Firefox shortcut with Shift and a digit is kept as Firefox will see it (Ctrl+!), and works")
+        m.js("Arcla.openShortcuts()")
+        s = record(m, "key_newNavigatorTab", "accel+shift+1")
+        assert s["recording"] is None, s
+        el = m.js("const k = document.getElementById('key_newNavigatorTab'); return [k.getAttribute('modifiers'), k.getAttribute('key')]")
+        assert el == ["accel,shift", "!"], el
+        m.js("Arcla.closeShortcuts()")
+        on_page(m)
+        n = m.js(TABS)
+        press(m, "accel+shift+1")
+        m.wait("return gBrowser.tabs.length == arguments[0]", n + 1, what="a tab from Ctrl+Shift+1")
+        m.js("Arcla.openShortcuts()")
+        s = record(m, "key_newNavigatorTab", "alt+shift+T")
+        assert s["recording"] is None, s
 
         step("6. A clash offers a swap, and the swap swaps")
         m.js("Arcla.openShortcuts()")

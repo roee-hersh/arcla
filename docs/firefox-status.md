@@ -175,7 +175,8 @@ shortcuts"). Firefox's go through Firefox 161's own `CustomKeys` (the engine of 
   actions in the same order with the same keys; a clash is refused naming the other shortcut and offers a swap,
   which swaps; `Ctrl+P` (Firefox's Print), `Ctrl+Tab` and a plain letter are refused; Pin moves to
   `Alt+Shift+P` (the new keys pin, `Ctrl+D` no longer does) and Firefox's New tab to `Alt+Shift+T` (the new keys
-  open a tab, `Ctrl+T` no longer does); a second window follows, also a change made while it is open; after a
+  open a tab, `Ctrl+T` no longer does) and to `Ctrl+Shift+1` (kept as `Ctrl+!`, which works); `F5` for Reload is
+  refused as a key Reload already has; a focus moved into the page stops a recording; a second window follows, also a change made while it is open; after a
   restart the keys are still there and work; reset one; reset all (Firefox's too). Passed headless on a Windows
   preview copy of Firefox 161.0 made from this branch. Its screenshots (the editor, a clash, changed keys) were
   looked at.

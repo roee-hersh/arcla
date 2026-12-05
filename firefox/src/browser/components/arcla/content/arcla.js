@@ -9868,6 +9868,11 @@ var Arcla = {
     } else {
       return null;
     }
+    // The editor's rule: a letter, digit or arrow alone is for typing, not a shortcut.
+    const fKey = /^VK_F([1-9]|1[0-9]|2[0-4])$/.test(out.keycode || "");
+    if (!mods.some(m => m != "shift") && !fKey && !(s.context == "peek" && out.keycode == "VK_ESCAPE")) {
+      return null;
+    }
     return out;
   },
 
@@ -9942,6 +9947,24 @@ var Arcla = {
       if (e.key == "Escape" && !this._recordingShortcut) {
         e.preventDefault();
         this.closeShortcuts();
+      }
+    });
+    // Recording stops when the focus goes elsewhere (a click into the page), so typing there works.
+    // (Focus that goes to another program, or a button the editor redraws, does not stop it.)
+    // A page's <browser> taking the focus fires only "focus" on the window, so the focused element is asked.
+    const leave = () => {
+      if (this._recordingShortcut && !this.keysSheet.contains(document.activeElement)) {
+        this._recordingShortcut = null;
+        this._keysNote = null;
+        this.renderShortcuts();
+      }
+    };
+    window.addEventListener("focus", leave, true);
+    window.addEventListener("focusin", leave, true);
+    // Firefox's keys may have changed in about:keyboard or another window's editor meanwhile.
+    window.addEventListener("activate", () => {
+      if (this.keysSheet.matches(":popover-open") && !this._recordingShortcut) {
+        this.renderShortcuts();
       }
     });
     document.body.append(this.keysSheet);
@@ -10115,11 +10138,15 @@ var Arcla = {
       return null;
     }
     const listed = new Set(rows.filter(r => r.firefox).map(r => r.id));
+    const command = row.firefox && document.getElementById(row.id)?.getAttribute("command");
     for (const keyEl of document.querySelectorAll("key")) {
       if (listed.has(keyEl.id) || keyEl.getAttribute("disabled") == "true") {
         continue;
       }
       if (this.keysIds(this.keysOfElement(keyEl)).some(id => ids.includes(id))) {
+        if (command && keyEl.getAttribute("command") == command) {
+          return { text: `${pretty} already does this (a second key Firefox has for it). Try another.` };
+        }
         const name = keyEl.id && document.querySelector(`menuitem[key="${CSS.escape(keyEl.id)}"]`)?.label;
         return { text: name ? `${pretty} is already Firefox's “${name}”. Try another.` : `Firefox already uses ${pretty}. Try another.` };
       }
@@ -10223,7 +10250,15 @@ var Arcla = {
     if (row.defaults.digits) {
       return /^(Digit|Numpad)[1-9]$/.test(e.code) ? { ...keys, digits: true } : keys.modifiers ? keys : null;
     }
-    const ch = e.key.length == 1 || /^[a-z0-9]$/i.test(e.key) || /^(Key[A-Z]|Digit[0-9])$/.test(e.code) ? this.eventChar(e) : "";
+    let ch;
+    if (row.firefox) {
+      // What Firefox's <key> matching will see (as CustomKeysParent records it): the character typed, or
+      // with AltGraph (Option on macOS) the letter on the key, and its digit only without Shift.
+      const alt = e.getModifierState("AltGraph") && (/^Key[A-Z]$/.test(e.code) || (!e.shiftKey && /^Digit[0-9]$/.test(e.code)));
+      ch = alt ? e.code.slice(-1) : [...e.key].length == 1 ? e.key.toUpperCase() : "";
+    } else {
+      ch = e.key.length == 1 || /^[a-z0-9]$/i.test(e.key) || /^(Key[A-Z]|Digit[0-9])$/.test(e.code) ? this.eventChar(e) : "";
+    }
     if (ch && ch.trim()) {
       return { ...keys, key: ch };
     }
@@ -10255,7 +10290,7 @@ var Arcla = {
               this._recordingShortcut = now ? null : row.id;
               this._keysNote = null;
               this.renderShortcuts();
-              this.keysSheet.querySelector(`[data-id="${row.id}"] button.change`)?.focus();
+              this.keysSheet.querySelector(`[data-id="${CSS.escape(row.id)}"] button.change`)?.focus();
             },
           }),
           el("button", {
@@ -10336,6 +10371,10 @@ var Arcla = {
     );
     // The list keeps its place while rows change under the pointer.
     this.keysSheet.querySelector(".list").scrollTop = scrolled;
+    // The focus stays on the row being recorded (its button was redrawn).
+    if (recording) {
+      this.keysSheet.querySelector(`[data-id="${CSS.escape(recording)}"] button.change`)?.focus();
+    }
   },
 };
 

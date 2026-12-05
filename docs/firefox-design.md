@@ -683,7 +683,9 @@ first); a key Arcla no longer uses goes back to Firefox and pages.
 **How keys are written.** As Firefox's `<key>` elements and its `CustomKeys` write them: `modifiers` ("accel" is
 ⌘ on a Mac and Ctrl elsewhere; "control" is the Control key on a Mac; "alt" is Option on a Mac) and a `key` (a
 letter or digit, matched by the key's letter also on a Hebrew, Russian or other layout) or a `keycode`
-(`VK_RIGHT`). So a binding means the same on every platform, and Mac defaults differ only where Arcla's do (the AI
+(`VK_RIGHT`). Arcla's keys are matched by the letter typed, as Firefox matches its own (before, `Ctrl+Shift+C`
+and the AI panel's key were matched by the key's place on the keyboard, which differs on Dvorak and similar
+layouts). Firefox's rows are recorded as Firefox will see them: `Ctrl+Shift+1` is `Ctrl+!` on a US keyboard. So a binding means the same on every platform, and Mac defaults differ only where Arcla's do (the AI
 panel is `⌃X` on a Mac, `Ctrl+Alt+X` elsewhere). Arcla's changed keys are kept in the preference
 `arcla.shortcuts` as `{id: keys}`; what is not valid there is dropped and the default stays.
 
@@ -718,7 +720,11 @@ Arcla's sidebar is in their place, so the Library's windows are listed instead.
   ``⌘` ``, `⌥⌘Esc`, `⌃Tab`. The Windows key is never recorded (Firefox ignores it in shortcuts on Windows);
 - keys needed for typing or moving: a letter, digit, arrow, `Enter`, `Tab`, `Esc` without Ctrl or Alt (⌘, ⌥ or
   ⌃ on a Mac); F1 to F24 alone are allowed, and Peek's close may be `Esc` alone (it acts only in a Peek).
-  `Backspace` is never a shortcut. "Go to space 1 to 9" takes a number key with the modifiers to use.
+  `Backspace` is never a shortcut. "Go to space 1 to 9" takes a number key with the modifiers to use. A key
+another `<key>` of the same Firefox command has (`F5` for Reload) is refused as "already does this". Keys in
+`arcla.shortcuts` that break the typing rule are ignored too.
+
+**While recording,** every key goes to the editor; a click elsewhere (the page) stops the recording.
 
 **Every window, at once.** Each window watches `arcla.shortcuts`, and `CustomKeys` updates every window itself;
 a new window reads both when it opens. Nothing needs a restart.
