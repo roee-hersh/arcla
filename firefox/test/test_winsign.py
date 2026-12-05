@@ -223,7 +223,7 @@ def main():
 def tests(work):
     path = lambda *parts: os.path.join(work, *parts)
 
-    step("1. A program's version details are read, and changed in place")
+    step("1. A program's version details are read, and changed in place, or moved to the end of its resources when longer")
     exe = program(details(product="Firefox", company="Mozilla", description="Firefox", version="18.05"), overlay=b"tail")
     about = winsign.describe(exe)
     check(about["product"] == "Firefox" and about["version"] == "18.05" and about["company"] == "Mozilla",
@@ -243,6 +243,23 @@ def tests(work):
             check(False, f"{changes} was accepted")
         except winsign.Problem as e:
             check(why in str(e), f"{changes}: {e}")
+    # Longer than there is room for: at the end of the resources, which grow, when nothing follows them.
+    alone = program(details(product="Firefox", company="Mozilla", description="Firefox", version="18.05"), body=b"sfx")
+    grown = winsign.set_version_strings(alone, {"ProductName": "Arcla", "CompanyName": "Arcla",
+                                                "FileDescription": "Arcla Setup", "ProductVersion": "161.10.10",
+                                                "FileVersion": "161.10.10"})
+    pe = winsign.PE(grown)
+    strings = pe.version_strings()
+    _, at, size = pe.version_entry()
+    rva, rsize = struct.unpack_from("<II", grown, pe.resources_at)
+    vsize, va, raw_size, raw = pe.sections[0]
+    check(strings.get("ProductVersion") == "161.10.10" and strings.get("FileVersion") == "161.10.10" and
+          strings.get("OriginalFilename") == "made-up.exe" and strings.get("ProductName") == "Arcla",
+          f"after a longer change: {strings}")
+    check(len(grown) > len(alone) and len(grown) == raw + raw_size and at + size <= raw + vsize and
+          rva + rsize == va + vsize and grown[raw:len(alone)].count(b"sfx") == 1 and
+          struct.unpack_from("<I", grown, 0x40 + 24 + 56)[0] >= va + vsize,
+          "the resource section, its size and the image's size grow to hold them; nothing else moves")
     check(winsign.describe(b"[App]\n") is None and winsign.describe(program(None))["product"] == "",
           "a text file is no program; a program without version details has no product name")
 
@@ -409,13 +426,13 @@ def tests(work):
     r = run("to-sign", path("sent.zip"), path("Arcla-setup.exe"), path("to-sign"))
     check(r.returncode == 0 and sorted(os.listdir(path("to-sign"))) == ["sent.zip", "setup.exe"] and
           open(path("to-sign", "setup.exe"), "rb").read() == setup, f"to-sign: {r.stdout}{r.stderr}")
-    r = run("repack", path("Arcla-setup.exe"), path("good.zip"), path("setup-signed.exe"), path("repacked.exe"), "--version", "161.0")
+    r = run("repack", path("Arcla-setup.exe"), path("good.zip"), path("setup-signed.exe"), path("repacked.exe"), "--version", "161.0.1")
     if check(r.returncode == 0, f"repack: {r.stdout}{r.stderr}"):
         with open(path("repacked.exe"), "rb") as f:
             new_stub, new_tag, _ = winsign.split_installer(f.read())
         strings = winsign.PE(new_stub).version_strings()
         check(strings.get("ProductName") == "Arcla" and strings.get("CompanyName") == "Arcla" and
-              strings.get("ProductVersion") == "161.0" and strings.get("FileDescription") == "Arcla Setup",
+              strings.get("ProductVersion") == "161.0.1" and strings.get("FileDescription") == "Arcla Setup",
               f"the new installer's details: {strings}")
         check(b'Title="Arcla"' in new_tag and b"Firefox" not in new_tag and b'RunProgram="setup.exe"' in new_tag,
               f"the new installer's settings: {new_tag}")

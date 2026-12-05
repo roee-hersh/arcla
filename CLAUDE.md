@@ -14,7 +14,7 @@ Do not stop at a pushed branch. Take every change all the way to a merge into
    missing or is not `main`, run `git remote set-head origin main` first.
 4. Run the local check, after the review fixes, and get it clean: the Firefox interface tests in
    `firefox/test/` (see "Test" in `firefox/README.md`), run by hand on a preview copy of Firefox
-   161.0 (`firefox/test/preview.py`), or on stock Firefox 161.0 with `--inject`; on headless Linux
+   161.0.1 (`firefox/test/preview.py`), or on stock Firefox 161.0.1 with `--inject`; on headless Linux
    under `xvfb-run -a -s "-screen 0 1440x900x24"`, as CI does. Run every script that covers what
    changed, and the ones CI runs (`.github/workflows/ci.yaml`). Behaviour that changed needs a
    step in the test script for that feature (`smoke.py`, `e2e.py`, `split.py`, ...) that exercises it.

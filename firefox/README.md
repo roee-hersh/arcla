@@ -26,7 +26,7 @@ Status, measurements and what is not done: [`docs/firefox-status.md`](../docs/fi
 Windows and macOS packages are in the private repository's pre-release
 [Arcla 0.1.0](https://github.com/roee-hersh/arcla/releases/tag/arcla-0.1.0), built on Firefox 161.0. A release's downloads are named after Arcla's version (`Arcla-0.1.2-windows-setup.exe`),
 and Arcla shows that version in its About window, in the installer and in Windows' list of installed apps, with
-Firefox's only as "based on Firefox 161.0" ([Arcla's version and Firefox's](../docs/updates.md#arclas-version-and-firefoxs)).
+Firefox's only as "based on Firefox 161.0.1" ([Arcla's version and Firefox's](../docs/updates.md#arclas-version-and-firefoxs)).
 Packages you build yourself come out of the build below, in `$ARCLA_WORK/obj-<target>/dist/`, under the names
 Firefox's packaging gives them, which carry Firefox's version; those are the names in this table.
 
@@ -41,10 +41,10 @@ Firefox's packaging gives them, which carry Firefox's version; those are the nam
 Today's interface on stock Firefox, made by one command. It has never been run on a Mac yet: if a step
 fails, send back what the Terminal printed and the Browser Console errors (step 6).
 
-1. **Firefox 161.0**, the version Arcla is pinned to (`FIREFOX_VERSION` in [`upstream.conf`](upstream.conf)),
+1. **Firefox 161.0.1**, the version Arcla is pinned to (`FIREFOX_VERSION` in [`upstream.conf`](upstream.conf)),
    from Mozilla's archive, not from firefox.com (which gives the newest). Open this link in Safari:
-   <https://archive.mozilla.org/pub/firefox/releases/161.0/mac/en-US/Firefox%20161.0.dmg>
-   (the pattern is `releases/<version>/mac/en-US/Firefox%20<version>.dmg`). Leave `Firefox 161.0.dmg` in
+   <https://archive.mozilla.org/pub/firefox/releases/161.0.1/mac/en-US/Firefox%20161.0.1.dmg>
+   (the pattern is `releases/<version>/mac/en-US/Firefox%20<version>.dmg`). Leave `Firefox 161.0.1.dmg` in
    Downloads; do not install it. Your own Firefox, if you have one, is not changed.
 2. **This repository, in your home folder** as `~/arcla` (not in Documents, Desktop or Downloads, which macOS
    guards). Open Terminal and run:
@@ -58,7 +58,7 @@ fails, send back what the Terminal printed and the Browser Console errors (step 
    ```sh
    bash ~/arcla/firefox/test/preview-mac.sh
    ```
-   It opens the disk image, warns if the Firefox is not 161.0, copies it to `~/arcla-preview/Arcla Preview.app`
+   It opens the disk image, warns if the Firefox is not 161.0.1, copies it to `~/arcla-preview/Arcla Preview.app`
    with Arcla's name, icon and interface, signs the copy again for this Mac (changing an app breaks Apple's
    signature), clears the "downloaded from the internet" mark, and starts it on its own profile,
    `~/arcla-preview/profile`. Your Firefox and its profile are never opened.
@@ -137,7 +137,7 @@ Screenshots land in `firefox/test/out/`. Both scripts take `--inject`, which loa
 stock Firefox of the pinned version instead: interface work does not have to wait for a compile.
 
 CI ([`.github/workflows/ci.yaml`](../.github/workflows/ci.yaml)) does the same on Linux for every pull request and
-for `main`: it downloads Firefox 161.0 from archive.mozilla.org, checks its SHA-256, makes a preview copy and runs
+for `main`: it downloads Firefox 161.0.1 from archive.mozilla.org, checks its SHA-256, makes a preview copy and runs
 `test_preview.py`, `test_mar.py`, `test_macsign.py`, `test_release_files.py`, `test_winsign.py`, `smoke.py`, `e2e.py`, `blank.py`, `edges.py`, `look.py`, `github.py`, `split.py`, `pill.py`, `arc.py`,
 `touches.py`, `peek.py`, `logins.py`, `archive.py`, `sync.py`, `ai.py`, `update.py`, `miniplayer.py`, `littlearc.py`, `boosts.py` and `adblock.py` on it under `xvfb-run`. The others are run by hand; why each is left out is in
 [`docs/firefox-status.md`](../docs/firefox-status.md) ("CI on Linux").
