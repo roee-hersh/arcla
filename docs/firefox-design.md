@@ -844,6 +844,9 @@ about full screen changes: Firefox's "is now full screen" notice and `Esc` stay.
 
 ## Ad blocker (issue #79)
 
+As built: `docs/firefox/24-ad-blocker-blocked.png` (a made-up page whose ad server is blocked, the red shield in
+the top row) and `24-ad-blocker-allowed.png` (the same page with blocking off for that site: the shield is grey).
+
 Arc blocks ads and trackers with nothing to install. Arcla does it with **uBlock Origin**, the open-source
 blocker, shipped with Arcla and installed into every new profile, on from the first start.
 
