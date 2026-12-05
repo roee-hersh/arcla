@@ -634,6 +634,49 @@ bottom of the sidebar plays the part of the tab, as in Arc:
   waits 400 ms after you leave a tab before it shows, so it does not flash up while a video opens its window.
 - Private windows too; a window's player shows only its own tabs. Not with the sidebar hidden.
 
+## Little Arcla and links from other apps (issues #81, #82)
+
+Arc's Little Arc and Air Traffic Control. A link that comes from another app (a mail, a chat, a document: Windows
+or macOS hands it to Arcla when Arcla is the default browser, or an app opens it with Arcla) goes where its site's
+rule says, or by default to **Little Arcla**: a small window of its own, without the sidebar. Links clicked inside
+Arcla are not affected.
+
+- **Little Arcla:** a window 900 x 640, centred on the screen, with the system's own title bar. Under it a bar 36
+  high in the colours of the space on screen (`--arcla-bg1` to `--arcla-bg2` across): the page's icon, its address
+  in a box (click to edit it, Enter goes there), and on the right a button **Open in Work** (the space on screen in
+  the main window) with a **▾** beside it listing every space. Then the page, nothing else: no tabs, no sidebar.
+  The button moves the page into that space as an ordinary tab, the first row under New Tab, selected, without
+  loading it again (into a space with other logins it opens again there, as Move to Space does), and the small
+  window closes. Closing the small window closes the page. A link the page opens in a new tab goes to the main
+  window as a tab, as from any popup. One open at quit comes back as a Little Arcla.
+- **Quick search:** `Ctrl+Alt+N` (`⌘⌥N` on macOS, as in Arc; Firefox uses neither) opens an empty Little Arcla with
+  the cursor in its address box: type an address or a search, Enter.
+- **Rules** (the sidebar's right-click menu, **Links from other apps**):
+  - **Open in Little Arcla** (the default) or **Open in the current space**: where a link goes when no rule
+    matches.
+  - One line per rule, `site → place`, each with a submenu: Little Arcla, each space (the one chosen is ticked),
+    and **Remove**.
+  - **Send github.com to** (the site of the page on screen) with the same choices, and **Add a Site…**, which asks
+    for a site (`github.com`, or with a path: `github.com/mozilla`) and sends it to the current space; change it
+    from its line.
+  - A rule for `github.com` covers its subdomains (`gist.github.com`) and `www.`; with a path, the addresses under
+    that path. The most specific rule wins. A rule whose space was deleted is ignored (the default applies) and
+    shows as `site → (deleted space)`.
+  - A link sent to a space opens as an ordinary tab there, the first row under New Tab, and the window shows that
+    space. Only web addresses (http, https) are routed; files and other kinds of link open as before.
+- **Stored** in two preferences: `arcla.links.rules` (JSON: `[{"site": "github.com/mozilla", "to": "<space id>"
+  or "little"}]`) and `arcla.links.default` (`"space"`; unset means Little Arcla). Both follow Firefox Sync's
+  **Settings** line (`services.sync.prefs.sync.*`), not the "Spaces and pinned tabs" one. A rule names its space by
+  id, so on another computer it finds the space once spaces have synced; until then the default applies there.
+- **Started by a link** (Arcla was not running, or no main window was open): the main window opens as usual, with
+  its spaces; Firefox puts the link in its first tab, and once the session is back that tab moves where the rule
+  says (into a Little Arcla or a space), without loading again (into a space with other logins it opens anew
+  there). The page shows in the main window for that moment.
+- How: Firefox hands a link from another app to its top main window through `browserDOMWindow.openURI` with
+  `OPEN_EXTERNAL` (its class wrapped once, as for Peek); a link that opens a main window comes as that window's
+  arguments. Little Arcla is a Firefox popup window (no toolbar), so Firefox keeps it out of the main window's
+  tabs and sends its new tabs to the main window; a tab moves into one as when a tab is dragged out of a window.
+
 ## Firefox's own promos and onboarding: none (issue #64)
 
 Firefox advertises its features and Mozilla's products over the window, in Firefox's words: feature callouts

@@ -93,3 +93,10 @@ pref("full-screen-api.transition-duration.leave", "0 0");
 // Each space's logins are a Firefox container (arcla.js, "Logins"). Firefox's own Container Tabs setting stays
 // off and cannot be changed: turning it off closes every container tab and deletes the containers' cookies.
 pref("privacy.userContext.enabled", false, locked);
+
+// Links from other apps (arcla.js, "Little Arcla and links from other apps"): arcla.links.default (where a
+// link goes when no site's rule matches: "little", Little Arcla, as in Arc, unset; or "space", the space on
+// screen) and arcla.links.rules (JSON [{"site": "github.com/mozilla", "to": "<space id>" or "little"}]). They
+// have no default here (arcla.js has it), as arcla.peek.pinnedLinks. Both follow Firefox Sync's Settings.
+pref("services.sync.prefs.sync.arcla.links.default", true);
+pref("services.sync.prefs.sync.arcla.links.rules", true);

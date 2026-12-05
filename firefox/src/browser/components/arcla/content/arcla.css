@@ -3574,3 +3574,118 @@
     display: none !important;
   }
 }
+
+/* ---------- Little Arcla (issue #81; docs/firefox-design.md, "Little Arcla and links from other apps") ----------
+ * A popup window with the system's title bar, Arcla's bar under it and the page: Firefox's toolbars are not
+ * shown. arcla.js copies the colours of the space on screen in the main window. */
+:root[arcla-little] {
+  --arcla-bg1: #e4dcf8;
+  --arcla-bg2: #dcd2f4;
+  --arcla-fg: #2a2340;
+  --arcla-muted: #4e4669;
+  --arcla-accent: #7b5ce0;
+  color-scheme: light;
+  &[arcla-mode="dark"] {
+    color-scheme: dark;
+  }
+  #navigator-toolbox {
+    visibility: collapse;
+  }
+  /* (Firefox's line under its toolbars) */
+  .browserContainer {
+    border-top: 0 !important;
+  }
+  #arcla-little-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    box-sizing: border-box;
+    padding: 0 6px 0 12px;
+    background: linear-gradient(90deg, var(--arcla-bg1), var(--arcla-bg2));
+    color: var(--arcla-fg);
+    font: menu;
+    font-size: 12px;
+  }
+  .arcla-little-icon {
+    display: flex;
+    flex: none;
+    &[hidden] {
+      display: none;
+    }
+    > img,
+    > .letter {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+    }
+    > .letter {
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+    }
+  }
+  #arcla-little-address {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 7px;
+    background: light-dark(rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.08));
+    color: var(--arcla-fg);
+    font: inherit;
+    &::placeholder {
+      color: var(--arcla-muted);
+    }
+    &:focus {
+      outline: 2px solid var(--arcla-accent);
+      outline-offset: -2px;
+      background: light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.14));
+    }
+  }
+  #arcla-little-open,
+  #arcla-little-more {
+    appearance: none;
+    flex: none;
+    height: 26px;
+    margin: 0;
+    border: 0;
+    border-radius: 7px;
+    background: light-dark(rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.1));
+    color: var(--arcla-fg);
+    font: inherit;
+    font-weight: 600;
+    &:hover:not(:disabled) {
+      background: light-dark(rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.18));
+    }
+    &:focus-visible {
+      outline: 2px solid var(--arcla-accent);
+      outline-offset: -2px;
+    }
+  }
+  #arcla-little-open {
+    padding: 0 10px;
+    max-width: 220px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  #arcla-little-more {
+    width: 24px;
+    padding: 0;
+    &::before {
+      content: "";
+      display: block;
+      width: 12px;
+      height: 12px;
+      margin: auto;
+      background: currentColor;
+      mask: url("chrome://global/skin/icons/arrow-down-12.svg") center / 12px no-repeat;
+    }
+  }
+}
