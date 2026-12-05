@@ -232,6 +232,9 @@ profile installs on its first start (`docs/firefox-design.md`, "Ad blocker").
   still `about:blank` when it synced. The test now waits for every page to load first.
 - `split.py` failed only its frame-count timing steps (26, 27, 31), twice, while other sessions' browsers
   loaded the machine; run alone, all 42 steps passed.
+- The Release workflow's Mac test found the button past the sidebar's edge, over the page: it followed the AI
+  button, which on macOS sits after the sidebar button at the sidebar's edge. It now goes before the leftmost
+  of the two (on macOS, before the sidebar button), and `adblock.py` checks overlap in both directions.
 - Test profiles resolve uBlock's list hosts to the local machine (`network.dns.localDomains`), so no test
   reaches them.
 - Not run: the Windows and Mac release builds on a real machine (the Release workflow builds both on this pull

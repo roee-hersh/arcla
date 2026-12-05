@@ -271,19 +271,22 @@ def main():
         tabs = m.js("return gBrowser.tabs.map(t => t.linkedBrowser.currentURI.spec)")
         check(not any(t.startswith("moz-extension:") for t in tabs), f"no tab opened for it: {tabs}")
 
-        step("Its button is in the sidebar's top row, beside the AI button, not in the extensions panel")
+        step("Its button is in the sidebar's top row, before the AI and sidebar buttons, not in the extensions panel")
         s = wait_button(m)
         print("   ", json.dumps(s), flush=True)
+        # Before the leftmost of the AI and sidebar buttons: the AI button on Windows and Linux; on macOS the
+        # AI button comes after the sidebar button, so there it is the sidebar button.
+        first = "ai" if s["ai"] and s["sidebarButton"] and s["ai"][0] < s["sidebarButton"][0] else "sidebarButton"
         if s["button"] and s["sidebar"] and s["urlbar"]:
             check(s["button"][3] <= s["urlbar"][1] and s["button"][0] >= s["sidebar"][0] and s["button"][2] <= s["sidebar"][2],
                   f"the button is in the sidebar above the address: {s}")
             for name in ("ai", "sidebarButton", "back", "forward", "reload"):
                 r = s[name]
                 if r:
-                    check(r[2] <= s["button"][0] or s["button"][2] <= r[0], f"the button overlaps {name}: {s}")
-            if s["ai"]:
-                check(abs(s["button"][1] - s["ai"][1]) <= 1 and min(abs(s["button"][2] - s["ai"][0]), abs(s["ai"][2] - s["button"][0])) <= 4,
-                      f"the button is right beside the AI button: {s}")
+                    b = s["button"]
+                    check(r[2] <= b[0] or b[2] <= r[0] or r[3] <= b[1] or b[3] <= r[1], f"the button overlaps {name}: {s}")
+            check(abs(s["button"][1] - s[first][1]) <= 1 and 0 <= s[first][0] - s["button"][2] <= 4,
+                  f"the button is right before the {first} button: {s}")
         check(s["placement"] == "nav-bar" and s["overflowed"] is None, f"still the toolbar's, not moved to the extensions panel: {s}")
         shot(m, "button")
 
@@ -306,7 +309,7 @@ def main():
         beside(m.js(BUTTON_STATE, BUTTON), "sidebarButton", "with no AI button the button is beside the sidebar button")
         m.js("document.documentElement.removeAttribute('arcla-ai-off')")
         time.sleep(0.3)
-        beside(m.js(BUTTON_STATE, BUTTON), "ai", "back beside the AI button")
+        beside(m.js(BUTTON_STATE, BUTTON), first, "back beside the same button")
         # Firefox's overflow check runs again when the window changes size: the button must stay.
         m.js("window.resizeTo(1100, 800)")
         time.sleep(1)

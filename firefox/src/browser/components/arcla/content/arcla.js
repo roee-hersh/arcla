@@ -10468,9 +10468,12 @@ var Arcla = {
       return;
     }
     button.style.visibility = "";
-    const after = AppConstants.platform == "macosx" || root.getAttribute("arcla-sidebar") == "hidden";
+    // Shown, the sidebar's row has room on its left: the button goes before the leftmost of the sidebar
+    // and AI buttons (on macOS the AI button sits after the sidebar button, at the sidebar's edge). Hidden,
+    // the buttons float over the page and it goes after the rightmost.
+    const after = root.getAttribute("arcla-sidebar") == "hidden";
     const ai = this.aiButton && !root.hasAttribute("arcla-ai-off") ? this.aiButton.getBoundingClientRect() : null;
-    const next = ai?.width ? ai : sb;
+    const next = !ai?.width ? sb : after == ai.left > sb.left ? ai : sb;
     button.style.left = Math.round(after ? next.right + 2 : next.left - 30) + "px";
     button.style.top = Math.round(sb.top + (sb.height - 28) / 2) + "px";
   },

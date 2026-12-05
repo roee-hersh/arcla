@@ -886,8 +886,9 @@ What follows from the bundled way, all Firefox's own behaviour, checked by `adbl
 **Where it is in the window.** Firefox puts uBlock Origin's button (its red shield, with the number of
 blocked requests) in the toolbar. In Arcla that is the sidebar's top row, which Firefox thinks is full
 because the address pill shares the toolbar, so it moved the button into the extensions panel (the puzzle
-piece at the bottom left). Arcla keeps it in the top row, just left of the AI button (right of it on macOS,
-and with the sidebar hidden; in the AI button's place where there is none), fixed like the menu and
+piece at the bottom left). Arcla keeps it in the top row, just left of the AI button (on macOS, where the AI
+button comes after the sidebar button, just left of the sidebar button; with the sidebar hidden, after the
+last of them; in the AI button's place where there is none), fixed like the menu and
 extensions buttons at the bottom so it takes no room in the row. Its right-click menu is Firefox's (Pin,
 Manage, Remove); moved elsewhere by the person, it is left there.
 
