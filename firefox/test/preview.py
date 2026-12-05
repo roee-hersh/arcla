@@ -245,7 +245,7 @@ def ublock_file(given=None):
             if not shutil.which("curl"):
                 raise
             print(f"Python could not download it ({e}); trying curl")
-            subprocess.run(["curl", "-fsSL", "--proto", "=https", "--retry", "3", "-o", tmp, UBLOCK["UBLOCK_URL"]], check=True)
+            subprocess.run(["curl", "-fsSL", "--proto", "=https", "--tlsv1.2", "--retry", "3", "-o", tmp, UBLOCK["UBLOCK_URL"]], check=True)
         if sha256(tmp) != UBLOCK["UBLOCK_SHA256"]:
             sys.exit(f"the download from {UBLOCK['UBLOCK_URL']} does not have the SHA-256 in firefox/ublock.conf")
         os.replace(tmp, path)
