@@ -99,6 +99,7 @@ and `smoke.py` skips its second-window step.
 | `test_winsign.py` | yes, since 2026-12-04 | a few seconds, after installing `osslsigncode` and `p7zip-full`; made-up programs, a throwaway certificate, nothing is built |
 | `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py`, `miniplayer.py`, `littlearc.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
 | `sync.py` | yes, since 2026-12-02 | two browsers at once; added with Sync (see below) |
+| `exportspaces.py` | yes, since 2026-12-05 | two browsers, one after the other; added with Export Spaces (see below) |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
 | `appearance.py` | no: fails every time on Linux, in two ways | In two runs of three the tabs of the Dark space were not back after the restart within the test's 20 seconds ("the Dark space's restored tabs"). In the third, six results in the search box of a Dark space over a light system had blue text (53, 132, 228) on (42, 42, 48), a contrast of 3.8:1, under the 4.5:1 the test asks. Neither was looked into; both need a Linux machine. It passes on Windows. |
 | `window.py` | no | Moves the real mouse; Windows only. |
@@ -164,6 +165,27 @@ needs signing in, which these checks do not do. One difference to watch: Mozilla
 play at a lower quality; only a signed-in try on the real site would tell which.
 
 ## Windows 11, on a real PC
+
+### 2026-12-05: Export Spaces and Import Spaces (#88)
+
+Every space, its pinned rows, folders, splits and the favourites, to one JSON file and back
+(`docs/firefox-design.md`, "Spaces file").
+
+- `exportspaces.py` (new, in CI): two throwaway profiles and a local server. A gets three spaces with the three
+  kinds of logins, pinned rows, two folders (one open, one closed), two splits (one in a folder), a tab below the
+  line and two favourites, and exports from the sidebar menu; the file is checked field by field. B, a new
+  profile, imports it from the menu: the confirmation is checked before anything changes, then every space, row,
+  folder, split, favourite and set of logins. A second import adds "Home (2)" and the rest beside them and changes
+  nothing that was there. Four files that cannot be imported (not JSON, another kind of JSON, version 2, nothing
+  readable) each change nothing; a partly broken one brings what is sound and counts the 7 things left out. After
+  a restart the spaces are there, and an export then still has the tabs not loaded since. Firefox's file dialog
+  is answered by the test (`Arcla.pickSpacesFile`), not shown.
+- Passed headless on a Windows preview copy of Firefox 161.0 made from this branch. Also run there, headless:
+  `arc.py` (Import from Arc builds with the same code, which now takes a colour, Appearance, logins and folder
+  colours), `github.py` (the sidebar menu's list now ends with Export Spaces and Import Spaces), `sync.py`
+  (export reads Sync's picture of the window) and `smoke.py`: all passed.
+- The code review found that an export right after a restart left out every pinned tab not loaded since (they
+  say about:blank until loaded); export now takes those addresses from the session, and step 10 checks it.
 
 ### 2026-12-05: the mini player (#83)
 

@@ -1905,7 +1905,7 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
   }
-  #arcla-arc .pick {
+  #arcla-arc :is(.pick, .item) {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1925,12 +1925,18 @@
     border-radius: 4px;
     background: var(--panel-line);
   }
-  #arcla-arc .pick .name {
+  #arcla-arc :is(.pick, .item) .name {
     flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* Export Spaces and Import Spaces: the file's name. */
+  #arcla-arc p.file {
+    color: var(--panel-dim);
+    font-size: 12px;
+    overflow-wrap: anywhere;
   }
   #arcla-arc .cnt {
     color: var(--panel-dim);
