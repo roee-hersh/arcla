@@ -97,7 +97,7 @@ and `smoke.py` skips its second-window step.
 | `test_macsign.py` | yes, since 2026-12-03 | a few seconds; downloads the pinned `rcodesign` (10 MB) and checks its SHA-256 |
 | `test_release_files.py` | yes, since 2026-12-04 | a few seconds; made-up files, nothing is built |
 | `test_winsign.py` | yes, since 2026-12-04 | a few seconds, after installing `osslsigncode` and `p7zip-full`; made-up programs, a throwaway certificate, nothing is built |
-| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py`, `miniplayer.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
+| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py`, `miniplayer.py`, `shortcuts.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
 | `sync.py` | yes, since 2026-12-02 | two browsers at once; added with Sync (see below) |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
 | `appearance.py` | no: fails every time on Linux, in two ways | In two runs of three the tabs of the Dark space were not back after the restart within the test's 20 seconds ("the Dark space's restored tabs"). In the third, six results in the search box of a Dark space over a light system had blue text (53, 132, 228) on (42, 42, 48), a contrast of 3.8:1, under the 4.5:1 the test asks. Neither was looked into; both need a Linux machine. It passes on Windows. |
@@ -164,6 +164,24 @@ needs signing in, which these checks do not do. One difference to watch: Mozilla
 play at a lower quality; only a signed-in try on the real site would tell which.
 
 ## Windows 11, on a real PC
+
+### 2026-12-05: the shortcut editor (#86)
+
+Arcla's shortcuts, and Firefox's most used ones, can be given other keys (`docs/firefox-design.md`, "Keyboard
+shortcuts"). Firefox's go through Firefox 161's own `CustomKeys` (the engine of `about:keyboard`).
+
+- `shortcuts.py` (new, in CI): ten steps, keys pressed through `nsITextInputProcessor` into the browser
+  window. The editor opens from the sidebar's menu and lists every shortcut; README's table has the same
+  actions in the same order with the same keys; a clash is refused naming the other shortcut and offers a swap,
+  which swaps; `Ctrl+P` (Firefox's Print), `Ctrl+Tab` and a plain letter are refused; Pin moves to
+  `Alt+Shift+P` (the new keys pin, `Ctrl+D` no longer does) and Firefox's New tab to `Alt+Shift+T` (the new keys
+  open a tab, `Ctrl+T` no longer does); a second window follows, also a change made while it is open; after a
+  restart the keys are still there and work; reset one; reset all (Firefox's too). Passed headless on a Windows
+  preview copy of Firefox 161.0 made from this branch. Its screenshots (the editor, a clash, changed keys) were
+  looked at.
+- `github.py` lists the sidebar's right-click menu exactly; it has the new **Keyboard Shortcuts…** at the end.
+- Not run: a Mac (the ⌘ display and `⌃X` default are written from Firefox's own rules, not seen), a real
+  keyboard, a non-Latin layout, `about:keyboard` and Arcla's editor open side by side.
 
 ### 2026-12-05: the mini player (#83)
 

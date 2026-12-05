@@ -666,6 +666,68 @@ defaults set `full-screen-api.transition-duration.enter` and `full-screen-api.tr
 `"0 0"` (fade out, fade in, in milliseconds), which is Firefox's own way to turn the fade off. Nothing else
 about full screen changes: Firefox's "is now full screen" notice and `Esc` stay.
 
+## Keyboard shortcuts (issue #86)
+
+Every shortcut of Arcla's, and the Firefox ones people use most, can be given other keys in one editor: right-click
+an empty part of the sidebar, **Keyboard Shortcuts…**. It is a sheet over the window, 560 wide (as the Import from
+Arc sheet), with two lists, **Arcla** and **Firefox**. Each row: the action, its keys (as Firefox writes them on
+this platform: `Ctrl+Shift+C` on Windows and Linux, `⇧⌘C` on a Mac), **Change**, and **↺** (back to the default,
+only when changed; changed keys are in bold). **Reset all** puts every row back. **All of Firefox's shortcuts…**
+opens Firefox's own editor, `about:keyboard`. **Change** waits for keys; `Esc` gives up.
+
+**One list.** `SHORTCUTS` in `arcla.js` is the only place Arcla's shortcuts are named: the key handler, Peek's keys,
+the editor and README's table come from it (`firefox/test/shortcuts.py` fails when README's table and the list
+differ). Arcla's keys are its own even inside a page, as before (a listener on the window that sees the key
+first); a key Arcla no longer uses goes back to Firefox and pages.
+
+**How keys are written.** As Firefox's `<key>` elements and its `CustomKeys` write them: `modifiers` ("accel" is
+⌘ on a Mac and Ctrl elsewhere; "control" is the Control key on a Mac; "alt" is Option on a Mac) and a `key` (a
+letter or digit, matched by the key's letter also on a Hebrew, Russian or other layout) or a `keycode`
+(`VK_RIGHT`). So a binding means the same on every platform, and Mac defaults differ only where Arcla's do (the AI
+panel is `⌃X` on a Mac, `Ctrl+Alt+X` elsewhere). Arcla's changed keys are kept in the preference
+`arcla.shortcuts` as `{id: keys}`; what is not valid there is dropped and the default stays.
+
+**Firefox's shortcuts: through Firefox's own editor.** Firefox 161 has one (`about:keyboard`, linked from
+Firefox's Settings), built on `CustomKeys.sys.mjs`: it rewrites the `key`/`keycode`/
+`modifiers` of a `<key>` element (taking off its `data-l10n-id`, or Fluent would write the old key back), removes
+the element's `<keyset>` from the window and puts it back (Gecko reads `<key>` elements only when their keyset is
+attached), keeps the change in `customKeys.json` in the profile, and does this in every window, new ones
+included, at once. Arcla's editor calls the same `CustomKeys.changeKey` / `resetKey`, so the two editors always
+show the same keys and nothing of Firefox's is copied. Covered: new tab (`key_newNavigatorTab`), close tab
+(`key_close`), reopen the closed tab (`key_restoreLastClosedTabOrWindowOrSession`), edit the address
+(`focusURLBar`), find (`key_find`), reload (`key_reload`), back and forward (`goBackKb`, `goForwardKb`), new
+window, new private window, the Library's bookmarks and history (`manBookmarkKb`, `showAllHistoryKb`) and
+downloads (`key_openDownloads`). Each has one `<key>`; a second key for the same thing stays as it is (`F5` for
+reload, `Alt+D` for the address), and `about:keyboard` changes those.
+
+**Left out, and why.** Next and previous tab (`Ctrl+Page Down` / `Ctrl+Page Up`) and Firefox's tab switcher
+(`Ctrl+Tab`, the tab used last in Arcla) are not `<key>` elements: Firefox's tab strip reads them straight from
+the key press, so they cannot be moved without patching Firefox. `Ctrl+Tab` is listed as **Can't be changed**;
+the others are not listed. The history and bookmarks sidebars (`Ctrl+H`, `Ctrl+B`) are left to `about:keyboard`:
+Arcla's sidebar is in their place, so the Library's windows are listed instead.
+
+**Refused keys,** with a line under the list saying why:
+- keys another row already has: "Ctrl+Alt+← is already “Previous space”", with **Swap** (the other row takes
+  this row's keys) when those keys are allowed for it;
+- keys of another Firefox shortcut that is not listed: "Ctrl+P is already Firefox's “Print…”" (from the menu
+  item that shows that key). Arcla's own rows may take the keys Arcla uses by default (`Ctrl+D`, `Ctrl+S`,
+  `Ctrl+Shift+C`, ...), which it takes over from Firefox today;
+- keys the system or Firefox keep whatever a `<key>` says: `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Page Up/Down`
+  (with or without Shift); on Windows and Linux `Alt+F4`, `Alt+Tab`, `Alt+Space`, `Alt+Esc`, `Ctrl+Esc`,
+  `Ctrl+Shift+Esc`, `Ctrl+Alt+Delete`, `Ctrl+F4`; on a Mac `⌘Q`, `⌘Tab`, `⌘Space`, `⌃Space`, `⌘H`, `⌥⌘H`, `⌘M`,
+  ``⌘` ``, `⌥⌘Esc`, `⌃Tab`. The Windows key is never recorded (Firefox ignores it in shortcuts on Windows);
+- keys needed for typing or moving: a letter, digit, arrow, `Enter`, `Tab`, `Esc` without Ctrl or Alt (⌘, ⌥ or
+  ⌃ on a Mac); F1 to F24 alone are allowed, and Peek's close may be `Esc` alone (it acts only in a Peek).
+  `Backspace` is never a shortcut. "Go to space 1 to 9" takes a number key with the modifiers to use.
+
+**Every window, at once.** Each window watches `arcla.shortcuts`, and `CustomKeys` updates every window itself;
+a new window reads both when it opens. Nothing needs a restart.
+
+**Limits.** The editor lists Firefox's shortcuts by the id of their `<key>` in Firefox 161's `browser.xhtml`;
+an id Firefox renames is left out of the list (and `firefox/test/shortcuts.py` fails). Extension shortcuts are
+not listed (Firefox's Add-ons page changes those). A key an Arcla row takes from Firefox (`Ctrl+D`) is still
+shown by `about:keyboard` as Firefox's.
+
 ## Not in the design yet
 
 The colours of dark spaces, hover states and the hidden-sidebar state keep what they had; they follow the same
