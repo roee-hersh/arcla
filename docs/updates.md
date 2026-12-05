@@ -48,7 +48,8 @@ published just after a check was not seen for half a day (issue #90). Now:
 - **macOS, Arcla's own check.** It reads `update-mac.xml` 15 seconds after the start when the last read
   (`arcla.update.lastCheck`) was before this start, and then on an hourly tick when the last read is 55
   minutes old or more (55, not 60, so a window whose tick comes a few minutes before another's still reads).
-  With several windows, the first to get there reads; the others see the time. A failed read is not counted
+  With several windows, the first to get there reads (`arcla.update.reading` marks it while it does); the others
+  see the time. A failed read is not counted
   as a read, so the next tick, an hour later, tries again.
 
 `update.py` checks the prefs, that Arcla asks Firefox's updater 5 to 25 seconds after a window is ready, that it

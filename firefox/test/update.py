@@ -190,6 +190,12 @@ def main():
         check(Feed.hits == 3, f"the feed was not read at a start, a minute after the last run's check ({Feed.hits} reads)")
         m.js_async(own_check, feed)
         check(Feed.hits == 3, f"the feed was read twice for one start ({Feed.hits} reads)")
+        # Another window reading the feed right now: this one leaves it to that one.
+        m.js(set_last, 0)
+        m.js("Services.prefs.setIntPref('arcla.update.reading', Math.floor(Date.now() / 1000) - 5)")
+        m.js_async(own_check, feed)
+        check(Feed.hits == 3, f"two windows read the feed at once ({Feed.hits} reads)")
+        m.js("Services.prefs.clearUserPref('arcla.update.reading')")
         Feed.hits = 1  # the checks below count from one read, as before
 
         # A failed read does not count as a check: the next hourly tick tries again.

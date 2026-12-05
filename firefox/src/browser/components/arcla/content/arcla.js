@@ -7536,6 +7536,7 @@ var Arcla = {
   PREF_UPDATE_FEED: "arcla.update.feed", // a test's own feed; also turns on Arcla's own check
   PREF_UPDATE_OFFER: "arcla.update.offer", // what the last own check found, shared by every window
   PREF_UPDATE_CHECKED: "arcla.update.lastCheck", // seconds
+  PREF_UPDATE_READING: "arcla.update.reading", // seconds: a window is reading the feed now
   // A check shortly after each start, then about once an hour (issue #90). An hourly tick that comes a few
   // minutes early (another window's timer) still counts as due.
   UPDATE_EVERY: 3600,
@@ -7741,16 +7742,20 @@ var Arcla = {
     const now = Math.floor(Date.now() / 1000);
     const last = Services.prefs.getIntPref(this.PREF_UPDATE_CHECKED, 0);
     const recent = last <= now && last >= this.appStarted() && now - last < this.UPDATE_EVERY - this.UPDATE_EARLY;
-    if (recent || this._updateChecking) {
+    // Windows restored together all get here at once; the first one reads for all.
+    const reading = Services.prefs.getIntPref(this.PREF_UPDATE_READING, 0);
+    if (recent || this._updateChecking || (reading <= now && now - reading < 60)) {
       return;
     }
     this._updateChecking = true;
+    Services.prefs.setIntPref(this.PREF_UPDATE_READING, now);
     let text = "";
     try {
       const res = await fetch(feed, { cache: "no-store", credentials: "omit" });
       text = res.ok ? await res.text() : "";
     } finally {
       this._updateChecking = false;
+      Services.prefs.clearUserPref(this.PREF_UPDATE_READING);
     }
     if (!text || text.length > 65536) {
       return;
