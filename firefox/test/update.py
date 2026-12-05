@@ -5,8 +5,11 @@
 
 1. Arcla's own check (macOS builds): a feed served here offers a newer version. The card shows it,
    Download opens the release page, Later hides it. An offer that is not newer, or whose page is not
-   one of Arcla's releases, shows nothing.
-2. Firefox's updater (Windows builds): with no feed set, a "restart to update" notification from
+   one of Arcla's releases, shows nothing. When it reads the feed: once after each start, then about
+   every hour (clock set by hand, not waited for).
+2. Firefox's updater (Windows builds): it checks every hour (app.update.interval) and Arcla asks it
+   once about 10 s after a start, unless it checked in the last 10 minutes or its last check failed
+   (the updater is replaced by a counting stand-in, so no server is asked). With no feed set, a "restart to update" notification from
    Firefox becomes the card, Firefox's own prompt on the menu button stays shut, and Restart runs
    Firefox's restart action (replaced here, so nothing restarts).
 3. Firefox's "update available" and "update couldn't install" notifications: their cards, and their
@@ -165,11 +168,35 @@ def main():
         check(not m.js(CARD)["shown"], "Later did not hide the card")
         shot(m, "later")
 
-        # A second check within 12 hours does not read the feed again.
-        m.js_async("const done = arguments[arguments.length - 1];"
-                   "Arcla.checkOwnUpdates(arguments[0]).then(() => done(), e => done(String(e)))", feed)
-        time.sleep(0.5)
-        check(Feed.hits == 1, f"the feed was read again within 12 hours ({Feed.hits} reads)")
+        # When it checks (issue #90): once after each start, then about every hour.
+        own_check = ("const done = arguments[arguments.length - 1];"
+                     "Arcla.checkOwnUpdates(arguments[0]).then(() => done(), e => done(String(e)))")
+        set_last = "Services.prefs.setIntPref('arcla.update.lastCheck', arguments[0])"
+        now_s = "return Math.floor(Date.now() / 1000)"
+        check(m.js("return Arcla.UPDATE_EVERY") == 3600, "the Mac card does not check every hour")
+        m.js_async(own_check, feed)
+        check(Feed.hits == 1, f"the feed was read again right after a check ({Feed.hits} reads)")
+        # As if this run had started two hours ago, so the checks below are this run's.
+        m.js("Arcla.__appStarted = Arcla.appStarted; Arcla.appStarted = () => Math.floor(Date.now() / 1000) - 7200")
+        m.js(set_last, m.js(now_s) - 1800)  # half an hour ago
+        m.js_async(own_check, feed)
+        check(Feed.hits == 1, f"the feed was read again half an hour after a check ({Feed.hits} reads)")
+        m.js(set_last, m.js(now_s) - 3600)  # an hour ago
+        m.js_async(own_check, feed)
+        check(Feed.hits == 2, f"the feed was not read an hour after a check ({Feed.hits} reads)")
+        m.js("Arcla.appStarted = Arcla.__appStarted")  # back to this run's real start, a moment ago
+        m.js(set_last, m.js("return Arcla.appStarted()") - 60)  # a minute before this start: the start's check
+        m.js_async(own_check, feed)
+        check(Feed.hits == 3, f"the feed was not read at a start, a minute after the last run's check ({Feed.hits} reads)")
+        m.js_async(own_check, feed)
+        check(Feed.hits == 3, f"the feed was read twice for one start ({Feed.hits} reads)")
+        # Another window reading the feed right now: this one leaves it to that one.
+        m.js(set_last, 0)
+        m.js("Services.prefs.setIntPref('arcla.update.reading', Math.floor(Date.now() / 1000) - 5)")
+        m.js_async(own_check, feed)
+        check(Feed.hits == 3, f"two windows read the feed at once ({Feed.hits} reads)")
+        m.js("Services.prefs.clearUserPref('arcla.update.reading')")
+        Feed.hits = 1  # the checks below count from one read, as before
 
         # A failed read does not count as a check: the next hourly tick tries again.
         m.js("Services.prefs.setIntPref('arcla.update.lastCheck', 0)")
@@ -247,9 +274,51 @@ def main():
         finish(server, problems, "update: all checks passed (a build without Firefox's updater: parts 1 to 3 of this build)")
         return
 
-    print("3. Firefox's updater: an update ready to install", flush=True)
-    proc, m, profile = start({})
+    print("3. Firefox's updater: when it checks (issue #90), and an update ready to install", flush=True)
+    # An Arcla version, as a build has: only Arcla's own builds ask at start.
+    proc, m, profile = start({"arcla.version": "7.8.9"})
     try:
+        ready_at = time.time()
+        # Firefox's updater itself is off under Marionette (and by policy in a preview copy), so it is
+        # replaced by one that counts: nothing is asked of a real server.
+        m.js("""
+          window.__asked = 0;
+          Arcla._updateService = { checkForBackgroundUpdates: async () => { window.__asked++; return true; } };
+        """)
+        check(m.js("return Services.prefs.getIntPref('app.update.interval')") == 3600,
+              "Firefox's updater does not check every hour (app.update.interval)")
+        result = m.wait("return Arcla._updateStartCheck", what="Arcla's check at start", timeout=40)
+        after = time.time() - ready_at
+        print(f"   at start, {after:.0f} s after the window was ready: {result}", flush=True)
+        now = m.js(now_s)
+        last = m.js("return Services.prefs.getIntPref('app.update.lastUpdateTime.background-update-timer', 0)")
+        check(result == "asked" and m.js("return window.__asked") == 1, f"Firefox's updater was not asked at start: {result}")
+        check(5 <= after <= 25, f"the check at start came {after:.0f} s after the window was ready, not about 10")
+        check(abs(last - now) <= 30, f"Firefox's timer was not told of the check, so it would check again soon: {last} vs {now}")
+        ask = ("const done = arguments[arguments.length - 1];"
+               "Arcla.askFirefoxForUpdates().then(done, e => done(String(e)))")
+        check("already asked" in m.js_async(ask) and m.js("return window.__asked") == 1,
+              "Firefox's updater was asked twice in one run")
+        new_run = ("Services.prefs.clearUserPref('arcla.update.startCheckRun');"
+                   "Services.prefs.setIntPref('app.update.lastUpdateTime.background-update-timer', arguments[0]);"
+                   "Services.prefs.setIntPref('app.update.backgroundErrors', arguments[1]);")
+        m.js(new_run, now - 120, 0)  # Firefox's timer checked two minutes ago
+        r = m.js_async(ask)
+        check("10 minutes" in r and m.js("return window.__asked") == 1, f"asked again two minutes after a check: {r}")
+        m.js(new_run, now - 7200, 1)  # the last check failed: Firefox's back-off
+        r = m.js_async(ask)
+        check("failed" in r and m.js("return window.__asked") == 1, f"a start hurried Firefox after a failed check: {r}")
+        m.js(new_run, now - 7200, 0)  # a start two hours after the last check
+        r = m.js_async(ask)
+        check(r == "asked" and m.js("return window.__asked") == 2, f"not asked at a start two hours after a check: {r}")
+        # Firefox's own updater, off here: it refuses, and its timer is left as it was.
+        m.js("delete Arcla._updateService")
+        m.js(new_run, now - 7200, 0)
+        r = m.js_async(ask)
+        last = m.js("return Services.prefs.getIntPref('app.update.lastUpdateTime.background-update-timer', 0)")
+        check(r.startswith("Firefox did not check") and last == now - 7200, f"Firefox's updater, off: {r}, timer {last}")
+        m.js("Services.prefs.clearUserPref('app.update.backgroundErrors')")
+
         time.sleep(1)
         check(not m.js(CARD)["shown"], "the card showed with no update")
         m.js("""

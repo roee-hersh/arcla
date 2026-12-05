@@ -499,11 +499,14 @@ def main():
         m.js(CLICK, empty[0], empty[1], 2)
         m.wait("return document.getElementById('arcla-sidebar-menu').state == 'open'", what="sidebar menu")
         items = m.js(MENU_ITEMS, "arcla-sidebar-menu")
-        # (Then Sync's two items, signed out here: sync.py checks them. Then Import from Arc and Keyboard Shortcuts.)
-        check([i[1] for i in items][:7] == ["New Tab", "New Folder", "New GitHub folder", "New Space", "Archived Tabs",
-                                            "Spaces are not synced", "Turn On Sync…"]
-              and [i[0] for i in items][5:] == ["arcla-sidebar-sync-state", "arcla-sidebar-sync", "arcla-sidebar-peek", "arcla-sidebar-arc",
-                                                  "arcla-sidebar-shortcuts"],
+        # (Boosts for the page on screen: boosts.py checks it. Then Sync's two items, signed out here: sync.py checks
+        # them. Then Import from Arc, Export Spaces, Import Spaces and
+        # Keyboard Shortcuts.)
+        check([i[1] for i in items][:8] == ["New Tab", "New Folder", "New GitHub folder", "New Space", "Archived Tabs",
+                                            "Boost This Site…", "Spaces are not synced", "Turn On Sync…"]
+              and [i[0] for i in items][5:] == ["arcla-sidebar-boosts", "arcla-sidebar-sync-state", "arcla-sidebar-sync",
+                                                "arcla-sidebar-peek", "arcla-sidebar-links", "arcla-sidebar-arc",
+                                                "arcla-sidebar-export", "arcla-sidebar-import", "arcla-sidebar-shortcuts"],
               f"sidebar menu: {items}")
         m.js("document.getElementById('arcla-sidebar-github').open = true")
         m.wait("return document.getElementById('arcla-sidebar-github').menupopup.state == 'open'", what="GitHub submenu")

@@ -337,7 +337,7 @@ pull requests, newest change first, as Arc's and Zen's live folders do.
   it while that tab is open. A row closed with its close button stays away until that pull request changes again.
 - Made from the sidebar's right-click menu (right-click an empty part of the sidebar): New Tab, New Folder, New
   GitHub folder > Pull requests / Issues assigned to me, New Space. (The menu also has Archived Tabs, Sync, Links
-  in pinned tabs and favorites, which is Peek's setting, and Import from Arc.) This menu takes the place of Firefox's own menu
+  in pinned tabs and favorites, which is Peek's setting, Import from Arc, Export Spaces and Import Spaces.) This menu takes the place of Firefox's own menu
   on an empty part of the tab list (its Reopen Closed Tab stays on Ctrl+Shift+T). "Issues assigned to me" is the same folder
   over `https://github.com/issues/assigned` (`is:issue is:open archived:false sort:updated-desc assignee:@me`,
   HTML only), with an issue icon and no pull-request options in its menu.
@@ -382,6 +382,92 @@ For people moving from Arc, which stops working on 22 December 2026. Arc is only
   icons itself (Firefox does not import cookies from Chromium browsers); `arcla.js` builds the sidebar. What was
   imported is kept in `arcla-arc-import.json` in the profile. The preference `arcla.arc.folder` names another
   folder laid out like Arc's (the tests use it).
+## Spaces file: Export Spaces and Import Spaces (issue #88)
+
+Every space and what is pinned in it, saved to one file that the person keeps: a backup, a way to move to a new
+computer without a Mozilla account, and a way to leave Arcla.
+
+- **Where:** "Export Spaces…" and "Import Spaces…" at the bottom of the sidebar's right-click menu, under Import
+  from Arc.
+- **Export:** Firefox's save dialog, in Documents, with the name `Arcla Spaces 2026-12-05.json` (today's date).
+  Then a sheet says what was written ("3 spaces, 11 pinned tabs, 2 folders, 2 split views, 2 favourites"), the
+  file's name, and that it holds addresses and names only.
+- **Import:** Firefox's open dialog. Then, before anything changes, a sheet shows the file's name, each space (its
+  colour, icon, name, and how many pinned tabs, folders and splits), how many favourites, that the spaces are added
+  beside the ones there and nothing is replaced or deleted, that spaces with their own logins start signed out
+  (the file has no cookies or passwords), and how many things in the file could not be read and will be left out.
+  Cancel / Import. Then what came over, and Show my spaces.
+- **What becomes what:** each space is a new space, after the ones there, with its name, icon, colour or theme,
+  Appearance, archive time and AI panel choice. A name already in use gets a number: "Work (2)". Logins: "own"
+  gets a new, empty set of logins; "firefox" gets Firefox's own; a space that shared another space's logins in the
+  file shares that space's (the new one) here. Pinned rows, folders (with their colour, open or closed) and splits
+  come in the file's order, unloaded until clicked. A favourite comes with the logins of the space it had them
+  from; one whose address is already a favourite is not added again. A new Arcla's empty starting space goes, as
+  after Import from Arc. Importing the same file twice gives numbered copies; nothing that was there changes.
+- **A file that cannot be imported** (not JSON, not an Arcla Spaces file, from a newer Arcla, larger than 20 MB,
+  or with nothing readable in it): a sheet says which, and "Nothing was changed." A file that is partly broken is
+  imported as far as it is sound: an item with an address that is not `http` or `https`, of a kind Arcla does not
+  know or not an object is left out and counted; a split with one good tab becomes a row; an unknown colour
+  becomes lavender, an unknown folder colour grey, a `shareWith` that names no earlier space "own".
+- **How:** `arcla-spaces-file.sys.mjs` writes and reads the format. What is written is the picture of the window
+  that Sync makes (`syncProject`): only web pages, no GitHub folders, nothing below the line. What is read is built
+  by Import from Arc's `buildFromArc`, so spaces, rows, folders and splits are made in one place.
+  A tab not loaded since a restart is written with the address its session keeps.
+- **Limits:** the file has the pinned rows of the window it is exported from (each window has its own tabs; the
+  spaces are the same in all). A favourite whose address is already a favourite here, with any logins, is not
+  added again.
+
+### The format (version 1)
+
+One UTF-8 JSON file. Other browsers may read and write it; Arcla refuses a `version` higher than it knows.
+
+```json
+{
+  "format": "arcla-spaces",
+  "version": 1,
+  "exported": "2026-12-05T09:30:00.000Z",
+  "app": "Arcla 0.1.5",
+  "spaces": [
+    {
+      "name": "Work",
+      "icon": "💼",
+      "color": "sky",
+      "appearance": "dark",
+      "theme": null,
+      "logins": "own",
+      "archiveAfterHours": 24,
+      "aiPanel": "",
+      "pinned": [
+        { "type": "tab", "url": "https://example.com/plan", "title": "Plan" },
+        { "type": "folder", "name": "Docs", "color": "blue", "collapsed": true,
+          "items": [{ "type": "tab", "url": "https://example.com/spec", "title": "Spec" }] },
+        { "type": "split", "tabs": [{ "type": "tab", "url": "https://example.com/a", "title": "A" },
+                                    { "type": "tab", "url": "https://example.com/b", "title": "B" }] }
+      ]
+    }
+  ],
+  "favorites": [{ "url": "https://example.com/mail", "title": "Mail", "space": 0 }]
+}
+```
+
+- `spaces`: in the switcher's order. `name` (up to 40 letters), `icon` (an emoji, or ""), `color` (one of
+  `lavender`, `rose`, `peach`, `sand`, `mint`, `sky`, `ocean`, `graphite`), `appearance` (`auto`, `light`,
+  `dark`), `theme` (a Firefox theme as Arcla shows it: `{ id, name, palette: { bg1, bg2, fg, muted, accent,
+  active } }` with `rgb()` colours, or null; used only while that theme is installed), `logins` (`"own"`,
+  `"firefox"`, or `{ "shareWith": i }`, the index of an earlier space), `archiveAfterHours` (12, 24, 168 or 720),
+  `aiPanel` (the provider's key, `"none"` or `""`).
+- `pinned`: the rows above the line, top to bottom. A row is a `tab` or a `split` (two tabs). A `folder` has
+  `name`, `color` (one of Firefox's tab group colours: `blue`, `purple`, `cyan`, `orange`, `yellow`, `pink`,
+  `green`, `red`, `grey`), `collapsed` and `items` (its rows).
+- `favorites`: in order; `space` is the index of the space whose logins it has, or null.
+- `url`: `http` or `https` only. `title`: the tab's name when it was exported.
+- **Not in the file:** cookies, passwords, history, site data, GitHub folders, tabs below the line, the
+  Archive. A space with its own logins starts signed out after an import. (An address is kept whole, as a
+  bookmark keeps it: whatever a site put in it stays in it.)
+- **Security:** a file is untrusted. Only `http` and `https` addresses are opened, unloaded and with no rights
+  of their own (a null principal, as Import from Arc); names, icons and titles are shown as text; colours,
+  themes and settings are checked against what Arcla has; nothing changes until Import is clicked.
+
 ## Logins per space (agreed 2026-12-02; drawing: `docs/firefox/21-space-logins.png`)
 
 Each space's cookies and site storage are kept apart, as Arc's profiles do, with a Firefox container (contextual
@@ -633,6 +719,96 @@ bottom of the sidebar plays the part of the tab, as in Arc:
   that did not go to Picture-in-Picture (too short, muted, or the setting off), get the mini player. The player
   waits 400 ms after you leave a tab before it shows, so it does not flash up while a video opens its window.
 - Private windows too; a window's player shows only its own tabs. Not with the sidebar hidden.
+
+## Little Arcla and links from other apps (issues #81, #82)
+
+Arc's Little Arc and Air Traffic Control. A link that comes from another app (a mail, a chat, a document: Windows
+or macOS hands it to Arcla when Arcla is the default browser, or an app opens it with Arcla) goes where its site's
+rule says, or by default to **Little Arcla**: a small window of its own, without the sidebar. Links clicked inside
+Arcla are not affected.
+
+- **Little Arcla:** a window 900 x 640, centred on the screen, with the system's own title bar. Under it a bar 36
+  high in the colours of the space on screen (`--arcla-bg1` to `--arcla-bg2` across): the page's icon, its address
+  in a box (click to edit it, Enter goes there), and on the right a button **Open in Work** (the space on screen in
+  the main window) with a **▾** beside it listing every space. Then the page, nothing else: no tabs, no sidebar.
+  The button moves the page into that space as an ordinary tab, the first row under New Tab, selected, without
+  loading it again (into a space with other logins it opens again there, as Move to Space does), and the small
+  window closes. Closing the small window closes the page. A link the page opens in a new tab goes to the main
+  window as a tab, as from any popup. One open at quit comes back as a Little Arcla.
+- **Quick search:** `Ctrl+Alt+N` (`⌘⌥N` on macOS, as in Arc; Firefox uses neither) opens an empty Little Arcla with
+  the cursor in its address box: type an address or a search, Enter.
+- **Rules** (the sidebar's right-click menu, **Links from other apps**):
+  - **Open in Little Arcla** (the default) or **Open in the current space**: where a link goes when no rule
+    matches.
+  - One line per rule, `site → place`, each with a submenu: Little Arcla, each space (the one chosen is ticked),
+    and **Remove**.
+  - **Send github.com to** (the site of the page on screen) with the same choices, and **Add a Site…**, which asks
+    for a site (`github.com`, or with a path: `github.com/mozilla`) and sends it to the current space; change it
+    from its line.
+  - A rule for `github.com` covers its subdomains (`gist.github.com`) and `www.`; with a path, the addresses under
+    that path. The most specific rule wins. A rule whose space was deleted is ignored (the default applies) and
+    shows as `site → (deleted space)`.
+  - A link sent to a space opens as an ordinary tab there, the first row under New Tab, and the window shows that
+    space. Only web addresses (http, https) are routed; files and other kinds of link open as before.
+- **Stored** in two preferences: `arcla.links.rules` (JSON: `[{"site": "github.com/mozilla", "to": "<space id>"
+  or "little"}]`) and `arcla.links.default` (`"space"`; unset means Little Arcla). Both follow Firefox Sync's
+  **Settings** line (`services.sync.prefs.sync.*`), not the "Spaces and pinned tabs" one. A rule names its space by
+  id, so on another computer it finds the space once spaces have synced; until then the default applies there.
+- **Started by a link** (Arcla was not running, or no main window was open): the main window opens as usual, with
+  its spaces; Firefox puts the link in its first tab, and once the session is back that tab moves where the rule
+  says (into a Little Arcla or a space), without loading again (into a space with other logins it opens anew
+  there). The page shows in the main window for that moment.
+- How: Firefox hands a link from another app to its top main window through `browserDOMWindow.openURI` with
+  `OPEN_EXTERNAL` (its class wrapped once, as for Peek); a link that opens a main window comes as that window's
+  arguments. Little Arcla is a Firefox popup window (no toolbar), so Firefox keeps it out of the main window's
+  tabs and sends its new tabs to the main window; a tab moves into one as when a tab is dragged out of a window.
+
+## Boosts (issue #85; as built: `docs/firefox/25-boosts-card.png`, `25-boosts-zap.png`)
+
+As in Arc: a site can be changed for yourself, and the change comes back on every visit.
+
+```
+  ┌ example.com          ⚡ ┐   the pill: ⚡ on hover for any web page; always there, in the space's accent,
+                                when the site has Boosts that are on (the indicator)
+  ┌─────────────────────────────┐  the Boosts card under the pill, 300 wide (as the space menu)
+  │ Boosts · example.com   [On] │  On/Off: all of the site's Boosts at once
+  │ [ ⚡ Zap something ]         │
+  │ ZAPPED                      │
+  │ div.banner > p        ↺     │  each zap's selector; ↺ brings it back
+  │ FONT  Page · Sans · Serif · Mono · Rounded
+  │ TINT  ○ ● ● ● ● ● ● ●       │  none, then Arcla's colours
+  │ CSS                         │
+  │ ┌─────────────────────────┐ │  applied as you type
+  │ └─────────────────────────┘ │
+  │ Remove all Boosts           │
+  └─────────────────────────────┘
+```
+
+- **Where:** the ⚡ in the address pill, and **Boost This Site…** in the sidebar's right-click menu. Only for http and
+  https pages; not in private windows (a Boost would keep the site's name in the profile). Boosts made in a
+  normal window are applied in private windows too.
+- **Zap:** the card closes and a bar over the page says what to do. Hovering outlines an element; a click removes it
+  and is saved; `Esc` or **Done** ends it. Arcla stops each click from reaching the page while zapping (a page that listens for clicks before Arcla does
+  may still see one). Only real clicks count, not events a page makes. A zap is saved as a CSS selector (an id if it has a stable one, else a short path of tags
+  and classes), never the page's text.
+- **Font and tint:** a font family for the whole page (code and icons keep theirs) and a tint drawn over the page in
+  one of Arcla's colours. Both are CSS, made by Arcla.
+- **CSS:** the site's own CSS, applied live. Every rule is made `!important`, so it wins over the site's, as in Arc.
+- **Which pages:** a Boost belongs to an origin (scheme, host and port): one made on `mail.example.com` is not
+  applied on `example.com` or `www.example.com`, and an `https` one not on `http`. It is applied to every page of
+  that origin, also when one is a frame inside another site's page; never to `about:` pages, Arcla's own pages,
+  extensions' pages, files or other sites.
+- **How:** all Boosts are one user stylesheet (Firefox's stylesheet service) with one
+  `@-moz-document url-prefix("origin/")` block per site. Zaps are `selector { display: none !important }`. Every
+  piece is parsed first and kept only as the rules it turned into: anything that is not a style rule (or `@media`,
+  `@supports`, `@layer`, `@container`, `@keyframes`, `@font-face`) is dropped, so a site's CSS cannot reach out of
+  its block, import another sheet or name other sites. Arcla runs nothing in pages except while zapping, when a
+  small window actor (`arcla-boosts-child.sys.mjs`) outlines and picks elements.
+- **Stored:** in the profile, `arcla-boosts.json`. Boosts do not follow Sync: they stay on each computer (a site's
+  CSS from another computer would be applied without being seen here first). Not imported from Arc.
+- **Custom JavaScript: not built.** Arc had it. Running your own code in a site's pages needs an isolated script world
+  per page, as add-ons have, and code that runs on every visit to, say, a bank is a risk that CSS is not. Add-ons
+  such as Violentmonkey do this already, in Firefox's add-on sandbox. Left out (README, "Not built yet").
 
 ## Firefox's own promos and onboarding: none (issue #64)
 

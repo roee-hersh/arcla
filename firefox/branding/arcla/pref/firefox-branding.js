@@ -6,8 +6,9 @@ pref("startup.homepage_welcome_url.additional", "");
 // Updates (docs/updates.md): where to get a new version by hand when an update cannot be installed.
 pref("app.update.url.manual", "https://github.com/roee-hersh/arcla/releases/latest");
 pref("app.update.url.details", "https://github.com/roee-hersh/arcla/releases/latest");
-// Look for an update every 12 hours. (These prefs replace Firefox's branding ones, so each is set here.)
-pref("app.update.interval", 43200);
+// Look for an update every hour; Arcla also asks once shortly after each start (issue #90).
+// (These prefs replace Firefox's branding ones, so each is set here.)
+pref("app.update.interval", 3600);
 // Offer a downloaded update at once, in the sidebar's update card, not four days later on the menu button.
 pref("app.update.badgeWaitTime", 0);
 // Pasting into the developer console asks for confirmation first, as in release Firefox.
@@ -93,3 +94,10 @@ pref("full-screen-api.transition-duration.leave", "0 0");
 // Each space's logins are a Firefox container (arcla.js, "Logins"). Firefox's own Container Tabs setting stays
 // off and cannot be changed: turning it off closes every container tab and deletes the containers' cookies.
 pref("privacy.userContext.enabled", false, locked);
+
+// Links from other apps (arcla.js, "Little Arcla and links from other apps"): arcla.links.default (where a
+// link goes when no site's rule matches: "little", Little Arcla, as in Arc, unset; or "space", the space on
+// screen) and arcla.links.rules (JSON [{"site": "github.com/mozilla", "to": "<space id>" or "little"}]). They
+// have no default here (arcla.js has it), as arcla.peek.pinnedLinks. Both follow Firefox Sync's Settings.
+pref("services.sync.prefs.sync.arcla.links.default", true);
+pref("services.sync.prefs.sync.arcla.links.rules", true);

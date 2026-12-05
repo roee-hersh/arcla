@@ -36,8 +36,11 @@ var Arcla = {
   lastTab: new Map(), // space id -> the tab last selected there
 
   init() {
-    // Popups opened by pages have no sidebar; they keep Firefox's own layout.
+    // Popups opened by pages have no sidebar; they keep Firefox's own layout. A Little Arcla is a popup.
     if (this._ready || !window.toolbar.visible) {
+      if (!this._ready && !window.toolbar.visible) {
+        this.littleInit();
+      }
       return;
     }
     this._ready = true;
@@ -55,7 +58,9 @@ var Arcla = {
     this.setUpSplits();
     this.setUpPeek();
     this.setUpSidebarMenu();
+    this.setUpLinks();
     this.setUpArcImport();
+    this.setUpSpacesFile();
     this.setUpArchive();
     this.setUpGitHub();
     this.setUpSync();
@@ -65,6 +70,7 @@ var Arcla = {
     this.setUpCleanCopy();
     this.setUpUpdates();
     this.setUpMiniPlayer();
+    this.setUpBoosts();
     this.setUpAbout();
     this.setUpSwipe();
 
@@ -4909,6 +4915,7 @@ var Arcla = {
       document.createXULElement("menuseparator"),
       item("New Space", () => this.addSpace(), "arcla-sidebar-space"),
       item("Archived Tabs", () => this.toggleArchive(true), "arcla-sidebar-archive"),
+      item("Boost This Site…", () => this.openBoosts(), "arcla-sidebar-boosts"),
       document.createXULElement("menuseparator"),
       item("", () => {}, "arcla-sidebar-sync-state"),
       item("Sync Now", () => this.syncCommand(), "arcla-sidebar-sync")
@@ -4928,9 +4935,11 @@ var Arcla = {
     peekPopup.append(choice("Open in Peek", true, "arcla-sidebar-peek-peek"), choice("Open in a new tab", false, "arcla-sidebar-peek-tab"));
     peek.append(peekPopup);
     popup.append(document.createXULElement("menuseparator"), peek);
+    this.setUpLinksMenu(popup);
     popup.addEventListener("popupshowing", e => {
       if (e.target == popup) {
         this.updateSyncItems();
+        popup.querySelector("#arcla-sidebar-boosts").disabled = !this.boostOrigin?.();
         const on = Services.prefs.getBoolPref(this.PREF_PEEK_PINNED, true);
         for (const [id, checked] of [["arcla-sidebar-peek-peek", on], ["arcla-sidebar-peek-tab", !on]]) {
           const mi = popup.querySelector("#" + id);
@@ -5542,14 +5551,14 @@ var Arcla = {
       this._ordering = true;
       let group;
       try {
-        group = gBrowser.addTabGroup(this.rowsOf(tabs), { label, color: "grey", insertBefore: this.rowOf(tabs[0]) });
+        group = gBrowser.addTabGroup(this.rowsOf(tabs), { label, color: item.color || "grey", insertBefore: this.rowOf(tabs[0]) });
       } finally {
         this._ordering = false;
       }
       if (group) {
         state.folders[item.arcId] = group.id;
-        // As tidy as Arc keeps them: closed until opened.
-        group.collapsed = true;
+        // As tidy as Arc keeps them: closed until opened (a Spaces file says how each was).
+        group.collapsed = item.collapsed ?? true;
         n.folders++;
       }
     };
@@ -5560,9 +5569,11 @@ var Arcla = {
       }
       let space = this.spaces.find(s => s.id == state.spaces[sp.arcId]);
       if (!space) {
-        space = this.newSpace(sp.title, this.nearestTheme(sp.rgb));
+        // (A space from a Spaces file comes with its colour, Appearance, logins and settings; see importSpaces.)
+        space = this.newSpace(sp.title, sp.color || this.nearestTheme(sp.rgb), sp.container || 0);
         space.icon = sp.icon;
-        space.mode = sp.dark ? "dark" : "auto";
+        space.mode = sp.mode || (sp.dark ? "dark" : "auto");
+        Object.assign(space, sp.settings);
         this.spaces.push(space);
         state.spaces[sp.arcId] = space.id;
         n.spaces++;
@@ -5588,7 +5599,9 @@ var Arcla = {
         continue;
       }
       have.add(fav.url);
-      const tab = await open(fav, this.activeId);
+      // With the logins of the space it had them from, when that space was made by this import.
+      const logins = state.spaces[fav.loginsOf];
+      const tab = await open(fav, logins && this.spaces.some(s => s.id == logins) ? logins : this.activeId);
       n.tabs--;
       gBrowser.pinTab(tab);
       n.favorites++;
@@ -5609,6 +5622,226 @@ var Arcla = {
     this.render();
     this.applySpace();
     return n;
+  },
+
+  /* ---------- Export Spaces and Import Spaces (issue #88; docs/firefox-design.md, "Spaces file") ----------
+   * Every space, its pinned rows, folders and splits, and the favorites, written to one JSON file and read
+   * back in, here or on another computer. The file's format is in arcla-spaces-file.sys.mjs; what is written
+   * is the picture of the window Sync makes (syncProject), and what is read is built by Import from Arc's
+   * buildFromArc. The sheets are Import from Arc's (#arcla-arc). Imported spaces are added beside the
+   * ones here, never in their place. */
+
+  SPACES_FILE_MODULE: new URL("arcla-spaces-file.sys.mjs", Components.stack.filename.split(" -> ").pop()).href,
+
+  spacesFileModule() {
+    return ChromeUtils.importESModule(this.SPACES_FILE_MODULE);
+  },
+
+  setUpSpacesFile() {
+    const item = (label, id, run) => {
+      const mi = document.createXULElement("menuitem");
+      mi.id = id;
+      mi.setAttribute("label", label);
+      mi.addEventListener("command", run);
+      return mi;
+    };
+    this.sidebarMenu.append(
+      item("Export Spaces…", "arcla-sidebar-export", () => this.exportSpaces().catch(console.error)),
+      item("Import Spaces…", "arcla-sidebar-import", () => this.importSpaces().catch(console.error))
+    );
+  },
+
+  /* The file to write (`save`) or read, from Firefox's file dialog; null when cancelled. */
+  pickSpacesFile(save) {
+    return new Promise(resolve => {
+      const fp = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
+      fp.init(window.browsingContext, save ? "Export Spaces" : "Import Spaces", save ? Ci.nsIFilePicker.modeSave : Ci.nsIFilePicker.modeOpen);
+      fp.appendFilter("Arcla Spaces", "*.json");
+      fp.appendFilters(Ci.nsIFilePicker.filterAll);
+      if (save) {
+        fp.defaultString = this.spacesFileModule().fileName();
+        fp.defaultExtension = "json";
+      }
+      try {
+        fp.displayDirectory = Services.dirsvc.get("Docs", Ci.nsIFile);
+      } catch (e) {}
+      fp.open(r => resolve(r == Ci.nsIFilePicker.returnCancel || !fp.file ? null : fp.file.path));
+    });
+  },
+
+  /* "3 spaces, 7 pinned tabs, 1 folder, 1 split view, 2 favourites". */
+  spacesCounts(n) {
+    const one = (k, word, words = word + "s") => `${k} ${k == 1 ? word : words}`;
+    const parts = [one(n.spaces, "space"), one(n.tabs, "pinned tab")];
+    if (n.folders) {
+      parts.push(one(n.folders, "folder"));
+    }
+    if (n.splits) {
+      parts.push(one(n.splits, "split view"));
+    }
+    parts.push(one(n.favorites, "favourite"));
+    return parts.join(", ");
+  },
+
+  /* The sidebar menu's Export Spaces…: choose where, write, say what was written. `path` skips the dialog. */
+  async exportSpaces(path) {
+    const el = this.el.bind(this);
+    path ??= await this.pickSpacesFile(true);
+    if (!path) {
+      return null;
+    }
+    const mod = this.spacesFileModule();
+    const version = Services.prefs.getStringPref("arcla.version", "");
+    const { data, counts } = mod.toFile(this.spaces, this.syncProject({}, { fromSession: true }), version ? `Arcla ${version}` : "Arcla");
+    try {
+      await IOUtils.writeUTF8(path, JSON.stringify(data, null, 2) + "\n");
+    } catch (e) {
+      console.error("Arcla: could not export spaces", e);
+      this.openArcSheet(
+        el("h2", { text: "Spaces could not be saved" }),
+        el("p", { text: String(e.message || e) }),
+        this.arcButtons(["Close", () => this.closeArcSheet(), true])
+      );
+      return null;
+    }
+    this.openArcSheet(
+      el("h2", { text: "Spaces exported" }),
+      el("div", { class: "st ok" }, el("span", { class: "mark" }), el("span", { class: "txt", text: this.spacesCounts(counts) })),
+      el("p", { class: "file", text: PathUtils.filename(path) }),
+      el("p", { text: "Addresses and names only: no cookies, passwords or history. Import Spaces… in Arcla's sidebar menu reads it back, here or on another computer." }),
+      this.arcButtons(["Close", () => this.closeArcSheet(), true])
+    );
+    return counts;
+  },
+
+  /* The sidebar menu's Import Spaces…: choose a file, show what it holds, and import it only when asked.
+   * `path` skips the dialog. A file that cannot be read changes nothing. */
+  async importSpaces(path) {
+    const el = this.el.bind(this);
+    // One import at a time (this one or Import from Arc): both build with buildFromArc.
+    if (this._arcBusy) {
+      this.arcSheet.showPopover?.();
+      return;
+    }
+    path ??= await this.pickSpacesFile(false);
+    if (!path) {
+      return;
+    }
+    const mod = this.spacesFileModule();
+    let plan;
+    try {
+      const { size } = await IOUtils.stat(path);
+      if (size > mod.MAX_BYTES) {
+        throw new mod.SpacesFileError("This file is too large to be an Arcla Spaces file.");
+      }
+      plan = mod.parse(await IOUtils.readUTF8(path), { colors: this.THEMES.map(t => t.id), folderColors: this.FOLDER_COLORS });
+    } catch (e) {
+      if (!(e instanceof mod.SpacesFileError)) {
+        console.error("Arcla: could not read a Spaces file", e);
+      }
+      this.openArcSheet(
+        el("h2", { text: "This file cannot be imported" }),
+        el("p", { text: e instanceof mod.SpacesFileError ? e.message : "It could not be read: " + (e.message || e) }),
+        el("p", { text: "Nothing was changed." }),
+        this.arcButtons(["Close", () => this.closeArcSheet(), true])
+      );
+      return;
+    }
+    // Names as they will be: one already here gets a number.
+    const taken = new Set(this.spaces.filter(s => !this.isEmptyStarter(s)).map(s => s.name.toLowerCase()));
+    for (const sp of plan.spaces) {
+      sp.title = mod.freeName(sp.title, taken);
+    }
+    const arc = this.arcModule();
+    const rows = plan.spaces.map(sp => {
+      const c = arc.countItems(sp.pinned);
+      const parts = [`${c.tabs} pinned`];
+      if (c.folders) {
+        parts.push(`${c.folders} folder${c.folders == 1 ? "" : "s"}`);
+      }
+      if (c.splits) {
+        parts.push(`${c.splits} split${c.splits == 1 ? "" : "s"}`);
+      }
+      const theme = this.THEMES.find(t => t.id == sp.color);
+      return el(
+        "div",
+        { class: "item" },
+        el("span", { class: "sw", style: `background:${this.swatchColor(theme)}` }),
+        el("span", { class: "name", text: `${sp.icon ? sp.icon + " " : ""}${sp.title}` }),
+        el("span", { class: "cnt", text: parts.join(" · ") })
+      );
+    });
+    const children = [el("h2", { text: "Import Spaces" }), el("p", { class: "file", text: PathUtils.filename(path) })];
+    if (plan.spaces.length) {
+      children.push(el("div", { class: "sec", text: "Spaces" }), ...rows);
+    }
+    children.push(el("div", { class: "item" }, el("span", { class: "name", text: "Favourites" }), el("span", { class: "cnt", text: String(plan.favorites.length) })));
+    children.push(el("p", { text: "They are added beside your spaces; nothing here is replaced or deleted." }));
+    if (plan.spaces.some(sp => sp.logins == "own")) {
+      children.push(el("p", { class: "note", text: "Spaces with their own logins start signed out: the file has addresses and names, not cookies or passwords." }));
+    }
+    if (plan.skipped) {
+      children.push(el("p", { class: "note", text: `${plan.skipped} thing${plan.skipped == 1 ? "" : "s"} in this file could not be read and will be left out.` }));
+    }
+    children.push(this.arcButtons(["Cancel", () => this.closeArcSheet()], ["Import", () => this.runSpacesImport(plan), true]));
+    this.openArcSheet(...children);
+  },
+
+  /* A new Arcla's starting space, still empty (an import takes its place; see buildFromArc). */
+  isEmptyStarter(sp) {
+    return sp.id == this._starterSpace && this.tabsIn(sp.id).every(t => !t.group && (t.hasAttribute(this.TAB_PLACEHOLDER) || t.hasAttribute("arcla-blank")));
+  },
+
+  async runSpacesImport(plan) {
+    const el = this.el.bind(this);
+    if (this._arcBusy) {
+      return;
+    }
+    this._arcBusy = true;
+    this._arcStop = false;
+    this.openArcSheet(el("h2", { text: "Importing Spaces…" }), el("div", { class: "prog" }, el("i")));
+    // Logins: own ones are new (and empty); shared ones are those of the space shared with, from this file.
+    const made = new Map(); // arcId -> container
+    for (const sp of plan.spaces) {
+      const container = sp.logins == "own" ? this.makeContainer(sp.title) : sp.logins == "firefox" ? 0 : (made.get(sp.logins) ?? 0);
+      made.set(sp.arcId, container);
+      sp.container = container;
+      sp.settings = {
+        own: sp.logins == "own" && container ? container : null,
+        theme: this.validTheme(sp.theme),
+        archiveAfter: this.ARCHIVE_HOURS.includes(sp.archiveAfter) ? sp.archiveAfter : 12,
+        ai: sp.ai == "none" || (typeof sp.ai == "string" && Object.hasOwn(this.AI_PROVIDERS, sp.ai)) ? sp.ai : "",
+      };
+    }
+    const state = { date: 0, ids: new Set(), spaces: {}, folders: {} };
+    let n = null;
+    let error = null;
+    try {
+      n = await this.buildFromArc({ spaces: plan.spaces, favorites: plan.favorites, unpinned: false }, state);
+    } catch (e) {
+      console.error("Arcla: Import Spaces failed", e);
+      error = e;
+    } finally {
+      this._arcBusy = false;
+      // Logins made for a space the import did not get to.
+      this.dropContainers([...made.values()]);
+    }
+    const firstSpace = n?.firstSpace || Object.values(state.spaces)[0] || null;
+    const show = () => {
+      this.closeArcSheet();
+      if (firstSpace && this.spaces.some(s => s.id == firstSpace)) {
+        this.switchSpace(firstSpace);
+      }
+    };
+    const done = n || { spaces: Object.keys(state.spaces).length, tabs: 0, folders: 0, splits: 0, favorites: 0 };
+    this.openArcSheet(
+      el("h2", { text: error ? "Import Spaces" : "Spaces imported" }),
+      el("div", { class: "st " + (error ? "warn" : "ok") }, el("span", { class: "mark" }), el("span", { class: "txt", text: this.spacesCounts(done) })),
+      ...(error ? [el("p", { class: "note", text: "Something went wrong part-way: " + (error.message || error) + ". What was imported is kept." })] : []),
+      ...(plan.skipped ? [el("p", { class: "note", text: `${plan.skipped} thing${plan.skipped == 1 ? "" : "s"} in the file could not be read and were left out.` })] : []),
+      this.arcButtons([firstSpace ? "Show my spaces" : "Close", show, true])
+    );
+    return done;
   },
 
   /* ---------- Sync ----------
@@ -5710,8 +5943,10 @@ var Arcla = {
     return !tab.linkedPanel || tab.hasAttribute("pending");
   },
 
-  /* id -> record of everything this window has that is synced. `snapshot` is what was last synced. */
-  syncProject(snapshot = {}) {
+  /* id -> record of everything this window has that is synced. `snapshot` is what was last synced.
+   * `fromSession` (Export Spaces): a tab not loaded since a restart, which says about:blank, is taken at the
+   * address its session has for it. */
+  syncProject(snapshot = {}, { fromSession = false } = {}) {
     const out = new Map();
     const used = new Set();
     const before = id => {
@@ -5735,6 +5970,12 @@ var Arcla = {
         url = tab.linkedBrowser.currentURI.spec;
       } catch (e) {}
       const old = before(id);
+      if (fromSession && !/^https?:/i.test(url)) {
+        try {
+          const state = JSON.parse(SessionStore.getTabState(tab));
+          url = state.entries?.[state.index - 1]?.url || url;
+        } catch (e) {}
+      }
       if (!/^https?:/i.test(url) || url.length > 8192) {
         return old?.url ? { url: old.url, title: old.title } : null;
       }
@@ -7440,6 +7681,7 @@ var Arcla = {
    * the whole address to edit, as before.
    * (While another site's sign-in prompt is open, currentURI is that site's address.) */
   updatePill() {
+    this.boostsIndicate(); // Boosts' ⚡ first: fitSite leaves room for it
     const browser = gBrowser.selectedBrowser;
     const uri = browser.currentURI;
     const siteOf = u => {
@@ -7518,7 +7760,8 @@ var Arcla = {
    * end of its name (accounts.google.com.example.org is example.org's). */
   fitSite(prefix, site) {
     const pill = document.getElementById("urlbar-container");
-    const room = pill.getBoundingClientRect().width - 26; // 12 on each side, and 2 to spare
+    // 12 on each side, and 2 to spare; and the lit Boosts ⚡ (24) when it is there.
+    const room = pill.getBoundingClientRect().width - 26 - (pill.hasAttribute("arcla-boosted") ? 24 : 0);
     const ctx = (this._pillMeasure ||= document.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d"));
     ctx.font = `13px ${getComputedStyle(pill).fontFamily}`;
     let shown = prefix + site;
@@ -7526,6 +7769,349 @@ var Arcla = {
       shown = prefix + "…" + site.slice(cut);
     }
     return shown;
+  },
+
+  /* ---------- Boosts (issue #85; docs/firefox-design.md, "Boosts") ----------
+   * A site's zaps, font, tint and CSS. The Boosts themselves (the file, the stylesheet, the actor) are in
+   * arcla-boosts.sys.mjs, shared by every window; this is the ⚡ in the pill, the card and Zap mode. */
+
+  BOOST_FONT_NAMES: { "": "Page", sans: "Sans", serif: "Serif", mono: "Mono", rounded: "Rounded" },
+
+  setUpBoosts() {
+    const el = this.el.bind(this);
+    const here = Components.stack.filename.split(" -> ").pop().replace(/[^/]*$/, "");
+    try {
+      ({ ArclaBoosts: this.boosts } = ChromeUtils.importESModule(here + "arcla-boosts.sys.mjs"));
+    } catch (e) {
+      console.error("Arcla: Boosts are not available", e);
+      return;
+    }
+    // The tints are Arcla's own colours (not graphite), light enough to tint a page and keep it readable.
+    const tints = Object.fromEntries(this.THEMES.filter(t => t.id != "graphite").map(t => [t.id, `hsl(${t.h} ${t.s}% 80%)`]));
+    this.boostTints = Object.keys(tints);
+    this.boostsPrivate = PrivateBrowsingUtils.isWindowPrivate(window);
+    this.boosts
+      .start(window, { actorModule: here + "arcla-boosts-child.sys.mjs", tints })
+      .then(() => this.updatePill())
+      .catch(e => console.error("Arcla: Boosts could not be loaded", e));
+
+    // The ⚡ at the end of the pill: on hover for a web page, and always when the site has Boosts on.
+    this.boostBtn = el("button", {
+      id: "arcla-boost-btn",
+      title: "Boosts",
+      hidden: "true",
+      onclick: e => {
+        e.stopPropagation();
+        this.openBoosts();
+      },
+    });
+    // A press on it is not a click on the pill (which would open the address to edit).
+    for (const type of ["mousedown", "pointerdown"]) {
+      this.boostBtn.addEventListener(type, e => e.stopPropagation());
+    }
+    document.getElementById("urlbar-container").append(this.boostBtn);
+
+    this.boostCard = el("div", { id: "arcla-boosts", popover: "auto" });
+    this.boostCard.addEventListener("toggle", e => {
+      if (e.newState == "closed") {
+        // CSS typed just before the card closed is saved now, for the site it was typed for.
+        if (this._boostCssTimer && this.boostCss && this.boostCardOrigin) {
+          clearTimeout(this._boostCssTimer);
+          const text = this.boostCss.value;
+          this.boosts.update(window, this.boostCardOrigin, s => (s.css = text));
+        }
+        this._boostCssTimer = 0;
+        this.boostCardOrigin = "";
+      }
+    });
+    document.body.append(this.boostCard);
+
+    this.zapCount = el("span", { class: "count" });
+    this.zapBar = el(
+      "div",
+      { id: "arcla-zap-bar", popover: "manual" },
+      el("span", { class: "bolt" }),
+      el("span", { class: "text", text: "Click anything on the page to remove it." }),
+      this.zapCount,
+      el("button", { id: "arcla-zap-done", text: "Done", onclick: () => this.endZap(true) })
+    );
+    document.body.append(this.zapBar);
+
+    // updatePill lights the ⚡ and fits the site's name around it.
+    const changed = (subject, topic, origin) => {
+      this.updatePill();
+      if (this.boostCardOrigin && this.boostCardOrigin == origin) {
+        this.renderBoosts(false);
+      }
+    };
+    Services.obs.addObserver(changed, "arcla-boosts-changed");
+    window.addEventListener("unload", () => Services.obs.removeObserver(changed, "arcla-boosts-changed"), { once: true });
+    // The card and Zap are for the page on screen: another tab or another page ends them.
+    const leave = () => {
+      this.endZap(false);
+      if (this.boostCard.matches(":popover-open") && this.boostOrigin() != this.boostCardOrigin) {
+        this.boostCard.hidePopover();
+      }
+    };
+    gBrowser.tabContainer.addEventListener("TabSelect", leave);
+    gBrowser.addProgressListener({
+      onLocationChange: (webProgress, request, location, flags) => {
+        if (webProgress.isTopLevel && !(flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT)) {
+          leave();
+        }
+      },
+      QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
+    });
+    // Esc ends Zap also while the keyboard is still in the window (the page's own Esc is the actor's).
+    window.addEventListener(
+      "keydown",
+      e => {
+        if (this.zapping && e.key == "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          this.endZap(true);
+        }
+      },
+      true
+    );
+    this.boostsIndicate();
+  },
+
+  /* The site of the page on screen that Boosts can be made for, or "". */
+  boostOrigin() {
+    const browser = gBrowser.selectedBrowser;
+    if (!this.boosts || this.boostsPrivate || this.isEmptyPage(browser)) {
+      return "";
+    }
+    return this.boosts.originOf(browser.currentURI);
+  },
+
+  /* The pill's ⚡: there for a web page, lit when its site has Boosts that are on. */
+  boostsIndicate() {
+    if (!this.boostBtn) {
+      return;
+    }
+    const origin = this.boostOrigin();
+    // A private window shows a site's Boosts as lit too, but cannot open the card.
+    const shown = this.boosts.originOf(gBrowser.selectedBrowser.currentURI);
+    const on = !!shown && this.boosts.active(shown);
+    this.boostBtn.hidden = !origin && !on;
+    this.boostBtn.disabled = !origin;
+    this.boostBtn.title = on ? "Boosts are on for this site" : "Boost this site";
+    document.getElementById("urlbar-container").toggleAttribute("arcla-boosted", on);
+  },
+
+  openBoosts() {
+    const origin = this.boostOrigin();
+    if (!origin) {
+      return;
+    }
+    this.endZap(false);
+    this.boostCardOrigin = origin;
+    this.renderBoosts(true);
+    const r = document.getElementById("urlbar-container").getBoundingClientRect();
+    this.boostCard.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 316)) + "px";
+    this.boostCard.style.top = r.bottom + 6 + "px";
+    if (!this.boostCard.matches(":popover-open")) {
+      this.boostCard.showPopover();
+    }
+  },
+
+  /* The card for the site in boostCardOrigin. `full` builds it again; otherwise it only shows the state,
+   * and the CSS box keeps what is being typed. */
+  renderBoosts(full) {
+    const el = this.el.bind(this);
+    const origin = this.boostCardOrigin;
+    const site = this.boosts.get(origin) || { on: true, zaps: [], css: "", font: "", tint: "" };
+    const change = fn => this.boosts.update(window, origin, fn);
+    const card = this.boostCard;
+    if (full) {
+      card.replaceChildren();
+      const host = origin.replace(/^https?:\/\//, "");
+      this.boostCss = el("textarea", {
+        id: "arcla-boosts-css",
+        spellcheck: "false",
+        placeholder: "h1 { color: tomato }",
+        rows: "5",
+      });
+      this.boostCss.value = site.css;
+      this.boostCss.addEventListener("input", () => {
+        clearTimeout(this._boostCssTimer);
+        const text = this.boostCss.value;
+        this._boostCssTimer = setTimeout(() => {
+          this._boostCssTimer = 0;
+          change(s => (s.css = text));
+        }, 250);
+      });
+      this.boostZaps = el("div", { class: "zaps" });
+      card.append(
+        el(
+          "div",
+          { class: "head" },
+          el("span", { class: "bolt" }),
+          el("span", { class: "title", text: "Boosts" }),
+          el("span", { class: "site", text: host, title: origin }),
+          el("button", {
+            id: "arcla-boosts-on",
+            class: "switch",
+            role: "switch",
+            title: "All of this site's Boosts",
+            onclick: () => change(s => (s.on = !s.on)),
+          })
+        ),
+        el("button", {
+          id: "arcla-boosts-zap",
+          class: "zap",
+          text: "Zap something",
+          title: "Click an element of the page to remove it, on every visit",
+          onclick: () => this.startZap(),
+        }),
+        this.boostZaps,
+        el("label", { text: "Font" }),
+        el(
+          "div",
+          { class: "seg fonts" },
+          ...Object.entries(this.BOOST_FONT_NAMES).map(([id, name]) =>
+            el("button", { "data-font": id, text: name, onclick: () => change(s => (s.font = id)) })
+          )
+        ),
+        el("label", { text: "Tint" }),
+        el(
+          "div",
+          { class: "swatches" },
+          el("button", { class: "swatch none", "data-tint": "", title: "No tint", onclick: () => change(s => (s.tint = "")) }),
+          ...this.boostTints.map(id => {
+            const t = this.THEMES.find(x => x.id == id);
+            return el("button", {
+              class: "swatch",
+              "data-tint": id,
+              title: id,
+              style: `background:${this.swatchColor(t)}`,
+              onclick: () => change(s => (s.tint = id)),
+            });
+          })
+        ),
+        el("label", { text: "CSS" }),
+        this.boostCss,
+        el("button", {
+          id: "arcla-boosts-remove",
+          class: "pop-danger",
+          text: "Remove all Boosts",
+          onclick: () => {
+            clearTimeout(this._boostCssTimer); // a save still waiting would bring the CSS back
+            this.boostCss.value = "";
+            this.boosts.remove(window, origin);
+          },
+        })
+      );
+    }
+    const sw = card.querySelector("#arcla-boosts-on");
+    sw.setAttribute("aria-checked", String(site.on));
+    sw.textContent = site.on ? "On" : "Off";
+    card.toggleAttribute("off", !site.on);
+    for (const b of card.querySelectorAll("[data-font]")) {
+      b.classList.toggle("sel", b.dataset.font == site.font);
+    }
+    for (const b of card.querySelectorAll("[data-tint]")) {
+      b.classList.toggle("sel", b.dataset.tint == site.tint);
+    }
+    if (document.activeElement != this.boostCss && this.boostCss.value != site.css) {
+      this.boostCss.value = site.css;
+    }
+    card.querySelector("#arcla-boosts-remove").hidden = !this.boosts.get(origin);
+    this.boostZaps.replaceChildren();
+    if (site.zaps.length) {
+      this.boostZaps.append(
+        el("label", { text: `Zapped (${site.zaps.length})` }),
+        ...site.zaps.map(sel =>
+          el(
+            "div",
+            { class: "zap-row" },
+            el("span", { class: "sel", text: sel, title: sel }),
+            el("button", {
+              class: "back",
+              title: "Bring it back",
+              onclick: () => change(s => (s.zaps = s.zaps.filter(z => z != sel))),
+            })
+          )
+        )
+      );
+    }
+  },
+
+  /* Zap mode on the page on screen: the page's actor outlines what is under the pointer and sends the
+   * selector of what is clicked (arcla-boosts-child.sys.mjs). */
+  startZap() {
+    const origin = this.boostOrigin();
+    const browser = gBrowser.selectedBrowser;
+    const wg = browser.browsingContext?.currentWindowGlobal;
+    let actor = null;
+    try {
+      actor = origin && wg && wg.getActor("ArclaBoosts");
+    } catch (e) {
+      console.error("Arcla: Zap is not available on this page", e);
+    }
+    if (!actor) {
+      this.toast?.("Zap is not available on this page");
+      return;
+    }
+    if (this.boostCard.matches(":popover-open")) {
+      this.boostCard.hidePopover();
+    }
+    this.zapping = { browser, origin, wg, count: 0 };
+    actor.sendAsyncMessage("zap-start");
+    this.zapCount.textContent = "";
+    const area = document.getElementById("tabbrowser-tabbox").getBoundingClientRect();
+    this.zapBar.style.left = area.left + area.width / 2 + "px";
+    this.zapBar.style.top = area.top + 12 + "px";
+    this.zapBar.showPopover();
+    browser.focus(); // so the page's Esc reaches Zap
+    document.documentElement.setAttribute("arcla-zapping", "true");
+  },
+
+  endZap(reopen) {
+    const z = this.zapping;
+    if (!z) {
+      return;
+    }
+    this.zapping = null;
+    try {
+      if (!z.wg.isClosed) {
+        z.wg.getActor("ArclaBoosts").sendAsyncMessage("zap-stop");
+      }
+    } catch (e) {}
+    if (this.zapBar.matches(":popover-open")) {
+      this.zapBar.hidePopover();
+    }
+    document.documentElement.removeAttribute("arcla-zapping");
+    if (reopen && gBrowser.selectedBrowser == z.browser) {
+      this.openBoosts();
+    }
+  },
+
+  /* A message from a page's Boosts actor (its parent half calls this). Only the page Zap was started on,
+   * while it is on, and only a selector that parses. */
+  boostsFromPage(browser, name, data, wg) {
+    const z = this.zapping;
+    if (!z || browser != z.browser || wg != z.wg || this.boosts.originOf(wg.documentURI) != z.origin) {
+      return;
+    }
+    if (name == "zap-ended") {
+      this.endZap(true);
+      return;
+    }
+    const selector = this.boosts.cleanSelector(window, data?.selector);
+    if (!selector) {
+      return;
+    }
+    this.boosts.update(window, z.origin, s => {
+      if (!s.zaps.includes(selector)) {
+        s.zaps.push(selector);
+      }
+      s.on = true;
+    });
+    z.count++;
+    this.zapCount.textContent = `${z.count} zapped`;
   },
 
   /* ---------- Updates (docs/updates.md) ---------- */
@@ -7536,7 +8122,16 @@ var Arcla = {
   PREF_UPDATE_FEED: "arcla.update.feed", // a test's own feed; also turns on Arcla's own check
   PREF_UPDATE_OFFER: "arcla.update.offer", // what the last own check found, shared by every window
   PREF_UPDATE_CHECKED: "arcla.update.lastCheck", // seconds
-  UPDATE_EVERY: 12 * 3600,
+  PREF_UPDATE_READING: "arcla.update.reading", // seconds: a window is reading the feed now
+  // A check shortly after each start, then about once an hour (issue #90). An hourly tick that comes a few
+  // minutes early (another window's timer) still counts as due.
+  UPDATE_EVERY: 3600,
+  UPDATE_EARLY: 300,
+  UPDATE_START_DELAY: 10 * 1000,
+  // Firefox's updater, Windows: the check this run asked for, its timer's last check, its failed checks.
+  PREF_UPDATE_START_RUN: "arcla.update.startCheckRun",
+  PREF_FIREFOX_LAST_CHECK: "app.update.lastUpdateTime.background-update-timer", // seconds
+  PREF_FIREFOX_CHECK_ERRORS: "app.update.backgroundErrors",
 
   /* The update card above the space switcher. On Windows Firefox's updater does the work and the
    * card stands in for its prompts on the menu button; on macOS Arcla checks the feed itself and
@@ -7559,7 +8154,56 @@ var Arcla = {
       this.watchOwnUpdates();
     } else {
       this.watchFirefoxUpdates();
+      this.checkFirefoxUpdatesAtStart();
     }
+  },
+
+  /* When this run of the app started, in seconds. */
+  appStarted() {
+    return Math.floor(Services.startup.getStartupInfo().process.getTime() / 1000);
+  },
+
+  /* Firefox's updater checks when its timer says so (app.update.interval, an hour in Arcla), counted
+   * from its last check, even one from before a restart. This asks it once more shortly after each
+   * start, so a release published since is seen at once. Only Arcla's own builds, and once a run. */
+  checkFirefoxUpdatesAtStart() {
+    if (!Services.prefs.getStringPref("arcla.version", "")) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.askFirefoxForUpdates()
+        .then(result => (this._updateStartCheck = result))
+        .catch(e => console.error("Arcla: update check at start", e));
+    }, this.UPDATE_START_DELAY);
+    window.addEventListener("unload", () => clearTimeout(timer), { once: true });
+  },
+
+  /* Says what it did: "asked", or why not. Firefox's own rules still apply after "asked": it does
+   * nothing while updates are off by policy, while an update downloads, or once a whole update is
+   * downloaded, and it never downloads one that is not newer than the one it has. */
+  async askFirefoxForUpdates() {
+    const started = this.appStarted();
+    const now = Math.floor(Date.now() / 1000);
+    if (Services.prefs.getStringPref(this.PREF_UPDATE_START_RUN, "") == String(started)) {
+      return "skipped: already asked in this run";
+    }
+    Services.prefs.setStringPref(this.PREF_UPDATE_START_RUN, String(started));
+    const last = Services.prefs.getIntPref(this.PREF_FIREFOX_LAST_CHECK, 0);
+    if (last <= now && (last >= started || now - last < 600)) {
+      return "skipped: Firefox checked since this start or less than 10 minutes ago";
+    }
+    // Firefox's back-off: after a failed check it waits for its timer (and for the network to come back
+    // when it was offline). A start does not hurry it.
+    if (Services.prefs.getIntPref(this.PREF_FIREFOX_CHECK_ERRORS, 0) > 0) {
+      return "skipped: the last check failed; Firefox's hourly timer tries again";
+    }
+    const aus = this._updateService || Cc["@mozilla.org/updates/update-service;1"].getService(Ci.nsIApplicationUpdateService);
+    if (!(await aus.checkForBackgroundUpdates())) {
+      return "Firefox did not check: updates off, or an update downloading or downloaded";
+    }
+    // Counted as the timer's check, so the timer's next one is an hour from now, not in a few minutes.
+    Services.prefs.setIntPref(this.PREF_FIREFOX_LAST_CHECK, now);
+    return "asked";
   },
 
   /* What to show, or null: { id, kind ("restart" or "download"), title, detail, go, action }. */
@@ -7678,21 +8322,26 @@ var Arcla = {
     refresh();
   },
 
-  /* Reads the feed at most every 12 hours, whichever window gets there first. A failed read is tried
-   * again on the next hourly tick. */
+  /* Reads the feed once after each start, then about every hour, whichever window gets there first.
+   * A failed read is tried again on the next hourly tick. */
   async checkOwnUpdates(feed) {
     const now = Math.floor(Date.now() / 1000);
     const last = Services.prefs.getIntPref(this.PREF_UPDATE_CHECKED, 0);
-    if ((last <= now && now - last < this.UPDATE_EVERY) || this._updateChecking) {
+    const recent = last <= now && last >= this.appStarted() && now - last < this.UPDATE_EVERY - this.UPDATE_EARLY;
+    // Windows restored together all get here at once; the first one reads for all.
+    const reading = Services.prefs.getIntPref(this.PREF_UPDATE_READING, 0);
+    if (recent || this._updateChecking || (reading <= now && now - reading < 60)) {
       return;
     }
     this._updateChecking = true;
+    Services.prefs.setIntPref(this.PREF_UPDATE_READING, now);
     let text = "";
     try {
       const res = await fetch(feed, { cache: "no-store", credentials: "omit" });
       text = res.ok ? await res.text() : "";
     } finally {
       this._updateChecking = false;
+      Services.prefs.clearUserPref(this.PREF_UPDATE_READING);
     }
     if (!text || text.length > 65536) {
       return;
@@ -9746,6 +10395,8 @@ var Arcla = {
       // Firefox's own chatbot shortcut.
       keys: AppConstants.platform == "macosx" ? { modifiers: "control", key: "X" } : { modifiers: "accel,alt", key: "X" },
     },
+    // Handled by setUpLittleKey (also in a Little Arcla window), not by the handler below.
+    { id: "littleArc", label: "A Little Arcla for a quick search", keys: { modifiers: "accel,alt", key: "N" }, own: true },
     { id: "peekClose", label: "In a Peek: close it", keys: { keycode: "VK_ESCAPE" }, context: "peek" },
     { id: "peekKeep", label: "In a Peek: keep it as a tab", keys: { modifiers: "accel", keycode: "VK_RETURN" }, context: "peek" },
     { id: "recentTab", label: "The tab used last, and back", keys: { modifiers: "control", keycode: "VK_TAB" }, fixed: true },
@@ -9769,7 +10420,12 @@ var Arcla = {
     ["key_openDownloads", "Downloads"],
   ],
 
-  setUpKeys() {
+  /* Reads arcla.shortcuts, and again whenever it changes. Once per window (a Little Arcla window too). */
+  watchShortcuts() {
+    if (this._watchingShortcuts) {
+      return;
+    }
+    this._watchingShortcuts = true;
     this.loadShortcuts();
     const observer = () => {
       this.loadShortcuts();
@@ -9779,6 +10435,10 @@ var Arcla = {
     };
     Services.prefs.addObserver(this.PREF_SHORTCUTS, observer);
     window.addEventListener("unload", () => Services.prefs.removeObserver(this.PREF_SHORTCUTS, observer), { once: true });
+  },
+
+  setUpKeys() {
+    this.watchShortcuts();
 
     window.addEventListener(
       "keydown",
@@ -9787,7 +10447,7 @@ var Arcla = {
           return;
         }
         for (const s of this.SHORTCUTS) {
-          if (s.context || s.fixed) {
+          if (s.context || s.fixed || s.own) {
             continue;
           }
           const hit = this.shortcutMatches(e, this.keysFor(s.id));
@@ -10375,6 +11035,591 @@ var Arcla = {
     if (recording) {
       this.keysSheet.querySelector(`[data-id="${CSS.escape(recording)}"] button.change`)?.focus();
     }
+  },
+
+  /* ---------- Little Arcla and links from other apps (issues #81, #82; docs/firefox-design.md) ----------
+   * Arc's Little Arc and Air Traffic Control. A link another app hands to Arcla goes where its site's rule
+   * says (a space, as an ordinary tab, or Little Arcla), else to the default (Little Arcla, or the space on
+   * screen). Little Arcla is a small Firefox popup window (no toolbar, so Firefox keeps it out of tab moves
+   * and sends its new tabs to a main window) with a bar of Arcla's own: the address, and a button that
+   * moves the page into a space. Links clicked inside Arcla never come here.
+   *
+   * Firefox hands a link from another app to its top main window through browserDOMWindow.openURI with
+   * OPEN_EXTERNAL (BrowserContentHandler, handURIToExistingBrowser); a link that starts Arcla, or arrives
+   * while no main window is open, comes as a new main window's arguments (startupLinks). */
+
+  PREF_LINK_RULES: "arcla.links.rules",
+  PREF_LINK_DEFAULT: "arcla.links.default",
+  WINDOW_LITTLE: "arcla-little",
+  LITTLE_SIZE: [900, 640],
+
+  /* The links from another app this main window was opened with: addresses on the command line that
+   * started Arcla, or a link that came while no main window was open. Firefox has already put them in
+   * tabs here (none of its arguments are changed); routeStartupLinks moves those tabs where they go. */
+  startupLinks() {
+    const firstOfRun = !this.firstWindowTaken();
+    const args = window.arguments;
+    const first = args?.[0];
+    if (!first || window.XULElement.isInstance(first) || PrivateBrowsingUtils.isWindowPrivate(window)) {
+      return [];
+    }
+    const opts = args[1] instanceof Ci.nsIPropertyBag2 ? args[1] : null;
+    let urls = [];
+    if (first instanceof Ci.nsIArray) {
+      // Only in the first main window of this run (session restore may already have opened the others;
+      // Places' "Open All in New Window" also passes a list, but later).
+      if (firstOfRun) {
+        urls = Array.from(first.enumerate(Ci.nsISupportsString), s => s.data);
+      }
+    } else if (opts?.hasKey("fromExternal") && opts.getPropertyAsBool("fromExternal")) {
+      urls = [first instanceof Ci.nsISupportsString ? first.data : String(first)];
+    }
+    // Each with its place among the window's first tabs, which Firefox opened in this order.
+    return urls.map((url, at) => ({ url, at })).filter(l => this.isWebAddress(l.url));
+  },
+
+  /* True for every main window but the first one of this run to ask. */
+  firstWindowTaken() {
+    const { BrowserDOMWindow } = ChromeUtils.importESModule("resource:///modules/BrowserDOMWindow.sys.mjs");
+    const taken = !!BrowserDOMWindow.prototype.arclaFirstWindow;
+    BrowserDOMWindow.prototype.arclaFirstWindow = true;
+    return taken;
+  },
+
+  /* Each address's tab (the one showing it, else the one Firefox opened for it), moved to Little Arcla or
+   * its space. */
+  routeStartupLinks(links, first) {
+    const norm = spec => URL.parse(spec)?.href || spec;
+    const taken = new Set();
+    for (const { url, at } of links) {
+      const want = norm(url);
+      const shows = t => {
+        const b = t.linkedBrowser;
+        return [b.currentURI?.spec, b.userTypedValue].some(s => s && norm(s) == want);
+      };
+      const opened = first[at];
+      const tab =
+        gBrowser.tabs.find(t => !taken.has(t) && !t.pinned && shows(t)) ||
+        (opened?.isConnected && !opened.closing && !opened.pinned && !taken.has(opened) && !this.restoring(opened) ? opened : null);
+      if (!tab) {
+        this.openExternal(url);
+        continue;
+      }
+      taken.add(tab);
+      const to = this.linkPlace(url);
+      if (to == "little") {
+        this.tabToLittle(tab);
+      } else {
+        if ((tab.userContextId || 0) != this.containerOf(to)) {
+          // Other logins: the page has to load again in any case (and may not have started yet, so
+          // there is nothing to carry over). It opens there as a new tab, and this one goes.
+          this.openExternal(url);
+          gBrowser.removeTab(tab, { animate: false });
+        } else {
+          this.switchSpace(to);
+          this.moveToSpace([tab], to);
+          gBrowser.selectedTab = tab;
+        }
+      }
+    }
+  },
+
+  setUpLinks() {
+    // Each main window decides for itself; the class is shared by all windows, so it is wrapped once.
+    try {
+      const { BrowserDOMWindow } = ChromeUtils.importESModule("resource:///modules/BrowserDOMWindow.sys.mjs");
+      const proto = BrowserDOMWindow.prototype;
+      if (!proto.arclaLinks) {
+        proto.arclaLinks = true;
+        const original = proto.openURI;
+        proto.openURI = function (uri, openWindowInfo, where, flags, principal, policyContainer) {
+          const arcla = this.win?.Arcla;
+          if (
+            arcla?._ready &&
+            !openWindowInfo &&
+            flags & Ci.nsIBrowserDOMWindow.OPEN_EXTERNAL &&
+            where != Ci.nsIBrowserDOMWindow.OPEN_NEWTAB_BACKGROUND &&
+            (uri?.schemeIs("http") || uri?.schemeIs("https")) &&
+            !PrivateBrowsingUtils.isWindowPrivate(this.win)
+          ) {
+            try {
+              return arcla.openExternal(uri.spec, principal);
+            } catch (ex) {
+              console.error(ex);
+            }
+          }
+          return original.call(this, uri, openWindowInfo, where, flags, principal, policyContainer);
+        };
+      }
+    } catch (ex) {
+      console.error(ex);
+    }
+    const urls = this.startupLinks();
+    if (urls.length) {
+      // Firefox opened them as the window's first tabs, before the saved session's.
+      const first = gBrowser.tabs.slice(0, Math.max(...urls.map(l => l.at)) + 1);
+      SessionStore.promiseAllWindowsRestored.then(() => !window.closed && this.routeStartupLinks(urls, first));
+    }
+    this.setUpLittleKey();
+  },
+
+  /* ----- Rules ----- */
+
+  /* "github.com", "github.com/mozilla" from what someone typed or an address; null if it is not a site. */
+  siteOf(text) {
+    text = String(text || "").trim();
+    if (!text || /\s/.test(text)) {
+      return null;
+    }
+    const url = URL.parse(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : "https://" + text);
+    if (!url || !/^https?:$/.test(url.protocol) || !url.hostname || url.username || url.password) {
+      return null;
+    }
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    const path = url.pathname.replace(/\/+$/, "");
+    return host + path;
+  },
+
+  linkRules() {
+    let rules = [];
+    try {
+      rules = JSON.parse(Services.prefs.getStringPref(this.PREF_LINK_RULES, "[]"));
+    } catch (ex) {}
+    if (!Array.isArray(rules)) {
+      return [];
+    }
+    return rules.filter(r => r && typeof r.site == "string" && this.siteOf(r.site) == r.site && typeof r.to == "string" && r.to);
+  },
+
+  saveLinkRules(rules) {
+    Services.prefs.setStringPref(this.PREF_LINK_RULES, JSON.stringify(rules.map(({ site, to }) => ({ site, to }))));
+  },
+
+  /* Sends `site` to `to` (a space's id, or "little"); a rule for the same site is replaced. */
+  setLinkRule(site, to) {
+    site = this.siteOf(site);
+    if (!site) {
+      return false;
+    }
+    const rules = this.linkRules().filter(r => r.site != site);
+    rules.push({ site, to });
+    this.saveLinkRules(rules);
+    return true;
+  },
+
+  removeLinkRule(site) {
+    this.saveLinkRules(this.linkRules().filter(r => r.site != site));
+  },
+
+  /* The rule for an address: the most specific one whose site is the address's host (or a domain above
+   * it) and whose path, if it has one, the address is at or under. */
+  linkRuleFor(spec) {
+    const url = URL.parse(spec);
+    if (!url) {
+      return null;
+    }
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    const path = url.pathname;
+    let best = null;
+    for (const r of this.linkRules()) {
+      const cut = r.site.indexOf("/");
+      const rhost = cut < 0 ? r.site : r.site.slice(0, cut);
+      const rpath = cut < 0 ? "" : r.site.slice(cut);
+      if (host != rhost && !host.endsWith("." + rhost)) {
+        continue;
+      }
+      if (rpath && path != rpath && !path.startsWith(rpath + "/")) {
+        continue;
+      }
+      if (!best || r.site.length > best.site.length) {
+        best = r;
+      }
+    }
+    return best;
+  },
+
+  /* Where a link from another app goes: "little", or a space's id. */
+  linkPlace(spec) {
+    const rule = this.linkRuleFor(spec);
+    if (rule && (rule.to == "little" || this.spaces.some(s => s.id == rule.to))) {
+      return rule.to;
+    }
+    return Services.prefs.getStringPref(this.PREF_LINK_DEFAULT, "little") == "space" ? this.activeId : "little";
+  },
+
+  openExternal(spec, principal) {
+    principal ||= Services.scriptSecurityManager.getSystemPrincipal();
+    const to = this.linkPlace(spec);
+    if (to == "little") {
+      this.openLittle(spec, principal);
+      return null;
+    }
+    this.switchSpace(to);
+    // Opened like any new tab: at the top of the space, with the space's logins (addTab in setUpLogins).
+    const tab = gBrowser.addTab(spec, { triggeringPrincipal: principal, fromExternal: true });
+    gBrowser.selectedTab = tab;
+    window.focus();
+    return tab.linkedBrowser.browsingContext;
+  },
+
+  /* ----- The sidebar menu: Links from other apps ----- */
+
+  setUpLinksMenu(sidebarPopup) {
+    const menu = document.createXULElement("menu");
+    menu.id = "arcla-sidebar-links";
+    menu.setAttribute("label", "Links from other apps");
+    const popup = document.createXULElement("menupopup");
+    popup.id = "arcla-links-menu";
+    menu.append(popup);
+    sidebarPopup.append(menu);
+    popup.addEventListener("popupshowing", e => {
+      if (e.target == popup) {
+        this.fillLinksMenu(popup);
+      }
+    });
+  },
+
+  linkPlaceName(to) {
+    if (to == "little") {
+      return "Little Arcla";
+    }
+    return this.spaces.find(s => s.id == to)?.name || "(deleted space)";
+  },
+
+  fillLinksMenu(popup) {
+    const item = (label, run, { id, type, checked, name, disabled } = {}) => {
+      const mi = document.createXULElement("menuitem");
+      mi.setAttribute("label", label);
+      if (id) {
+        mi.id = id;
+      }
+      if (type) {
+        mi.setAttribute("type", type);
+        mi.setAttribute("name", name);
+        if (checked) {
+          mi.setAttribute("checked", "true");
+        }
+      }
+      if (disabled) {
+        mi.setAttribute("disabled", "true");
+      }
+      if (run) {
+        mi.addEventListener("command", run);
+      }
+      return mi;
+    };
+    // Little Arcla, then each space: the places a site can be sent to.
+    const places = (chosen, run, group) => [
+      item("Little Arcla", () => run("little"), { type: "radio", name: group, checked: chosen == "little" }),
+      ...this.spaces.map(sp => item(sp.name || "Space", () => run(sp.id), { type: "radio", name: group, checked: chosen == sp.id })),
+    ];
+    const submenu = (label, id, children) => {
+      const m = document.createXULElement("menu");
+      m.setAttribute("label", label);
+      if (id) {
+        m.id = id;
+      }
+      const p = document.createXULElement("menupopup");
+      p.append(...children);
+      m.append(p);
+      return m;
+    };
+    const space = Services.prefs.getStringPref(this.PREF_LINK_DEFAULT, "little") == "space";
+    const setDefault = v => Services.prefs.setStringPref(this.PREF_LINK_DEFAULT, v);
+    popup.replaceChildren(
+      item("Open in Little Arcla", () => setDefault("little"), { id: "arcla-links-default-little", type: "radio", name: "arcla-links-default", checked: !space }),
+      item("Open in the current space", () => setDefault("space"), { id: "arcla-links-default-space", type: "radio", name: "arcla-links-default", checked: space }),
+      document.createXULElement("menuseparator")
+    );
+    const rules = this.linkRules().sort((a, b) => a.site.localeCompare(b.site));
+    if (!rules.length) {
+      popup.append(item("No sites yet", null, { id: "arcla-links-none", disabled: true }));
+    }
+    for (const r of rules) {
+      const m = submenu(`${r.site} → ${this.linkPlaceName(r.to)}`, null, [
+        ...places(r.to, to => this.setLinkRule(r.site, to), "arcla-links-rule"),
+        document.createXULElement("menuseparator"),
+        item("Remove", () => this.removeLinkRule(r.site), { id: "" }),
+      ]);
+      m.classList.add("arcla-links-rule");
+      m.setAttribute("arcla-site", r.site);
+      popup.append(m);
+    }
+    popup.append(document.createXULElement("menuseparator"));
+    let here = null;
+    try {
+      const uri = gBrowser.selectedBrowser.currentURI;
+      here = /^https?$/.test(uri.scheme) ? this.siteOf(uri.host) : null;
+    } catch (ex) {}
+    if (here) {
+      const rule = this.linkRules().find(r => r.site == here);
+      popup.append(submenu(`Send ${here} to`, "arcla-links-send", places(rule?.to, to => this.setLinkRule(here, to), "arcla-links-send")));
+    }
+    popup.append(item("Add a Site…", () => this.promptLinkRule(), { id: "arcla-links-add" }));
+  },
+
+  promptLinkRule() {
+    const value = { value: "" };
+    const ok = Services.prompt.prompt(
+      window,
+      "Add a Site",
+      `Links to this site from other apps will open in ${this.activeSpace.name || "this space"}. ` +
+        "A site, or a site with a path (github.com/mozilla):",
+      value,
+      null,
+      {}
+    );
+    if (ok && !this.setLinkRule(value.value, this.activeId)) {
+      Services.prompt.alert(window, "Add a Site", `“${value.value}” is not a web site.`);
+    }
+  },
+
+  /* ----- Little Arcla ----- */
+
+  /* Opens a Little Arcla on `spec`, or empty with its address box ready (the quick search). */
+  openLittle(spec = null, principal = null) {
+    const opts = Cc["@mozilla.org/hash-property-bag;1"].createInstance(Ci.nsIWritablePropertyBag2);
+    opts.setPropertyAsBool("arclaLittle", true);
+    if (!spec) {
+      opts.setPropertyAsBool("arclaQuick", true);
+    }
+    return window.openDialog(
+      AppConstants.BROWSER_CHROME_URL,
+      "_blank",
+      this.littleFeatures(),
+      spec,
+      opts,
+      null,
+      null,
+      false,
+      this.activeSpace.container || 0,
+      null,
+      null,
+      principal || Services.scriptSecurityManager.getSystemPrincipal()
+    );
+  },
+
+  /* Moves a tab of this window into a Little Arcla, without loading it again (Firefox's tab adoption, as
+   * when a tab is dragged out of the window). The window keeps a tab of its own. */
+  tabToLittle(tab) {
+    if (gBrowser.tabs.length == 1) {
+      this.openBlankTab(this.activeId);
+    }
+    const opts = Cc["@mozilla.org/hash-property-bag;1"].createInstance(Ci.nsIWritablePropertyBag2);
+    opts.setPropertyAsBool("arclaLittle", true);
+    return window.openDialog(AppConstants.BROWSER_CHROME_URL, "_blank", this.littleFeatures(), tab, opts);
+  },
+
+  littleFeatures() {
+    const [w, h] = this.LITTLE_SIZE;
+    const left = Math.round(screen.availLeft + Math.max(0, (screen.availWidth - w) / 2));
+    const top = Math.round(screen.availTop + Math.max(0, (screen.availHeight - h) / 2));
+    return `chrome,dialog=no,resizable,minimizable,titlebar,close,width=${w},height=${h},left=${left},top=${top}`;
+  },
+
+  /* The main window a Little Arcla belongs to: the one used last. */
+  mainWindow() {
+    const win = BrowserWindowTracker.getTopWindow({ allowPopups: false, private: false });
+    return win?.Arcla?._ready ? win : null;
+  },
+
+  /* In a popup window: is it a Little Arcla? One opened by openLittle says so in its arguments; one
+   * restored from the session, in its saved window value. */
+  littleInit() {
+    const opts = window.arguments?.[1];
+    if (opts instanceof Ci.nsIPropertyBag2 && opts.hasKey("arclaLittle")) {
+      this.makeLittle();
+      return;
+    }
+    const check = () => {
+      try {
+        if (SessionStore.getCustomWindowValue(window, this.WINDOW_LITTLE) == "1") {
+          this.makeLittle();
+        }
+      } catch (ex) {}
+    };
+    check();
+    window.addEventListener("SSWindowRestored", check);
+  },
+
+  makeLittle() {
+    if (this._little) {
+      return;
+    }
+    this._little = true;
+    const root = document.documentElement;
+    root.setAttribute(this.WINDOW_LITTLE, "true");
+    try {
+      SessionStore.setCustomWindowValue(window, this.WINDOW_LITTLE, "1");
+    } catch (ex) {}
+    const h = (tag, props = {}) => Object.assign(document.createElementNS("http://www.w3.org/1999/xhtml", tag), props);
+    const bar = h("div", { id: "arcla-little-bar" });
+    this.littleIcon = h("span", { className: "arcla-little-icon" });
+    const address = (this.littleAddress = h("input", { id: "arcla-little-address", type: "text", spellcheck: false }));
+    address.setAttribute("placeholder", "Search or enter address");
+    address.setAttribute("aria-label", "Address");
+    const open = (this.littleOpen = h("button", { id: "arcla-little-open" }));
+    const more = h("button", { id: "arcla-little-more", title: "Open in another space" });
+    more.setAttribute("aria-label", "Open in another space");
+    bar.append(this.littleIcon, address, open, more);
+    document.getElementById("navigator-toolbox").after(bar);
+
+    const spaces = document.createXULElement("menupopup");
+    spaces.id = "arcla-little-spaces";
+    document.getElementById("mainPopupSet").append(spaces);
+    spaces.addEventListener("popupshowing", e => {
+      if (e.target != spaces) {
+        return;
+      }
+      const main = this.mainWindow();
+      spaces.replaceChildren(
+        ...(main?.Arcla.spaces || []).map(sp => {
+          const mi = document.createXULElement("menuitem");
+          mi.setAttribute("label", `Open in ${sp.name || "Space"}`);
+          mi.setAttribute("arcla-space", sp.id);
+          mi.addEventListener("command", () => this.littleToSpace(sp.id));
+          return mi;
+        })
+      );
+    });
+    open.addEventListener("click", () => this.littleToSpace(this.mainWindow()?.Arcla.activeId));
+    more.addEventListener("click", () => spaces.openPopup(more, "after_end"));
+
+    address.addEventListener("focus", () => address.select());
+    address.addEventListener("keydown", e => {
+      if (e.key == "Enter") {
+        e.preventDefault();
+        this.littleGo(address.value);
+      } else if (e.key == "Escape") {
+        this.fillLittleBar();
+        gBrowser.selectedBrowser.focus();
+      }
+    });
+
+    gBrowser.addProgressListener({
+      onLocationChange: (webProgress) => {
+        if (webProgress.isTopLevel) {
+          this.fillLittleBar();
+        }
+      },
+    });
+    gBrowser.tabContainer.addEventListener("TabAttrModified", () => this.fillLittleBar());
+    window.addEventListener("activate", () => this.fillLittleBar());
+    this.setUpLittleKey();
+    this.fillLittleBar();
+    // The quick search: an empty Little Arcla waits for an address.
+    const opts = window.arguments?.[1];
+    if (opts instanceof Ci.nsIPropertyBag2 && opts.hasKey("arclaQuick")) {
+      address.focus();
+    }
+  },
+
+  /* The bar: the address, and the space on screen in the main window, in that space's colours. */
+  fillLittleBar() {
+    if (!this._little) {
+      return;
+    }
+    const tab = gBrowser.selectedTab;
+    const browser = tab.linkedBrowser;
+    if (document.activeElement != this.littleAddress) {
+      let spec = "";
+      try {
+        spec = this.isEmptyPage(browser) ? browser.userTypedValue || "" : Services.io.createExposableURI(browser.currentURI).displaySpec;
+      } catch (ex) {}
+      this.littleAddress.value = spec;
+    }
+    try {
+      this.updateLetter(tab);
+    } catch (ex) {}
+    this.littleIcon.replaceChildren(this.iconOf(tab));
+    this.littleIcon.hidden = this.isEmptyPage(browser);
+    const main = this.mainWindow();
+    const sp = main?.Arcla.activeSpace;
+    this.littleOpen.textContent = `Open in ${sp?.name || "Space"}`;
+    this.littleOpen.disabled = !sp;
+    const root = document.documentElement;
+    if (main) {
+      const from = main.document.documentElement;
+      for (const k of ["--arcla-bg1", "--arcla-bg2", "--arcla-fg", "--arcla-muted", "--arcla-accent"]) {
+        root.style.setProperty(k, from.style.getPropertyValue(k));
+      }
+      root.setAttribute("arcla-mode", from.getAttribute("arcla-mode") || "light");
+    }
+  },
+
+  /* Enter in the address box: an address, or a search with the default search engine. */
+  littleGo(text) {
+    text = text.trim();
+    if (!text) {
+      return;
+    }
+    let uri = null;
+    try {
+      const info = Services.uriFixup.getFixupURIInfo(
+        text,
+        Ci.nsIURIFixup.FIXUP_FLAG_ALLOW_KEYWORD_LOOKUP | Ci.nsIURIFixup.FIXUP_FLAG_FIX_SCHEME_TYPOS
+      );
+      uri = info.preferredURI;
+    } catch (ex) {}
+    if (!uri || !(uri.schemeIs("http") || uri.schemeIs("https"))) {
+      return;
+    }
+    gBrowser.selectedBrowser.fixupAndLoadURIString(uri.spec, {
+      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+    });
+    gBrowser.selectedBrowser.focus();
+  },
+
+  /* The button: the page becomes a tab of the space, at the top of its list, and this window closes. */
+  littleToSpace(id) {
+    const main = this.mainWindow();
+    if (!main || !id) {
+      return;
+    }
+    main.Arcla.takeLittle(gBrowser.selectedTab, id);
+  },
+
+  /* In the main window: take a Little Arcla's page as a tab of space `id`, without loading it again. */
+  takeLittle(tab, id) {
+    const sp = this.spaces.find(s => s.id == id);
+    if (!sp) {
+      return null;
+    }
+    this.switchSpace(id);
+    const at = this.topPlace({});
+    const moved = gBrowser.adoptTab(tab, { tabIndex: at ?? undefined, selectTab: true });
+    if (!moved) {
+      return null;
+    }
+    this.setSpace(moved, id);
+    if ((moved.userContextId || 0) != (sp.container || 0)) {
+      this.reopen([[moved, sp.container || 0]]);
+    }
+    this.applySpace();
+    window.focus();
+    return moved;
+  },
+
+  /* Ctrl+Alt+N (Cmd+Option+N on macOS, as in Arc): an empty Little Arcla for a quick search. The keys are
+   * SHORTCUTS' littleArc, which the shortcut editor can change. */
+  setUpLittleKey() {
+    this.watchShortcuts();
+    window.addEventListener(
+      "keydown",
+      e => {
+        if (this._recordingShortcut || !this.shortcutMatches(e, this.keysFor("littleArc"))) {
+          return;
+        }
+        const main = this._little ? this.mainWindow() : window;
+        if (!main?.Arcla._ready || PrivateBrowsingUtils.isWindowPrivate(main)) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        main.Arcla.openLittle();
+      },
+      true
+    );
   },
 };
 

@@ -72,7 +72,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+<<<<<<< HEAD
         script: [smoke, e2e, blank, edges, look, github, split, pill, arc, touches, peek, logins, archive, sync, ai, update, miniplayer, shortcuts]
+=======
+        script: [smoke, e2e, blank, edges, look, github, split, pill, arc, exportspaces, touches, peek, logins, archive, sync, ai, update, miniplayer, littlearc, boosts]
+>>>>>>> origin/main
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

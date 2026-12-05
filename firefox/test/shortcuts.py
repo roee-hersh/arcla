@@ -54,7 +54,7 @@ PRESS = """
 KEYS = {
     "D": ("d", "KeyD", 68), "T": ("t", "KeyT", 84), "P": ("p", "KeyP", 80), "K": ("k", "KeyK", 75),
     "Left": ("ArrowLeft", "ArrowLeft", 37), "Right": ("ArrowRight", "ArrowRight", 39),
-    "Tab": ("Tab", "Tab", 9), "Esc": ("Escape", "Escape", 27), "1": ("1", "Digit1", 49),
+    "Tab": ("Tab", "Tab", 9), "Esc": ("Escape", "Escape", 27), "1": ("1", "Digit1", 49), "N": ("n", "KeyN", 78),
     "F5": ("F5", "F5", 116),
 }
 SHIFTED = {"1": "!"}  # a US keyboard
@@ -186,7 +186,7 @@ def main():
         arcla = [x for x in r if not x["firefox"]]
         firefox = [x for x in r if x["firefox"]]
         assert [x["id"] for x in arcla] == ["pin", "sidebar", "nextSpace", "previousSpace", "space", "copyLink", "ai",
-                                            "peekClose", "peekKeep", "recentTab"], arcla
+                                            "littleArc", "peekClose", "peekKeep", "recentTab"], arcla
         assert [x["id"] for x in firefox] == [
             "key_newNavigatorTab", "key_close", "key_restoreLastClosedTabOrWindowOrSession", "focusURLBar", "key_find",
             "key_reload", "goBackKb", "goForwardKb", "key_newNavigator", "key_privatebrowsing", "manBookmarkKb",
@@ -250,6 +250,22 @@ def main():
         assert m.js(PINNED) == before, "Ctrl+D still pins"
         # Ctrl+D is Firefox's own again: it bookmarks the page (a panel); close it.
         m.js("for (const p of document.querySelectorAll('panel')) if (p.state == 'open') p.hidePopup();")
+
+        step("4b. Little Arcla's key (Ctrl+Alt+N) moves to Ctrl+Alt+K, and back")
+        m.js("window.__little = 0; Arcla.openLittle = () => window.__little++;")
+        m.js("Arcla.openShortcuts()")
+        s = record(m, "littleArc", "accel+alt+K")
+        assert s["recording"] is None and "is now" in s["note"], s
+        m.js("Arcla.closeShortcuts(); gBrowser.selectedBrowser.focus()")
+        press(m, "accel+alt+K")
+        assert m.js("return window.__little") == 1, "the new keys did not open a Little Arcla"
+        press(m, "accel+alt+N")
+        assert m.js("return window.__little") == 1, "Ctrl+Alt+N still opens a Little Arcla"
+        m.js("Arcla.openShortcuts()")
+        assert m.js(CLICK, "littleArc", "reset")
+        m.js("Arcla.closeShortcuts(); gBrowser.selectedBrowser.focus()")
+        press(m, "accel+alt+N")
+        assert m.js("return window.__little") == 2, "Ctrl+Alt+N does not open a Little Arcla after the reset"
 
         step("5. Firefox's New tab gets Alt+Shift+T: the new keys open a tab, Ctrl+T no longer does")
         m.js("Arcla.openShortcuts()")

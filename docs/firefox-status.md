@@ -97,8 +97,9 @@ and `smoke.py` skips its second-window step.
 | `test_macsign.py` | yes, since 2026-12-03 | a few seconds; downloads the pinned `rcodesign` (10 MB) and checks its SHA-256 |
 | `test_release_files.py` | yes, since 2026-12-04 | a few seconds; made-up files, nothing is built |
 | `test_winsign.py` | yes, since 2026-12-04 | a few seconds, after installing `osslsigncode` and `p7zip-full`; made-up programs, a throwaway certificate, nothing is built |
-| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py`, `miniplayer.py`, `shortcuts.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
+| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `shortcuts.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
 | `sync.py` | yes, since 2026-12-02 | two browsers at once; added with Sync (see below) |
+| `exportspaces.py` | yes, since 2026-12-05 | two browsers, one after the other; added with Export Spaces (see below) |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
 | `appearance.py` | no: fails every time on Linux, in two ways | In two runs of three the tabs of the Dark space were not back after the restart within the test's 20 seconds ("the Dark space's restored tabs"). In the third, six results in the search box of a Dark space over a light system had blue text (53, 132, 228) on (42, 42, 48), a contrast of 3.8:1, under the 4.5:1 the test asks. Neither was looked into; both need a Linux machine. It passes on Windows. |
 | `window.py` | no | Moves the real mouse; Windows only. |
@@ -176,13 +177,60 @@ shortcuts"). Firefox's go through Firefox 161's own `CustomKeys` (the engine of 
   which swaps; `Ctrl+P` (Firefox's Print), `Ctrl+Tab` and a plain letter are refused; Pin moves to
   `Alt+Shift+P` (the new keys pin, `Ctrl+D` no longer does) and Firefox's New tab to `Alt+Shift+T` (the new keys
   open a tab, `Ctrl+T` no longer does) and to `Ctrl+Shift+1` (kept as `Ctrl+!`, which works); `F5` for Reload is
-  refused as a key Reload already has; a focus moved into the page stops a recording; a second window follows, also a change made while it is open; after a
+  refused as a key Reload already has; a focus moved into the page stops a recording; Little Arcla's `Ctrl+Alt+N` moves to
+  `Ctrl+Alt+K` (the new keys open one, the old ones do not) and back; a second window follows, also a change made while it is open; after a
   restart the keys are still there and work; reset one; reset all (Firefox's too). Passed headless on a Windows
   preview copy of Firefox 161.0 made from this branch. Its screenshots (the editor, a clash, changed keys) were
   looked at.
 - `github.py` lists the sidebar's right-click menu exactly; it has the new **Keyboard Shortcuts…** at the end.
 - Not run: a Mac (the ⌘ display and `⌃X` default are written from Firefox's own rules, not seen), a real
   keyboard, a non-Latin layout, `about:keyboard` and Arcla's editor open side by side.
+
+### 2026-12-05: Boosts (#85)
+
+Zap, a site's own CSS, a font and a tint, per site (`docs/firefox-design.md`, "Boosts").
+
+- `boosts.py` (new, in CI): two sites on 127.0.0.1 on two ports. Zap mode with real (trusted) mouse events from
+  Marionette: the outline, a click hiding the element and not following a link, Esc from the page and from the
+  window; the zap after a reload, not on the other site, brought back from the card's list; CSS live and after a
+  reload, winning over an inline style, with an `@import` and an `@-moz-document` that tries to leave its block
+  both dropped (and nothing fetched); a font (not in code) and a tint; Off and On; a restart; Remove all Boosts.
+  Passed headless on a Windows preview copy of Firefox 161.0; its screenshots (Zap mode, the card, the lit ⚡) were
+  looked at.
+- Firefox 161 loads a window actor into a web page's process only when it is registered with
+  `safeForUntrustedWebProcess: true`; without it `getActor` fails with "doesn't match remote type".
+- A preview copy loads the interface from the repository, which a page's process may not read (the content
+  sandbox): `preview.py` now lets it read that one folder (`security.sandbox.content.read_path_whitelist`). A built
+  Arcla has the module inside it and needs nothing. Whether CI's Linux sandbox needs the same is shown by the
+  `boosts.py` job.
+- Code review (7 findings: Esc before the page has focus, the font reaching code inside `<pre>`, a CSS save after
+  Remove, the card staying open on another site, the pill not refitted, a closed window at start, the site limit)
+  and a security review (nothing exploitable; three notes fixed) were done; `/security-review` itself could not run
+  from this session's folder, so the review was done by a separate reviewer on the branch's diff.
+- Not run: a built Arcla (the module from `chrome://browser/content/arcla/`), real sites, a Mac, private windows
+  (the card is not offered there; not tested), pages restored at start before the file is read (they get their
+  Boosts a moment later).
+
+### 2026-12-05: Export Spaces and Import Spaces (#88)
+
+Every space, its pinned rows, folders, splits and the favourites, to one JSON file and back
+(`docs/firefox-design.md`, "Spaces file").
+
+- `exportspaces.py` (new, in CI): two throwaway profiles and a local server. A gets three spaces with the three
+  kinds of logins, pinned rows, two folders (one open, one closed), two splits (one in a folder), a tab below the
+  line and two favourites, and exports from the sidebar menu; the file is checked field by field. B, a new
+  profile, imports it from the menu: the confirmation is checked before anything changes, then every space, row,
+  folder, split, favourite and set of logins. A second import adds "Home (2)" and the rest beside them and changes
+  nothing that was there. Four files that cannot be imported (not JSON, another kind of JSON, version 2, nothing
+  readable) each change nothing; a partly broken one brings what is sound and counts the 7 things left out. After
+  a restart the spaces are there, and an export then still has the tabs not loaded since. Firefox's file dialog
+  is answered by the test (`Arcla.pickSpacesFile`), not shown.
+- Passed headless on a Windows preview copy of Firefox 161.0 made from this branch. Also run there, headless:
+  `arc.py` (Import from Arc builds with the same code, which now takes a colour, Appearance, logins and folder
+  colours), `github.py` (the sidebar menu's list now ends with Export Spaces and Import Spaces), `sync.py`
+  (export reads Sync's picture of the window) and `smoke.py`: all passed.
+- The code review found that an export right after a restart left out every pinned tab not loaded since (they
+  say about:blank until loaded); export now takes those addresses from the session, and step 10 checks it.
 
 ### 2026-12-05: the mini player (#83)
 
@@ -205,6 +253,31 @@ A tab that plays sound and is off screen gets a player at the bottom of the side
   `pause` handler, which the test checks.
 - Not run: a real video going to Picture-in-Picture (the test sets Firefox's `pictureinpicture` mark on the tab
   instead), a Peek over a playing tab, a real music site, sound through speakers, a Mac.
+
+### 2026-12-05: Little Arcla and links from other apps (#81, #82)
+
+Arc's Little Arc and Air Traffic Control (`firefox-design.md`, "Little Arcla and links from other apps"). A link
+another app hands to Arcla opens in a small window without the sidebar, or in a space a rule chooses; the rules and
+the default are in the sidebar's right-click menu. `Ctrl+Alt+N` opens an empty one for a quick search.
+
+- How it hooks in: `BrowserDOMWindow.openURI` with `OPEN_EXTERNAL` (wrapped once on the class, as for Peek); a
+  link that opens a main window (Arcla started with it, or no main window open) is found among that window's first
+  tabs after the session is back and moved, without loading again. Firefox 161 has a "mini window" of its own
+  (`MiniWindow.sys.mjs`: a tab moved into an always-on-top window): looked at and not used, since it is an
+  always-on-top picture-in-picture kind of window with its own toolbar rules, not a window for a link.
+- `littlearc.py` (12 steps), on a Firefox 161.0 preview copy on Windows 11: the final version passed twice headless
+  and once in a window with `--screen` (the rules menu captured from the screen, cut to Arcla's window); earlier
+  versions failed on what the review fixed (a startup link into a space with its own logins, a Little Arcla not
+  coming back after a restart). `smoke.py`, `peek.py`, `logins.py`, `blank.py` and `e2e.py` passed on it too. A link
+  "from another app" is a second process started on the test's own profile with the address, which hands it over
+  (Firefox's remote-open); the browser under test is started with `--new-instance` for that, not `--no-remote`,
+  which turns the handing over off. A headless second process does not hand anything over (Firefox turns it off
+  there), so the test starts that one process without `MOZ_HEADLESS`; it shows no window.
+- Not tried: Arcla as the real default browser on Windows or macOS (the system's own hand-over of a link), and
+  a Mac at all. The second process is what both systems run, but the registration as default browser is not.
+- Found along the way: a preview copy locks every preference in `firefox-branding.js` (`lockPref`), so a setting
+  that the menus change must not have its default there (as `arcla.peek.pinnedLinks`); only the two Sync switches
+  for the links' preferences are there.
 
 ### 2026-12-04: full screen without the black pulse (#76)
 
