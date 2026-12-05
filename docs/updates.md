@@ -272,7 +272,10 @@ off; **nothing has been signed by SignPath yet**, so the two SignPath steps them
 - **The installer's own details.** Firefox's self-extracting part is a ready-made program in the Firefox
   source, and its file details say "Firefox" by "Mozilla". SignPath enforces the product name, so
   `winsign.py repack` sets its details to Arcla (product and company "Arcla", description "Arcla Setup", the
-  same product version as the other files) and the title of its unpacking window to "Arcla". An unsigned
+  same product version as the other files) and the title of its unpacking window to "Arcla". The details
+  had room for a version as long as the part's own (`18.05`), so a longer one, such as `161.0.1`, goes at the
+  end of the part's resources, which grow by up to 512 bytes; Windows reads them there, and the part still
+  unpacks and starts `setup.exe` (tried on Windows 11 with Firefox 161.0.1's part). An unsigned
   release keeps the installer as Firefox's packaging makes it (issue #67).
 - **The checks**, all by `scripts/winsign.py check`, which reads signatures without Microsoft's tools:
   - After each request: every Arcla file has exactly one signature, by "SignPath Foundation", with a
