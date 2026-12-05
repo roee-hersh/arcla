@@ -34,7 +34,7 @@ Nothing is sent anywhere else.
 
 ## Updates
 
-Every 12 hours Arcla asks github.com whether there is a newer release: on Windows Firefox's updater reads
+Shortly after each start and then every hour Arcla asks github.com whether there is a newer release: on Windows Firefox's updater reads
 `update-win64.xml` from the latest release, and on a Mac Arcla reads `update-mac.xml`. On Windows it then
 downloads the update from github.com. The addresses are fixed: unlike Firefox's own, they carry no version,
 system or locale. GitHub sees your IP address and the request, as it would for any download.
