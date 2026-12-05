@@ -622,8 +622,11 @@ bottom of the sidebar plays the part of the tab, as in Arc:
   and next go through Firefox's media controller (`play()`, `pause("user")`, `prevTrack()`, `nextTrack()`),
   the same way media keys do, so a page with a Media Session gets its own handlers. Mute is the tab's own
   (`toggleMuteAudio`), so the tab's speaker icon agrees. Arcla never runs anything in the page.
-- **Artwork:** the Media Session's largest picture (http, https or data), loaded on the page's behalf with its
-  own principal (so its logins and blocking rules apply), at most 1 MB and only an image. Otherwise the tab's icon.
+- **Artwork:** the Media Session's largest picture (http, https or data), else the tab's icon. Arcla fetches it
+  without cookies or sign-ins (a principal of no site, in the tab's own container), so no page can send a
+  request with a site's cookies through it; it reads at most 1 MB and cuts the load off past that or when
+  another picture is wanted, and shows it only if it is an image. A picture on this computer or the local
+  network (127.x, 10.x, 192.168.x, ...) is fetched only for a page on that same address.
 - **Picture-in-Picture:** Arcla moves a playing video to Picture-in-Picture when you leave its tab. Then the
   video already has its own small window with its own buttons, and a second player would repeat it: a tab whose
   video is in Picture-in-Picture (Firefox's `pictureinpicture` on the tab) has no mini player. Sound, and a video

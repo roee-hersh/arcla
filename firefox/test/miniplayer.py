@@ -10,7 +10,8 @@ The test profile sets media.autoplay.default to 0 (allow), so a page's <audio au
 without a click while the browser runs headless and nobody clicks.
 
 It checks (docs/firefox-design.md, "Mini player"): no player while the tab is on screen; after
-switching away it shows the page's title, artist, site and picture, and previous/next; play/pause,
+switching away it shows the page's title, artist, site and picture (asked for without cookies; one over
+1 MB is not shown), and previous/next; play/pause,
 previous and next reach the page's own handlers, mute mutes the tab; the update card and the space dots
 stay visible and take clicks with it shown; it stays through a switch to another space (a dark one);
 a click on it goes back to the tab, in its space, and hides it; a tab whose video is in Picture-in-
@@ -45,13 +46,17 @@ def tone(seconds, rate=8000, pitch=440):
 
 LONG = tone(30)
 SHORT = tone(6, pitch=660)
+# A picture over the player's 1 MB limit: it must not be shown, and the tab's icon stays.
+BIG_ART = b"<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><!--" + b"x" * (1536 * 1024) + b"--></svg>"
+ART_REQUESTS = []  # the Cookie header of each request for a picture by the player ("" when none)
 ART = b"<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96'><rect width='96' height='96' fill='#2a9d8f'/><circle cx='48' cy='48' r='20' fill='#e9c46a'/></svg>"
 
 SESSION_PAGE = """<!doctype html><meta charset=utf-8><title>{title}</title>
 <body><h1>{title}</h1><audio id=a src=/long.wav loop autoplay></audio>
 <script>
+document.cookie = "signedin=yes; SameSite=Strict";
 const log = [];
-navigator.mediaSession.metadata = new MediaMetadata({{ title: "{song}", artist: "Arcla Band", artwork: [{{ src: "/art.svg", sizes: "96x96", type: "image/svg+xml" }}] }});
+navigator.mediaSession.metadata = new MediaMetadata({{ title: "{song}", artist: "Arcla Band", artwork: [{{ src: "{art}", sizes: "96x96", type: "image/svg+xml" }}] }});
 for (const k of ["play", "pause", "previoustrack", "nexttrack"]) {{
   navigator.mediaSession.setActionHandler(k, () => {{
     log.push(k);
@@ -73,12 +78,16 @@ class Pages(http.server.BaseHTTPRequestHandler):
             return self.answer(LONG, "audio/wav")
         if path == "/short.wav":
             return self.answer(SHORT, "audio/wav")
-        if path == "/art.svg":
-            return self.answer(ART, "image/svg+xml")
+        if path in ("/art.svg", "/big.svg"):
+            # The page's own requests (Firefox fetches the picture for the page too) name it as Referer;
+            # the player's name no page.
+            if not self.headers.get("Referer"):
+                ART_REQUESTS.append(self.headers.get("Cookie") or "")
+            return self.answer(ART if path == "/art.svg" else BIG_ART, "image/svg+xml")
         if path == "/song":
-            return self.answer(SESSION_PAGE.format(title="Song page", song="Test song").encode(), "text/html; charset=utf-8")
+            return self.answer(SESSION_PAGE.format(title="Song page", song="Test song", art="/art.svg").encode(), "text/html; charset=utf-8")
         if path == "/song2":
-            return self.answer(SESSION_PAGE.format(title="Second page", song="Second song").encode(), "text/html; charset=utf-8")
+            return self.answer(SESSION_PAGE.format(title="Second page", song="Second song", art="/big.svg").encode(), "text/html; charset=utf-8")
         if path == "/plain":
             return self.answer(PLAIN_PAGE.encode(), "text/html; charset=utf-8")
         if path == "/other":
@@ -221,6 +230,7 @@ def main():
         check(s["sub"] == "Arcla Band · 127.0.0.1", f"second line: {s['sub']!r}")
         check(s["playing"] and s["prev"] and s["next"], f"play state and buttons: {s}")
         check(s["box"][0] == 8 and s["box"][2] == 240, f"not 8 from the sidebar's sides: {s['box']}")
+        check(ART_REQUESTS and not any(ART_REQUESTS), f"the picture was asked for with the page's cookies: {ART_REQUESTS}")
 
         step("With the player shown, the update card and the space dots are visible and take clicks")
         m.js("""Arcla.showUpdate({ id: "test", kind: "restart", title: "Update ready", detail: "Arcla 9.9.9", go: "Restart",
@@ -292,12 +302,15 @@ def main():
         m.js("const t = _mp[arguments[0]]; t.removeAttribute('pictureinpicture'); gBrowser._tabAttrModified(t, ['pictureinpicture']);", song)
         wait_state(lambda s: s["shown"] and s["tab"] == song, "the player back when Picture-in-Picture closes")
 
-        step("Of two tabs playing, the one that started last is shown; when it closes, the other")
+        step("Of two tabs playing, the one that started last is shown (its picture is over 1 MB: the icon instead); when it closes, the other")
         second = open_tab("second", base + "/song2", "Second page")
         play_here()
         select(other)
         s = wait_state(lambda s: s["shown"] and s["tab"] == second, "the player for the second tab")
         check(s["title"] == "Second song", f"title: {s['title']!r}")
+        time.sleep(1.5)  # time to fetch the picture
+        s = state()
+        check(not s["artwork"] and len(ART_REQUESTS) >= 2, f"a picture over 1 MB was shown, or never asked for: {s}, {len(ART_REQUESTS)} requests")
         m.js("gBrowser.removeTab(_mp[arguments[0]], { animate: false })", second)
         wait_state(lambda s: s["shown"] and s["tab"] == song, "the player for the first tab again")
 

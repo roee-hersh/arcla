@@ -164,6 +164,13 @@ A tab that plays sound and is off screen gets a player at the bottom of the side
   Passed headless on a Windows preview copy of Firefox 161.0 made from this branch, twice (before and after the
   review fixes). Its screenshots, light and dark space, were looked at.
 - Also run headless on that copy: `design.py`, `smoke.py`, `e2e.py`, `archive.py` (the sidebar's bottom).
+- The security review found that the first version fetched the picture with the top page's principal (a
+  frame's Media Session could send a request with that site's cookies) and read all of it before checking the
+  1 MB limit. Both are fixed; `miniplayer.py` checks that the player's request has no cookie (the page itself
+  sets one) and that a 1.5 MB picture is not shown. Firefox itself also fetches the picture for the page,
+  with the page's cookies, as it always has; the test tells the two apart by the page's Referer.
+- On Linux CI the runner has no sound card and the page's sound never started; the `miniplayer.py` job now
+  starts a silent PulseAudio sink first.
 - Firefox 161's `MediaController.pause()` takes a reason; `"user"` is the one that reaches the page's own
   `pause` handler, which the test checks.
 - Not run: a real video going to Picture-in-Picture (the test sets Firefox's `pictureinpicture` mark on the tab

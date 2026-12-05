@@ -7899,8 +7899,7 @@ var Arcla = {
     }
   },
 
-  /* The Media Session's largest picture, else the tab's icon. The picture is loaded on the page's behalf,
-   * with its principal (its logins and blocking rules), and kept only if it is an image of at most 1 MB. */
+  /* The Media Session's largest picture, else the tab's icon. */
   miniSetArt(tab, artwork) {
     const size = a => Math.max(0, ...String(a.sizes || "").split(/\s+/).map(s => parseInt(s, 10) || 0));
     const pick = (artwork || []).filter(a => /^(https?|data):/i.test(a.src || "")).sort((a, b) => size(b) - size(a))[0];
@@ -7921,6 +7920,7 @@ var Arcla = {
     }
     this.miniArt.toggleAttribute("artwork", false);
     if (!pick) {
+      this._miniArtChannel?.cancel(Cr.NS_BINDING_ABORTED);
       return;
     }
     this.miniLoadArt(tab.linkedBrowser, pick.src).then(
@@ -7937,29 +7937,67 @@ var Arcla = {
     );
   },
 
+  /* The picture is fetched without cookies or sign-ins (a principal of no site, in the tab's own container), so
+   * a page cannot send a request with any site's cookies through it. At most 1 MB is read, and the load is cut
+   * off past that or when another picture is wanted. A picture on this computer or the local network is
+   * fetched only for a page on that same address. */
   miniLoadArt(browser, src) {
+    this._miniArtChannel?.cancel(Cr.NS_BINDING_ABORTED);
+    this._miniArtChannel = null;
     const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
+    const uri = Services.io.newURI(src);
+    if (uri.schemeIs("http") || uri.schemeIs("https")) {
+      let pageHost = "";
+      try {
+        pageHost = browser.currentURI.host;
+      } catch (e) {} // a page without a host
+      const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.|::1$|::ffff:|f[cd][0-9a-f]{2}:|fe80:)/i;
+      if (local.test(uri.host) && uri.host != pageHost) {
+        return Promise.reject(new Error("a local address"));
+      }
+    }
+    const channel = NetUtil.newChannel({
+      uri,
+      loadingPrincipal: Services.scriptSecurityManager.createNullPrincipal(browser.contentPrincipal.originAttributes),
+      securityFlags: Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_SEC_CONTEXT_IS_NULL,
+      contentPolicyType: Ci.nsIContentPolicy.TYPE_INTERNAL_IMAGE,
+    });
+    channel.loadFlags |= Ci.nsIRequest.LOAD_ANONYMOUS;
+    this._miniArtChannel = channel;
+    const max = this.MINI_ART_MAX;
     return new Promise((resolve, reject) => {
-      const channel = NetUtil.newChannel({
-        uri: src,
-        loadingPrincipal: browser.contentPrincipal,
-        securityFlags: Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_SEC_CONTEXT_IS_NULL,
-        contentPolicyType: Ci.nsIContentPolicy.TYPE_INTERNAL_IMAGE,
-      });
-      NetUtil.asyncFetch(channel, (stream, status) => {
-        try {
-          const type = Components.isSuccessCode(status) ? channel.contentType : "";
-          const length = type ? stream.available() : 0;
-          if (!/^image\//.test(type) || !length || length > this.MINI_ART_MAX) {
-            throw new Error("not an image to show");
+      const chunks = [];
+      let size = 0;
+      let type = "";
+      channel.asyncOpen({
+        QueryInterface: ChromeUtils.generateQI(["nsIStreamListener", "nsIRequestObserver"]),
+        onStartRequest(request) {
+          type = channel.contentType;
+          if (!/^image\//.test(type) || channel.contentLength > max) {
+            request.cancel(Cr.NS_BINDING_ABORTED);
           }
-          const bytes = Uint8Array.from(NetUtil.readInputStreamToString(stream, length), c => c.charCodeAt(0));
-          resolve(URL.createObjectURL(new Blob([bytes], { type })));
-        } catch (e) {
-          reject(e);
-        } finally {
-          stream?.close();
-        }
+        },
+        onDataAvailable(request, stream, offset, count) {
+          const input = Cc["@mozilla.org/binaryinputstream;1"].createInstance(Ci.nsIBinaryInputStream);
+          input.setInputStream(stream);
+          const bytes = input.readByteArray(count); // read even when not kept: the channel wants it read
+          size += count;
+          if (size > max) {
+            request.cancel(Cr.NS_BINDING_ABORTED);
+          } else {
+            chunks.push(new Uint8Array(bytes));
+          }
+        },
+        onStopRequest: (request, status) => {
+          if (this._miniArtChannel == channel) {
+            this._miniArtChannel = null;
+          }
+          if (Components.isSuccessCode(status) && size > 0 && size <= max && /^image\//.test(type)) {
+            resolve(URL.createObjectURL(new Blob(chunks, { type })));
+          } else {
+            reject(new Error("not an image to show"));
+          }
+        },
       });
     });
   },
