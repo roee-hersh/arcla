@@ -337,7 +337,7 @@ pull requests, newest change first, as Arc's and Zen's live folders do.
   it while that tab is open. A row closed with its close button stays away until that pull request changes again.
 - Made from the sidebar's right-click menu (right-click an empty part of the sidebar): New Tab, New Folder, New
   GitHub folder > Pull requests / Issues assigned to me, New Space. (The menu also has Archived Tabs, Sync, Links
-  in pinned tabs and favorites, which is Peek's setting, and Import from Arc.) This menu takes the place of Firefox's own menu
+  in pinned tabs and favorites, which is Peek's setting, Import from Arc, Export Spaces and Import Spaces.) This menu takes the place of Firefox's own menu
   on an empty part of the tab list (its Reopen Closed Tab stays on Ctrl+Shift+T). "Issues assigned to me" is the same folder
   over `https://github.com/issues/assigned` (`is:issue is:open archived:false sort:updated-desc assignee:@me`,
   HTML only), with an issue icon and no pull-request options in its menu.
@@ -382,6 +382,92 @@ For people moving from Arc, which stops working on 22 December 2026. Arc is only
   icons itself (Firefox does not import cookies from Chromium browsers); `arcla.js` builds the sidebar. What was
   imported is kept in `arcla-arc-import.json` in the profile. The preference `arcla.arc.folder` names another
   folder laid out like Arc's (the tests use it).
+## Spaces file: Export Spaces and Import Spaces (issue #88)
+
+Every space and what is pinned in it, saved to one file that the person keeps: a backup, a way to move to a new
+computer without a Mozilla account, and a way to leave Arcla.
+
+- **Where:** "Export Spaces…" and "Import Spaces…" at the bottom of the sidebar's right-click menu, under Import
+  from Arc.
+- **Export:** Firefox's save dialog, in Documents, with the name `Arcla Spaces 2026-12-05.json` (today's date).
+  Then a sheet says what was written ("3 spaces, 11 pinned tabs, 2 folders, 2 split views, 2 favourites"), the
+  file's name, and that it holds addresses and names only.
+- **Import:** Firefox's open dialog. Then, before anything changes, a sheet shows the file's name, each space (its
+  colour, icon, name, and how many pinned tabs, folders and splits), how many favourites, that the spaces are added
+  beside the ones there and nothing is replaced or deleted, that spaces with their own logins start signed out
+  (the file has no cookies or passwords), and how many things in the file could not be read and will be left out.
+  Cancel / Import. Then what came over, and Show my spaces.
+- **What becomes what:** each space is a new space, after the ones there, with its name, icon, colour or theme,
+  Appearance, archive time and AI panel choice. A name already in use gets a number: "Work (2)". Logins: "own"
+  gets a new, empty set of logins; "firefox" gets Firefox's own; a space that shared another space's logins in the
+  file shares that space's (the new one) here. Pinned rows, folders (with their colour, open or closed) and splits
+  come in the file's order, unloaded until clicked. A favourite comes with the logins of the space it had them
+  from; one whose address is already a favourite is not added again. A new Arcla's empty starting space goes, as
+  after Import from Arc. Importing the same file twice gives numbered copies; nothing that was there changes.
+- **A file that cannot be imported** (not JSON, not an Arcla Spaces file, from a newer Arcla, larger than 20 MB,
+  or with nothing readable in it): a sheet says which, and "Nothing was changed." A file that is partly broken is
+  imported as far as it is sound: an item with an address that is not `http` or `https`, of a kind Arcla does not
+  know or not an object is left out and counted; a split with one good tab becomes a row; an unknown colour
+  becomes lavender, an unknown folder colour grey, a `shareWith` that names no earlier space "own".
+- **How:** `arcla-spaces-file.sys.mjs` writes and reads the format. What is written is the picture of the window
+  that Sync makes (`syncProject`): only web pages, no GitHub folders, nothing below the line. What is read is built
+  by Import from Arc's `buildFromArc`, so spaces, rows, folders and splits are made in one place.
+  A tab not loaded since a restart is written with the address its session keeps.
+- **Limits:** the file has the pinned rows of the window it is exported from (each window has its own tabs; the
+  spaces are the same in all). A favourite whose address is already a favourite here, with any logins, is not
+  added again.
+
+### The format (version 1)
+
+One UTF-8 JSON file. Other browsers may read and write it; Arcla refuses a `version` higher than it knows.
+
+```json
+{
+  "format": "arcla-spaces",
+  "version": 1,
+  "exported": "2026-12-05T09:30:00.000Z",
+  "app": "Arcla 0.1.5",
+  "spaces": [
+    {
+      "name": "Work",
+      "icon": "💼",
+      "color": "sky",
+      "appearance": "dark",
+      "theme": null,
+      "logins": "own",
+      "archiveAfterHours": 24,
+      "aiPanel": "",
+      "pinned": [
+        { "type": "tab", "url": "https://example.com/plan", "title": "Plan" },
+        { "type": "folder", "name": "Docs", "color": "blue", "collapsed": true,
+          "items": [{ "type": "tab", "url": "https://example.com/spec", "title": "Spec" }] },
+        { "type": "split", "tabs": [{ "type": "tab", "url": "https://example.com/a", "title": "A" },
+                                    { "type": "tab", "url": "https://example.com/b", "title": "B" }] }
+      ]
+    }
+  ],
+  "favorites": [{ "url": "https://example.com/mail", "title": "Mail", "space": 0 }]
+}
+```
+
+- `spaces`: in the switcher's order. `name` (up to 40 letters), `icon` (an emoji, or ""), `color` (one of
+  `lavender`, `rose`, `peach`, `sand`, `mint`, `sky`, `ocean`, `graphite`), `appearance` (`auto`, `light`,
+  `dark`), `theme` (a Firefox theme as Arcla shows it: `{ id, name, palette: { bg1, bg2, fg, muted, accent,
+  active } }` with `rgb()` colours, or null; used only while that theme is installed), `logins` (`"own"`,
+  `"firefox"`, or `{ "shareWith": i }`, the index of an earlier space), `archiveAfterHours` (12, 24, 168 or 720),
+  `aiPanel` (the provider's key, `"none"` or `""`).
+- `pinned`: the rows above the line, top to bottom. A row is a `tab` or a `split` (two tabs). A `folder` has
+  `name`, `color` (one of Firefox's tab group colours: `blue`, `purple`, `cyan`, `orange`, `yellow`, `pink`,
+  `green`, `red`, `grey`), `collapsed` and `items` (its rows).
+- `favorites`: in order; `space` is the index of the space whose logins it has, or null.
+- `url`: `http` or `https` only. `title`: the tab's name when it was exported.
+- **Not in the file:** cookies, passwords, history, site data, GitHub folders, tabs below the line, the
+  Archive. A space with its own logins starts signed out after an import. (An address is kept whole, as a
+  bookmark keeps it: whatever a site put in it stays in it.)
+- **Security:** a file is untrusted. Only `http` and `https` addresses are opened, unloaded and with no rights
+  of their own (a null principal, as Import from Arc); names, icons and titles are shown as text; colours,
+  themes and settings are checked against what Arcla has; nothing changes until Import is clicked.
+
 ## Logins per space (agreed 2026-12-02; drawing: `docs/firefox/21-space-logins.png`)
 
 Each space's cookies and site storage are kept apart, as Arc's profiles do, with a Firefox container (contextual
