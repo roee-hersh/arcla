@@ -49,7 +49,7 @@ In a dark space, in a conversation: the provider's page under Arcla's header
 - **Updates** – on Windows Arcla downloads updates by itself, checks their signature, and a card above the space switcher offers **Restart**; on a Mac the card offers the download. A new Firefox release becomes a pull request by itself. [How, and what the maintainer sets up once](docs/updates.md).
 - **Picture-in-picture by itself** – a video playing in a tab moves to a small window of its own when you switch to another tab or space, and back when you return (Firefox's setting, on by default in Arcla).
 - **Mini player** – when a tab plays sound and you switch to another tab or space, a small player at the bottom of the sidebar shows what is playing, with the page's picture or icon, play/pause, previous and next (when the page has them) and mute; click it to go back to the tab. It goes when the sound ends or you return. A video that moved to picture-in-picture has that window instead. The update card stays right above the space dots, under the player.
-- **Copy the link** – `Ctrl+Shift+C` copies the page's address and says so in a small note in the corner of the page.
+- **Copy a clean link** – `Ctrl+Shift+C` copies the page's address without tracking parameters (`utm_source`, `fbclid`, `gclid` and the rest of Firefox's Copy Clean Link list; the page's own parameters stay) and says so in a small note in the corner of the page.
 - **AI panel** – a provider's own chat site beside the page, one per space, with a start screen to summarize the page, ask about it or ask anything, and a popup to explain a selection. Not in private windows.
 - **Peek** – Shift+click a link and it opens floating over the page instead of in a new window. In a favorite or a pinned tab, a link to another site opens there too, unless you choose **Open in a new tab** under **Links in pinned tabs and favorites** in the sidebar's right-click menu; `Ctrl+click` or a middle click on such a link always opens a tab, at the top of the list, and Shift+click always a Peek. `Esc`, a click beside it or its close button closes it; its buttons keep it as a tab right under the one you were on (nothing reloads) or as a split view with it.
 - **Sync** – spaces, pinned tabs, folders and favorites follow you to your other computers through Firefox Sync (sign in with a Mozilla account in Settings › Sync; "Spaces and pinned tabs" in its list). Changes merge item by item, and the later change wins; tabs below the line stay on each computer. The sidebar's right-click menu says when it last synced. With more than one window, the first window's are the ones synced.
@@ -64,7 +64,7 @@ Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere):
 | Hide or show the sidebar | `Ctrl+S` |
 | Next or previous space | `Ctrl+Alt+→` / `Ctrl+Alt+←` |
 | Go to space 1 to 9 | `Ctrl+1` … `Ctrl+9` (in Firefox these pick a tab) |
-| Copy the page's link | `Ctrl+Shift+C` (Firefox's Inspector is still on `F12` and `Ctrl+Shift+I`) |
+| Copy the page's link, without tracking parameters | `Ctrl+Shift+C` (Firefox's Inspector is still on `F12` and `Ctrl+Shift+I`) |
 | The tab used last, and back | `Ctrl+Tab` goes through the space's tabs in the order they were used, not their order in the sidebar |
 | Open or close the AI panel | `Ctrl+Alt+X` (`⌃X` on macOS) |
 | In a Peek: close it, or keep it as a tab | `Esc`, `Ctrl+Enter` |

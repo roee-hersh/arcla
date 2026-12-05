@@ -127,6 +127,17 @@ from this pull request on (it was not run three times on CI first, as the script
   address is not copied, and a look-alike name is copied encoded (`xn--...`), as Firefox's address bar copies it;
   a private window's copy is marked private, which keeps it out of Windows' clipboard history. A blank page copies
   nothing. Like Arc's, the key is Arcla's even inside a page: a terminal in a web page does not get it.
+  **The copy is clean** (issue #80): tracking parameters are taken out by the stripper behind Firefox's **Copy Clean
+  Link** (`nsIURLQueryStringStripper.stripForCopyOrShare`), with Firefox's lists, not one of Arcla's: its
+  strip-on-share list (`utm_*`, `fbclid`, `gclid`, `msclkid`, about 200 in all, and more on certain sites) and
+  `privacy.query_stripping.strip_list` with its remote list. The page's own parameters and the `#` part stay; an
+  address with nothing to take out is copied as it is, and one with only tracking parameters loses its `?` too.
+  Firefox loads those lists only when the stripper is first asked for, and until then answers "nothing to strip",
+  so Arcla asks once when a window is idle after start (`setUpCleanCopy`); without that the first copy after a
+  start kept everything. `privacy.query_stripping.strip_on_share.enabled` (on in Firefox) turns it off.
+  `touches.py` checks three local addresses (tracking and own parameters mixed, none to strip, only tracking) and
+  that a cleaning question 2 s after that idle moment is already answered. A copy made in the instant
+  before (the window not yet idle) can still keep them.
 - **Picture-in-picture when you leave a playing video**: Firefox's
   `media.videocontrols.picture-in-picture.enable-when-switching-tabs.enabled`, now on. Firefox only does it for a
   video it would offer the button for (45 s or longer, with sound, at least 140 px), and closes the window when you
