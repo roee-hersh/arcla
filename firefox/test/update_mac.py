@@ -48,6 +48,9 @@ def main():
     args = ap.parse_args()
     if sys.platform != "darwin":
         sys.exit("update_mac.py is for macOS")
+    # Its real path: Firefox keeps an app's updates in a folder named after the path it was started
+    # from, and after an update LaunchServices starts it again by its real path (/private/var, not /var).
+    args.app = os.path.realpath(args.app)
     ids = dict(line.strip().split("=", 1) for line in open(args.ids) if "=" in line)
     os.makedirs(args.out, exist_ok=True)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), functools.partial(Quiet, directory=args.feed))
@@ -155,6 +158,9 @@ def main():
         m.wait("return window.Arcla?._ready", what="Arcla after the update", timeout=90)
         m.wait("return gBrowser.tabs.some(t => t.label == 'Kept across the update')", what="the tab after the update",
                timeout=30)
+        updroot_after = m.js("return Services.dirsvc.get('UpdRootD', Ci.nsIFile).path")
+        check(updroot_after == updroot,
+              f"Arcla came back with another updater's folder, so it could not find its update: {updroot_after}")
         # Arcla's check at start runs again in the updated app; let it finish before looking at the card.
         print("   Arcla's check at start:", m.wait("return Arcla._updateStartCheck", what="Arcla's check at start",
                                                     timeout=60), flush=True)

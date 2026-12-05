@@ -224,6 +224,13 @@ macOS. Here is what Firefox's updater does on a Mac, read in the Firefox 161 sou
   `Arcla.app` (a `distribution/policies.json`, say) would still be there after the update, and macOS's
   check of the signature (`codesign --verify --strict`) would call the app changed. A fresh install would
   not have it either. Nothing of Arcla's own puts files there.
+- **The update's folder is named after the app's path.** Firefox keeps a downloaded update in
+  `~/Library/Caches/Arcla/updates/<the app's folder>/`, and at **Restart** the app started again (by
+  LaunchServices) looks there under its real path. An app started through a symbolic link, such as
+  `/var/folders/...` (really `/private/var/folders/...`), comes back under the other name, does not find
+  the update it downloaded, and stays as it was. The first run of the Mac test did exactly that; the test
+  now installs under the real path. An app in Applications, opened from the Finder or the Dock, has its
+  real path, so this does not happen there.
 - **Where the updater cannot write** (an app in Applications installed by another user of the Mac, so
   owned by them), Firefox asks for an administrator's permission through a helper that macOS installs
   only for an app signed with a Developer ID. Arcla's is ad-hoc signed, so there the update is expected

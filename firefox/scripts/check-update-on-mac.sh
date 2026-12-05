@@ -40,7 +40,10 @@ say "- macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion)); Arcla $(ids 
 limit 1 sh -c 'sleep 30 & wait' 2> /dev/null
 [ $? = 124 ] || { fail "the time limit on steps does not work on this Mac"; exit 1; }
 
-work="$(mktemp -d)"
+# The real path: /var (mktemp's) is a link to /private/var, and Firefox keeps an app's updates in a
+# folder named after the path it was started from. Started again after an update, by LaunchServices,
+# the app gets its real path, so started through the link it would not find its own update.
+work="$(cd "$(mktemp -d)" && pwd -P)"
 mount="$work/mount"
 bundle="$(ids bundle)"
 [[ "$bundle" =~ ^[A-Za-z0-9.-]+$ ]] || { fail "unexpected bundle id '$bundle' in ids.txt"; exit 1; }
