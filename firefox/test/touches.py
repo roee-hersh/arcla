@@ -44,7 +44,8 @@ class Pages(http.server.BaseHTTPRequestHandler):
     """/Title -> a page with that title; /Video -> a page playing a long (muted) clip; /tone.wav."""
 
     def do_GET(self):
-        path = urllib.parse.unquote(self.path.strip("/"))
+        # The title is the path without its query: /Clean?id=7&utm_source=x is titled "Clean".
+        path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path.strip("/"))
         if path == "tone.wav":
             # Media is fetched in ranges; the whole file is fine for a 480 KB clip.
             self.send_response(200)
@@ -142,9 +143,21 @@ def main():
             inject(m)
         m.wait("return window.Arcla?._ready", what="Arcla interface")
 
-        step("1. Firefox's own settings for Ctrl+Tab and picture-in-picture are on")
+        step("1. Firefox's own settings for Ctrl+Tab and picture-in-picture are on; the link cleaner is ready")
         assert m.js("return Services.prefs.getBoolPref('browser.ctrlTab.sortByRecentlyUsed')")
         assert m.js("return Services.prefs.getBoolPref('media.videocontrols.picture-in-picture.enable-when-switching-tabs.enabled')")
+
+        # Firefox loads its lists of tracking parameters only when its stripper is first asked for. Arcla
+        # asks when the window is first idle, so a moment after that the first question already gets a clean
+        # answer. One question only: asking again and again would load the lists by itself.
+        m.wait("return Arcla._cleanCopyAsked", what="Arcla asked for the link cleaner")
+        time.sleep(2)
+        first = m.js("""
+          const u = Services.io.newURI('http://localhost:1/a?id=7&utm_source=x&fbclid=y');
+          const r = Cc['@mozilla.org/url-query-string-stripper;1'].getService(Ci.nsIURLQueryStringStripper).stripForCopyOrShare(u);
+          return r && r.spec;
+        """)
+        assert first == "http://localhost:1/a?id=7", f"the link cleaner was not ready after start: {first}"
 
         step("2. Ctrl+Tab goes to the tab used last, and stays in the space")
         for title in ["Alpha", "Bravo", "Charlie", "Delta"]:
@@ -203,6 +216,41 @@ def main():
         time.sleep(0.3)
         assert not m.js("return document.getElementById('arcla-toast').hasAttribute('shown')")
         m.js("gBrowser.removeTab(gBrowser.selectedTab, { animate: false })")
+
+        step("3b. The copied link is clean: tracking parameters go, the page's own stay")
+        read_clip = """
+          const t = Cc['@mozilla.org/widget/transferable;1'].createInstance(Ci.nsITransferable);
+          t.init(null); t.addDataFlavor('text/plain');
+          Services.clipboard.getData(t, Ci.nsIClipboard.kGlobalClipboard, window.browsingContext.currentWindowContext);
+          const out = {}; t.getTransferData('text/plain', out);
+          return out.value.QueryInterface(Ci.nsISupportsString).data;
+        """
+        write_clip = """
+          const t = Cc['@mozilla.org/widget/transferable;1'].createInstance(Ci.nsITransferable);
+          t.init(null); t.addDataFlavor('text/plain');
+          const s = Cc['@mozilla.org/supports-string;1'].createInstance(Ci.nsISupportsString); s.data = arguments[0];
+          t.setTransferData('text/plain', s);
+          Services.clipboard.setData(t, null, Ci.nsIClipboard.kGlobalClipboard);
+        """
+        cases = [
+            # Firefox's lists: utm_* and fbclid (strip-on-share and query stripping), gclid, msclkid.
+            ("Clean?id=7&utm_source=news&fbclid=abc123&utm_medium=email&gclid=x9&lang=en&msclkid=m1#top",
+             "Clean?id=7&lang=en#top"),
+            # Nothing to strip: copied as it is.
+            ("Plain?q=arc+browser&page=2", "Plain?q=arc+browser&page=2"),
+            # Only tracking: no "?" left behind.
+            ("Only?utm_campaign=winter&utm_source=x", "Only"),
+        ]
+        for path, want in cases:
+            m.js("gBrowser.selectedTab = gBrowser.addTrustedTab(arguments[0])", f"{base}/{path}")
+            m.wait("return gBrowser.selectedBrowser.contentTitle == arguments[0]", path.split("?")[0], what=f"page {path}")
+            m.js(write_clip, "before")
+            m.js("gBrowser.selectedBrowser.focus()")
+            keys(m, CTRL, SHIFT, "c")
+            clip = m.wait(f"const c = (() => {{ {read_clip} }})(); return c != 'before' && c", what=f"copy of {path}")
+            assert m.js("return document.getElementById('arcla-toast').textContent") == "Copied link"
+            assert clip == f"{base}/{want}", (path, clip)
+            m.js("gBrowser.removeTab(gBrowser.selectedTab, { animate: false })")
 
         step("4. Ctrl+1..9 picks a space by its place")
         keys(m, CTRL, "2")

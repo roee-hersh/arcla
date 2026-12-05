@@ -66,6 +66,7 @@ var Arcla = {
     this.setUpCommandBar();
     this.setUpAI();
     this.setUpKeys();
+    this.setUpCleanCopy();
     this.setUpUpdates();
     this.setUpMiniPlayer();
     this.setUpAbout();
@@ -8544,6 +8545,20 @@ var Arcla = {
 
   /* ---------- Copy the page's link ---------- */
 
+  // Firefox loads its lists of tracking parameters only when the stripper is first asked for, and answers
+  // "nothing to strip" until they are in. Asking once when the window is idle means the first Ctrl+Shift+C
+  // after a start is clean too.
+  setUpCleanCopy() {
+    window.requestIdleCallback(() => {
+      try {
+        Cc["@mozilla.org/url-query-string-stripper;1"].getService(Ci.nsIURLQueryStringStripper);
+      } catch (e) {
+        console.warn("Arcla: no link cleaner", e);
+      }
+      this._cleanCopyAsked = true;
+    });
+  },
+
   copyLink() {
     const browser = gBrowser.selectedBrowser;
     let uri = browser.currentURI;
@@ -8553,6 +8568,14 @@ var Arcla = {
     // Never a password that was typed into the address.
     if (uri.hasUserPass) {
       uri = uri.mutate().setUserPass("").finalize();
+    }
+    // Without tracking parameters (utm_source, fbclid, gclid...), as Firefox's Copy Clean Link: the same
+    // stripper and lists (Firefox's strip-on-share list and privacy.query_stripping.strip_list with its
+    // remote list). It answers null when there is nothing to strip; then the address is copied as it is.
+    try {
+      uri = Cc["@mozilla.org/url-query-string-stripper;1"].getService(Ci.nsIURLQueryStringStripper).stripForCopyOrShare(uri) ?? uri;
+    } catch (e) {
+      console.warn("Arcla: could not clean the link", e);
     }
     // The encoded address, as Firefox's address bar copies it: a look-alike name stays visible as xn--...
     // With the window's context, so a private window's copy is kept out of the system's clipboard history.
