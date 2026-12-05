@@ -148,8 +148,10 @@ def main():
         assert m.js("return Services.prefs.getBoolPref('media.videocontrols.picture-in-picture.enable-when-switching-tabs.enabled')")
 
         # Firefox loads its lists of tracking parameters only when its stripper is first asked for. Arcla
-        # asks at start, so a moment later the first question already gets a clean answer.
-        time.sleep(3)
+        # asks when the window is first idle, so a moment after that the first question already gets a clean
+        # answer. One question only: asking again and again would load the lists by itself.
+        m.wait("return Arcla._cleanCopyAsked", what="Arcla asked for the link cleaner")
+        time.sleep(2)
         first = m.js("""
           const u = Services.io.newURI('http://localhost:1/a?id=7&utm_source=x&fbclid=y');
           const r = Cc['@mozilla.org/url-query-string-stripper;1'].getService(Ci.nsIURLQueryStringStripper).stripForCopyOrShare(u);

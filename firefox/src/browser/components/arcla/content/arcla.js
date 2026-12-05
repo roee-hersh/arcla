@@ -8550,6 +8550,7 @@ var Arcla = {
       } catch (e) {
         console.warn("Arcla: no link cleaner", e);
       }
+      this._cleanCopyAsked = true;
     });
   },
 

@@ -136,7 +136,8 @@ from this pull request on (it was not run three times on CI first, as the script
   so Arcla asks once when a window is idle after start (`setUpCleanCopy`); without that the first copy after a
   start kept everything. `privacy.query_stripping.strip_on_share.enabled` (on in Firefox) turns it off.
   `touches.py` checks three local addresses (tracking and own parameters mixed, none to strip, only tracking) and
-  that a cleaning question 3 s after start is already answered.
+  that a cleaning question 2 s after that idle moment is already answered. A copy made in the instant
+  before (the window not yet idle) can still keep them.
 - **Picture-in-picture when you leave a playing video**: Firefox's
   `media.videocontrols.picture-in-picture.enable-when-switching-tabs.enabled`, now on. Firefox only does it for a
   video it would offer the button for (45 s or longer, with sound, at least 140 px), and closes the window when you
