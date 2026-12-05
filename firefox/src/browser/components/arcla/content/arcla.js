@@ -56,6 +56,7 @@ var Arcla = {
     this.setUpPeek();
     this.setUpSidebarMenu();
     this.setUpArcImport();
+    this.setUpSpacesFile();
     this.setUpArchive();
     this.setUpGitHub();
     this.setUpSync();
@@ -5542,14 +5543,14 @@ var Arcla = {
       this._ordering = true;
       let group;
       try {
-        group = gBrowser.addTabGroup(this.rowsOf(tabs), { label, color: "grey", insertBefore: this.rowOf(tabs[0]) });
+        group = gBrowser.addTabGroup(this.rowsOf(tabs), { label, color: item.color || "grey", insertBefore: this.rowOf(tabs[0]) });
       } finally {
         this._ordering = false;
       }
       if (group) {
         state.folders[item.arcId] = group.id;
-        // As tidy as Arc keeps them: closed until opened.
-        group.collapsed = true;
+        // As tidy as Arc keeps them: closed until opened (a Spaces file says how each was).
+        group.collapsed = item.collapsed ?? true;
         n.folders++;
       }
     };
@@ -5560,9 +5561,11 @@ var Arcla = {
       }
       let space = this.spaces.find(s => s.id == state.spaces[sp.arcId]);
       if (!space) {
-        space = this.newSpace(sp.title, this.nearestTheme(sp.rgb));
+        // (A space from a Spaces file comes with its colour, Appearance, logins and settings; see importSpaces.)
+        space = this.newSpace(sp.title, sp.color || this.nearestTheme(sp.rgb), sp.container || 0);
         space.icon = sp.icon;
-        space.mode = sp.dark ? "dark" : "auto";
+        space.mode = sp.mode || (sp.dark ? "dark" : "auto");
+        Object.assign(space, sp.settings);
         this.spaces.push(space);
         state.spaces[sp.arcId] = space.id;
         n.spaces++;
@@ -5588,7 +5591,9 @@ var Arcla = {
         continue;
       }
       have.add(fav.url);
-      const tab = await open(fav, this.activeId);
+      // With the logins of the space it had them from, when that space was made by this import.
+      const logins = state.spaces[fav.loginsOf];
+      const tab = await open(fav, logins && this.spaces.some(s => s.id == logins) ? logins : this.activeId);
       n.tabs--;
       gBrowser.pinTab(tab);
       n.favorites++;
@@ -5609,6 +5614,226 @@ var Arcla = {
     this.render();
     this.applySpace();
     return n;
+  },
+
+  /* ---------- Export Spaces and Import Spaces (issue #88; docs/firefox-design.md, "Spaces file") ----------
+   * Every space, its pinned rows, folders and splits, and the favorites, written to one JSON file and read
+   * back in, here or on another computer. The file's format is in arcla-spaces-file.sys.mjs; what is written
+   * is the picture of the window Sync makes (syncProject), and what is read is built by Import from Arc's
+   * buildFromArc. The sheets are Import from Arc's (#arcla-arc). Imported spaces are added beside the
+   * ones here, never in their place. */
+
+  SPACES_FILE_MODULE: new URL("arcla-spaces-file.sys.mjs", Components.stack.filename.split(" -> ").pop()).href,
+
+  spacesFileModule() {
+    return ChromeUtils.importESModule(this.SPACES_FILE_MODULE);
+  },
+
+  setUpSpacesFile() {
+    const item = (label, id, run) => {
+      const mi = document.createXULElement("menuitem");
+      mi.id = id;
+      mi.setAttribute("label", label);
+      mi.addEventListener("command", run);
+      return mi;
+    };
+    this.sidebarMenu.append(
+      item("Export Spaces…", "arcla-sidebar-export", () => this.exportSpaces().catch(console.error)),
+      item("Import Spaces…", "arcla-sidebar-import", () => this.importSpaces().catch(console.error))
+    );
+  },
+
+  /* The file to write (`save`) or read, from Firefox's file dialog; null when cancelled. */
+  pickSpacesFile(save) {
+    return new Promise(resolve => {
+      const fp = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
+      fp.init(window.browsingContext, save ? "Export Spaces" : "Import Spaces", save ? Ci.nsIFilePicker.modeSave : Ci.nsIFilePicker.modeOpen);
+      fp.appendFilter("Arcla Spaces", "*.json");
+      fp.appendFilters(Ci.nsIFilePicker.filterAll);
+      if (save) {
+        fp.defaultString = this.spacesFileModule().fileName();
+        fp.defaultExtension = "json";
+      }
+      try {
+        fp.displayDirectory = Services.dirsvc.get("Docs", Ci.nsIFile);
+      } catch (e) {}
+      fp.open(r => resolve(r == Ci.nsIFilePicker.returnCancel || !fp.file ? null : fp.file.path));
+    });
+  },
+
+  /* "3 spaces, 7 pinned tabs, 1 folder, 1 split view, 2 favourites". */
+  spacesCounts(n) {
+    const one = (k, word, words = word + "s") => `${k} ${k == 1 ? word : words}`;
+    const parts = [one(n.spaces, "space"), one(n.tabs, "pinned tab")];
+    if (n.folders) {
+      parts.push(one(n.folders, "folder"));
+    }
+    if (n.splits) {
+      parts.push(one(n.splits, "split view"));
+    }
+    parts.push(one(n.favorites, "favourite"));
+    return parts.join(", ");
+  },
+
+  /* The sidebar menu's Export Spaces…: choose where, write, say what was written. `path` skips the dialog. */
+  async exportSpaces(path) {
+    const el = this.el.bind(this);
+    path ??= await this.pickSpacesFile(true);
+    if (!path) {
+      return null;
+    }
+    const mod = this.spacesFileModule();
+    const version = Services.prefs.getStringPref("arcla.version", "");
+    const { data, counts } = mod.toFile(this.spaces, this.syncProject(), version ? `Arcla ${version}` : "Arcla");
+    try {
+      await IOUtils.writeUTF8(path, JSON.stringify(data, null, 2) + "\n");
+    } catch (e) {
+      console.error("Arcla: could not export spaces", e);
+      this.openArcSheet(
+        el("h2", { text: "Spaces could not be saved" }),
+        el("p", { text: String(e.message || e) }),
+        this.arcButtons(["Close", () => this.closeArcSheet(), true])
+      );
+      return null;
+    }
+    this.openArcSheet(
+      el("h2", { text: "Spaces exported" }),
+      el("div", { class: "st ok" }, el("span", { class: "mark" }), el("span", { class: "txt", text: this.spacesCounts(counts) })),
+      el("p", { class: "file", text: PathUtils.filename(path) }),
+      el("p", { text: "Addresses and names only: no cookies, passwords or history. Import Spaces… in Arcla's sidebar menu reads it back, here or on another computer." }),
+      this.arcButtons(["Close", () => this.closeArcSheet(), true])
+    );
+    return counts;
+  },
+
+  /* The sidebar menu's Import Spaces…: choose a file, show what it holds, and import it only when asked.
+   * `path` skips the dialog. A file that cannot be read changes nothing. */
+  async importSpaces(path) {
+    const el = this.el.bind(this);
+    // One import at a time (this one or Import from Arc): both build with buildFromArc.
+    if (this._arcBusy) {
+      this.arcSheet.showPopover?.();
+      return;
+    }
+    path ??= await this.pickSpacesFile(false);
+    if (!path) {
+      return;
+    }
+    const mod = this.spacesFileModule();
+    let plan;
+    try {
+      const { size } = await IOUtils.stat(path);
+      if (size > mod.MAX_BYTES) {
+        throw new mod.SpacesFileError("This file is too large to be an Arcla Spaces file.");
+      }
+      plan = mod.parse(await IOUtils.readUTF8(path), { colors: this.THEMES.map(t => t.id), folderColors: this.FOLDER_COLORS });
+    } catch (e) {
+      if (!(e instanceof mod.SpacesFileError)) {
+        console.error("Arcla: could not read a Spaces file", e);
+      }
+      this.openArcSheet(
+        el("h2", { text: "This file cannot be imported" }),
+        el("p", { text: e instanceof mod.SpacesFileError ? e.message : "It could not be read: " + (e.message || e) }),
+        el("p", { text: "Nothing was changed." }),
+        this.arcButtons(["Close", () => this.closeArcSheet(), true])
+      );
+      return;
+    }
+    // Names as they will be: one already here gets a number.
+    const taken = new Set(this.spaces.filter(s => !this.isEmptyStarter(s)).map(s => s.name.toLowerCase()));
+    for (const sp of plan.spaces) {
+      sp.title = mod.freeName(sp.title, taken);
+    }
+    const arc = this.arcModule();
+    const rows = plan.spaces.map(sp => {
+      const c = arc.countItems(sp.pinned);
+      const parts = [`${c.tabs} pinned`];
+      if (c.folders) {
+        parts.push(`${c.folders} folder${c.folders == 1 ? "" : "s"}`);
+      }
+      if (c.splits) {
+        parts.push(`${c.splits} split${c.splits == 1 ? "" : "s"}`);
+      }
+      const theme = this.THEMES.find(t => t.id == sp.color);
+      return el(
+        "div",
+        { class: "item" },
+        el("span", { class: "sw", style: `background:${this.swatchColor(theme)}` }),
+        el("span", { class: "name", text: `${sp.icon ? sp.icon + " " : ""}${sp.title}` }),
+        el("span", { class: "cnt", text: parts.join(" · ") })
+      );
+    });
+    const children = [el("h2", { text: "Import Spaces" }), el("p", { class: "file", text: PathUtils.filename(path) })];
+    if (plan.spaces.length) {
+      children.push(el("div", { class: "sec", text: "Spaces" }), ...rows);
+    }
+    children.push(el("div", { class: "item" }, el("span", { class: "name", text: "Favourites" }), el("span", { class: "cnt", text: String(plan.favorites.length) })));
+    children.push(el("p", { text: "They are added beside your spaces; nothing here is replaced or deleted." }));
+    if (plan.spaces.some(sp => sp.logins == "own")) {
+      children.push(el("p", { class: "note", text: "Spaces with their own logins start signed out: the file has addresses and names, not cookies or passwords." }));
+    }
+    if (plan.skipped) {
+      children.push(el("p", { class: "note", text: `${plan.skipped} thing${plan.skipped == 1 ? "" : "s"} in this file could not be read and will be left out.` }));
+    }
+    children.push(this.arcButtons(["Cancel", () => this.closeArcSheet()], ["Import", () => this.runSpacesImport(plan), true]));
+    this.openArcSheet(...children);
+  },
+
+  /* A new Arcla's starting space, still empty (an import takes its place; see buildFromArc). */
+  isEmptyStarter(sp) {
+    return sp.id == this._starterSpace && this.tabsIn(sp.id).every(t => !t.group && (t.hasAttribute(this.TAB_PLACEHOLDER) || t.hasAttribute("arcla-blank")));
+  },
+
+  async runSpacesImport(plan) {
+    const el = this.el.bind(this);
+    if (this._arcBusy) {
+      return;
+    }
+    this._arcBusy = true;
+    this._arcStop = false;
+    this.openArcSheet(el("h2", { text: "Importing Spaces…" }), el("div", { class: "prog" }, el("i")));
+    // Logins: own ones are new (and empty); shared ones are those of the space shared with, from this file.
+    const made = new Map(); // arcId -> container
+    for (const sp of plan.spaces) {
+      const container = sp.logins == "own" ? this.makeContainer(sp.title) : sp.logins == "firefox" ? 0 : (made.get(sp.logins) ?? 0);
+      made.set(sp.arcId, container);
+      sp.container = container;
+      sp.settings = {
+        own: sp.logins == "own" && container ? container : null,
+        theme: this.validTheme(sp.theme),
+        archiveAfter: this.ARCHIVE_HOURS.includes(sp.archiveAfter) ? sp.archiveAfter : 12,
+        ai: sp.ai == "none" || (typeof sp.ai == "string" && Object.hasOwn(this.AI_PROVIDERS, sp.ai)) ? sp.ai : "",
+      };
+    }
+    const state = { date: 0, ids: new Set(), spaces: {}, folders: {} };
+    let n = null;
+    let error = null;
+    try {
+      n = await this.buildFromArc({ spaces: plan.spaces, favorites: plan.favorites, unpinned: false }, state);
+    } catch (e) {
+      console.error("Arcla: Import Spaces failed", e);
+      error = e;
+    } finally {
+      this._arcBusy = false;
+      // Logins made for a space the import did not get to.
+      this.dropContainers([...made.values()]);
+    }
+    const firstSpace = n?.firstSpace || Object.values(state.spaces)[0] || null;
+    const show = () => {
+      this.closeArcSheet();
+      if (firstSpace && this.spaces.some(s => s.id == firstSpace)) {
+        this.switchSpace(firstSpace);
+      }
+    };
+    const done = n || { spaces: Object.keys(state.spaces).length, tabs: 0, folders: 0, splits: 0, favorites: 0 };
+    this.openArcSheet(
+      el("h2", { text: error ? "Import Spaces" : "Spaces imported" }),
+      el("div", { class: "st " + (error ? "warn" : "ok") }, el("span", { class: "mark" }), el("span", { class: "txt", text: this.spacesCounts(done) })),
+      ...(error ? [el("p", { class: "note", text: "Something went wrong part-way: " + (error.message || error) + ". What was imported is kept." })] : []),
+      ...(plan.skipped ? [el("p", { class: "note", text: `${plan.skipped} thing${plan.skipped == 1 ? "" : "s"} in the file could not be read and were left out.` })] : []),
+      this.arcButtons([firstSpace ? "Show my spaces" : "Close", show, true])
+    );
+    return done;
   },
 
   /* ---------- Sync ----------
