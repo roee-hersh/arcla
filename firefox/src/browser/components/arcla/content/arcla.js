@@ -63,6 +63,7 @@ var Arcla = {
     this.setUpAI();
     this.setUpKeys();
     this.setUpUpdates();
+    this.setUpMiniPlayer();
     this.setUpAbout();
     this.setUpSwipe();
 
@@ -7722,6 +7723,232 @@ var Arcla = {
   isNewer(o) {
     const c = Services.vc.compare(o.firefox, Services.appinfo.version);
     return c > 0 || (c == 0 && o.build > Services.appinfo.appBuildID);
+  },
+
+  /* ---------- Mini player (issue #83; docs/firefox-design.md, "Mini player") ----------
+   * A tab that plays sound and is not on screen gets a card at the bottom of the sidebar, above the
+   * update card: the page's title and artwork or icon, play/pause, previous/next when the page has
+   * them, mute, and a click that goes back to the tab. Everything goes through Firefox's media
+   * controller for the tab, as media keys do; nothing runs in the page. A tab whose video is in
+   * Picture-in-Picture has that window instead. */
+  MINI_WAIT: 400, // ms after leaving a tab, so a video going to Picture-in-Picture does not flash a player
+  MINI_ART_MAX: 1 << 20,
+  MINI_EVENTS: ["activated", "deactivated", "metadatachange", "playbackstatechange", "supportedkeyschange"],
+
+  setUpMiniPlayer() {
+    const el = this.el.bind(this);
+    const button = (cls, title, act) =>
+      el("button", {
+        class: "arcla-mini-btn " + cls,
+        title,
+        onclick: e => {
+          e.stopPropagation();
+          act();
+        },
+      });
+    this.miniArt = el("img", { class: "art", alt: "" });
+    this.miniTitle = el("span", { class: "title" });
+    this.miniSub = el("span", { class: "sub" });
+    this.miniPrev = button("prev", "Previous", () => this.miniCall("prevTrack"));
+    this.miniPlay = button("play", "Pause", () => this.miniCall(this.miniController?.isPlaying ? "pause" : "play"));
+    this.miniNext = button("next", "Next", () => this.miniCall("nextTrack"));
+    this.miniMute = button("mute", "Mute", () => this.miniTab?.toggleMuteAudio());
+    this.miniPlayer = el(
+      "div",
+      { id: "arcla-miniplayer", hidden: "true", title: "Go to the tab", onclick: () => this.miniGo() },
+      el("div", { class: "info" }, this.miniArt, el("div", { class: "text" }, this.miniTitle, this.miniSub)),
+      el("div", { class: "controls" }, this.miniPrev, this.miniPlay, this.miniNext, this.miniMute)
+    );
+    this.updateCard.before(this.miniPlayer);
+
+    this.miniStarted = new WeakMap(); // tab -> when it last began to sound
+    this._miniOnEvent = e => (e.type == "deactivated" || e.type == "activated" ? this.miniRefresh() : this.miniRender());
+    const container = gBrowser.tabContainer;
+    container.addEventListener("TabAttrModified", e => {
+      const changed = e.detail?.changed || [];
+      if (changed.includes("soundplaying") && e.target.hasAttribute("soundplaying")) {
+        this.miniStarted.set(e.target, Date.now());
+      }
+      if (["soundplaying", "pictureinpicture", "muted", "label", "image"].some(a => changed.includes(a))) {
+        this.miniRefresh();
+      }
+    });
+    container.addEventListener("TabSelect", () => {
+      this._miniHold = Date.now() + this.MINI_WAIT;
+      this.miniRefresh();
+    });
+    container.addEventListener("TabClose", () => setTimeout(() => this.miniRefresh(), 0));
+    window.addEventListener("unload", () => this.miniShow(null), { once: true });
+  },
+
+  /* The tab to show, or null: Firefox can control its media and it is not on screen. Of two, the one that
+   * began to sound last. */
+  miniCandidate() {
+    const here = gBrowser.selectedTab;
+    const onScreen = new Set([here, ...(here?.splitview?.tabs || [])]);
+    let best = null;
+    let bestAt = -1;
+    for (const tab of gBrowser.tabs) {
+      if (tab.closing || !tab.linkedPanel || onScreen.has(tab) || tab.hasAttribute("pictureinpicture")) {
+        continue;
+      }
+      if (!tab.linkedBrowser?.browsingContext?.mediaController?.isActive) {
+        continue;
+      }
+      const at = this.miniStarted.get(tab) ?? 0;
+      if (at > bestAt) {
+        best = tab;
+        bestAt = at;
+      }
+    }
+    return best;
+  },
+
+  miniRefresh() {
+    clearTimeout(this._miniTimer);
+    if (!this.miniPlayer) {
+      return;
+    }
+    const tab = this.miniCandidate();
+    const wait = (this._miniHold || 0) - Date.now();
+    if (tab && tab != this.miniTab && wait > 0) {
+      this.miniShow(null);
+      this._miniTimer = setTimeout(() => this.miniRefresh(), wait);
+      return;
+    }
+    this.miniShow(tab);
+  },
+
+  miniShow(tab) {
+    const mc = tab?.linkedBrowser.browsingContext?.mediaController || null;
+    if (mc != this.miniController) {
+      for (const type of this.MINI_EVENTS) {
+        try {
+          this.miniController?.removeEventListener(type, this._miniOnEvent);
+        } catch (e) {} // a controller whose browsing context is gone
+        mc?.addEventListener(type, this._miniOnEvent);
+      }
+      this.miniController = mc;
+    }
+    this.miniTab = tab;
+    this.miniPlayer.toggleAttribute("hidden", !tab);
+    if (tab) {
+      this.miniRender();
+    } else {
+      this.miniSetArt(null);
+    }
+  },
+
+  miniRender() {
+    const tab = this.miniTab;
+    const mc = this.miniController;
+    if (!tab || !mc) {
+      return;
+    }
+    let meta = {};
+    try {
+      meta = mc.getMetadata() || {};
+    } catch (e) {} // no metadata
+    let site = "";
+    try {
+      site = tab.linkedBrowser.currentURI.displayHost.replace(/^www\./, "");
+    } catch (e) {} // an address without a host
+    this.miniTitle.textContent = meta.title || tab.label;
+    this.miniSub.textContent = [meta.artist, site].filter(Boolean).join(" · ");
+    const playing = mc.isPlaying;
+    this.miniPlay.toggleAttribute("playing", playing);
+    this.miniPlay.title = playing ? "Pause" : "Play";
+    const keys = mc.supportedKeys || [];
+    this.miniPrev.hidden = !keys.includes("previoustrack");
+    this.miniNext.hidden = !keys.includes("nexttrack");
+    this.miniMute.toggleAttribute("muted", tab.muted);
+    this.miniMute.title = tab.muted ? "Unmute" : "Mute";
+    this.miniPlayer.setAttribute("aria-label", `${playing ? "Playing" : "Paused"} in another tab: ${this.miniTitle.textContent}`);
+    this.miniSetArt(tab, meta.artwork);
+  },
+
+  miniCall(what) {
+    try {
+      const mc = this.miniController;
+      if (what == "pause") {
+        mc?.pause("user"); // Firefox 161 asks why; "user" is the media key's reason
+      } else {
+        mc?.[what]();
+      }
+    } catch (e) {
+      console.error("Arcla: mini player", what, e);
+    }
+  },
+
+  miniGo() {
+    if (this.miniTab && !this.miniTab.closing) {
+      gBrowser.selectedTab = this.miniTab; // onTabSelect goes to its space
+    }
+  },
+
+  /* The Media Session's largest picture, else the tab's icon. The picture is loaded on the page's behalf,
+   * with its principal (its logins and blocking rules), and kept only if it is an image of at most 1 MB. */
+  miniSetArt(tab, artwork) {
+    const size = a => Math.max(0, ...String(a.sizes || "").split(/\s+/).map(s => parseInt(s, 10) || 0));
+    const pick = (artwork || []).filter(a => /^(https?|data):/i.test(a.src || "")).sort((a, b) => size(b) - size(a))[0];
+    const icon = tab ? tab.getAttribute("image") || "chrome://global/skin/icons/defaultFavicon.svg" : "";
+    const key = tab ? (pick ? "art:" + pick.src : "icon:" + icon) : "";
+    if (key == this._miniArtKey) {
+      return;
+    }
+    this._miniArtKey = key;
+    if (this._miniArtUrl) {
+      URL.revokeObjectURL(this._miniArtUrl);
+      this._miniArtUrl = null;
+    }
+    if (icon) {
+      this.miniArt.src = icon;
+    } else {
+      this.miniArt.removeAttribute("src");
+    }
+    this.miniArt.toggleAttribute("artwork", false);
+    if (!pick) {
+      return;
+    }
+    this.miniLoadArt(tab.linkedBrowser, pick.src).then(
+      url => {
+        if (this._miniArtKey != key) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        this._miniArtUrl = url;
+        this.miniArt.src = url;
+        this.miniArt.toggleAttribute("artwork", true);
+      },
+      () => {} // the icon stays
+    );
+  },
+
+  miniLoadArt(browser, src) {
+    const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
+    return new Promise((resolve, reject) => {
+      const channel = NetUtil.newChannel({
+        uri: src,
+        loadingPrincipal: browser.contentPrincipal,
+        securityFlags: Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_SEC_CONTEXT_IS_NULL,
+        contentPolicyType: Ci.nsIContentPolicy.TYPE_INTERNAL_IMAGE,
+      });
+      NetUtil.asyncFetch(channel, (stream, status) => {
+        try {
+          const type = Components.isSuccessCode(status) ? channel.contentType : "";
+          const length = type ? stream.available() : 0;
+          if (!/^image\//.test(type) || !length || length > this.MINI_ART_MAX) {
+            throw new Error("not an image to show");
+          }
+          const bytes = Uint8Array.from(NetUtil.readInputStreamToString(stream, length), c => c.charCodeAt(0));
+          resolve(URL.createObjectURL(new Blob([bytes], { type })));
+        } catch (e) {
+          reject(e);
+        } finally {
+          stream?.close();
+        }
+      });
+    });
   },
 
   /* ---------- About (issue #62) ----------
