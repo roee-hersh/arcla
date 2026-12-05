@@ -63,6 +63,7 @@ var Arcla = {
     this.setUpAI();
     this.setUpKeys();
     this.setUpUpdates();
+    this.setUpMiniPlayer();
     this.setUpAbout();
     this.setUpSwipe();
 
@@ -7722,6 +7723,283 @@ var Arcla = {
   isNewer(o) {
     const c = Services.vc.compare(o.firefox, Services.appinfo.version);
     return c > 0 || (c == 0 && o.build > Services.appinfo.appBuildID);
+  },
+
+  /* ---------- Mini player (issue #83; docs/firefox-design.md, "Mini player") ----------
+   * A tab that plays sound and is not on screen gets a card at the bottom of the sidebar, above the
+   * update card: the page's title and artwork or icon, play/pause, previous/next when the page has
+   * them, mute, and a click that goes back to the tab. Everything goes through Firefox's media
+   * controller for the tab, as media keys do; nothing runs in the page. A tab whose video is in
+   * Picture-in-Picture has that window instead. */
+  MINI_WAIT: 400, // ms after leaving a tab, so a video going to Picture-in-Picture does not flash a player
+  MINI_ART_MAX: 1 << 20,
+  MINI_EVENTS: ["activated", "deactivated", "metadatachange", "playbackstatechange", "supportedkeyschange"],
+
+  setUpMiniPlayer() {
+    const el = this.el.bind(this);
+    const button = (cls, title, act) =>
+      el("button", {
+        class: "arcla-mini-btn " + cls,
+        title,
+        onclick: e => {
+          e.stopPropagation();
+          act();
+        },
+      });
+    this.miniArt = el("img", { class: "art", alt: "" });
+    this.miniTitle = el("span", { class: "title" });
+    this.miniSub = el("span", { class: "sub" });
+    this.miniPrev = button("prev", "Previous", () => this.miniCall("prevTrack"));
+    this.miniPlay = button("play", "Pause", () => this.miniCall(this.miniController?.isPlaying ? "pause" : "play"));
+    this.miniNext = button("next", "Next", () => this.miniCall("nextTrack"));
+    this.miniMute = button("mute", "Mute", () => this.miniTab?.toggleMuteAudio());
+    // The card takes a click anywhere off its buttons; its picture and title are also a button, for the keyboard.
+    this.miniPlayer = el(
+      "div",
+      { id: "arcla-miniplayer", hidden: "true", title: "Go to the tab", onclick: () => this.miniGo() },
+      el("button", { class: "info" }, this.miniArt, el("div", { class: "text" }, this.miniTitle, this.miniSub)),
+      el("div", { class: "controls" }, this.miniPrev, this.miniPlay, this.miniNext, this.miniMute)
+    );
+    this.updateCard.before(this.miniPlayer);
+
+    this.miniStarted = new WeakMap(); // tab -> when it last began to sound
+    this._miniOnEvent = e => (e.type == "deactivated" || e.type == "activated" ? this.miniRefresh() : this.miniRender());
+    const container = gBrowser.tabContainer;
+    container.addEventListener("TabAttrModified", e => {
+      const changed = e.detail?.changed || [];
+      if (changed.includes("soundplaying") && e.target.hasAttribute("soundplaying")) {
+        this.miniStarted.set(e.target, Date.now());
+      }
+      if (["soundplaying", "pictureinpicture", "muted", "label", "image"].some(a => changed.includes(a))) {
+        this.miniRefresh();
+      }
+    });
+    container.addEventListener("TabSelect", () => {
+      this._miniHold = Date.now() + this.MINI_WAIT;
+      this.miniRefresh();
+    });
+    container.addEventListener("TabClose", () => setTimeout(() => this.miniRefresh(), 0));
+    window.addEventListener("unload", () => this.miniShow(null), { once: true });
+  },
+
+  /* The tab to show, or null: Firefox can control its media and it is not on screen. Of two, the one that
+   * began to sound last. */
+  miniCandidate() {
+    let best = null;
+    let bestAt = -1;
+    for (const tab of this.miniCandidates()) {
+      const at = this.miniStarted.get(tab) ?? 0;
+      if (at > bestAt) {
+        best = tab;
+        bestAt = at;
+      }
+    }
+    return best;
+  },
+
+  /* Every tab that could have the player. */
+  miniCandidates() {
+    const here = gBrowser.selectedTab;
+    // The selected tab, the other half of its split, and the page a Peek is drawn over.
+    const onScreen = new Set([here, ...(here?.splitview?.tabs || []), this.isPeek(here) ? here._arclaPeekFrom : null]);
+    const found = new Set();
+    for (const tab of gBrowser.tabs) {
+      if (tab.closing || !tab.linkedPanel || onScreen.has(tab) || tab.hasAttribute("pictureinpicture")) {
+        continue;
+      }
+      if (tab.linkedBrowser?.browsingContext?.mediaController?.isActive) {
+        found.add(tab);
+      }
+    }
+    return found;
+  },
+
+  miniRefresh() {
+    clearTimeout(this._miniTimer);
+    if (!this.miniPlayer) {
+      return;
+    }
+    const tab = this.miniCandidate();
+    const wait = (this._miniHold || 0) - Date.now();
+    if (tab && tab != this.miniTab && wait > 0) {
+      // A tab just left waits; a player still right for its tab stays meanwhile, so nothing blinks.
+      if (this.miniTab && !this.miniCandidates().has(this.miniTab)) {
+        this.miniShow(null);
+      }
+      this._miniTimer = setTimeout(() => this.miniRefresh(), wait);
+      return;
+    }
+    this.miniShow(tab);
+  },
+
+  miniShow(tab) {
+    const mc = tab?.linkedBrowser.browsingContext?.mediaController || null;
+    if (mc != this.miniController) {
+      for (const type of this.MINI_EVENTS) {
+        try {
+          this.miniController?.removeEventListener(type, this._miniOnEvent);
+        } catch (e) {} // a controller whose browsing context is gone
+        mc?.addEventListener(type, this._miniOnEvent);
+      }
+      this.miniController = mc;
+    }
+    this.miniTab = tab;
+    this.miniPlayer.toggleAttribute("hidden", !tab);
+    if (tab) {
+      this.miniRender();
+    } else {
+      this.miniSetArt(null);
+    }
+  },
+
+  miniRender() {
+    const tab = this.miniTab;
+    const mc = this.miniController;
+    if (!tab || !mc) {
+      return;
+    }
+    let meta = {};
+    try {
+      meta = mc.getMetadata() || {};
+    } catch (e) {} // no metadata
+    let site = "";
+    try {
+      site = tab.linkedBrowser.currentURI.displayHost.replace(/^www\./, "");
+    } catch (e) {} // an address without a host
+    this.miniTitle.textContent = meta.title || tab.label;
+    this.miniSub.textContent = [meta.artist, site].filter(Boolean).join(" · ");
+    const playing = mc.isPlaying;
+    this.miniPlay.toggleAttribute("playing", playing);
+    this.miniPlay.title = playing ? "Pause" : "Play";
+    const keys = mc.supportedKeys || [];
+    this.miniPrev.hidden = !keys.includes("previoustrack");
+    this.miniNext.hidden = !keys.includes("nexttrack");
+    this.miniMute.toggleAttribute("muted", tab.muted);
+    this.miniMute.title = tab.muted ? "Unmute" : "Mute";
+    this.miniPlayer.setAttribute("aria-label", `${playing ? "Playing" : "Paused"} in another tab: ${this.miniTitle.textContent}`);
+    this.miniSetArt(tab, meta.artwork);
+  },
+
+  miniCall(what) {
+    try {
+      const mc = this.miniController;
+      if (what == "pause") {
+        mc?.pause("user"); // Firefox 161 asks why; "user" is the media key's reason
+      } else {
+        mc?.[what]();
+      }
+    } catch (e) {
+      console.error("Arcla: mini player", what, e);
+    }
+  },
+
+  miniGo() {
+    if (this.miniTab && !this.miniTab.closing) {
+      gBrowser.selectedTab = this.miniTab; // onTabSelect goes to its space
+    }
+  },
+
+  /* The Media Session's largest picture, else the tab's icon. */
+  miniSetArt(tab, artwork) {
+    const size = a => Math.max(0, ...String(a.sizes || "").split(/\s+/).map(s => parseInt(s, 10) || 0));
+    const pick = (artwork || []).filter(a => /^(https?|data):/i.test(a.src || "")).sort((a, b) => size(b) - size(a))[0];
+    const icon = tab ? tab.getAttribute("image") || "chrome://global/skin/icons/defaultFavicon.svg" : "";
+    const key = tab ? (pick ? "art:" + pick.src : "icon:" + icon) : "";
+    if (key == this._miniArtKey) {
+      return;
+    }
+    this._miniArtKey = key;
+    if (this._miniArtUrl) {
+      URL.revokeObjectURL(this._miniArtUrl);
+      this._miniArtUrl = null;
+    }
+    if (icon) {
+      this.miniArt.src = icon;
+    } else {
+      this.miniArt.removeAttribute("src");
+    }
+    this.miniArt.toggleAttribute("artwork", false);
+    if (!pick) {
+      this._miniArtChannel?.cancel(Cr.NS_BINDING_ABORTED);
+      return;
+    }
+    this.miniLoadArt(tab.linkedBrowser, pick.src).then(
+      url => {
+        if (this._miniArtKey != key) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        this._miniArtUrl = url;
+        this.miniArt.src = url;
+        this.miniArt.toggleAttribute("artwork", true);
+      },
+      () => {} // the icon stays
+    );
+  },
+
+  /* The picture is fetched without cookies or sign-ins (a principal of no site, in the tab's own container), so
+   * a page cannot send a request with any site's cookies through it. At most 1 MB is read, and the load is cut
+   * off past that or when another picture is wanted. A picture on this computer or the local network is
+   * fetched only for a page on that same address. */
+  miniLoadArt(browser, src) {
+    this._miniArtChannel?.cancel(Cr.NS_BINDING_ABORTED);
+    this._miniArtChannel = null;
+    const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
+    const uri = Services.io.newURI(src);
+    if (uri.schemeIs("http") || uri.schemeIs("https")) {
+      let pageHost = "";
+      try {
+        pageHost = browser.currentURI.host;
+      } catch (e) {} // a page without a host
+      const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.|::1$|::ffff:|f[cd][0-9a-f]{2}:|fe80:)/i;
+      if (local.test(uri.host) && uri.host != pageHost) {
+        return Promise.reject(new Error("a local address"));
+      }
+    }
+    const channel = NetUtil.newChannel({
+      uri,
+      loadingPrincipal: Services.scriptSecurityManager.createNullPrincipal(browser.contentPrincipal.originAttributes),
+      securityFlags: Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_SEC_CONTEXT_IS_NULL,
+      contentPolicyType: Ci.nsIContentPolicy.TYPE_INTERNAL_IMAGE,
+    });
+    channel.loadFlags |= Ci.nsIRequest.LOAD_ANONYMOUS;
+    this._miniArtChannel = channel;
+    const max = this.MINI_ART_MAX;
+    return new Promise((resolve, reject) => {
+      const chunks = [];
+      let size = 0;
+      let type = "";
+      channel.asyncOpen({
+        QueryInterface: ChromeUtils.generateQI(["nsIStreamListener", "nsIRequestObserver"]),
+        onStartRequest(request) {
+          type = channel.contentType;
+          if (!/^image\//.test(type) || channel.contentLength > max) {
+            request.cancel(Cr.NS_BINDING_ABORTED);
+          }
+        },
+        onDataAvailable(request, stream, offset, count) {
+          const input = Cc["@mozilla.org/binaryinputstream;1"].createInstance(Ci.nsIBinaryInputStream);
+          input.setInputStream(stream);
+          const bytes = input.readByteArray(count); // read even when not kept: the channel wants it read
+          size += count;
+          if (size > max) {
+            request.cancel(Cr.NS_BINDING_ABORTED);
+          } else {
+            chunks.push(new Uint8Array(bytes));
+          }
+        },
+        onStopRequest: (request, status) => {
+          if (this._miniArtChannel == channel) {
+            this._miniArtChannel = null;
+          }
+          if (Components.isSuccessCode(status) && size > 0 && size <= max && /^image\//.test(type)) {
+            resolve(URL.createObjectURL(new Blob(chunks, { type })));
+          } else {
+            reject(new Error("not an image to show"));
+          }
+        },
+      });
+    });
   },
 
   /* ---------- About (issue #62) ----------

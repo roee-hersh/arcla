@@ -72,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [smoke, e2e, blank, edges, look, github, split, pill, arc, touches, peek, logins, archive, sync, ai, update]
+        script: [smoke, e2e, blank, edges, look, github, split, pill, arc, touches, peek, logins, archive, sync, ai, update, miniplayer]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -99,6 +99,16 @@ jobs:
           "$RUNNER_TEMP/stock/firefox/firefox" --version
       - name: Install xvfb
         run: command -v xvfb-run || { sudo apt-get update -q && sudo apt-get install -yq xvfb; }
+      # The runner has no sound card; without one Firefox plays no sound, so there is no media to control.
+      # A silent PulseAudio sink stands in for speakers.
+      - name: A silent sound device (miniplayer.py)
+        if: matrix.script == 'miniplayer'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq pulseaudio
+          pulseaudio -D --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=arcla_silent
+          pactl set-default-sink arcla_silent
       - name: Make a preview copy
         run: python3 firefox/test/preview.py "$RUNNER_TEMP/stock/firefox" "$RUNNER_TEMP/preview"
       - name: ${{ matrix.script }}.py

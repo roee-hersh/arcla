@@ -97,7 +97,7 @@ and `smoke.py` skips its second-window step.
 | `test_macsign.py` | yes, since 2026-12-03 | a few seconds; downloads the pinned `rcodesign` (10 MB) and checks its SHA-256 |
 | `test_release_files.py` | yes, since 2026-12-04 | a few seconds; made-up files, nothing is built |
 | `test_winsign.py` | yes, since 2026-12-04 | a few seconds, after installing `osslsigncode` and `p7zip-full`; made-up programs, a throwaway certificate, nothing is built |
-| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
+| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py`, `miniplayer.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
 | `sync.py` | yes, since 2026-12-02 | two browsers at once; added with Sync (see below) |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
 | `appearance.py` | no: fails every time on Linux, in two ways | In two runs of three the tabs of the Dark space were not back after the restart within the test's 20 seconds ("the Dark space's restored tabs"). In the third, six results in the search box of a Dark space over a light system had blue text (53, 132, 228) on (42, 42, 48), a contrast of 3.8:1, under the 4.5:1 the test asks. Neither was looked into; both need a Linux machine. It passes on Windows. |
@@ -153,6 +153,28 @@ needs signing in, which these checks do not do. One difference to watch: Mozilla
 play at a lower quality; only a signed-in try on the real site would tell which.
 
 ## Windows 11, on a real PC
+
+### 2026-12-05: the mini player (#83)
+
+A tab that plays sound and is off screen gets a player at the bottom of the sidebar, above the update card
+(`docs/firefox-design.md`, "Mini player").
+
+- `miniplayer.py` (new, in CI): ten steps on a local server, with a tone the script makes as a WAV file; the
+  test profile sets `media.autoplay.default` to 0 so the page's `<audio autoplay>` starts without a click.
+  Passed headless on a Windows preview copy of Firefox 161.0 made from this branch, twice (before and after the
+  review fixes). Its screenshots, light and dark space, were looked at.
+- Also run headless on that copy: `design.py`, `smoke.py`, `e2e.py`, `archive.py` (the sidebar's bottom).
+- The security review found that the first version fetched the picture with the top page's principal (a
+  frame's Media Session could send a request with that site's cookies) and read all of it before checking the
+  1 MB limit. Both are fixed; `miniplayer.py` checks that the player's request has no cookie (the page itself
+  sets one) and that a 1.5 MB picture is not shown. Firefox itself also fetches the picture for the page,
+  with the page's cookies, as it always has; the test tells the two apart by the page's Referer.
+- On Linux CI the runner has no sound card and the page's sound never started; the `miniplayer.py` job now
+  starts a silent PulseAudio sink first.
+- Firefox 161's `MediaController.pause()` takes a reason; `"user"` is the one that reaches the page's own
+  `pause` handler, which the test checks.
+- Not run: a real video going to Picture-in-Picture (the test sets Firefox's `pictureinpicture` mark on the tab
+  instead), a Peek over a playing tab, a real music site, sound through speakers, a Mac.
 
 ### 2026-12-04: full screen without the black pulse (#76)
 

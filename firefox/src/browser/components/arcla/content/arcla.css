@@ -1213,6 +1213,122 @@
       }
     }
   }
+  /* ---------- Mini player (issue #83; docs/firefox-design.md, "Mini player") ----------
+   * Above the update card, which stays right above the space dots: three boxes one above the other,
+   * none drawn over another. */
+  #arcla-miniplayer {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 8px 8px;
+    padding: 8px;
+    border-radius: var(--arcla-radius);
+    background: var(--arcla-glass-hover);
+    color: var(--arcla-fg);
+    &[hidden] {
+      display: none;
+    }
+    &:hover {
+      background: color-mix(in srgb, var(--arcla-glass-hover), var(--arcla-fg) 6%);
+    }
+    .info {
+      appearance: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      border: 0;
+      border-radius: 6px;
+      padding: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      text-align: start;
+    }
+    .art {
+      flex: none;
+      width: 32px;
+      height: 32px;
+      box-sizing: border-box;
+      border-radius: 6px;
+      padding: 8px;
+      background: var(--arcla-fg-08);
+      object-fit: contain;
+      &[artwork] {
+        padding: 0;
+        object-fit: cover;
+      }
+    }
+    .text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .title,
+    .sub {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .title {
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .sub {
+      font-size: 11px;
+      color: var(--arcla-fg-70);
+    }
+    .controls {
+      display: flex;
+      justify-content: center;
+      gap: 4px;
+    }
+  }
+  .arcla-mini-btn {
+    appearance: none;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 7px;
+    padding: 0;
+    background: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    &[hidden] {
+      display: none;
+    }
+    &:hover {
+      background: var(--arcla-fg-08);
+    }
+    /* Drawn here and coloured through a mask, like the Archive button. */
+    &::before {
+      content: "";
+      width: 16px;
+      height: 16px;
+      background: var(--arcla-fg);
+      mask: var(--arcla-mini-icon) center / 16px no-repeat;
+    }
+    &.prev {
+      --arcla-mini-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='3' width='1.8' height='10' rx='.6'/%3E%3Cpath d='M13 3.6v8.8a.6.6 0 0 1-.9.5L5.6 8.5a.6.6 0 0 1 0-1l6.5-4.4a.6.6 0 0 1 .9.5z'/%3E%3C/svg%3E");
+    }
+    &.next {
+      --arcla-mini-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='11.2' y='3' width='1.8' height='10' rx='.6'/%3E%3Cpath d='M3 3.6v8.8a.6.6 0 0 0 .9.5l6.5-4.4a.6.6 0 0 0 0-1L3.9 3.1a.6.6 0 0 0-.9.5z'/%3E%3C/svg%3E");
+    }
+    &.play {
+      --arcla-mini-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 2.8v10.4a.7.7 0 0 0 1 .6l8.3-5.2a.7.7 0 0 0 0-1.2L5.5 2.2a.7.7 0 0 0-1 .6z'/%3E%3C/svg%3E");
+    }
+    &.play[playing] {
+      --arcla-mini-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3.5' y='2.5' width='3.2' height='11' rx='.8'/%3E%3Crect x='9.3' y='2.5' width='3.2' height='11' rx='.8'/%3E%3C/svg%3E");
+    }
+    &.mute {
+      --arcla-mini-icon: url("chrome://browser/skin/tabbrowser/tab-audio-playing-small.svg");
+    }
+    &.mute[muted] {
+      --arcla-mini-icon: url("chrome://browser/skin/tabbrowser/tab-audio-muted-small.svg");
+    }
+  }
   #arcla-space-dots {
     display: flex;
     align-items: center;

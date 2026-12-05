@@ -58,6 +58,7 @@ How (Firefox 160; nothing global is written, so two windows on spaces with diffe
 | Selected row | White at 70%, shadow `0 1px 2px` at 12% plus a 0.5 px ring at 6% of the text colour. Close button 20 x 20, 6 from the row's end. |
 | Divider | 18 high, right under the last pinned row; line 1 px from x 18 to a quiet "Clear" at its right end, 14% of the text colour. Clear sends the tabs below the line to the Archive (see Auto-archive). |
 | New Tab | Row 240 x 32 right under the divider, quiet text; then today's tabs, 2 below. |
+| Mini player, update card | Only when there is one: 8 in from the sides, one above the other right above the bottom row, the player on top (see "Mini player"). |
 | Bottom row | 32 high, 8 from the bottom: menu `[8, 862, 28, 28]`, extensions `[36, 862, 28, 28]`, Archive `[64, 862, 28, 28]`, space dots centred (current 8 px, others 6 px), new space `[220, 862, 28, 28]`. |
 
 ## Editing an address
@@ -592,6 +593,46 @@ and containers; no AI in a space; a private window; a restart.
   tabs, group today's tabs into folders and suggest what to archive. Nothing leaves the PC; off until turned on.
 - Optional API key, per space, separate billing: things the chat site cannot do (AI answers in the command bar,
   a bigger model for tidying). Never asked for; Arcla works fully without one; kept in Firefox's password store.
+
+## Mini player (issue #83)
+
+When a tab plays sound and is no longer on screen (you went to another tab or space), a card at the
+bottom of the sidebar plays the part of the tab, as in Arc:
+
+```
+  ┌──────────────────────────────┐   8 from the sidebar's sides, 8 above what is below it
+  │ ┌──┐ Test song               │   picture 32 x 32, corners 6: the page's artwork, else its icon
+  │ └──┘ Arcla · 127.0.0.1       │   title 12 semibold; artist, then the site, quiet 11
+  │      ⏮   ⏸   ⏭   🔊        │   28 x 28 buttons, centred; ⏮ ⏭ only when the page has them
+  └──────────────────────────────┘   white at 36% (as the update card), corners 10
+  ┌ Update ready ─────────────────┐   the update card, when there is one, stays where it was
+  ● ● ●                             the bottom row: menu, Archive, space dots, new space
+```
+
+- **Stacking:** the player, the update card and the bottom row are three boxes one above the other at the
+  bottom of the sidebar, in that order; none is drawn over another. The update card stays right above the
+  space dots, where people know it; the player goes above it and the tab list gets shorter by its height.
+- **Which tab:** a tab whose media Firefox can control (`browsingContext.mediaController.isActive`) and that is
+  not on screen: not the selected tab, not the other half of a split on screen, and not the page a Peek is
+  open over. Of two such tabs, the one
+  that started playing last. It stays while paused, and goes when Firefox's controller is no longer active
+  (the media ended, the page went away, the tab closed) or when you come back to the tab.
+- **What it does:** a click on the card (not on a button) selects the tab, in its own space; its picture and
+  title are a button, so the keyboard reaches it too. Play/pause, previous
+  and next go through Firefox's media controller (`play()`, `pause("user")`, `prevTrack()`, `nextTrack()`),
+  the same way media keys do, so a page with a Media Session gets its own handlers. Mute is the tab's own
+  (`toggleMuteAudio`), so the tab's speaker icon agrees. Arcla never runs anything in the page.
+- **Artwork:** the Media Session's largest picture (http, https or data), else the tab's icon. Arcla fetches it
+  without cookies or sign-ins (a principal of no site, in the tab's own container), so no page can send a
+  request with a site's cookies through it; it reads at most 1 MB and cuts the load off past that or when
+  another picture is wanted, and shows it only if it is an image. A picture on this computer or the local
+  network (127.x, 10.x, 192.168.x, ...) is fetched only for a page on that same address.
+- **Picture-in-Picture:** Arcla moves a playing video to Picture-in-Picture when you leave its tab. Then the
+  video already has its own small window with its own buttons, and a second player would repeat it: a tab whose
+  video is in Picture-in-Picture (Firefox's `pictureinpicture` on the tab) has no mini player. Sound, and a video
+  that did not go to Picture-in-Picture (too short, muted, or the setting off), get the mini player. The player
+  waits 400 ms after you leave a tab before it shows, so it does not flash up while a video opens its window.
+- Private windows too; a window's player shows only its own tabs. Not with the sidebar hidden.
 
 ## Firefox's own promos and onboarding: none (issue #64)
 
