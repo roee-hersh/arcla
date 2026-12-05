@@ -212,6 +212,31 @@ Every space, its pinned rows, folders, splits and the favourites, to one JSON fi
   (export reads Sync's picture of the window) and `smoke.py`: all passed.
 - The code review found that an export right after a restart left out every pinned tab not loaded since (they
   say about:blank until loaded); export now takes those addresses from the session, and step 10 checks it.
+### 2026-12-05: the built-in ad blocker (#79)
+
+uBlock Origin 1.77.4 ships in the release build and in preview copies, as a distribution add-on that a new
+profile installs on its first start (`docs/firefox-design.md`, "Ad blocker").
+
+- `adblock.py` (new, in CI): nine steps on a local server only. A new profile has the add-on (profile scope,
+  source "distribution", updatable, removable); its button sits in the top row beside the AI button; the test
+  page's ad script is blocked; the per-site switch in uBlock's own popup lets it through on that site only; the
+  sidebar menu's "Block Ads and Trackers" turns it off and on; a restart keeps it and the site exception; after
+  it is removed and the browser restarts it stays removed. Passed headless on a Windows preview copy of
+  Firefox 161.0 made from this branch, several times. Screenshots `24-ad-blocker-blocked.png` and
+  `24-ad-blocker-allowed.png`.
+- Also run headless on that copy, with the add-on in every test profile: `smoke.py`, `e2e.py`, `blank.py`,
+  `edges.py`, `look.py`, `pill.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `sync.py`,
+  `ai.py`, `update.py`, `github.py`, `miniplayer.py`, and `test_preview.py`.
+- `github.py` expected the old sidebar menu; it now expects the new item last. `sync.py` failed on Linux CI
+  twice: a new profile's blocker holds the first requests until its lists are ready, and B's pinned page was
+  still `about:blank` when it synced. The test now waits for every page to load first.
+- `split.py` failed only its frame-count timing steps (26, 27, 31), twice, while other sessions' browsers
+  loaded the machine; run alone, all 42 steps passed.
+- Test profiles resolve uBlock's list hosts to the local machine (`network.dns.localDomains`), so no test
+  reaches them.
+- Not run: the Windows and Mac release builds on a real machine (the Release workflow builds both on this pull
+  request; its Mac and Windows test jobs run `adblock.py` and check the packaged add-on's SHA-256), real
+  ad-heavy sites, uBlock updating itself from addons.mozilla.org, a Mac by hand.
 
 ### 2026-12-05: the mini player (#83)
 
