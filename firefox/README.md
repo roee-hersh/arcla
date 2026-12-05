@@ -25,7 +25,7 @@ Status, measurements and what is not done: [`docs/firefox-status.md`](../docs/fi
 Windows and macOS packages are in the private repository's pre-release
 [Arcla 0.1.0](https://github.com/roee-hersh/arcla/releases/tag/arcla-0.1.0), built on Firefox 161.0. A release's downloads are named after Arcla's version (`Arcla-0.1.2-windows-setup.exe`),
 and Arcla shows that version in its About window, in the installer and in Windows' list of installed apps, with
-Firefox's only as "based on Firefox 161.0" ([Arcla's version and Firefox's](../docs/updates.md#arclas-version-and-firefoxs)).
+Firefox's only as "based on Firefox 161.0.1" ([Arcla's version and Firefox's](../docs/updates.md#arclas-version-and-firefoxs)).
 Packages you build yourself come out of the build below, in `$ARCLA_WORK/obj-<target>/dist/`, under the names
 Firefox's packaging gives them, which carry Firefox's version; those are the names in this table.
 

@@ -179,13 +179,21 @@ change of its own.
   `SHA256SUMS`) is unpacked in `C:\arcla-test\firefox-stock-161.0.1`, for preview copies.
 - On a preview copy of it, headless (`MOZ_HEADLESS=1`, 1440 x 900): `smoke.py`, `e2e.py`, `peek.py` and
   `update.py` passed on this branch before and after it was rebased onto the mini player (#91), and
-  `miniplayer.py` after (the About window says `Based on Firefox 161.0.1`). The copy reports version 161.0.1;
+  `miniplayer.py` after (the About window says `Based on Firefox 161.0.1`). After `main` was merged in again
+  (#93, #95, #96, #97, #99): `smoke.py`, `update.py`, `miniplayer.py`, `littlearc.py`, `exportspaces.py` and
+  `boosts.py` passed. A preview copy made before #97 fails `update.py`'s hourly-check step, because
+  `preview.py` writes Arcla's preferences into the copy when it makes it: run `preview.py` over the copy again. The copy reports version 161.0.1;
   its user agent says `Firefox/161.0`, as Firefox gives only the major version.
 - `split.py` failed three times there, each time on frame counts and pacing in steps 26, 27, 29 and 31
   ("only 54 frames", "did not come to its half by degrees"), while other sessions ran browser tests on this
   PC. A preview copy of stock 161.0 with the same code, run right after, failed the same steps the same way,
   so it is this PC's load and not 161.0.1. `split.py` on 161.0.1 in CI is the check.
 - The update from an installed 161.0 to 161.0.1: [docs/updates.md](updates.md#tested) (5 December).
+- The release workflow's signing rehearsal on this pull request failed: `winsign.py repack` writes the Firefox
+  version into the installer's own details, which had room for `161.0` but not `161.0.1`. Longer details now go
+  at the end of the installer part's resources ([Updates](updates.md#windows-code-signing)). `test_winsign.py`
+  has a step for it and passed in WSL with all eight steps; Windows 11 read the moved details, and an
+  installer made from Firefox 161.0.1's part with them unpacked and started its `setup.exe`.
 
 ### 2026-12-05: Boosts (#85)
 
