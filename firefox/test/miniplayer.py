@@ -178,7 +178,15 @@ def main():
 
     def play_here():
         """The page's <audio> starts by itself (autoplay, allowed without a click: media.autoplay.default is 0)."""
-        m.wait("return gBrowser.selectedTab.linkedBrowser.browsingContext.mediaController?.isActive", what="Firefox controls the media")
+        try:
+            m.wait("return gBrowser.selectedTab.linkedBrowser.browsingContext.mediaController?.isActive", what="Firefox controls the media")
+        except AssertionError:
+            print("   media state:", m.js("""
+              const t = gBrowser.selectedTab, mc = t.linkedBrowser.browsingContext.mediaController;
+              return { label: t.label, soundplaying: t.hasAttribute("soundplaying"), blocked: t.hasAttribute("activemedia-blocked"),
+                       active: mc?.isActive, playing: mc?.isPlaying, audible: mc?.isAudible };
+            """), flush=True)
+            raise
 
     def select(i):
         m.js("gBrowser.selectedTab = _mp[arguments[0]]", i)
