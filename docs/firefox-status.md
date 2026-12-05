@@ -97,7 +97,7 @@ and `smoke.py` skips its second-window step.
 | `test_macsign.py` | yes, since 2026-12-03 | a few seconds; downloads the pinned `rcodesign` (10 MB) and checks its SHA-256 |
 | `test_release_files.py` | yes, since 2026-12-04 | a few seconds; made-up files, nothing is built |
 | `test_winsign.py` | yes, since 2026-12-04 | a few seconds, after installing `osslsigncode` and `p7zip-full`; made-up programs, a throwaway certificate, nothing is built |
-| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py`, `miniplayer.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
+| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py`, `miniplayer.py`, `littlearc.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
 | `sync.py` | yes, since 2026-12-02 | two browsers at once; added with Sync (see below) |
 | `exportspaces.py` | yes, since 2026-12-05 | two browsers, one after the other; added with Export Spaces (see below) |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
@@ -208,6 +208,31 @@ A tab that plays sound and is off screen gets a player at the bottom of the side
   `pause` handler, which the test checks.
 - Not run: a real video going to Picture-in-Picture (the test sets Firefox's `pictureinpicture` mark on the tab
   instead), a Peek over a playing tab, a real music site, sound through speakers, a Mac.
+
+### 2026-12-05: Little Arcla and links from other apps (#81, #82)
+
+Arc's Little Arc and Air Traffic Control (`firefox-design.md`, "Little Arcla and links from other apps"). A link
+another app hands to Arcla opens in a small window without the sidebar, or in a space a rule chooses; the rules and
+the default are in the sidebar's right-click menu. `Ctrl+Alt+N` opens an empty one for a quick search.
+
+- How it hooks in: `BrowserDOMWindow.openURI` with `OPEN_EXTERNAL` (wrapped once on the class, as for Peek); a
+  link that opens a main window (Arcla started with it, or no main window open) is found among that window's first
+  tabs after the session is back and moved, without loading again. Firefox 161 has a "mini window" of its own
+  (`MiniWindow.sys.mjs`: a tab moved into an always-on-top window): looked at and not used, since it is an
+  always-on-top picture-in-picture kind of window with its own toolbar rules, not a window for a link.
+- `littlearc.py` (12 steps), on a Firefox 161.0 preview copy on Windows 11: the final version passed twice headless
+  and once in a window with `--screen` (the rules menu captured from the screen, cut to Arcla's window); earlier
+  versions failed on what the review fixed (a startup link into a space with its own logins, a Little Arcla not
+  coming back after a restart). `smoke.py`, `peek.py`, `logins.py`, `blank.py` and `e2e.py` passed on it too. A link
+  "from another app" is a second process started on the test's own profile with the address, which hands it over
+  (Firefox's remote-open); the browser under test is started with `--new-instance` for that, not `--no-remote`,
+  which turns the handing over off. A headless second process does not hand anything over (Firefox turns it off
+  there), so the test starts that one process without `MOZ_HEADLESS`; it shows no window.
+- Not tried: Arcla as the real default browser on Windows or macOS (the system's own hand-over of a link), and
+  a Mac at all. The second process is what both systems run, but the registration as default browser is not.
+- Found along the way: a preview copy locks every preference in `firefox-branding.js` (`lockPref`), so a setting
+  that the menus change must not have its default there (as `arcla.peek.pinnedLinks`); only the two Sync switches
+  for the links' preferences are there.
 
 ### 2026-12-04: full screen without the black pulse (#76)
 
