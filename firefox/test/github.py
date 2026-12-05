@@ -502,7 +502,7 @@ def main():
         # (Then Sync's two items, signed out here: sync.py checks them. Then Import from Arc.)
         check([i[1] for i in items][:7] == ["New Tab", "New Folder", "New GitHub folder", "New Space", "Archived Tabs",
                                             "Spaces are not synced", "Turn On Sync…"]
-              and [i[0] for i in items][5:] == ["arcla-sidebar-sync-state", "arcla-sidebar-sync", "arcla-sidebar-peek", "arcla-sidebar-arc"],
+              and [i[0] for i in items][5:] == ["arcla-sidebar-sync-state", "arcla-sidebar-sync", "arcla-sidebar-peek", "arcla-sidebar-links", "arcla-sidebar-arc"],
               f"sidebar menu: {items}")
         m.js("document.getElementById('arcla-sidebar-github').open = true")
         m.wait("return document.getElementById('arcla-sidebar-github').menupopup.state == 'open'", what="GitHub submenu")
