@@ -910,6 +910,76 @@ an id Firefox renames is left out of the list (and `firefox/test/shortcuts.py` f
 not listed (Firefox's Add-ons page changes those). A key an Arcla row takes from Firefox (`Ctrl+D`) is still
 shown by `about:keyboard` as Firefox's.
 
+## Ad blocker (issue #79)
+
+As built: `docs/firefox/24-ad-blocker-blocked.png` (a made-up page whose ad server is blocked, the red shield in
+the top row) and `24-ad-blocker-allowed.png` (the same page with blocking off for that site: the shield is grey).
+
+Arc blocks ads and trackers with nothing to install. Arcla does it with **uBlock Origin**, the open-source
+blocker, shipped with Arcla and installed into every new profile, on from the first start.
+
+**How it gets there: the `.xpi` in the app, not a policy.** Two ways were compared:
+
+- *Bundled* (chosen): the uBlock Origin `.xpi` that addons.mozilla.org (AMO) publishes, signed by Mozilla, is
+  pinned by version and SHA-256 in `firefox/ublock.conf`, as the Firefox source is in `upstream.conf`.
+  `scripts/fetch.sh` downloads it and checks it; `scripts/apply.sh` puts it in
+  `browser/components/arcla/distribution/`, whose `moz.build` installs it as `distribution/extensions/uBlock0@raymondhill.net.xpi`
+  beside the program (`Contents/Resources/` on macOS), and patch `0006` adds that one file to Firefox's package
+  list (Firefox packages `distribution/` only in Mozilla's own builds). `package.sh` stops the build if the
+  packaged file is not the pinned one, byte for byte. On its first start with a profile Firefox installs every
+  add-on in that folder into the profile (`XPIProvider.installDistributionAddons`), copied into the profile
+  as an ordinary add-on: not a system or policy add-on. So it works offline from the first second, the
+  tests need no network, and what people get is exactly the file that was checked.
+- *Enterprise policy* (`ExtensionSettings` with `install_url` on AMO): Firefox would download it on the first
+  start. Not chosen: nothing blocks until the download finishes, and nothing at all offline; every new profile
+  downloads 6 MB; and a policy makes Firefox say "Your browser is being managed by your organization" in
+  Settings, and with `installation_mode` it can stop people removing it, which the issue rules out.
+
+What follows from the bundled way, all Firefox's own behaviour, checked by `adblock.py`:
+
+- **It updates itself from AMO** like any add-on (Firefox's add-on update check, daily), so the pinned
+  version is only where a new profile starts. Moving the pin is changing the three values in `ublock.conf`
+  (AMO's API gives the file's URL and SHA-256: `https://addons.mozilla.org/api/v5/addons/addon/ublock-origin/`,
+  `current_version.file`).
+- **It can be turned off or removed** like any add-on (about:addons). Firefox records that it installed it
+  (`extensions.installedDistroAddon.uBlock0@raymondhill.net`), so a removed uBlock Origin stays removed, also
+  after an Arcla update. On an Arcla update a newer bundled version replaces an older installed one; never
+  the other way, so the one AMO updated it to stays.
+- **Profiles that already exist** get it on their first start with an Arcla that has it, the same way.
+- **Private windows**: like every add-on Firefox installs, it does not run in private windows unless
+  "Run in Private Windows" is allowed on its page in about:addons. Arcla leaves Firefox's default.
+- **Its filter lists** are the ones inside the add-on at first, so blocking starts at once; it then fetches
+  newer ones by itself ([privacy](privacy.md#ad-blocker)).
+
+**Where it is in the window.** Firefox puts uBlock Origin's button (its red shield, with the number of
+blocked requests) in the toolbar. In Arcla that is the sidebar's top row, which Firefox thinks is full
+because the address pill shares the toolbar, so it moved the button into the extensions panel (the puzzle
+piece at the bottom left). Arcla keeps it in the top row, just left of the AI button (on macOS, where the AI
+button comes after the sidebar button, just left of the sidebar button; with the sidebar hidden, after the
+last of them; in the AI button's place where there is none), fixed like the menu and
+extensions buttons at the bottom so it takes no room in the row. Its right-click menu is Firefox's (Pin,
+Manage, Remove); moved elsewhere by the person, it is left there.
+
+- **Off for one site**: the button opens uBlock Origin's own panel; its big power switch turns blocking off
+  for that site, and the button turns grey there. Its other switches and the dashboard are uBlock Origin's.
+- **Off altogether**: "Block Ads and Trackers" in the sidebar's right-click menu, ticked while it is on.
+  Unticking it turns the add-on off, exactly as its switch in about:addons does, and ticking it turns it on
+  again. Once removed, the item says "(uBlock Origin was removed)" and is greyed: Arcla does not install it again.
+
+**What it does not touch.** Arcla's own pages (the Archive, Import from Arc, the AI panel's start screen,
+Settings, new tabs) are the browser's own pages, which add-ons cannot see or change. The update check and
+Sync are the browser's own requests, which add-ons do not see either. A GitHub folder's requests go to
+github.com as the site itself, which no list blocks. Web pages, the AI panel's chat sites included, are
+filtered as in any other tab. Every test script runs with uBlock Origin installed, as in a new profile
+(`marionette.py`), `github.py`, `sync.py`, `ai.py` and `update.py` among them. Firefox's Enhanced Tracking
+Protection stays on as before; the two overlap and do not conflict.
+
+**Licence.** uBlock Origin is licensed under the GNU GPL version 3. Arcla ships it unchanged, as a separate
+program next to Firefox (an "aggregate" in the GPL's words, section 5), not combined with Arcla's or
+Firefox's MPL-2.0 code, which keep their own licence. Arcla's repository holds no uBlock Origin file: the
+`.xpi` is downloaded by the build. Its licence text is inside the `.xpi` (`LICENSE.txt`), and its source for
+the shipped version is at `https://github.com/gorhill/uBlock/tree/<version>` (README, "License").
+
 ## Not in the design yet
 
 The colours of dark spaces, hover states and the hidden-sidebar state keep what they had; they follow the same
