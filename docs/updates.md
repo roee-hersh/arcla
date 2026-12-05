@@ -58,9 +58,9 @@ Arcla releases on the same Firefox had the same file names (issue #62).
 
 ## Arcla's version and Firefox's
 
-The app's real version is Firefox's: `Version=161.0.1` in `application.ini`. Websites (the user agent says
-`Firefox/161.0`, the major version only), add-ons (which state the Firefox versions they work with) and the updater (which
-compares versions and build numbers) all go by it, so it stays. What a person is shown as Arcla's
+The app's real version is Firefox's: `Version=161.0.1` in `application.ini`. Add-ons (which state the
+Firefox versions they work with) and the updater (which compares versions and build numbers) go by it, and
+websites by its major version (the user agent says `Firefox/161.0`), so it stays. What a person is shown as Arcla's
 version is Arcla's own, with Firefox's only as what it is based on:
 
 | Where | Shows | How |

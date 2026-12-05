@@ -8004,10 +8004,10 @@ var Arcla = {
 
   /* ---------- About (issue #62) ----------
    *
-   * Firefox's About window shows the app's version, which in Arcla is Firefox's (161.0) and has to
+   * Firefox's About window shows the app's version, which in Arcla is Firefox's (such as 161.0.1) and has to
    * stay that: websites, add-ons and the updater go by it. What people are shown is Arcla's own version
    * (firefox/VERSION, which a build carries as the locked pref arcla.version), with Firefox's on the
-   * line below as "Based on Firefox 161.0". A preview copy made from stock Firefox has no Arcla version
+   * line below as "Based on Firefox 161.0.1". A preview copy made from stock Firefox has no Arcla version
    * and keeps Firefox's line. The window is Firefox's own and is changed after it has filled itself in. */
   ABOUT_WINDOW: "chrome://browser/content/aboutDialog.xhtml",
 
@@ -8025,7 +8025,7 @@ var Arcla = {
       return;
     }
     const version = doc.getElementById("version");
-    // The same line as Firefox's, "161.0 (64-bit)", with Arcla's version in it.
+    // The same line as Firefox's, "161.0.1 (64-bit)", with Arcla's version in it.
     const { id, args } = version ? doc.l10n.getAttributes(version) : {};
     if (!id) {
       return; // not the window Firefox 161 makes: leave it as it is

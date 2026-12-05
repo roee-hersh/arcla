@@ -165,8 +165,10 @@ change of its own.
 
 - Stock Firefox 161.0.1 for Windows (`Firefox Setup 161.0.1.exe`, its SHA-256 the one in Mozilla's signed
   `SHA256SUMS`) is unpacked in `C:\arcla-test\firefox-stock-161.0.1`, for preview copies.
-- On a preview copy of it, headless (`MOZ_HEADLESS=1`, 1440 x 900), one run each: `smoke.py`, `e2e.py`,
-  `peek.py` and `update.py` passed (the About window says `Based on Firefox 161.0.1`).
+- On a preview copy of it, headless (`MOZ_HEADLESS=1`, 1440 x 900): `smoke.py`, `e2e.py`, `peek.py` and
+  `update.py` passed on this branch before and after it was rebased onto the mini player (#91), and
+  `miniplayer.py` after (the About window says `Based on Firefox 161.0.1`). The copy reports version 161.0.1;
+  its user agent says `Firefox/161.0`, as Firefox gives only the major version.
 - `split.py` failed three times there, each time on frame counts and pacing in steps 26, 27, 29 and 31
   ("only 54 frames", "did not come to its half by degrees"), while other sessions ran browser tests on this
   PC. A preview copy of stock 161.0 with the same code, run right after, failed the same steps the same way,
