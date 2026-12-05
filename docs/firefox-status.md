@@ -97,7 +97,7 @@ and `smoke.py` skips its second-window step.
 | `test_macsign.py` | yes, since 2026-12-03 | a few seconds; downloads the pinned `rcodesign` (10 MB) and checks its SHA-256 |
 | `test_release_files.py` | yes, since 2026-12-04 | a few seconds; made-up files, nothing is built |
 | `test_winsign.py` | yes, since 2026-12-04 | a few seconds, after installing `osslsigncode` and `p7zip-full`; made-up programs, a throwaway certificate, nothing is built |
-| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py`, `miniplayer.py`, `littlearc.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
+| `smoke.py`, `blank.py`, `edges.py`, `pill.py`, `look.py`, `github.py`, `e2e.py`, `split.py`, `arc.py`, `touches.py`, `peek.py`, `logins.py`, `archive.py`, `ai.py`, `update.py`, `miniplayer.py`, `littlearc.py`, `boosts.py` | yes | 0.5 to 7 minutes each (`split.py` is the longest); `archive.py` added 2026-12-02, see below |
 | `sync.py` | yes, since 2026-12-02 | two browsers at once; added with Sync (see below) |
 | `exportspaces.py` | yes, since 2026-12-05 | two browsers, one after the other; added with Export Spaces (see below) |
 | `design.py` | no: fails every time on Linux | The design's window buttons (minimise, maximise, close, top right) are the Windows title bar's. On Linux under Xvfb Firefox draws none, so they measure 0 x 0 and the sidebar button sits 128 px further left than the design says: 4 of 52 measurements off. It measures the Windows window; it passes there. |
@@ -165,6 +165,31 @@ needs signing in, which these checks do not do. One difference to watch: Mozilla
 play at a lower quality; only a signed-in try on the real site would tell which.
 
 ## Windows 11, on a real PC
+
+### 2026-12-05: Boosts (#85)
+
+Zap, a site's own CSS, a font and a tint, per site (`docs/firefox-design.md`, "Boosts").
+
+- `boosts.py` (new, in CI): two sites on 127.0.0.1 on two ports. Zap mode with real (trusted) mouse events from
+  Marionette: the outline, a click hiding the element and not following a link, Esc from the page and from the
+  window; the zap after a reload, not on the other site, brought back from the card's list; CSS live and after a
+  reload, winning over an inline style, with an `@import` and an `@-moz-document` that tries to leave its block
+  both dropped (and nothing fetched); a font (not in code) and a tint; Off and On; a restart; Remove all Boosts.
+  Passed headless on a Windows preview copy of Firefox 161.0; its screenshots (Zap mode, the card, the lit ⚡) were
+  looked at.
+- Firefox 161 loads a window actor into a web page's process only when it is registered with
+  `safeForUntrustedWebProcess: true`; without it `getActor` fails with "doesn't match remote type".
+- A preview copy loads the interface from the repository, which a page's process may not read (the content
+  sandbox): `preview.py` now lets it read that one folder (`security.sandbox.content.read_path_whitelist`). A built
+  Arcla has the module inside it and needs nothing. Whether CI's Linux sandbox needs the same is shown by the
+  `boosts.py` job.
+- Code review (7 findings: Esc before the page has focus, the font reaching code inside `<pre>`, a CSS save after
+  Remove, the card staying open on another site, the pill not refitted, a closed window at start, the site limit)
+  and a security review (nothing exploitable; three notes fixed) were done; `/security-review` itself could not run
+  from this session's folder, so the review was done by a separate reviewer on the branch's diff.
+- Not run: a built Arcla (the module from `chrome://browser/content/arcla/`), real sites, a Mac, private windows
+  (the card is not offered there; not tested), pages restored at start before the file is read (they get their
+  Boosts a moment later).
 
 ### 2026-12-05: Export Spaces and Import Spaces (#88)
 

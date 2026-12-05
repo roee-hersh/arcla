@@ -4,3 +4,5 @@ browser.jar:
     content/browser/arcla/arcla-arc.sys.mjs (content/arcla-arc.sys.mjs)
     content/browser/arcla/arcla-sync.sys.mjs (content/arcla-sync.sys.mjs)
     content/browser/arcla/arcla-spaces-file.sys.mjs (content/arcla-spaces-file.sys.mjs)
+    content/browser/arcla/arcla-boosts.sys.mjs (content/arcla-boosts.sys.mjs)
+    content/browser/arcla/arcla-boosts-child.sys.mjs (content/arcla-boosts-child.sys.mjs)

@@ -763,6 +763,53 @@ Arcla are not affected.
   arguments. Little Arcla is a Firefox popup window (no toolbar), so Firefox keeps it out of the main window's
   tabs and sends its new tabs to the main window; a tab moves into one as when a tab is dragged out of a window.
 
+## Boosts (issue #85; as built: `docs/firefox/25-boosts-card.png`, `25-boosts-zap.png`)
+
+As in Arc: a site can be changed for yourself, and the change comes back on every visit.
+
+```
+  ┌ example.com          ⚡ ┐   the pill: ⚡ on hover for any web page; always there, in the space's accent,
+                                when the site has Boosts that are on (the indicator)
+  ┌─────────────────────────────┐  the Boosts card under the pill, 300 wide (as the space menu)
+  │ Boosts · example.com   [On] │  On/Off: all of the site's Boosts at once
+  │ [ ⚡ Zap something ]         │
+  │ ZAPPED                      │
+  │ div.banner > p        ↺     │  each zap's selector; ↺ brings it back
+  │ FONT  Page · Sans · Serif · Mono · Rounded
+  │ TINT  ○ ● ● ● ● ● ● ●       │  none, then Arcla's colours
+  │ CSS                         │
+  │ ┌─────────────────────────┐ │  applied as you type
+  │ └─────────────────────────┘ │
+  │ Remove all Boosts           │
+  └─────────────────────────────┘
+```
+
+- **Where:** the ⚡ in the address pill, and **Boost This Site…** in the sidebar's right-click menu. Only for http and
+  https pages; not in private windows (a Boost would keep the site's name in the profile). Boosts made in a
+  normal window are applied in private windows too.
+- **Zap:** the card closes and a bar over the page says what to do. Hovering outlines an element; a click removes it
+  and is saved; `Esc` or **Done** ends it. Arcla stops each click from reaching the page while zapping (a page that listens for clicks before Arcla does
+  may still see one). Only real clicks count, not events a page makes. A zap is saved as a CSS selector (an id if it has a stable one, else a short path of tags
+  and classes), never the page's text.
+- **Font and tint:** a font family for the whole page (code and icons keep theirs) and a tint drawn over the page in
+  one of Arcla's colours. Both are CSS, made by Arcla.
+- **CSS:** the site's own CSS, applied live. Every rule is made `!important`, so it wins over the site's, as in Arc.
+- **Which pages:** a Boost belongs to an origin (scheme, host and port): one made on `mail.example.com` is not
+  applied on `example.com` or `www.example.com`, and an `https` one not on `http`. It is applied to every page of
+  that origin, also when one is a frame inside another site's page; never to `about:` pages, Arcla's own pages,
+  extensions' pages, files or other sites.
+- **How:** all Boosts are one user stylesheet (Firefox's stylesheet service) with one
+  `@-moz-document url-prefix("origin/")` block per site. Zaps are `selector { display: none !important }`. Every
+  piece is parsed first and kept only as the rules it turned into: anything that is not a style rule (or `@media`,
+  `@supports`, `@layer`, `@container`, `@keyframes`, `@font-face`) is dropped, so a site's CSS cannot reach out of
+  its block, import another sheet or name other sites. Arcla runs nothing in pages except while zapping, when a
+  small window actor (`arcla-boosts-child.sys.mjs`) outlines and picks elements.
+- **Stored:** in the profile, `arcla-boosts.json`. Boosts do not follow Sync: they stay on each computer (a site's
+  CSS from another computer would be applied without being seen here first). Not imported from Arc.
+- **Custom JavaScript: not built.** Arc had it. Running your own code in a site's pages needs an isolated script world
+  per page, as add-ons have, and code that runs on every visit to, say, a bank is a risk that CSS is not. Add-ons
+  such as Violentmonkey do this already, in Firefox's add-on sandbox. Left out (README, "Not built yet").
+
 ## Firefox's own promos and onboarding: none (issue #64)
 
 Firefox advertises its features and Mozilla's products over the window, in Firefox's words: feature callouts
