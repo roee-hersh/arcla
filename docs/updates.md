@@ -6,7 +6,7 @@ every few weeks, and Arcla is only as safe as the Firefox it is built on.
 
 ## What people see
 
-- **Windows.** Arcla uses Firefox's own updater. It checks shortly after each start and then every hour
+- **Windows and macOS.** Arcla uses Firefox's own updater. It checks shortly after each start and then every hour
   ([When it checks](#when-it-checks)), downloads an update in the
   background and checks its signature. When the update is ready, a card above the space switcher says
   **Update ready**, with the new version ("Arcla 0.1.3", or "Arcla 0.1.3, based on Firefox 162.0" when
@@ -17,11 +17,13 @@ every few weeks, and Arcla is only as safe as the Firefox it is built on.
     Firefox avoids that with its maintenance service, which only works with signed Windows binaries.
   - When an update cannot be installed, the card says **Update couldn't install**, and **Get it** opens the
     latest release's page.
-- **macOS.** Arcla reads the feed shortly after each start and then every hour. The card says **New Arcla version** and **Download** opens the release page, where the
-  new `.dmg` is. Installing it is by hand. The reason: Firefox's updater rewrites files inside the app,
-  which have to match the app's signature ([below](#the-mac-apps-signature)) file for file, or macOS
-  refuses to start it. Nobody could try that on a Mac, so the Mac build has no updater. With an Apple
-  Developer ID (signed and notarized builds, issue #35) the Mac could use the updater too.
+  - On a Mac the update replaces the whole app with the release's app, signature included, so the
+    updated app matches its signature ([Updates on a Mac](#updates-on-a-mac)). That is tried on one of
+    GitHub's Macs before every release.
+- **macOS, Arcla 0.1.5 and older** were built without Firefox's updater (issue #89 added it). Their card
+  says **New Arcla version** and **Download** opens the release page, where the new `.dmg` is: install
+  that one by hand, once. The release after it updates itself. Their card's text cannot be changed any
+  more (it is in the installed app), so the release notes say it, on the page **Download** opens.
 - **Arcla 0.1.0** was built without an updater. Everyone installs the first release after it by hand once.
 
 ## When it checks
@@ -29,7 +31,7 @@ every few weeks, and Arcla is only as safe as the Firefox it is built on.
 Up to Arcla 0.1.5 a check came every 12 hours, counted from the last one even across restarts, so a release
 published just after a check was not seen for half a day (issue #90). Now:
 
-- **Windows, Firefox's updater.** `app.update.interval` is 3600: Firefox's update timer checks every hour,
+- **Windows and macOS, Firefox's updater.** `app.update.interval` is 3600: Firefox's update timer checks every hour,
   counted from its last check (`app.update.lastUpdateTime.background-update-timer`), and also catches up
   about 30 seconds after a start when the hour has passed. On top of that, about 10 seconds after each start,
   without holding up the start, Arcla asks the updater once (`askFirefoxForUpdates` in `arcla.js`, through
@@ -45,7 +47,7 @@ published just after a check was not seen for half a day (issue #90). Now:
   Firefox's own rules still hold after Arcla asks: nothing while updates are off by policy, nothing while
   an update is downloading or a whole update is downloaded and waiting for a restart, and an offered update
   not newer than the one already downloaded is skipped. So the same update is never downloaded twice.
-- **macOS, Arcla's own check.** It reads `update-mac.xml` 15 seconds after the start when the last read
+- **Arcla's own check (the Mac card of 0.1.5 and older, now only for tests).** Arcla 0.1.5 read its feed every 12 hours; the check in today's code runs only when the pref `arcla.update.feed` names a feed, as in `update.py`. It reads `update-mac.xml` 15 seconds after the start when the last read
   (`arcla.update.lastCheck`) was before this start, and then on an hourly tick when the last read is 55
   minutes old or more (55, not 60, so a window whose tick comes a few minutes before another's still reads).
   With several windows, the first to get there reads (`arcla.update.reading` marks it while it does); the others
@@ -62,13 +64,14 @@ Marionette, and the test checks that too.
 
 ```
 GitHub release "arcla-X.Y.Z", published as the latest release
-├── arcla-X.Y.Z-win64.complete.mar   the whole app, signed with Arcla's update key
+├── arcla-X.Y.Z-win64.complete.mar   the whole Windows app, signed with Arcla's update key
+├── arcla-X.Y.Z-mac.complete.mar     the whole Mac app, the same way (its own Apple signature inside)
 ├── update-win64.xml                 says which version that is, and the .mar's address, size and SHA-512
-├── update-mac.xml                   the same without a .mar, for the Mac card
+├── update-mac.xml                   the same for the Mac .mar (0.1.5 and older read only the version)
 ├── Arcla-X.Y.Z-windows-setup.exe    the Windows installer
 ├── Arcla-X.Y.Z-windows.zip          the Windows app without an installer
 ├── Arcla-X.Y.Z-mac.dmg              the Mac app
-└── SHA256SUMS.txt                   checksums of the six files above
+└── SHA256SUMS.txt                   checksums of the other files
 ```
 
 ## A release's files
@@ -80,13 +83,13 @@ Arcla releases on the same Firefox had the same file names (issue #62).
 - `scripts/release-files.sh` is the one place the names are written. The release workflow's build takes
   what Firefox's packaging made and gives it its release name (`release-files.sh collect`); from there on
   every job uses that name.
-- The three update files keep their names, because installed copies ask for them by name:
-  `update-win64.xml` and `update-mac.xml` at the latest release's address, and the `.mar` that
-  `update-win64.xml` names.
-- Before anything becomes a release, the workflow's job **release files** puts the seven files together
-  and runs `release-files.sh check` on them: exactly those seven, none empty, and `SHA256SUMS.txt`
-  listing the other six with their real checksums. It does that on pull requests too, where the `.mar`
-  is signed with a throwaway key and the artifact is called `release-files-throwaway-key-not-for-release`.
+- The four update files keep their names, because installed copies ask for them by name:
+  `update-win64.xml` and `update-mac.xml` at the latest release's address (every Mac copy, with or
+  without the updater, reads the same `update-mac.xml`), and the two `.mar` files they name.
+- Before anything becomes a release, the workflow's job **release files** puts the eight files together
+  and runs `release-files.sh check` on them: exactly those eight, none empty, and `SHA256SUMS.txt`
+  listing the other seven with their real checksums. It does that on pull requests too, where the `.mar`
+  are signed with a throwaway key and the artifact is called `release-files-throwaway-key-not-for-release`.
   `test/test_release_files.py` (in CI) checks the names and that the check refuses a missing file, a
   file under an old name, a wrong checksum and so on.
 - Builds made by hand (`package.sh`) keep Firefox's names in `obj-<target>/dist/`.
@@ -125,9 +128,11 @@ Not changed, and still Firefox's version:
 The installer and Windows' list are checked by the release workflow on a real Windows
 ([below](#tested-on-windows-by-the-release-workflow)).
 
-- Every Windows build reads `https://github.com/roee-hersh/arcla/releases/latest/download/update-win64.xml`
-  (patch `0004-update-from-arcla-releases.patch`). macOS builds read `update-mac.xml` from the same place,
-  in `arcla.js`. "Latest" is the newest published release that is not a pre-release or a draft, so
+- Every Windows build's updater reads `https://github.com/roee-hersh/arcla/releases/latest/download/update-win64.xml`,
+  and every macOS build's `update-mac.xml` from the same place (patch `0004-update-from-arcla-releases.patch`
+  picks the name by platform). macOS builds up to 0.1.5 had no updater and read `update-mac.xml` in
+  `arcla.js` instead; that code is still there for a build without the updater, and only a test turns
+  it on in Arcla's own builds. "Latest" is the newest published release that is not a pre-release or a draft, so
   **publishing a release is what sends it out**, and marking an older release as latest again takes a bad one
   back (people who already installed it keep it).
 - An update is offered when it is a newer Firefox, or the same Firefox built later (an Arcla-only
@@ -142,10 +147,13 @@ The installer and Windows' list are checked by the release workflow on a real Wi
   says, and only opens pages under `https://github.com/roee-hersh/arcla/releases/tag/`.
 - The pieces: `scripts/mar.py` makes and checks signed `.mar` files (Python's standard library and
   `openssl`); `scripts/make-update.sh` makes a release's update files from a build, using Firefox's own
-  `tools/update-packaging/make_full_update.sh`; `scripts/make-mar-key.sh` makes the keys;
+  `tools/update-packaging/make_full_update.sh` (for the Mac, from the app `package.sh` signed);
+  `scripts/make-mar-key.sh` makes the keys;
   `scripts/bump-firefox.sh` moves Arcla to another Firefox release; `scripts/macsign.py`,
   `scripts/get-rcodesign.sh` and `scripts/check-mac-dmg.sh` sign the Mac app and check its signature
-  ([below](#the-mac-apps-signature)). Each script's header says how to run it.
+  ([below](#the-mac-apps-signature)); `scripts/make-mac-update-test.sh`, `scripts/check-update-on-mac.sh`
+  and `test/update_mac.py` try an update on a Mac ([below](#updates-on-a-mac)). Each script's header
+  says how to run it.
 
 ## The Mac app's signature
 
@@ -157,11 +165,13 @@ signature says the app is whole and unchanged, not who made it. There is no Appl
   puts on each program, and no seal over the app. Downloaded, such an app is what macOS on Apple Silicon
   calls "damaged": that happened with the `.dmg` of Arcla 0.1.1 (issue #55).
 - **How.** `package.sh macos-cross` signs the packaged app (`dist/arcla/Arcla.app`) where it lies, then
-  has Firefox's own packaging step make the `.dmg` again from it, so the `.dmg` and `update-mac.xml` both
-  come from the signed app. `scripts/macsign.py sign` does the signing with
+  has Firefox's own packaging step make the `.dmg` again from it, so the `.dmg` and the update file both
+  come from the signed app (the release workflow checks that the `.dmg` holds the app the update is
+  made from, file for file). `scripts/macsign.py sign` does the signing with
   [rcodesign](https://github.com/indygreg/apple-platform-rs), which makes Apple signatures on Linux;
   `scripts/get-rcodesign.sh` downloads one pinned release of it and checks its SHA-256. Every program,
-  library, the framework and the three helper apps are signed, then the app, in the way Firefox signs a
+  library, the two frameworks, the three helper apps and the updater (`updater.app`, and its copy in
+  `Contents/Library/LaunchServices`) are signed, then the app, in the way Firefox signs a
   build without a certificate (`taskcluster/config.yml`, `mac-signing`): with the hardened runtime, and
   with the entitlements from Firefox's own `security/mac/hardenedruntime/developer/` files: the JIT for
   the app and the page processes, camera, microphone, location, USB and smart cards for the app, and
@@ -186,6 +196,109 @@ signature says the app is whole and unchanged, not who made it. There is no Appl
   in Terminal, which removes the mark macOS puts on downloads. Do not run `codesign --force --deep --sign -`
   on it, as releases up to 0.1.1 asked: it would replace the signature with one that has no entitlements.
 
+## Updates on a Mac
+
+Since issue #89 the Mac build has Firefox's updater, as the Windows build does: the same channel
+(`arcla-release`), the same update signing key, the same kind of feed. What had kept it out: the updater
+rewrites files inside `Arcla.app`, and an app whose files no longer match its signature can be refused by
+macOS. Here is what Firefox's updater does on a Mac, read in the Firefox 161 source
+(`toolkit/mozapps/update/updater/updater.cpp`, `tools/update-packaging/`), and why the result matches.
+
+- **What the updater does.** Arcla checks `update-mac.xml`, downloads the `.mar` it names and has
+  `updater.app` (inside the app) check the `.mar`'s signature against the two certificates built into
+  it, its channel and its version. Then the updater copies the whole installed app into its own folder
+  (`Updated.app`, next to the downloaded update in `~/Library/Caches/Mozilla/updates/`), removes from the
+  copy every file the installed app's `precomplete` list names, and writes every file of the `.mar` into
+  it, each with the permissions the `.mar` gives it. At **Restart** it moves the installed app's
+  `Contents` folder aside, moves the copy's `Contents` folder in, deletes the old one and starts Arcla
+  again: the `Arcla.app` folder itself stays where it was, with whatever macOS has recorded on it. The
+  updater never signs anything and never looks at the app's Apple signature.
+- **So the signature has to come in the update.** That is what Mozilla does: its Mac updates are made
+  from the signed app, so the files the updater writes are the signed files, `_CodeSignature/CodeResources`
+  and each program's own signature included. Arcla does the same. `make-update.sh mac` makes the `.mar`
+  from the app `package.sh` signed ad-hoc, the app the `.dmg` holds (the workflow checks that the two are
+  the same file for file). After an update every file of the old app that `precomplete` names is gone
+  and every file of the new one is there: the updated app is the release's app, byte for byte, and its
+  signature is the release's own. Nothing is signed again on the person's Mac, and nothing needs to be.
+- **A file the old app's list does not name** stays: something a person or another program put inside
+  `Arcla.app` (a `distribution/policies.json`, say) would still be there after the update, and macOS's
+  check of the signature (`codesign --verify --strict`) would call the app changed. A fresh install would
+  not have it either. Nothing of Arcla's own puts files there.
+- **The update's folder is named after the app's path.** Firefox keeps a downloaded update in
+  `~/Library/Caches/Arcla/updates/<the app's folder>/`, and at **Restart** the app started again (by
+  LaunchServices) looks there under its real path. An app started through a symbolic link, such as
+  `/var/folders/...` (really `/private/var/folders/...`), comes back under the other name, does not find
+  the update it downloaded, and stays as it was. The first run of the Mac test did exactly that; the test
+  now installs under the real path. An app in Applications, opened from the Finder or the Dock, has its
+  real path, so this does not happen there.
+- **Where the updater cannot write** (an app in Applications installed by another user of the Mac, so
+  owned by them), Firefox asks for an administrator's permission through a helper that macOS installs
+  only for an app signed with a Developer ID. Arcla's is ad-hoc signed, so there the update is expected
+  to fail and the card to say **Update couldn't install**, with **Get it** opening the release page. Not
+  tried: the update test installs where it can write, as an app dragged to Applications by the person
+  using it is.
+- **The download mark.** macOS asks before opening an app that is not notarized only while the app
+  carries the mark it puts on downloads (`com.apple.quarantine`). When the updater starts Arcla again
+  after an update (and after any restart from inside Arcla: the updater is what starts it again), it
+  first removes that mark from the whole app (`xattr -dr com.apple.quarantine`, `StripQuarantineBit` in
+  Firefox's `toolkit/mozapps/update/updater/launchchild_osx.mm`). So after an update nothing of the app is
+  marked as downloaded, and the test below shows that on a Mac.
+- **The first-open prompt after an update, on a person's Mac: not known, and not checkable on GitHub's
+  Macs.** From the above, macOS should not ask again: the app it opens no longer carries the mark. But
+  no runner can show it, because a runner cannot click **Open Anyway**, so it never has an Arcla that a
+  person allowed, and macOS keeps more than the mark (its record of that permission, and on macOS 13 and
+  later its "App Management" protection of apps it has checked, which could stop one app from changing
+  another's files) in places a runner does not reach. If macOS does ask again, it is the same prompt as
+  the first time, and **Open Anyway** again. What the runner does show is below: the mark is gone after
+  the update, and a copy of the updated app marked as downloaded gets exactly the answers a fresh
+  download gets, not worse.
+- **Installed Macs on 0.1.5 and older** have no updater: they need the first release with it installed
+  by hand, once ([What people see](#what-people-see)).
+
+### Tried on a Mac by the release workflow
+
+The release workflow's job **test on a Mac** runs, after the checks of the `.dmg`
+([below](#tested-on-a-mac-by-the-release-workflow)), a real update with Firefox's updater on the same
+Mac. Every update file of a release is made by the job that holds Arcla's key, which never runs on a
+pull request; and the build's updater takes only files signed with that key. So the test is set up in
+the build job (`scripts/make-mac-update-test.sh`):
+
+- **The update:** the build's own signed app made into a `.mar` by `make-update.sh mac`, as the release's
+  is, but signed with a throwaway key made for the run. The jobs that make the real `.mar` (with Arcla's
+  key on `main`, with another throwaway key elsewhere) check with `mar.py same` that it holds exactly the
+  files of the one tried on the Mac: only the signature differs.
+- **The Arcla it updates ("old"):** the same build, one build number older (BuildID one lower on disk),
+  with one extra pref file that its `precomplete` names as a file of an older version would be named,
+  and with its updater built again with the throwaway key's certificates. It is then signed like a
+  release. The release's app keeps the real certificates; the job checks both.
+- Firefox offers an update when the feed's build number differs from the one compiled into the running
+  program. The old app's program is the build's own, so the test's feed says one build later.
+
+`scripts/check-update-on-mac.sh` then, on the Mac:
+
+1. Unpacks the old app into a folder the job's user can write, checks its signature, and points it at
+   the feed with the macOS policy `AppUpdateURL` (written to `/Library/Preferences` with `sudo`, removed
+   afterwards), so nothing inside the app changes.
+2. `test/update_mac.py`, with a window: serves the feed on 127.0.0.1, starts the old app on a new
+   profile, and lets Arcla's check at start ask the updater (it starts the check itself only if that did
+   not ask); the card has to say **Update ready**, Arcla X.Y.Z. It opens a tab, makes the feed offer
+   nothing (as the real one would once this version is installed) and clicks **Restart**: Arcla has to close and come back by itself with the tab, without the card, with the
+   updater's history saying the update succeeded, without the old build's pref (so the files running
+   are the new ones) and with the build's BuildID on disk. Pictures: `update-1-ready.png` and
+   `update-2-after.png` (Arcla's window), `-screen.png` (the whole screen).
+3. The updated app: `codesign --verify --deep --strict` and `macsign.py verify` must pass, its CDHash
+   must be the `.dmg` app's, and `diff -r` against the `.dmg`'s app must find nothing.
+4. `smoke.py` on the updated app, headless.
+5. Gatekeeper: `update_mac.py` marks every file of the old app as downloaded (`com.apple.quarantine`)
+   while it runs, as on a person's Mac; afterwards nothing of the updated app may still carry the mark
+   unnoticed (the summary says what is left). Then a copy of the updated
+   app and a copy of the `.dmg`'s app, both marked as downloaded, through `spctl` and
+   `syspolicy_check`: the updated one must get the same verdicts as the fresh one, and nothing may call
+   it damaged. Last, the marked copy of the updated app is opened, and the system log must hold it back
+   for the same reason as a fresh download, not call it damaged (`first-open-updated.png`).
+
+Everything is in the run's `mac-test` artifact, in `update/`, and on the run's page.
+
 ## Tested on a Mac by the release workflow
 
 The release workflow's job **test on a Mac** takes the `.dmg` the macOS build made and tries it on one of
@@ -203,11 +316,9 @@ runs the same way on any Apple Silicon Mac. The draft release is made only if it
 3. **Running it.** After `xattr -cr`, as the release notes tell people, it starts `Contents/MacOS/arcla`
    and runs `test/smoke.py`, `test/update.py` and `test/adblock.py` (the ad blocker shipped with the app:
    installed into a new profile, blocking, its switches), headless, each on a new profile; none asks a real
-   site for anything. A failing test fails the job. The Mac build has no Firefox updater, so `update.py`
-   there runs its parts 1 and 2 (the Mac card and the offers that must not show) and, instead of the
-   parts that need the updater, checks that this build really has none and that its notifications do
-   not become the card. It says so in its last line. No other test is run on the Mac: the rest of the
-   interface tests run on Linux in CI.
+   site for anything. A failing test fails the job. `update.py` checks the card both for Arcla's own
+   check and for Firefox's updater, and that the build has the updater. No other interface test is run
+   on the Mac: the rest run on Linux in CI.
 4. **A picture.** It starts the app once more with a window and takes a picture of the screen
    (`window.png`).
 5. **First open.** It opens another copy still marked as a download, as a person would, and keeps two
@@ -215,8 +326,11 @@ runs the same way on any Apple Silicon Mac. The draft release is made only if it
    and the system log's lines about it (`first-open.txt`). Nobody is there to click, so macOS is expected
    not to start the app. A log that calls the app damaged fails the job.
 
-Everything is in the run's `mac-test` artifact, kept 30 days, and `summary.md` from it is shown on the
-run's page.
+6. **An update.** Then the same job installs an older copy of the build and lets Firefox's updater
+   update it ([Tried on a Mac by the release workflow](#tried-on-a-mac-by-the-release-workflow)).
+
+Everything is in the run's `mac-test` artifact, kept 30 days, and `summary.md` from it (and
+`update/summary.md`) is shown on the run's page.
 
 **Not covered: a person clicking through the first-open prompts** (Done, then System Settings → Privacy &
 Security → Open Anyway). That needs someone at a Mac (issue #36).
@@ -224,7 +338,8 @@ Security → Open Anyway). That needs someone at a Mac (issue #36).
 **Without a new build.** Actions → Release → Run workflow, with **mac_test_run** set to the number of an
 earlier run of the workflow (the digits at the end of its address): the build is left out and only this
 job and the Windows one run, on that run's builds (build artifacts are kept 7 days). Nothing is signed or published by such
-a run. The job takes about four minutes; GitHub charges more for Mac minutes than for Linux ones in a
+a run. The run has to be from after issue #89 (it needs that run's `mac-update-test` artifact). The job
+takes about ten minutes; GitHub charges more for Mac minutes than for Linux ones in a
 private repository, which is why it is in the release workflow only and not in CI.
 
 **When it does not pass.** Every step that could wait (mounting, copying, `codesign`, Gatekeeper's tools,
@@ -514,7 +629,7 @@ GitHub's feed on an installed Arcla, which a test may not do. Those follow from 
   ([Windows code signing](#windows-code-signing), [how to apply](signpath-application.md), issue #66).
   Firefox's maintenance service (updates in Program Files without the administrator prompt) is still left
   out of the build; turning it on for signed builds is a change of its own.
-- Mac apps signed with an Apple Developer ID and notarized (no "Open Anyway" step, Firefox's updater on
-  macOS; issue #35). That certificate costs money.
+- Mac apps signed with an Apple Developer ID and notarized (no "Open Anyway" step, and updates of an app
+  its user cannot write; issue #35). That certificate costs money.
 - Partial updates (only what changed). Every update is the whole app, about 100 MB.
 - Linux: there is no Linux release.

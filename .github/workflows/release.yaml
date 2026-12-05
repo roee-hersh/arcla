@@ -11,9 +11,10 @@ name: Release
 # - On a pull request that changes how Arcla is built, or started on any other branch (the Firefox
 #   watch starts it on its own branch): the same builds, with a throwaway key, and no release. It
 #   shows that the build still works.
-# - Every build's macOS .dmg is then tried on a GitHub-hosted Mac (firefox/scripts/check-on-mac.sh)
-#   and its Windows installer on a GitHub-hosted Windows (firefox/scripts/check-on-windows.ps1),
-#   and there is no release unless both pass. Started by hand with "mac_test_run", it does only
+# - Every build's macOS .dmg is then tried on a GitHub-hosted Mac (firefox/scripts/check-on-mac.sh),
+#   and an older copy of the same build is updated there by Firefox's updater to it
+#   (firefox/scripts/check-update-on-mac.sh), and its Windows installer is tried on a GitHub-hosted
+#   Windows (firefox/scripts/check-on-windows.ps1); there is no release unless all of it passes. Started by hand with "mac_test_run", it does only
 #   those two, on what an earlier run built: no build and no release.
 # - The downloads are named after Arcla's version (firefox/VERSION), not Firefox's:
 #   firefox/scripts/release-files.sh names them and checks the set before it becomes a release.
@@ -130,8 +131,10 @@ jobs:
             tar -czf out/update-packaging.tgz -C "$ARCLA_WORK/firefox-$FIREFOX_VERSION" tools/update-packaging
           else
             bash firefox/scripts/release-files.sh collect mac "$dist" out
-            # dist/arcla/Arcla.app is the packaged app (dist/Arcla.app is the build's own).
-            bash firefox/scripts/make-update.sh mac "$dist/arcla/Arcla.app" "arcla-$(cat firefox/VERSION)" out
+            # The app the Mac update file is made from, in the jobs that hold a key: dist/arcla/Arcla.app,
+            # the packaged and signed app (dist/Arcla.app is the build's own). The next step checks that
+            # the .dmg holds the same app.
+            tar -czf out/mac-app.tgz -C "$dist/arcla" Arcla.app
           fi
           ls -l out
       - name: Check the Mac app's signature
@@ -139,9 +142,25 @@ jobs:
         run: |
           # The .dmg that is about to be uploaded: unpack it and check the app inside. Fails unless every
           # Mach-O file is signed and every bundle sealed, ad-hoc with the hardened runtime and Firefox's
-          # entitlements, and update-mac.xml names the same build. It cannot tell whether macOS opens it.
+          # entitlements, and the app is the one the update file is made from, file for file. It cannot
+          # tell whether macOS opens it.
           set -euo pipefail
-          bash firefox/scripts/check-mac-dmg.sh out/Arcla-*-mac.dmg out/update-mac.xml
+          bash firefox/scripts/check-mac-dmg.sh out/Arcla-*-mac.dmg "$ARCLA_WORK/obj-macos-cross/dist/arcla/Arcla.app"
+      - name: What the update test on a Mac needs
+        if: matrix.target == 'macos-cross'
+        run: |
+          # An older copy of this build whose updater takes files signed with a throwaway key made
+          # here, and this build's app as an update signed with that key (the script's header says
+          # why). The key is deleted again; the release's updater keeps the real certificates.
+          set -euo pipefail
+          bash firefox/scripts/make-mac-update-test.sh mac-update-test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.target == 'macos-cross'
+        with:
+          name: mac-update-test
+          path: mac-update-test
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.target }}
@@ -171,14 +190,15 @@ jobs:
           retention-days: 7
 
   # The .dmg on a real Mac: Apple's own check of the signature, what Gatekeeper says about it as a
-  # download, and the app started and tested. macOS runners cost more than Linux ones, so this is one
-  # short job here and not part of CI.
+  # download, and the app started and tested. Then a real update: an older copy of the build updated
+  # to it by Firefox's updater, from a feed served on the Mac. macOS runners cost more than Linux
+  # ones, so this is one short job here and not part of CI.
   mac-test:
     name: test on a Mac
     needs: build
     if: ${{ !cancelled() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.mac_test_run)) }}
     runs-on: macos-15 # Apple Silicon
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: read # another run's build, with mac_test_run
@@ -194,9 +214,20 @@ jobs:
           github-token: ${{ github.token }}
       - name: Try Arcla on this Mac
         run: bash firefox/scripts/check-on-mac.sh in/Arcla-*-mac.dmg mac-test
+      # After the .dmg's checks, so a run from before issue #89 (no such artifact) still gets those.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: ${{ !cancelled() }}
+        with:
+          name: mac-update-test
+          path: update-test
+          run-id: ${{ inputs.mac_test_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Update Arcla on this Mac
+        if: ${{ !cancelled() }}
+        run: bash firefox/scripts/check-update-on-mac.sh update-test in/Arcla-*-mac.dmg mac-test/update
       - name: Summary
         if: always()
-        run: cat mac-test/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+        run: cat mac-test/summary.md mac-test/update/summary.md >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -430,9 +461,10 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  # The signed update file. Only this job sees the update signing key. With Windows code signing
-  # on it waits for the signed files and makes the update from them: an update has to put the
-  # same signed files on a computer as the installer does.
+  # The signed update files, for Windows and the Mac. Only this job sees the update signing key. With
+  # Windows code signing on it waits for the signed files and makes the Windows update from them: an
+  # update has to put the same signed files on a computer as the installer does. The Mac update is
+  # the signed app of the .dmg, and holds the same files as the one tried on a Mac ("mar.py same").
   sign:
     needs: [build, windows-sign]
     if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (needs.windows-sign.result == 'success' || (needs.windows-sign.result == 'skipped' && vars.SIGNPATH_ENABLED != 'true')) }}
@@ -454,7 +486,15 @@ jobs:
         with:
           name: windows-signed
           path: signed
-      - name: Make and check the update file
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: macos-cross
+          path: mac
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mac-update-test
+          path: mac-update-test
+      - name: Make and check the update files
         env:
           MAR_SIGNING_KEY: ${{ secrets.MAR_SIGNING_KEY }}
         run: |
@@ -472,16 +512,24 @@ jobs:
           mkdir -p "$ARCLA_WORK/firefox-$FIREFOX_VERSION"
           tar -xzf in/update-packaging.tgz -C "$ARCLA_WORK/firefox-$FIREFOX_VERSION"
           bash firefox/scripts/make-update.sh win64 in/Arcla-*-windows.zip "arcla-$(cat firefox/VERSION)" out
+          # The Mac update: the signed app the .dmg holds. It must hold the same files as the update
+          # "test on a Mac" installs, which is signed with that job's throwaway key.
+          mkdir -p "$RUNNER_TEMP/mac"
+          tar -xzpf mac/mac-app.tgz -C "$RUNNER_TEMP/mac"
+          bash firefox/scripts/make-update.sh mac "$RUNNER_TEMP/mac/Arcla.app" "arcla-$(cat firefox/VERSION)" out
+          python3 firefox/scripts/mar.py same out/arcla-*-mac.complete.mar mac-update-test/feed/arcla-*-mac.complete.mar
           # The updater of every build accepts only files signed by the key behind this certificate.
-          python3 firefox/scripts/mar.py verify --cert firefox/update/certs/primary.der out/*.complete.mar
+          for mar in out/*.complete.mar; do
+            python3 firefox/scripts/mar.py verify --cert firefox/update/certs/primary.der "$mar"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: update-win64
+          name: update-files
           path: out
           if-no-files-found: error
           retention-days: 7
 
-  # Anywhere but main: the same steps with a throwaway key, to show the update file can be made.
+  # Anywhere but main: the same steps with a throwaway key, to show the update files can be made.
   sign-check:
     needs: build
     if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
@@ -497,7 +545,15 @@ jobs:
         with:
           name: windows-cross
           path: in
-      - name: Make and check the update file with a throwaway key
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: macos-cross
+          path: mac
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mac-update-test
+          path: mac-update-test
+      - name: Make and check the update files with a throwaway key
         run: |
           set -euo pipefail
           bash firefox/scripts/make-mar-key.sh "$RUNNER_TEMP/keys" "$RUNNER_TEMP/certs"
@@ -506,19 +562,27 @@ jobs:
           mkdir -p "$ARCLA_WORK/firefox-$FIREFOX_VERSION"
           tar -xzf in/update-packaging.tgz -C "$ARCLA_WORK/firefox-$FIREFOX_VERSION"
           bash firefox/scripts/make-update.sh win64 in/Arcla-*-windows.zip "arcla-$(cat firefox/VERSION)" out
-          python3 firefox/scripts/mar.py verify --cert "$RUNNER_TEMP/certs/primary.der" out/*.complete.mar
-          python3 firefox/scripts/mar.py list out/*.complete.mar | head -5
-          cat out/update-win64.xml
+          # The Mac update: the signed app the .dmg holds. It must hold the same files as the update
+          # "test on a Mac" installs, which is signed with that job's throwaway key.
+          mkdir -p "$RUNNER_TEMP/mac"
+          tar -xzpf mac/mac-app.tgz -C "$RUNNER_TEMP/mac"
+          bash firefox/scripts/make-update.sh mac "$RUNNER_TEMP/mac/Arcla.app" "arcla-$(cat firefox/VERSION)" out
+          python3 firefox/scripts/mar.py same out/arcla-*-mac.complete.mar mac-update-test/feed/arcla-*-mac.complete.mar
+          for mar in out/*.complete.mar; do
+            python3 firefox/scripts/mar.py verify --cert "$RUNNER_TEMP/certs/primary.der" "$mar"
+            python3 firefox/scripts/mar.py list "$mar" | head -5
+          done
+          cat out/update-win64.xml out/update-mac.xml
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: update-win64-throwaway
+          name: update-files-throwaway
           path: out
           if-no-files-found: error
           retention-days: 7
 
   # The files of the release, under their release names, with SHA256SUMS.txt, and the check that
   # they are exactly those (firefox/scripts/release-files.sh). On main they become the draft
-  # release. Anywhere else the update file among them is signed with a throwaway key that no
+  # release. Anywhere else the update files among them are signed with a throwaway key that no
   # installed Arcla accepts, and the artifact's name says so.
   files:
     name: release files
@@ -532,15 +596,15 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: "{windows-cross,windows-signed,macos-cross,update-win64,update-win64-throwaway}"
+          pattern: "{windows-cross,windows-signed,macos-cross,update-files,update-files-throwaway}"
           path: in
       - name: Put them together and check them
         run: |
           set -euo pipefail
-          update=in/update-win64
-          [ -d "$update" ] || update=in/update-win64-throwaway
+          update=in/update-files
+          [ -d "$update" ] || update=in/update-files-throwaway
           mkdir files
-          cp in/windows-cross/Arcla-* in/macos-cross/Arcla-* in/macos-cross/update-mac.xml "$update"/* files/
+          cp in/windows-cross/Arcla-* in/macos-cross/Arcla-* "$update"/* files/
           if [ "$SIGNPATH_ENABLED" = true ] && [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             # Windows code signing is on: the signed .zip and installer take the built ones' places,
             # and nothing unsigned becomes a release.

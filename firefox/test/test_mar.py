@@ -63,6 +63,26 @@ with tempfile.TemporaryDirectory() as tmp:
         r = run("verify", "--cert", os.path.join(tmp, "a.der"), bad)
         check(r.returncode != 0, f"one changed byte at {at} is refused")
 
+    # "same": the same files signed with another key are the same update; anything else is not.
+    env_b = dict(os.environ, ARCLA_MAR_KEY=os.path.join(tmp, "b.pem"))
+    r = run("-V", "161.0", "-H", "arcla-release", "-C", d, "-c", "other-key.mar", "a.txt", "sub/b.bin", env=env_b)
+    other_key = os.path.join(d, "other-key.mar")
+    check(r.returncode == 0 and run("same", mar, other_key).returncode == 0,
+          f"the same files signed with another key are the same {r.stderr.strip()}")
+    check(open(mar, "rb").read() != open(other_key, "rb").read(), "the two keys made the same signature")
+    for what, args in (("a file left out", ["a.txt"]), ("another version", None), ("another order", ["sub/b.bin", "a.txt"])):
+        if args is None:
+            r = run("-V", "162.0", "-H", "arcla-release", "-C", d, "-c", "differs.mar", "a.txt", "sub/b.bin", env=env)
+        else:
+            r = run("-V", "161.0", "-H", "arcla-release", "-C", d, "-c", "differs.mar", *args, env=env)
+        check(r.returncode == 0 and run("same", mar, os.path.join(d, "differs.mar")).returncode != 0,
+              f"same: {what} is not the same update")
+    with open(os.path.join(tmp, "flipped.mar"), "wb") as f:
+        flipped = bytearray(raw)
+        flipped[len(raw) // 2] ^= 0x01
+        f.write(flipped)
+    check(run("same", mar, os.path.join(tmp, "flipped.mar")).returncode != 0, "same: one changed byte is not the same update")
+
     no_key = {k: v for k, v in os.environ.items() if k != "ARCLA_MAR_KEY"}
     r = run("-V", "161.0", "-H", "arcla-release", "-C", d, "-c", "x.mar", "a.txt", env=no_key)
     check(r.returncode != 0 and not os.path.exists(os.path.join(d, "x.mar")), "refuses to make a file without a key")
