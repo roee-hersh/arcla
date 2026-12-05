@@ -7536,7 +7536,16 @@ var Arcla = {
   PREF_UPDATE_FEED: "arcla.update.feed", // a test's own feed; also turns on Arcla's own check
   PREF_UPDATE_OFFER: "arcla.update.offer", // what the last own check found, shared by every window
   PREF_UPDATE_CHECKED: "arcla.update.lastCheck", // seconds
-  UPDATE_EVERY: 12 * 3600,
+  PREF_UPDATE_READING: "arcla.update.reading", // seconds: a window is reading the feed now
+  // A check shortly after each start, then about once an hour (issue #90). An hourly tick that comes a few
+  // minutes early (another window's timer) still counts as due.
+  UPDATE_EVERY: 3600,
+  UPDATE_EARLY: 300,
+  UPDATE_START_DELAY: 10 * 1000,
+  // Firefox's updater, Windows: the check this run asked for, its timer's last check, its failed checks.
+  PREF_UPDATE_START_RUN: "arcla.update.startCheckRun",
+  PREF_FIREFOX_LAST_CHECK: "app.update.lastUpdateTime.background-update-timer", // seconds
+  PREF_FIREFOX_CHECK_ERRORS: "app.update.backgroundErrors",
 
   /* The update card above the space switcher. On Windows Firefox's updater does the work and the
    * card stands in for its prompts on the menu button; on macOS Arcla checks the feed itself and
@@ -7559,7 +7568,56 @@ var Arcla = {
       this.watchOwnUpdates();
     } else {
       this.watchFirefoxUpdates();
+      this.checkFirefoxUpdatesAtStart();
     }
+  },
+
+  /* When this run of the app started, in seconds. */
+  appStarted() {
+    return Math.floor(Services.startup.getStartupInfo().process.getTime() / 1000);
+  },
+
+  /* Firefox's updater checks when its timer says so (app.update.interval, an hour in Arcla), counted
+   * from its last check, even one from before a restart. This asks it once more shortly after each
+   * start, so a release published since is seen at once. Only Arcla's own builds, and once a run. */
+  checkFirefoxUpdatesAtStart() {
+    if (!Services.prefs.getStringPref("arcla.version", "")) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.askFirefoxForUpdates()
+        .then(result => (this._updateStartCheck = result))
+        .catch(e => console.error("Arcla: update check at start", e));
+    }, this.UPDATE_START_DELAY);
+    window.addEventListener("unload", () => clearTimeout(timer), { once: true });
+  },
+
+  /* Says what it did: "asked", or why not. Firefox's own rules still apply after "asked": it does
+   * nothing while updates are off by policy, while an update downloads, or once a whole update is
+   * downloaded, and it never downloads one that is not newer than the one it has. */
+  async askFirefoxForUpdates() {
+    const started = this.appStarted();
+    const now = Math.floor(Date.now() / 1000);
+    if (Services.prefs.getStringPref(this.PREF_UPDATE_START_RUN, "") == String(started)) {
+      return "skipped: already asked in this run";
+    }
+    Services.prefs.setStringPref(this.PREF_UPDATE_START_RUN, String(started));
+    const last = Services.prefs.getIntPref(this.PREF_FIREFOX_LAST_CHECK, 0);
+    if (last <= now && (last >= started || now - last < 600)) {
+      return "skipped: Firefox checked since this start or less than 10 minutes ago";
+    }
+    // Firefox's back-off: after a failed check it waits for its timer (and for the network to come back
+    // when it was offline). A start does not hurry it.
+    if (Services.prefs.getIntPref(this.PREF_FIREFOX_CHECK_ERRORS, 0) > 0) {
+      return "skipped: the last check failed; Firefox's hourly timer tries again";
+    }
+    const aus = this._updateService || Cc["@mozilla.org/updates/update-service;1"].getService(Ci.nsIApplicationUpdateService);
+    if (!(await aus.checkForBackgroundUpdates())) {
+      return "Firefox did not check: updates off, or an update downloading or downloaded";
+    }
+    // Counted as the timer's check, so the timer's next one is an hour from now, not in a few minutes.
+    Services.prefs.setIntPref(this.PREF_FIREFOX_LAST_CHECK, now);
+    return "asked";
   },
 
   /* What to show, or null: { id, kind ("restart" or "download"), title, detail, go, action }. */
@@ -7678,21 +7736,26 @@ var Arcla = {
     refresh();
   },
 
-  /* Reads the feed at most every 12 hours, whichever window gets there first. A failed read is tried
-   * again on the next hourly tick. */
+  /* Reads the feed once after each start, then about every hour, whichever window gets there first.
+   * A failed read is tried again on the next hourly tick. */
   async checkOwnUpdates(feed) {
     const now = Math.floor(Date.now() / 1000);
     const last = Services.prefs.getIntPref(this.PREF_UPDATE_CHECKED, 0);
-    if ((last <= now && now - last < this.UPDATE_EVERY) || this._updateChecking) {
+    const recent = last <= now && last >= this.appStarted() && now - last < this.UPDATE_EVERY - this.UPDATE_EARLY;
+    // Windows restored together all get here at once; the first one reads for all.
+    const reading = Services.prefs.getIntPref(this.PREF_UPDATE_READING, 0);
+    if (recent || this._updateChecking || (reading <= now && now - reading < 60)) {
       return;
     }
     this._updateChecking = true;
+    Services.prefs.setIntPref(this.PREF_UPDATE_READING, now);
     let text = "";
     try {
       const res = await fetch(feed, { cache: "no-store", credentials: "omit" });
       text = res.ok ? await res.text() : "";
     } finally {
       this._updateChecking = false;
+      Services.prefs.clearUserPref(this.PREF_UPDATE_READING);
     }
     if (!text || text.length > 65536) {
       return;
