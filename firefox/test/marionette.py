@@ -97,6 +97,13 @@ class Marionette:
             pass
 
 
+# Where uBlock Origin fetches newer filter lists, a few seconds after it starts in a new profile
+# (docs/privacy.md). In tests these names are this computer, where nothing answers, so a test never
+# reaches them; the lists inside the add-on are what it blocks with.
+UBLOCK_LIST_HOSTS = ["ublockorigin.github.io", "ublockorigin.pages.dev", "cdn.jsdelivr.net", "raw.githubusercontent.com",
+                     "publicsuffix.org", "pgl.yoyo.org", "malware-filter.gitlab.io", "curbengh.github.io"]
+
+
 def launch(binary, prefs=None, profile=None, args=(), width=1440, height=900, remote=False):
     """Start the browser with a throwaway profile and return (process, Marionette, profile dir).
 
@@ -123,8 +130,13 @@ def launch(binary, prefs=None, profile=None, args=(), width=1440, height=900, re
         "browser.bypassAutoTriggerActions": True,
         # Never offer to import from an Arc that happens to be on the test machine (arc.py turns it on).
         "arcla.arc.offer": False,
+        # Marionette turns off what a real new profile does: install the add-ons in the app's
+        # distribution/extensions/, which is how Arcla ships uBlock Origin (adblock.py).
+        "extensions.installDistroAddons": True,
     }
     lines.update(prefs or {})
+    local = [n for n in str(lines.get("network.dns.localDomains", "")).split(",") if n]
+    lines["network.dns.localDomains"] = ",".join(local + [h for h in UBLOCK_LIST_HOSTS if h not in local])
     with open(os.path.join(profile, "user.js"), "a") as f:
         for key, value in lines.items():
             f.write(f"user_pref({json.dumps(key)}, {json.dumps(value)});\n")

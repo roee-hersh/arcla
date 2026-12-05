@@ -3981,3 +3981,19 @@
     }
   }
 }
+
+/* ---------- Ad blocker (arcla.js, "Ad blocker"; issue #79) ----------
+ * uBlock Origin's button, in the sidebar's top row beside the AI button. Fixed, like the menu and
+ * extensions buttons, so Firefox does not count it in the toolbar row and move it into the extensions
+ * panel; arcla.js sets where. Only while it is in the toolbar: moved elsewhere, it is left alone. */
+:root:not([popup-window], [taskbartab], [chromehidden~="toolbar"]) {
+  #nav-bar-customization-target > #ublock0_raymondhill_net-browser-action {
+    position: fixed !important;
+    z-index: 4;
+    margin: 0 !important;
+    -moz-window-dragging: no-drag;
+  }
+  &[inFullscreen] #nav-bar-customization-target > #ublock0_raymondhill_net-browser-action {
+    display: none !important;
+  }
+}

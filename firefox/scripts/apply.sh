@@ -7,6 +7,15 @@
 
 cp -a "$LAYER/src/." "$SRC/"
 
+# uBlock Origin (fetch.sh downloads it): browser/components/arcla/distribution/moz.build puts it in the
+# app's distribution/extensions/, from where Firefox installs it into each new profile, and patch 0006
+# packages it (docs/firefox-design.md, "Ad blocker").
+# Copied first, then the copy is checked, so what the build uses is what was checked.
+ublock_in_tree="$SRC/browser/components/arcla/distribution/$UBLOCK_ID.xpi"
+cmp -s "$UBLOCK_XPI" "$ublock_in_tree" 2>/dev/null || cp "$UBLOCK_XPI" "$ublock_in_tree"
+echo "$UBLOCK_SHA256  $ublock_in_tree" | sha256sum -c --status ||
+  { echo "No uBlock Origin $UBLOCK_VERSION with the pinned SHA-256 at $UBLOCK_XPI; run fetch.sh" >&2; rm -f "$ublock_in_tree"; exit 1; }
+
 # Branding: start from Firefox's trademark-free "unofficial" set (installer bitmaps and
 # other images Arcla does not draw yet), then put Arcla's names, icons and prefs on top.
 rm -rf "$SRC/browser/branding/arcla"
