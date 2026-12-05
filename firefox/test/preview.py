@@ -15,6 +15,11 @@ loads arcla.css and arcla.js from this repository into every browser window, so 
 a restart. Nothing drives the copy from outside: unlike the tests' --inject it has no remote-control
 connection (pages cannot tell it from a normal browser), and every window gets the interface.
 
+Every copy also gets uBlock Origin in distribution/extensions/, as a real build has it, so a new profile
+starts with the ad blocker installed (docs/firefox-design.md, "Ad blocker"). It is the pinned .xpi from
+addons.mozilla.org (firefox/ublock.conf), downloaded once into $ARCLA_WORK/dl (default: arcla-firefox/dl
+beside the repository's folder) and checked against its SHA-256; --ublock FILE uses a copy you have.
+
 It is still stock Firefox underneath: the program file and the user agent are Firefox's. Each window
 is given Arcla's icon (Windows) and name once it is open, and Firefox's own pages (settings, a new
 tab) show Arcla's icon, as in a real build. With
@@ -22,6 +27,7 @@ tab) show Arcla's icon, as in a real build. With
 """
 import argparse
 import glob
+import hashlib
 import json
 import os
 import pathlib
@@ -30,6 +36,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dev import ARCLA_PREFS, CONTENT, LAYER  # noqa: E402
@@ -136,6 +144,8 @@ try {
 MAC_APP_NAME = "Arcla Preview"
 with open(os.path.join(LAYER, "upstream.conf"), encoding="utf-8") as _f:
     PINNED = re.search(r"^FIREFOX_VERSION=(\S+)", _f.read(), re.M).group(1)
+with open(os.path.join(LAYER, "ublock.conf"), encoding="utf-8") as _f:
+    UBLOCK = dict(re.findall(r"^(UBLOCK_\w+)=(\S+)", _f.read(), re.M))
 # Firefox reads these from distribution/policies.json in its own folder. Without it a copy updates itself
 # to the newest release and its profile can then no longer be opened by the pinned version.
 POLICIES = {"DisableAppUpdate": True}
@@ -203,6 +213,49 @@ def write_policies(resources):
     return path
 
 
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def ublock_file(given=None):
+    """The pinned uBlock Origin .xpi, checked: `given`, or the one in $ARCLA_WORK/dl, downloaded if missing."""
+    if given:
+        if sha256(given) != UBLOCK["UBLOCK_SHA256"]:
+            sys.exit(f"{given} is not uBlock Origin {UBLOCK['UBLOCK_VERSION']}: its SHA-256 is not the one in firefox/ublock.conf")
+        return given
+    work = os.environ.get("ARCLA_WORK") or os.path.join(os.path.dirname(os.path.dirname(LAYER)), "arcla-firefox")
+    path = os.path.join(work, "dl", f"ublock_origin-{UBLOCK['UBLOCK_VERSION']}.xpi")
+    if os.path.exists(path) and sha256(path) == UBLOCK["UBLOCK_SHA256"]:
+        return path
+    if not UBLOCK["UBLOCK_URL"].startswith("https://"):
+        sys.exit("UBLOCK_URL in firefox/ublock.conf is not https")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    print(f"downloading uBlock Origin {UBLOCK['UBLOCK_VERSION']} from {UBLOCK['UBLOCK_URL']}")
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as out, urllib.request.urlopen(UBLOCK["UBLOCK_URL"], timeout=120) as res:
+            shutil.copyfileobj(res, out)
+        if sha256(tmp) != UBLOCK["UBLOCK_SHA256"]:
+            sys.exit(f"the download from {UBLOCK['UBLOCK_URL']} does not have the SHA-256 in firefox/ublock.conf")
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return path
+
+
+def write_ublock(resources, xpi):
+    """Where Firefox looks for add-ons to install into a new profile: distribution/extensions/<id>.xpi."""
+    path = os.path.join(resources, "distribution", "extensions", UBLOCK["UBLOCK_ID"] + ".xpi")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    shutil.copyfile(xpi, path)
+    return path
+
+
 def _rename_strings(path):
     """Set the app's name in a localized InfoPlist.strings, which macOS prefers to Info.plist's."""
     with open(path, "rb") as f:
@@ -260,8 +313,9 @@ def _run(cmd):
     subprocess.run(cmd, check=True)
 
 
-def build(stock, dest, platform=sys.platform, run=_run):
-    """Make or refresh the copy and return its root (folder or .app)."""
+def build(stock, dest, platform=sys.platform, run=_run, ublock=None):
+    """Make or refresh the copy and return its root (folder or .app). `ublock` is the checked .xpi
+    (ublock_file()); main() always passes it."""
     stock = find_stock(stock, platform)
     root = dest_root(dest, platform)
     if inside(root, stock) or inside(stock, root):
@@ -278,6 +332,8 @@ def build(stock, dest, platform=sys.platform, run=_run):
         print(f"warning: this Firefox is {found or 'of unknown version'}, Arcla is pinned to {PINNED} "
               f"(firefox/upstream.conf); the interface may not work on it")
     write_policies(resources)
+    if ublock:
+        write_ublock(resources, ublock)
     os.makedirs(os.path.join(resources, "defaults", "pref"), exist_ok=True)
     with open(os.path.join(resources, "defaults", "pref", "arcla-preview.js"), "w", encoding="utf-8") as f:
         f.write(AUTOCONFIG)
@@ -309,9 +365,10 @@ def main():
     ap.add_argument("stock")
     ap.add_argument("dest")
     ap.add_argument("--profile", help="start the copy on this profile folder")
+    ap.add_argument("--ublock", help="the pinned uBlock Origin .xpi, instead of downloading it")
     args = ap.parse_args()
 
-    root = build(args.stock, args.dest)
+    root = build(args.stock, args.dest, ublock=ublock_file(args.ublock))
     print(f"Arcla preview ready: {root}")
     if args.profile:
         profile = os.path.abspath(args.profile)

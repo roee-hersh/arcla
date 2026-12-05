@@ -1,3 +1,6 @@
 # Arcla's interface layer: a stylesheet and a script loaded by the browser window.
 
 JAR_MANIFESTS += ["jar.mn"]
+
+# uBlock Origin, installed into each new profile (distribution/moz.build).
+DIRS += ["distribution"]

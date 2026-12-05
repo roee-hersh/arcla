@@ -13,6 +13,9 @@
 # 3. Installs silently (/S) and reads the entry Windows lists under installed apps: the name is
 #    "Arcla", the version is Arcla's (firefox/VERSION), the publisher is Arcla, and Firefox's
 #    version is there only as "based on Firefox".
+# 3b. The ad blocker: uBlock Origin is beside the installed program (distribution\extensions), the
+#    .xpi pinned in firefox/ublock.conf, and adblock.py passes on the installed app, headless: it is in
+#    a new profile, blocks, and its switches work.
 # 4. Uninstalls.
 # With -Signer NAME (Windows code signing, docs/updates.md), also: the installer, every file in the
 # .zip whose product name is Arcla, and the same files once installed, carry a signature by NAME
@@ -193,6 +196,28 @@ if (-not $install.WaitForExit(600000)) {
   $real = ((Get-Content $installedIni) -match '^Version=')[0].Split('=')[1].Trim()
   Expect 'The installed app''s real version (application.ini)' $real $firefox
   Test-Signatures 'The installed app' $dir
+
+  # 3b. The ad blocker.
+  $xpi = Join-Path $dir 'distribution\extensions\uBlock0@raymondhill.net.xpi'
+  $pin = ((Get-Content (Join-Path $layer 'ublock.conf')) -match '^UBLOCK_SHA256=')[0].Split('=')[1].Trim()
+  if (Test-Path $xpi) {
+    Expect 'uBlock Origin beside the installed program (its SHA-256)' (Get-FileHash $xpi -Algorithm SHA256).Hash.ToLower() $pin
+  } else {
+    Fail "no ${xpi}: a new profile would have no ad blocker"
+  }
+  $env:MOZ_HEADLESS = '1'
+  $test = Start-Process -FilePath 'python' -NoNewWindow -PassThru `
+    -ArgumentList @("`"$(Join-Path $layer 'test\adblock.py')`"", "`"$(Join-Path $dir 'arcla.exe')`"", '--out', "`"$(Join-Path $Out 'adblock')`"") `
+    -RedirectStandardOutput (Join-Path $Out 'adblock.txt') -RedirectStandardError (Join-Path $Out 'adblock-errors.txt')
+  if (-not $test.WaitForExit(420000)) {
+    Fail 'STOPPED after 420 seconds without finishing: adblock.py on the installed app (adblock.txt)'
+    $test | Stop-Process -Force -ErrorAction SilentlyContinue
+  } elseif ($test.ExitCode -eq 0) {
+    Say '- `adblock.py` on the installed app (headless): passed (adblock.txt)'
+  } else {
+    Fail "adblock.py on the installed app failed with exit code $($test.ExitCode) (adblock.txt, adblock-errors.txt)"
+  }
+  Remove-Item Env:MOZ_HEADLESS
 
   # 4. Remove it again. The uninstaller copies itself elsewhere and returns at once.
   $helper = Join-Path $dir 'uninstall\helper.exe'
