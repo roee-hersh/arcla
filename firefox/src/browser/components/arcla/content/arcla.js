@@ -70,6 +70,7 @@ var Arcla = {
     this.setUpCleanCopy();
     this.setUpUpdates();
     this.setUpMiniPlayer();
+    this.setUpBoosts();
     this.setUpAbout();
     this.setUpSwipe();
 
@@ -4914,6 +4915,7 @@ var Arcla = {
       document.createXULElement("menuseparator"),
       item("New Space", () => this.addSpace(), "arcla-sidebar-space"),
       item("Archived Tabs", () => this.toggleArchive(true), "arcla-sidebar-archive"),
+      item("Boost This Site…", () => this.openBoosts(), "arcla-sidebar-boosts"),
       document.createXULElement("menuseparator"),
       item("", () => {}, "arcla-sidebar-sync-state"),
       item("Sync Now", () => this.syncCommand(), "arcla-sidebar-sync")
@@ -4937,6 +4939,7 @@ var Arcla = {
     popup.addEventListener("popupshowing", e => {
       if (e.target == popup) {
         this.updateSyncItems();
+        popup.querySelector("#arcla-sidebar-boosts").disabled = !this.boostOrigin?.();
         const on = Services.prefs.getBoolPref(this.PREF_PEEK_PINNED, true);
         for (const [id, checked] of [["arcla-sidebar-peek-peek", on], ["arcla-sidebar-peek-tab", !on]]) {
           const mi = popup.querySelector("#" + id);
@@ -7678,6 +7681,7 @@ var Arcla = {
    * the whole address to edit, as before.
    * (While another site's sign-in prompt is open, currentURI is that site's address.) */
   updatePill() {
+    this.boostsIndicate(); // Boosts' ⚡ first: fitSite leaves room for it
     const browser = gBrowser.selectedBrowser;
     const uri = browser.currentURI;
     const siteOf = u => {
@@ -7756,7 +7760,8 @@ var Arcla = {
    * end of its name (accounts.google.com.example.org is example.org's). */
   fitSite(prefix, site) {
     const pill = document.getElementById("urlbar-container");
-    const room = pill.getBoundingClientRect().width - 26; // 12 on each side, and 2 to spare
+    // 12 on each side, and 2 to spare; and the lit Boosts ⚡ (24) when it is there.
+    const room = pill.getBoundingClientRect().width - 26 - (pill.hasAttribute("arcla-boosted") ? 24 : 0);
     const ctx = (this._pillMeasure ||= document.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d"));
     ctx.font = `13px ${getComputedStyle(pill).fontFamily}`;
     let shown = prefix + site;
@@ -7764,6 +7769,349 @@ var Arcla = {
       shown = prefix + "…" + site.slice(cut);
     }
     return shown;
+  },
+
+  /* ---------- Boosts (issue #85; docs/firefox-design.md, "Boosts") ----------
+   * A site's zaps, font, tint and CSS. The Boosts themselves (the file, the stylesheet, the actor) are in
+   * arcla-boosts.sys.mjs, shared by every window; this is the ⚡ in the pill, the card and Zap mode. */
+
+  BOOST_FONT_NAMES: { "": "Page", sans: "Sans", serif: "Serif", mono: "Mono", rounded: "Rounded" },
+
+  setUpBoosts() {
+    const el = this.el.bind(this);
+    const here = Components.stack.filename.split(" -> ").pop().replace(/[^/]*$/, "");
+    try {
+      ({ ArclaBoosts: this.boosts } = ChromeUtils.importESModule(here + "arcla-boosts.sys.mjs"));
+    } catch (e) {
+      console.error("Arcla: Boosts are not available", e);
+      return;
+    }
+    // The tints are Arcla's own colours (not graphite), light enough to tint a page and keep it readable.
+    const tints = Object.fromEntries(this.THEMES.filter(t => t.id != "graphite").map(t => [t.id, `hsl(${t.h} ${t.s}% 80%)`]));
+    this.boostTints = Object.keys(tints);
+    this.boostsPrivate = PrivateBrowsingUtils.isWindowPrivate(window);
+    this.boosts
+      .start(window, { actorModule: here + "arcla-boosts-child.sys.mjs", tints })
+      .then(() => this.updatePill())
+      .catch(e => console.error("Arcla: Boosts could not be loaded", e));
+
+    // The ⚡ at the end of the pill: on hover for a web page, and always when the site has Boosts on.
+    this.boostBtn = el("button", {
+      id: "arcla-boost-btn",
+      title: "Boosts",
+      hidden: "true",
+      onclick: e => {
+        e.stopPropagation();
+        this.openBoosts();
+      },
+    });
+    // A press on it is not a click on the pill (which would open the address to edit).
+    for (const type of ["mousedown", "pointerdown"]) {
+      this.boostBtn.addEventListener(type, e => e.stopPropagation());
+    }
+    document.getElementById("urlbar-container").append(this.boostBtn);
+
+    this.boostCard = el("div", { id: "arcla-boosts", popover: "auto" });
+    this.boostCard.addEventListener("toggle", e => {
+      if (e.newState == "closed") {
+        // CSS typed just before the card closed is saved now, for the site it was typed for.
+        if (this._boostCssTimer && this.boostCss && this.boostCardOrigin) {
+          clearTimeout(this._boostCssTimer);
+          const text = this.boostCss.value;
+          this.boosts.update(window, this.boostCardOrigin, s => (s.css = text));
+        }
+        this._boostCssTimer = 0;
+        this.boostCardOrigin = "";
+      }
+    });
+    document.body.append(this.boostCard);
+
+    this.zapCount = el("span", { class: "count" });
+    this.zapBar = el(
+      "div",
+      { id: "arcla-zap-bar", popover: "manual" },
+      el("span", { class: "bolt" }),
+      el("span", { class: "text", text: "Click anything on the page to remove it." }),
+      this.zapCount,
+      el("button", { id: "arcla-zap-done", text: "Done", onclick: () => this.endZap(true) })
+    );
+    document.body.append(this.zapBar);
+
+    // updatePill lights the ⚡ and fits the site's name around it.
+    const changed = (subject, topic, origin) => {
+      this.updatePill();
+      if (this.boostCardOrigin && this.boostCardOrigin == origin) {
+        this.renderBoosts(false);
+      }
+    };
+    Services.obs.addObserver(changed, "arcla-boosts-changed");
+    window.addEventListener("unload", () => Services.obs.removeObserver(changed, "arcla-boosts-changed"), { once: true });
+    // The card and Zap are for the page on screen: another tab or another page ends them.
+    const leave = () => {
+      this.endZap(false);
+      if (this.boostCard.matches(":popover-open") && this.boostOrigin() != this.boostCardOrigin) {
+        this.boostCard.hidePopover();
+      }
+    };
+    gBrowser.tabContainer.addEventListener("TabSelect", leave);
+    gBrowser.addProgressListener({
+      onLocationChange: (webProgress, request, location, flags) => {
+        if (webProgress.isTopLevel && !(flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT)) {
+          leave();
+        }
+      },
+      QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
+    });
+    // Esc ends Zap also while the keyboard is still in the window (the page's own Esc is the actor's).
+    window.addEventListener(
+      "keydown",
+      e => {
+        if (this.zapping && e.key == "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          this.endZap(true);
+        }
+      },
+      true
+    );
+    this.boostsIndicate();
+  },
+
+  /* The site of the page on screen that Boosts can be made for, or "". */
+  boostOrigin() {
+    const browser = gBrowser.selectedBrowser;
+    if (!this.boosts || this.boostsPrivate || this.isEmptyPage(browser)) {
+      return "";
+    }
+    return this.boosts.originOf(browser.currentURI);
+  },
+
+  /* The pill's ⚡: there for a web page, lit when its site has Boosts that are on. */
+  boostsIndicate() {
+    if (!this.boostBtn) {
+      return;
+    }
+    const origin = this.boostOrigin();
+    // A private window shows a site's Boosts as lit too, but cannot open the card.
+    const shown = this.boosts.originOf(gBrowser.selectedBrowser.currentURI);
+    const on = !!shown && this.boosts.active(shown);
+    this.boostBtn.hidden = !origin && !on;
+    this.boostBtn.disabled = !origin;
+    this.boostBtn.title = on ? "Boosts are on for this site" : "Boost this site";
+    document.getElementById("urlbar-container").toggleAttribute("arcla-boosted", on);
+  },
+
+  openBoosts() {
+    const origin = this.boostOrigin();
+    if (!origin) {
+      return;
+    }
+    this.endZap(false);
+    this.boostCardOrigin = origin;
+    this.renderBoosts(true);
+    const r = document.getElementById("urlbar-container").getBoundingClientRect();
+    this.boostCard.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 316)) + "px";
+    this.boostCard.style.top = r.bottom + 6 + "px";
+    if (!this.boostCard.matches(":popover-open")) {
+      this.boostCard.showPopover();
+    }
+  },
+
+  /* The card for the site in boostCardOrigin. `full` builds it again; otherwise it only shows the state,
+   * and the CSS box keeps what is being typed. */
+  renderBoosts(full) {
+    const el = this.el.bind(this);
+    const origin = this.boostCardOrigin;
+    const site = this.boosts.get(origin) || { on: true, zaps: [], css: "", font: "", tint: "" };
+    const change = fn => this.boosts.update(window, origin, fn);
+    const card = this.boostCard;
+    if (full) {
+      card.replaceChildren();
+      const host = origin.replace(/^https?:\/\//, "");
+      this.boostCss = el("textarea", {
+        id: "arcla-boosts-css",
+        spellcheck: "false",
+        placeholder: "h1 { color: tomato }",
+        rows: "5",
+      });
+      this.boostCss.value = site.css;
+      this.boostCss.addEventListener("input", () => {
+        clearTimeout(this._boostCssTimer);
+        const text = this.boostCss.value;
+        this._boostCssTimer = setTimeout(() => {
+          this._boostCssTimer = 0;
+          change(s => (s.css = text));
+        }, 250);
+      });
+      this.boostZaps = el("div", { class: "zaps" });
+      card.append(
+        el(
+          "div",
+          { class: "head" },
+          el("span", { class: "bolt" }),
+          el("span", { class: "title", text: "Boosts" }),
+          el("span", { class: "site", text: host, title: origin }),
+          el("button", {
+            id: "arcla-boosts-on",
+            class: "switch",
+            role: "switch",
+            title: "All of this site's Boosts",
+            onclick: () => change(s => (s.on = !s.on)),
+          })
+        ),
+        el("button", {
+          id: "arcla-boosts-zap",
+          class: "zap",
+          text: "Zap something",
+          title: "Click an element of the page to remove it, on every visit",
+          onclick: () => this.startZap(),
+        }),
+        this.boostZaps,
+        el("label", { text: "Font" }),
+        el(
+          "div",
+          { class: "seg fonts" },
+          ...Object.entries(this.BOOST_FONT_NAMES).map(([id, name]) =>
+            el("button", { "data-font": id, text: name, onclick: () => change(s => (s.font = id)) })
+          )
+        ),
+        el("label", { text: "Tint" }),
+        el(
+          "div",
+          { class: "swatches" },
+          el("button", { class: "swatch none", "data-tint": "", title: "No tint", onclick: () => change(s => (s.tint = "")) }),
+          ...this.boostTints.map(id => {
+            const t = this.THEMES.find(x => x.id == id);
+            return el("button", {
+              class: "swatch",
+              "data-tint": id,
+              title: id,
+              style: `background:${this.swatchColor(t)}`,
+              onclick: () => change(s => (s.tint = id)),
+            });
+          })
+        ),
+        el("label", { text: "CSS" }),
+        this.boostCss,
+        el("button", {
+          id: "arcla-boosts-remove",
+          class: "pop-danger",
+          text: "Remove all Boosts",
+          onclick: () => {
+            clearTimeout(this._boostCssTimer); // a save still waiting would bring the CSS back
+            this.boostCss.value = "";
+            this.boosts.remove(window, origin);
+          },
+        })
+      );
+    }
+    const sw = card.querySelector("#arcla-boosts-on");
+    sw.setAttribute("aria-checked", String(site.on));
+    sw.textContent = site.on ? "On" : "Off";
+    card.toggleAttribute("off", !site.on);
+    for (const b of card.querySelectorAll("[data-font]")) {
+      b.classList.toggle("sel", b.dataset.font == site.font);
+    }
+    for (const b of card.querySelectorAll("[data-tint]")) {
+      b.classList.toggle("sel", b.dataset.tint == site.tint);
+    }
+    if (document.activeElement != this.boostCss && this.boostCss.value != site.css) {
+      this.boostCss.value = site.css;
+    }
+    card.querySelector("#arcla-boosts-remove").hidden = !this.boosts.get(origin);
+    this.boostZaps.replaceChildren();
+    if (site.zaps.length) {
+      this.boostZaps.append(
+        el("label", { text: `Zapped (${site.zaps.length})` }),
+        ...site.zaps.map(sel =>
+          el(
+            "div",
+            { class: "zap-row" },
+            el("span", { class: "sel", text: sel, title: sel }),
+            el("button", {
+              class: "back",
+              title: "Bring it back",
+              onclick: () => change(s => (s.zaps = s.zaps.filter(z => z != sel))),
+            })
+          )
+        )
+      );
+    }
+  },
+
+  /* Zap mode on the page on screen: the page's actor outlines what is under the pointer and sends the
+   * selector of what is clicked (arcla-boosts-child.sys.mjs). */
+  startZap() {
+    const origin = this.boostOrigin();
+    const browser = gBrowser.selectedBrowser;
+    const wg = browser.browsingContext?.currentWindowGlobal;
+    let actor = null;
+    try {
+      actor = origin && wg && wg.getActor("ArclaBoosts");
+    } catch (e) {
+      console.error("Arcla: Zap is not available on this page", e);
+    }
+    if (!actor) {
+      this.toast?.("Zap is not available on this page");
+      return;
+    }
+    if (this.boostCard.matches(":popover-open")) {
+      this.boostCard.hidePopover();
+    }
+    this.zapping = { browser, origin, wg, count: 0 };
+    actor.sendAsyncMessage("zap-start");
+    this.zapCount.textContent = "";
+    const area = document.getElementById("tabbrowser-tabbox").getBoundingClientRect();
+    this.zapBar.style.left = area.left + area.width / 2 + "px";
+    this.zapBar.style.top = area.top + 12 + "px";
+    this.zapBar.showPopover();
+    browser.focus(); // so the page's Esc reaches Zap
+    document.documentElement.setAttribute("arcla-zapping", "true");
+  },
+
+  endZap(reopen) {
+    const z = this.zapping;
+    if (!z) {
+      return;
+    }
+    this.zapping = null;
+    try {
+      if (!z.wg.isClosed) {
+        z.wg.getActor("ArclaBoosts").sendAsyncMessage("zap-stop");
+      }
+    } catch (e) {}
+    if (this.zapBar.matches(":popover-open")) {
+      this.zapBar.hidePopover();
+    }
+    document.documentElement.removeAttribute("arcla-zapping");
+    if (reopen && gBrowser.selectedBrowser == z.browser) {
+      this.openBoosts();
+    }
+  },
+
+  /* A message from a page's Boosts actor (its parent half calls this). Only the page Zap was started on,
+   * while it is on, and only a selector that parses. */
+  boostsFromPage(browser, name, data, wg) {
+    const z = this.zapping;
+    if (!z || browser != z.browser || wg != z.wg || this.boosts.originOf(wg.documentURI) != z.origin) {
+      return;
+    }
+    if (name == "zap-ended") {
+      this.endZap(true);
+      return;
+    }
+    const selector = this.boosts.cleanSelector(window, data?.selector);
+    if (!selector) {
+      return;
+    }
+    this.boosts.update(window, z.origin, s => {
+      if (!s.zaps.includes(selector)) {
+        s.zaps.push(selector);
+      }
+      s.on = true;
+    });
+    z.count++;
+    this.zapCount.textContent = `${z.count} zapped`;
   },
 
   /* ---------- Updates (docs/updates.md) ---------- */

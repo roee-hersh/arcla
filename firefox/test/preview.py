@@ -53,6 +53,9 @@ try {
   for (const [name, value] of Object.entries(prefs)) {
     lockPref(name, value);
   }
+  // Boosts' Zap runs a module from this repository in the page's process (arcla-boosts-child.sys.mjs). A build
+  // has it inside Arcla; here the page processes may read that one folder, which they cannot otherwise.
+  defaultPref("security.sandbox.content.read_path_whitelist", %(read_path)s);
   const { Services } = globalThis;
   Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler)
     .setSubstitution("arcla-dev", Services.io.newURI(%(content)s));
@@ -283,10 +286,14 @@ def build(stock, dest, platform=sys.platform, run=_run):
         for name, source in BRAND_ICONS.items():
             uri = pathlib.Path(os.path.join(BRANDING, source)).resolve().as_uri()
             f.write(f"override chrome://branding/content/{name} {uri}\n")
+    if "," in str(pathlib.Path(CONTENT).resolve()):
+        # The sandbox's list of folders is split on commas: a comma here would let pages read a wider folder.
+        sys.exit(f"the repository's path has a comma, which a preview copy cannot use: {CONTENT}")
     with open(os.path.join(resources, "arcla-preview.cfg"), "w", encoding="utf-8") as f:
         f.write(CFG % {"prefs": json.dumps(ARCLA_PREFS, indent=2),
                        "content": json.dumps(pathlib.Path(CONTENT).resolve().as_uri() + "/"),
                        "manifest": json.dumps(os.path.abspath(manifest)),
+                       "read_path": json.dumps(os.path.join(str(pathlib.Path(CONTENT).resolve()), "")),
                        # The window icon is set with Windows calls; elsewhere it comes from the program.
                        "icon": json.dumps(os.path.join(os.path.abspath(BRANDING), "firefox.ico")
                                           if platform == "win32" else "")})
