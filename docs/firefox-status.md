@@ -154,6 +154,25 @@ play at a lower quality; only a signed-in try on the real site would tell which.
 
 ## Windows 11, on a real PC
 
+### 2026-12-05: Firefox 161.0.1 (#61)
+
+The pin moved from 161.0 to 161.0.1, Mozilla's current release with its security fixes. `bump-firefox.sh
+161.0.1` checked the signature on Mozilla's `SHA256SUMS` against Mozilla's release key; the source and Linux
+checksums are the same as on the Firefox watch's branch `firefox-161.0.1`, which also raised `firefox/VERSION`
+to 0.1.3 and was not merged. Arcla's version is left as it is here. All five patches apply to the 161.0.1 source.
+CI reads the version and the Linux checksum from `firefox/upstream.conf`, so it tests on 161.0.1 without a
+change of its own.
+
+- Stock Firefox 161.0.1 for Windows (`Firefox Setup 161.0.1.exe`, its SHA-256 the one in Mozilla's signed
+  `SHA256SUMS`) is unpacked in `C:\arcla-test\firefox-stock-161.0.1`, for preview copies.
+- On a preview copy of it, headless (`MOZ_HEADLESS=1`, 1440 x 900), one run each: `smoke.py`, `e2e.py`,
+  `peek.py` and `update.py` passed (the About window says `Based on Firefox 161.0.1`).
+- `split.py` failed three times there, each time on frame counts and pacing in steps 26, 27, 29 and 31
+  ("only 54 frames", "did not come to its half by degrees"), while other sessions ran browser tests on this
+  PC. A preview copy of stock 161.0 with the same code, run right after, failed the same steps the same way,
+  so it is this PC's load and not 161.0.1. `split.py` on 161.0.1 in CI is the check.
+- The update from an installed 161.0 to 161.0.1: [docs/updates.md](updates.md#tested) (5 December).
+
 ### 2026-12-05: the mini player (#83)
 
 A tab that plays sound and is off screen gets a player at the bottom of the sidebar, above the update card

@@ -58,8 +58,8 @@ Arcla releases on the same Firefox had the same file names (issue #62).
 
 ## Arcla's version and Firefox's
 
-The app's real version is Firefox's: `Version=161.0` in `application.ini`. Websites (the user agent says
-`Firefox/161.0`), add-ons (which state the Firefox versions they work with) and the updater (which
+The app's real version is Firefox's: `Version=161.0.1` in `application.ini`. Websites (the user agent says
+`Firefox/161.0`, the major version only), add-ons (which state the Firefox versions they work with) and the updater (which
 compares versions and build numbers) all go by it, so it stays. What a person is shown as Arcla's
 version is Arcla's own, with Firefox's only as what it is based on:
 
@@ -76,11 +76,11 @@ Not changed, and still Firefox's version:
 - **Troubleshooting Information** (`about:support`) and the user agent: these are what support, websites
   and add-ons need, the real version.
 - **The properties of `arcla.exe`** and of the installer file in Windows Explorer (product version
-  161.0). The updater's helper programs and Windows read the same numbers from the program file.
-- **Finder's Get Info for `Arcla.app`** (`CFBundleShortVersionString` 161.0). macOS uses it to tell
+  161.0.1). The updater's helper programs and Windows read the same numbers from the program file.
+- **Finder's Get Info for `Arcla.app`** (`CFBundleShortVersionString` 161.0.1). macOS uses it to tell
   copies of an app apart; it was left alone because nobody could try a change on a person's Mac.
 - **The registry keys under `Software\Mozilla\Arcla`** and the name of the uninstall key
-  (`Arcla 161.0 (x64 en-US)`), which nobody is shown and which the installer, uninstaller and updater
+  (`Arcla 161.0.1 (x64 en-US)`), which nobody is shown and which the installer, uninstaller and updater
   look up by Firefox's version.
 - A preview copy made from stock Firefox has no Arcla version, so its About window stays Firefox's.
 - With no browser window open (possible on a Mac), nothing changes the About window, and it shows
@@ -461,6 +461,21 @@ On 4 December 2026, for the names and versions (issue #62):
 - **Not tried:** a release from `main` with the new jobs (the draft release step runs only there), an
   update from an installed 0.1.2 to a build with the new texts, and a person looking at Windows'
   Settings → Apps → Installed apps (the job reads the registry values that page shows).
+
+On 5 December 2026, for the move to Firefox 161.0.1 (issue #61), on Windows 11:
+
+- `bump-firefox.sh 161.0.1` (in WSL) checked the signature on Mozilla's `SHA256SUMS` against Mozilla's
+  release key and wrote the same checksums as the Firefox watch's branch; `firefox/VERSION` was set back,
+  since the version is raised in its own pull request. `fetch.sh` and `apply.sh`: all five patches apply.
+- **An installed 161.0 offered and taking a 161.0.1 update**, with `update_e2e.py` on the Windows build of
+  Firefox 161.0 made with throwaway keys for the test of 2 December. The new copy in the feed was that build
+  with `Version` and `Milestone` set to 161.0.1, one `BuildID` later and with one extra file; its `.mar`
+  says version 161.0.1 and its feed `appVersion="161.0.1"`. Headless: the card said **Update ready**,
+  Restart installed it, and the files on disk then said 161.0.1, with the new `BuildID` and the extra file.
+  The same build refused a `.mar` for 160.0 (error 23). The updater's own check (`archivereader.cpp` in the
+  161.0.1 source) refuses only a `.mar` older than the running Firefox.
+- **Not tried**: a real build on 161.0.1 (the release workflow makes one on the pull request and on `main`),
+  and an update from a published release to it.
 
 ## Not done
 
