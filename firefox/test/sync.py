@@ -266,6 +266,14 @@ def main():
           gBrowser.removeTab(first, { animate: false });
           Arcla.applySpace();
         """, base)
+        # Each page has to have loaded before the rows are read or synced: a fresh profile's ad blocker
+        # holds the first requests until its lists are ready, which on a slow machine takes a moment.
+        for c in (a, b):
+            c.m.wait("""
+              const [base] = arguments;
+              return gBrowser.tabs.filter(t => !t.closing && !Arcla.isHolder(t) && !t.hasAttribute("arcla-placeholder"))
+                .every(t => t.linkedBrowser.currentURI.spec.startsWith(base) && !t.hasAttribute("busy"));
+            """, base, timeout=60, what=f"{c.name}'s pages to load")
         time.sleep(1.5)
         a_before = a.state()
         check("A as set up", a_before, {
