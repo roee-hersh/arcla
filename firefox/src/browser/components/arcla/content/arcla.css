@@ -2029,6 +2029,169 @@
     outline-offset: 2px;
   }
 
+  /* ---------- Keyboard shortcuts (issue #86): the editor, from the sidebar's right-click menu ---------- */
+
+  #arcla-keys {
+    --panel: light-dark(rgba(251, 250, 255, 0.98), rgba(40, 40, 46, 0.98));
+    --panel-fg: light-dark(#1d1d1f, #f2f2f4);
+    --panel-dim: light-dark(rgba(0, 0, 0, 0.6), rgba(255, 255, 255, 0.65));
+    --panel-line: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.1));
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: 560px;
+    max-width: calc(100vw - 32px);
+    height: fit-content;
+    max-height: calc(100vh - 48px);
+    overflow: hidden;
+    box-sizing: border-box;
+    padding: 18px 18px 16px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--panel);
+    color: var(--panel-fg);
+    font-size: 13px;
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 16px 48px rgba(0, 0, 0, 0.3);
+    -moz-window-dragging: no-drag;
+  }
+  /* The list scrolls; the title, the message and the buttons stay in view. */
+  #arcla-keys:popover-open {
+    display: flex;
+    flex-direction: column;
+  }
+  #arcla-keys .list {
+    flex: 1 1 auto;
+    min-height: 80px;
+    overflow: auto;
+    margin: 0 -6px;
+    padding: 0 6px;
+  }
+  #arcla-keys::backdrop {
+    background: rgba(30, 20, 60, 0.22);
+  }
+  #arcla-keys h2 {
+    margin: 0 0 6px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  #arcla-keys p {
+    margin: 0 0 6px;
+    color: var(--panel-dim);
+    line-height: 1.45;
+  }
+  #arcla-keys .sec {
+    margin: 12px 0 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--panel-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  #arcla-keys .row {
+    display: grid;
+    grid-template-columns: 1fr auto 76px 28px;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 0 6px;
+    border-radius: 7px;
+  }
+  #arcla-keys .row:nth-of-type(odd) {
+    background: var(--panel-line);
+  }
+  #arcla-keys .row.now {
+    outline: 2px solid var(--arcla-accent, #6b4fd8);
+    outline-offset: -2px;
+  }
+  #arcla-keys .what {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #arcla-keys kbd {
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: light-dark(#fff, rgba(255, 255, 255, 0.12));
+    box-shadow: inset 0 -1px 0 light-dark(rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.4)), 0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.15), rgba(255, 255, 255, 0.15));
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  #arcla-keys .row.custom kbd {
+    font-weight: 600;
+  }
+  #arcla-keys .rec {
+    color: var(--arcla-accent, #6b4fd8);
+    font-weight: 600;
+  }
+  #arcla-keys .fixed {
+    grid-column: span 2;
+    color: var(--panel-dim);
+    font-size: 12px;
+    text-align: center;
+  }
+  #arcla-keys .more {
+    margin-top: 10px;
+  }
+  #arcla-keys a {
+    color: var(--arcla-accent, #6b4fd8);
+  }
+  #arcla-keys .note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-height: 20px;
+    margin-top: 8px;
+    line-height: 1.4;
+  }
+  #arcla-keys .note.bad {
+    color: light-dark(#a3261b, #ff9b8f);
+  }
+  #arcla-keys .btns {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  #arcla-keys button {
+    appearance: none;
+    height: 26px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--panel-line);
+    color: inherit;
+    font: inherit;
+  }
+  #arcla-keys .btns button {
+    height: 30px;
+    padding: 0 14px;
+  }
+  #arcla-keys button.pri {
+    background: var(--arcla-accent, #6b4fd8);
+    color: #fff;
+    font-weight: 600;
+  }
+  #arcla-keys button.reset {
+    width: 26px;
+    padding: 0;
+  }
+  #arcla-keys button.reset::before {
+    content: "↺";
+  }
+  #arcla-keys button.reset:disabled {
+    visibility: hidden;
+  }
+  #arcla-keys button.swap {
+    color: var(--panel-fg);
+  }
+  #arcla-keys button:focus-visible {
+    outline: 2px solid var(--arcla-accent, #6b4fd8);
+    outline-offset: 2px;
+  }
+
   /* Dark spaces switch Firefox's own colours too. */
   &[arcla-mode="dark"] {
     color-scheme: dark;

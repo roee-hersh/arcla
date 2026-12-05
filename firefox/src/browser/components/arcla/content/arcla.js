@@ -8988,16 +8988,19 @@ var Arcla = {
     this.peekIcon.replaceChildren(this.iconOf(peek));
   },
 
-  /* Esc closes it; Ctrl+Enter keeps it as a tab. Not while typing in the sidebar, and a key the page
+  /* Esc closes it; Ctrl+Enter keeps it as a tab (or the keys chosen in the shortcut editor). Not while typing in the sidebar, and a key the page
    * used itself (to close its own box, say) stays the page's: for a page, only Firefox's second look at
    * a key the page has finished with counts. */
   onPeekKey(e) {
     if (!this.peekTab() || e.defaultPrevented || document.documentElement.hasAttribute("inDOMFullscreen")) {
       return;
     }
-    const accel = AppConstants.platform == "macosx" ? e.metaKey : e.ctrlKey;
-    const close = e.key == "Escape" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
-    const keep = e.key == "Enter" && accel && !e.shiftKey && !e.altKey;
+    // The keys are in SHORTCUTS (peekClose, peekKeep) and can be changed in the shortcut editor.
+    if (this._recordingShortcut) {
+      return;
+    }
+    const close = this.shortcutMatches(e, this.keysFor("peekClose"));
+    const keep = this.shortcutMatches(e, this.keysFor("peekKeep"));
     if (!close && !keep) {
       return;
     }
@@ -10481,64 +10484,675 @@ var Arcla = {
     button.style.top = Math.round(sb.top + (sb.height - 28) / 2) + "px";
   },
 
-  /* ---------- Keys ---------- */
+  /* ---------- Keyboard shortcuts (issue #86; docs/firefox-design.md, "Keyboard shortcuts") ----------
+   * SHORTCUTS is the one list of Arcla's own shortcuts: the key handler below, Peek's keys, the editor
+   * and README's table (firefox/test/shortcuts.py compares them) all come from it. Keys are written the
+   * way Firefox's <key> elements and its own editor (about:keyboard) write them: `modifiers` ("accel" is
+   * ⌘ on macOS and Ctrl elsewhere; "control" is the Control key on macOS) and a `key` (a character) or a
+   * `keycode` (VK_...). The ones the user changed are kept in arcla.shortcuts as {id: keys}; every window
+   * reads it, and follows it when it changes.
+   *
+   * Firefox's own shortcuts listed in FIREFOX_SHORTCUTS are changed through Firefox's own CustomKeys
+   * (the engine behind about:keyboard, kept in customKeys.json in the profile), which rewrites the
+   * <key> elements of every window, new windows included. So the two editors never disagree. */
+
+  PREF_SHORTCUTS: "arcla.shortcuts",
+
+  // `context: "peek"`: only while a Peek is open. `digits`: the modifiers go with the keys 1 to 9.
+  // `fixed`: shown, not changeable (Firefox's tab switcher is not a <key> element, see the design doc).
+  SHORTCUTS: [
+    { id: "pin", label: "Pin or unpin a tab", keys: { modifiers: "accel", key: "D" } },
+    { id: "sidebar", label: "Hide or show the sidebar", keys: { modifiers: "accel", key: "S" } },
+    { id: "nextSpace", label: "Next space", keys: { modifiers: "accel,alt", keycode: "VK_RIGHT" } },
+    { id: "previousSpace", label: "Previous space", keys: { modifiers: "accel,alt", keycode: "VK_LEFT" } },
+    { id: "space", label: "Go to space 1 to 9", keys: { modifiers: "accel", digits: true } },
+    { id: "copyLink", label: "Copy the page's link, without tracking parameters", keys: { modifiers: "accel,shift", key: "C" } },
+    {
+      id: "ai",
+      label: "Open or close the AI panel",
+      // Firefox's own chatbot shortcut.
+      keys: AppConstants.platform == "macosx" ? { modifiers: "control", key: "X" } : { modifiers: "accel,alt", key: "X" },
+    },
+    // Handled by setUpLittleKey (also in a Little Arcla window), not by the handler below.
+    { id: "littleArc", label: "A Little Arcla for a quick search", keys: { modifiers: "accel,alt", key: "N" }, own: true },
+    { id: "peekClose", label: "In a Peek: close it", keys: { keycode: "VK_ESCAPE" }, context: "peek" },
+    { id: "peekKeep", label: "In a Peek: keep it as a tab", keys: { modifiers: "accel", keycode: "VK_RETURN" }, context: "peek" },
+    { id: "recentTab", label: "The tab used last, and back", keys: { modifiers: "control", keycode: "VK_TAB" }, fixed: true },
+  ],
+
+  // Firefox's shortcuts people use most, by the id of their <key> element in browser.xhtml. Next and
+  // previous tab (Ctrl+Page Down / Page Up, Ctrl+Tab) are not <key> elements and cannot be changed.
+  FIREFOX_SHORTCUTS: [
+    ["key_newNavigatorTab", "New tab"],
+    ["key_close", "Close tab"],
+    ["key_restoreLastClosedTabOrWindowOrSession", "Reopen the closed tab"],
+    ["focusURLBar", "Edit the address"],
+    ["key_find", "Find in page"],
+    ["key_reload", "Reload"],
+    ["goBackKb", "Back"],
+    ["goForwardKb", "Forward"],
+    ["key_newNavigator", "New window"],
+    ["key_privatebrowsing", "New private window"],
+    ["manBookmarkKb", "Bookmarks (Library)"],
+    ["showAllHistoryKb", "History (Library)"],
+    ["key_openDownloads", "Downloads"],
+  ],
+
+  /* Reads arcla.shortcuts, and again whenever it changes. Once per window (a Little Arcla window too). */
+  watchShortcuts() {
+    if (this._watchingShortcuts) {
+      return;
+    }
+    this._watchingShortcuts = true;
+    this.loadShortcuts();
+    const observer = () => {
+      this.loadShortcuts();
+      if (this.keysSheet?.matches(":popover-open")) {
+        this.renderShortcuts();
+      }
+    };
+    Services.prefs.addObserver(this.PREF_SHORTCUTS, observer);
+    window.addEventListener("unload", () => Services.prefs.removeObserver(this.PREF_SHORTCUTS, observer), { once: true });
+  },
 
   setUpKeys() {
+    this.watchShortcuts();
+
     window.addEventListener(
       "keydown",
       e => {
-        // The AI panel: Firefox's own chatbot shortcut, Ctrl+Alt+X (Ctrl+X on macOS).
-        const mac = AppConstants.platform == "macosx";
-        if (
-          e.code == "KeyX" &&
-          !e.shiftKey &&
-          !e.metaKey &&
-          e.ctrlKey &&
-          e.altKey != mac &&
-          !e.getModifierState("AltGraph") &&
-          this.aiBox
-        ) {
+        if (this._recordingShortcut) {
+          return;
+        }
+        for (const s of this.SHORTCUTS) {
+          if (s.context || s.fixed || s.own) {
+            continue;
+          }
+          const hit = this.shortcutMatches(e, this.keysFor(s.id));
+          if (!hit) {
+            continue;
+          }
+          // The AI panel's key does nothing (and stays the page's) where there is no panel: a private window.
+          if (s.id == "ai" && !this.aiBox) {
+            return;
+          }
           e.preventDefault();
           e.stopPropagation();
-          this.aiToggle();
+          this.runShortcut(s.id, hit);
           return;
         }
-        const accel = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-        if (!accel) {
-          return;
-        }
-        let handled = true;
-        if (e.shiftKey) {
-          // Ctrl+Shift+C copies the page's link, as in Arc (Firefox's Inspector stays on F12 and Ctrl+Shift+I).
-          if (!e.altKey && e.code == "KeyC") {
-            this.copyLink();
-          } else {
-            handled = false;
-          }
-        } else if (e.altKey && e.key == "ArrowRight") {
-          this.stepSpace(1);
-        } else if (e.altKey && e.key == "ArrowLeft") {
-          this.stepSpace(-1);
-        } else if (!e.altKey && /^(Digit|Numpad)[1-9]$/.test(e.code)) {
-          // Ctrl+1..9 picks a space by its place, as in Arc (Firefox uses them for tabs 1 to 8 and the last).
-          const sp = this.spaces[Number(e.code.slice(-1)) - 1];
-          if (sp) {
-            this.switchSpace(sp.id);
-          }
-        } else if (!e.altKey && e.key.toLowerCase() == "d") {
-          this.togglePinned();
-        } else if (!e.altKey && e.key.toLowerCase() == "s") {
-          this.toggleSidebar();
-        } else {
-          handled = false;
-        }
-        if (handled) {
+      },
+      true
+    );
+    this.setUpShortcutEditor();
+  },
+
+  runShortcut(id, hit) {
+    switch (id) {
+      case "pin":
+        return this.togglePinned();
+      case "sidebar":
+        return this.toggleSidebar();
+      case "nextSpace":
+        return this.stepSpace(1);
+      case "previousSpace":
+        return this.stepSpace(-1);
+      case "space": {
+        // Ctrl+1..9 picks a space by its place, as in Arc (Firefox uses them for tabs 1 to 8 and the last).
+        const sp = this.spaces[hit - 1];
+        return sp && this.switchSpace(sp.id);
+      }
+      case "copyLink":
+        return this.copyLink();
+      case "ai":
+        return this.aiToggle();
+    }
+    return undefined;
+  },
+
+  loadShortcuts() {
+    let saved = {};
+    try {
+      saved = JSON.parse(Services.prefs.getStringPref(this.PREF_SHORTCUTS, "{}"));
+    } catch (e) {
+      console.error("Arcla: saved shortcuts were unreadable, using the defaults", e);
+    }
+    this.shortcutKeys = {};
+    for (const s of this.SHORTCUTS) {
+      const keys = saved && typeof saved == "object" && !s.fixed ? this.cleanKeys(saved[s.id], s) : null;
+      if (keys) {
+        this.shortcutKeys[s.id] = keys;
+      }
+    }
+  },
+
+  /* Keys from the pref, checked: anything else is dropped and the default stays. */
+  cleanKeys(k, s) {
+    if (!k || typeof k != "object") {
+      return null;
+    }
+    const mods = typeof k.modifiers == "string" ? k.modifiers.split(",").filter(Boolean) : [];
+    if (mods.some(m => !["accel", "alt", "control", "meta", "shift"].includes(m)) || new Set(mods).size != mods.length) {
+      return null;
+    }
+    const out = mods.length ? { modifiers: mods.sort().join(",") } : {};
+    if (s.keys.digits) {
+      return k.digits === true && mods.length ? { ...out, digits: true } : null;
+    }
+    if (typeof k.key == "string" && k.key.length >= 1 && k.key.length <= 4 && !k.keycode) {
+      out.key = k.key.toUpperCase();
+    } else if (typeof k.keycode == "string" && /^VK_[A-Z0-9_]{1,20}$/.test(k.keycode) && !k.key) {
+      out.keycode = k.keycode;
+    } else {
+      return null;
+    }
+    // The editor's rule: a letter, digit or arrow alone is for typing, not a shortcut.
+    const fKey = /^VK_F([1-9]|1[0-9]|2[0-4])$/.test(out.keycode || "");
+    if (!mods.some(m => m != "shift") && !fKey && !(s.context == "peek" && out.keycode == "VK_ESCAPE")) {
+      return null;
+    }
+    return out;
+  },
+
+  keysFor(id) {
+    return this.shortcutKeys?.[id] || this.SHORTCUTS.find(s => s.id == id)?.keys || null;
+  },
+
+  /* Does this key press match these keys? true, or for a `digits` shortcut the digit pressed (1-9). */
+  shortcutMatches(e, k) {
+    if (!k) {
+      return false;
+    }
+    const mac = AppConstants.platform == "macosx";
+    if (!mac && e.getModifierState("AltGraph")) {
+      return false;
+    }
+    const mods = new Set((k.modifiers || "").split(",").filter(Boolean));
+    const accel = mods.has("accel");
+    if (mac) {
+      if (e.metaKey != (accel || mods.has("meta")) || e.ctrlKey != mods.has("control")) {
+        return false;
+      }
+    } else if (e.ctrlKey != (accel || mods.has("control")) || e.metaKey != mods.has("meta")) {
+      return false;
+    }
+    if (e.altKey != mods.has("alt") || e.shiftKey != mods.has("shift")) {
+      return false;
+    }
+    if (k.digits) {
+      const m = /^(Digit|Numpad)([1-9])$/.exec(e.code);
+      return m ? Number(m[2]) : false;
+    }
+    if (k.key) {
+      return this.eventChar(e) == k.key;
+    }
+    return !!k.keycode && this.eventKeycode(e) == k.keycode;
+  },
+
+  /* The character of a key press, as a shortcut means it: the letter or digit on the key when the
+   * layout gives something else (Hebrew, Shift+1, Option+letter on macOS), so they keep working. */
+  eventChar(e) {
+    if (/^[a-z0-9]$/i.test(e.key)) {
+      return e.key.toUpperCase();
+    }
+    const m = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code);
+    if (m) {
+      return m[1] || m[2];
+    }
+    return e.key.length <= 2 ? e.key.toUpperCase() : "";
+  },
+
+  eventKeycode(e) {
+    const names = { ArrowDown: "VK_DOWN", ArrowLeft: "VK_LEFT", ArrowRight: "VK_RIGHT", ArrowUp: "VK_UP", Enter: "VK_RETURN", " ": "VK_SPACE" };
+    return names[e.key] ?? ShortcutUtils.getKeycodeAttribute(e.key);
+  },
+
+  /* ---------- The shortcut editor ---------- */
+
+  CUSTOM_KEYS: "moz-src:///browser/components/customkeys/CustomKeys.sys.mjs",
+
+  customKeys() {
+    try {
+      return ChromeUtils.importESModule(this.CUSTOM_KEYS).CustomKeys;
+    } catch (e) {
+      return null;
+    }
+  },
+
+  setUpShortcutEditor() {
+    this.keysSheet = this.el("div", { id: "arcla-keys", popover: "manual", role: "dialog", "aria-label": "Keyboard shortcuts" });
+    this.keysSheet.addEventListener("keydown", e => {
+      if (e.key == "Escape" && !this._recordingShortcut) {
+        e.preventDefault();
+        this.closeShortcuts();
+      }
+    });
+    // Recording stops when the focus goes elsewhere (a click into the page), so typing there works.
+    // (Focus that goes to another program, or a button the editor redraws, does not stop it.)
+    // A page's <browser> taking the focus fires only "focus" on the window, so the focused element is asked.
+    const leave = () => {
+      if (this._recordingShortcut && !this.keysSheet.contains(document.activeElement)) {
+        this._recordingShortcut = null;
+        this._keysNote = null;
+        this.renderShortcuts();
+      }
+    };
+    window.addEventListener("focus", leave, true);
+    window.addEventListener("focusin", leave, true);
+    // Firefox's keys may have changed in about:keyboard or another window's editor meanwhile.
+    window.addEventListener("activate", () => {
+      if (this.keysSheet.matches(":popover-open") && !this._recordingShortcut) {
+        this.renderShortcuts();
+      }
+    });
+    document.body.append(this.keysSheet);
+    // While a new shortcut is recorded, the keys go to the editor only: not to Arcla, Firefox or a page.
+    window.addEventListener("keydown", e => this.onRecordKey(e), true);
+    window.addEventListener(
+      "keyup",
+      e => {
+        if (this._recordingShortcut) {
           e.preventDefault();
           e.stopPropagation();
         }
       },
       true
     );
+
+    if (this.sidebarMenu) {
+      const item = document.createXULElement("menuitem");
+      item.id = "arcla-sidebar-shortcuts";
+      item.setAttribute("label", "Keyboard Shortcuts…");
+      item.addEventListener("command", () => this.openShortcuts());
+      this.sidebarMenu.append(document.createXULElement("menuseparator"), item);
+    }
+  },
+
+  openShortcuts() {
+    this._recordingShortcut = null;
+    this._keysNote = null;
+    this.renderShortcuts();
+    if (!this.keysSheet.matches(":popover-open")) {
+      this.keysSheet.showPopover();
+    }
+    this.keysSheet.querySelector("button.change")?.focus();
+  },
+
+  closeShortcuts() {
+    this._recordingShortcut = null;
+    if (this.keysSheet.matches(":popover-open")) {
+      this.keysSheet.hidePopover();
+    }
+  },
+
+  /* Every row of the editor: {id, label, firefox, fixed, context, keys, defaults, custom}. */
+  shortcutRows() {
+    const rows = this.SHORTCUTS.map(s => ({
+      id: s.id,
+      label: s.label,
+      fixed: !!s.fixed,
+      context: s.context || "",
+      keys: this.keysFor(s.id),
+      defaults: s.keys,
+      custom: !!this.shortcutKeys[s.id],
+    }));
+    const ck = this.customKeys();
+    if (ck) {
+      for (const [id, label] of this.FIREFOX_SHORTCUTS) {
+        const keyEl = document.getElementById(id);
+        if (!keyEl || keyEl.localName != "key") {
+          continue;
+        }
+        const keys = this.keysOfElement(keyEl);
+        const def = ck.getDefaultKey(id);
+        rows.push({ id, label, firefox: true, keys, defaults: def ? this.normKeys(def) : keys, custom: !!def });
+      }
+    }
+    return rows;
+  },
+
+  keysOfElement(keyEl) {
+    return this.normKeys({
+      modifiers: keyEl.getAttribute("modifiers"),
+      key: keyEl.getAttribute("key"),
+      keycode: keyEl.getAttribute("keycode"),
+    });
+  },
+
+  /* Keys of a <key> element or of CustomKeys, written one way: sorted modifiers, "control" for "ctrl",
+   * an upper-case key. null when there is no key (a cleared shortcut). */
+  normKeys({ modifiers, key, keycode }) {
+    const keys = {};
+    const mods = (modifiers || "")
+      .split(/[,\s]+/)
+      .filter(Boolean)
+      .map(m => (m == "ctrl" ? "control" : m));
+    if (mods.length) {
+      keys.modifiers = [...new Set(mods)].sort().join(",");
+    }
+    if (key) {
+      keys.key = key.toUpperCase();
+    } else if (keycode) {
+      keys.keycode = keycode.toUpperCase();
+    } else {
+      return null;
+    }
+    return keys;
+  },
+
+  /* Keys as text, as Firefox shows them on this platform: Ctrl+Shift+C, or ⇧⌘C on macOS. */
+  prettyKeys(k) {
+    if (!k) {
+      return "None";
+    }
+    const mods = ShortcutUtils.getModifierString(k.modifiers || "");
+    const names = { VK_LEFT: "←", VK_RIGHT: "→", VK_UP: "↑", VK_DOWN: "↓", VK_RETURN: "Enter", VK_ESCAPE: "Esc", VK_TAB: "Tab" };
+    const key = k.digits ? "1 … 9" : names[k.keycode] || ShortcutUtils.getKeyString(k.keycode || null, k.key || null);
+    return mods + key;
+  },
+
+  /* What a key combination means everywhere, for comparing: one string per key, "accel" for ⌘ on
+   * macOS and Ctrl elsewhere. A digits shortcut is its nine keys. */
+  keysIds(k) {
+    if (!k) {
+      return [];
+    }
+    const mac = AppConstants.platform == "macosx";
+    const mods = new Set(
+      (k.modifiers || "")
+        .split(",")
+        .filter(Boolean)
+        .map(m => (!mac && m == "control") || (mac && m == "meta") ? "accel" : m)
+    );
+    const m = [...mods].sort().join(",");
+    if (k.digits) {
+      return [1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => `${m}|K:${d}`);
+    }
+    return [k.key ? `${m}|K:${k.key.toUpperCase()}` : `${m}|C:${k.keycode}`];
+  },
+
+  /* Keys the system or Firefox keep for themselves, whatever a <key> element says. */
+  reservedKeys() {
+    const ids = ["accel|C:VK_TAB", "accel,shift|C:VK_TAB", "accel|C:VK_PAGE_UP", "accel|C:VK_PAGE_DOWN", "accel,shift|C:VK_PAGE_UP", "accel,shift|C:VK_PAGE_DOWN"];
+    if (AppConstants.platform == "macosx") {
+      ids.push("control|C:VK_TAB", "control,shift|C:VK_TAB", "accel|K:Q", "accel|K: ", "accel|C:VK_SPACE", "control|K: ", "control|C:VK_SPACE", "accel|K:H", "accel,alt|K:H", "accel|K:M", "accel|K:`", "accel,alt|C:VK_ESCAPE");
+    } else {
+      ids.push("alt|C:VK_F4", "alt|C:VK_TAB", "alt,shift|C:VK_TAB", "alt|K: ", "alt|C:VK_SPACE", "alt|C:VK_ESCAPE", "accel|C:VK_ESCAPE", "accel,shift|C:VK_ESCAPE", "accel,alt|C:VK_DELETE", "accel|C:VK_F4");
+    }
+    return new Set(ids);
+  },
+
+  /* Why these keys cannot be used for this row, or null. A clash with another changeable shortcut is
+   * returned as {clash: row}, so the editor can offer to swap. */
+  shortcutProblem(row, keys, rows) {
+    const pretty = this.prettyKeys(keys);
+    const ids = this.keysIds(keys);
+    const mods = (keys.modifiers || "").split(",").filter(Boolean);
+    const hasCommand = mods.some(m => m != "shift");
+    const fKey = /^VK_F([1-9]|1[0-9]|2[0-4])$/.test(keys.keycode || "");
+    if (ids.some(id => this.reservedKeys().has(id))) {
+      return { text: `${pretty} belongs to ${AppConstants.platform == "macosx" ? "macOS" : "the system"} or Firefox and cannot be changed. Try another.` };
+    }
+    if (!hasCommand && !fKey && !(row.context == "peek" && keys.keycode == "VK_ESCAPE")) {
+      return { text: `${pretty} is needed for typing and moving around. Add ${AppConstants.platform == "macosx" ? "⌘, ⌥ or ⌃" : "Ctrl or Alt"}.` };
+    }
+    if (row.defaults.digits && !keys.digits) {
+      return { text: "Press a number key with the keys to use, for example Alt+1." };
+    }
+    // Other shortcuts in this editor.
+    for (const other of rows) {
+      if (other.id == row.id || !this.keysIds(other.keys).some(id => ids.includes(id))) {
+        continue;
+      }
+      // Peek's keys clash too: a shortcut for every page would take the key before Peek sees it.
+      if (other.fixed) {
+        return { text: `${pretty} is already “${other.label}”, which cannot be changed.` };
+      }
+      return { text: `${pretty} is already “${other.label}”.`, clash: other };
+    }
+    // Firefox's other shortcuts: Arcla may take the ones it takes by default (Ctrl+D, Ctrl+S, ...).
+    const arclaDefaults = new Set(this.SHORTCUTS.flatMap(s => this.keysIds(s.keys)));
+    if (!row.firefox && ids.every(id => arclaDefaults.has(id))) {
+      return null;
+    }
+    const listed = new Set(rows.filter(r => r.firefox).map(r => r.id));
+    const command = row.firefox && document.getElementById(row.id)?.getAttribute("command");
+    for (const keyEl of document.querySelectorAll("key")) {
+      if (listed.has(keyEl.id) || keyEl.getAttribute("disabled") == "true") {
+        continue;
+      }
+      if (this.keysIds(this.keysOfElement(keyEl)).some(id => ids.includes(id))) {
+        if (command && keyEl.getAttribute("command") == command) {
+          return { text: `${pretty} already does this (a second key Firefox has for it). Try another.` };
+        }
+        const name = keyEl.id && document.querySelector(`menuitem[key="${CSS.escape(keyEl.id)}"]`)?.label;
+        return { text: name ? `${pretty} is already Firefox's “${name}”. Try another.` : `Firefox already uses ${pretty}. Try another.` };
+      }
+    }
+    return null;
+  },
+
+  setShortcut(row, keys) {
+    if (row.firefox) {
+      const ck = this.customKeys();
+      const def = row.defaults;
+      if (keys && this.keysIds(keys).join() == this.keysIds(def).join()) {
+        ck.resetKey(row.id);
+      } else if (keys) {
+        ck.changeKey(row.id, { modifiers: keys.modifiers || "", key: keys.key, keycode: keys.keycode });
+      } else {
+        ck.resetKey(row.id);
+      }
+      return;
+    }
+    const saved = { ...this.shortcutKeys };
+    if (!keys || this.keysIds(keys).join() == this.keysIds(row.defaults).join()) {
+      delete saved[row.id];
+    } else {
+      saved[row.id] = keys;
+    }
+    Services.prefs.setStringPref(this.PREF_SHORTCUTS, JSON.stringify(saved));
+    this.loadShortcuts();
+  },
+
+  resetAllShortcuts() {
+    Services.prefs.clearUserPref(this.PREF_SHORTCUTS);
+    this.loadShortcuts();
+    const ck = this.customKeys();
+    for (const [id] of this.FIREFOX_SHORTCUTS) {
+      ck?.resetKey(id);
+    }
+    this._keysNote = { text: "All of these shortcuts are back to their defaults." };
+    this.renderShortcuts();
+  },
+
+  /* A key pressed while a row waits for its new keys. */
+  onRecordKey(e) {
+    const id = this._recordingShortcut;
+    if (!id) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if (["Shift", "Control", "Alt", "Meta", "AltGraph", "OS", "CapsLock"].includes(e.key) || e.isComposing) {
+      return;
+    }
+    const rows = this.shortcutRows();
+    const row = rows.find(r => r.id == id);
+    if (e.key == "Escape" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      // Esc gives up (Peek's own Esc comes back with its reset button).
+      this._recordingShortcut = null;
+      this._keysNote = null;
+      this.renderShortcuts();
+      return;
+    }
+    const keys = this.keysOfEvent(e, row);
+    if (!keys) {
+      this._keysNote = { text: "That key cannot be used for a shortcut. Try another." };
+      this.renderShortcuts();
+      return;
+    }
+    const problem = this.shortcutProblem(row, keys, rows);
+    if (problem) {
+      this._keysNote = { ...problem, row, keys };
+      this.renderShortcuts();
+      return;
+    }
+    this._recordingShortcut = null;
+    this.setShortcut(row, keys);
+    this._keysNote = { text: `“${row.label}” is now ${this.prettyKeys(keys)}.` };
+    this.renderShortcuts();
+  },
+
+  /* Keys from a key press, written as Firefox's own editor writes them (CustomKeysParent). */
+  keysOfEvent(e, row) {
+    const mac = AppConstants.platform == "macosx";
+    const mods = [];
+    if (e.altKey) {
+      mods.push("alt");
+    }
+    if (e.ctrlKey) {
+      mods.push(mac ? "control" : "accel");
+    }
+    // Not the Windows key: Firefox ignores it in shortcuts on Windows (bug 1100862).
+    if (e.metaKey && !mac) {
+      return null;
+    }
+    if (e.metaKey) {
+      mods.push("accel");
+    }
+    if (e.shiftKey) {
+      mods.push("shift");
+    }
+    const keys = mods.length ? { modifiers: mods.sort().join(",") } : {};
+    if (row.defaults.digits) {
+      return /^(Digit|Numpad)[1-9]$/.test(e.code) ? { ...keys, digits: true } : keys.modifiers ? keys : null;
+    }
+    let ch;
+    if (row.firefox) {
+      // What Firefox's <key> matching will see (as CustomKeysParent records it): the character typed, or
+      // with AltGraph (Option on macOS) the letter on the key, and its digit only without Shift.
+      const alt = e.getModifierState("AltGraph") && (/^Key[A-Z]$/.test(e.code) || (!e.shiftKey && /^Digit[0-9]$/.test(e.code)));
+      ch = alt ? e.code.slice(-1) : [...e.key].length == 1 ? e.key.toUpperCase() : "";
+    } else {
+      ch = e.key.length == 1 || /^[a-z0-9]$/i.test(e.key) || /^(Key[A-Z]|Digit[0-9])$/.test(e.code) ? this.eventChar(e) : "";
+    }
+    if (ch && ch.trim()) {
+      return { ...keys, key: ch };
+    }
+    if (e.key == "Backspace" || e.key == "Unidentified" || e.key == "Dead" || e.key == "Process") {
+      return null;
+    }
+    return { ...keys, keycode: this.eventKeycode(e) };
+  },
+
+  renderShortcuts() {
+    const el = this.el.bind(this);
+    const rows = this.shortcutRows();
+    const recording = this._recordingShortcut;
+    const line = row => {
+      const now = recording == row.id;
+      const keys = now
+        ? el("span", { class: "rec", text: "Press the new keys… (Esc: cancel)" })
+        : el("kbd", { text: this.prettyKeys(row.keys) });
+      const children = [el("span", { class: "what", text: row.label }), keys];
+      if (row.fixed) {
+        children.push(el("span", { class: "fixed", text: "Can't be changed" }));
+      } else {
+        children.push(
+          el("button", {
+            class: "change",
+            text: now ? "Cancel" : "Change",
+            "aria-label": `${now ? "Cancel changing" : "Change"} ${row.label}`,
+            onclick: () => {
+              this._recordingShortcut = now ? null : row.id;
+              this._keysNote = null;
+              this.renderShortcuts();
+              this.keysSheet.querySelector(`[data-id="${CSS.escape(row.id)}"] button.change`)?.focus();
+            },
+          }),
+          el("button", {
+            class: "reset",
+            title: `Back to ${this.prettyKeys(row.defaults)}`,
+            "aria-label": `Reset ${row.label} to ${this.prettyKeys(row.defaults)}`,
+            ...(row.custom ? {} : { disabled: "true" }),
+            onclick: () => {
+              this._recordingShortcut = null;
+              this.setShortcut(row, null);
+              this._keysNote = { text: `“${row.label}” is back to ${this.prettyKeys(row.defaults)}.` };
+              this.renderShortcuts();
+            },
+          })
+        );
+      }
+      return el("div", { class: "row" + (row.custom ? " custom" : "") + (now ? " now" : ""), "data-id": row.id }, ...children);
+    };
+    const note = this._keysNote;
+    const noteBox = el("div", { class: "note" + (note?.clash || note?.row ? " bad" : ""), role: "status" });
+    if (note) {
+      noteBox.append(el("span", { text: note.text }));
+      const other = note.clash;
+      // A swap: the other shortcut takes this one's keys, when they fit it.
+      if (other && note.row && !other.defaults.digits && !note.row.defaults.digits) {
+        const mine = note.row.keys;
+        const theirsProblem = this.shortcutProblem(other, mine, rows.filter(r => r.id != note.row.id));
+        if (!theirsProblem) {
+          noteBox.append(
+            el("button", {
+              class: "swap",
+              text: `Swap: “${other.label}” gets ${this.prettyKeys(mine)}`,
+              onclick: () => {
+                this._recordingShortcut = null;
+                this.setShortcut(other, mine);
+                this.setShortcut(note.row, note.keys);
+                this._keysNote = { text: `Swapped: “${note.row.label}” is ${this.prettyKeys(note.keys)}, “${other.label}” is ${this.prettyKeys(mine)}.` };
+                this.renderShortcuts();
+              },
+            })
+          );
+        }
+      }
+    }
+    const list = this.keysSheet.querySelector(".list");
+    const scrolled = list?.scrollTop || 0;
+    this.keysSheet.replaceChildren(
+      el("h2", { text: "Keyboard shortcuts" }),
+      el("p", { text: "Click Change, then press the new keys. They work in every window at once." }),
+      el(
+        "div",
+        { class: "list" },
+        el("div", { class: "sec", text: "Arcla" }),
+        ...rows.filter(r => !r.firefox).map(line),
+        el("div", { class: "sec", text: "Firefox" }),
+        ...rows.filter(r => r.firefox).map(line)
+      ),
+      el(
+        "p",
+        { class: "more" },
+        el("a", {
+          href: "about:keyboard",
+          text: "All of Firefox's shortcuts…",
+          onclick: e => {
+            e.preventDefault();
+            this.closeShortcuts();
+            switchToTabHavingURI("about:keyboard", true, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+          },
+        })
+      ),
+      noteBox,
+      el(
+        "div",
+        { class: "btns" },
+        el("button", { class: "reset-all", text: "Reset all", onclick: () => this.resetAllShortcuts() }),
+        el("button", { class: "pri done", text: "Done", onclick: () => this.closeShortcuts() })
+      )
+    );
+    // The list keeps its place while rows change under the pointer.
+    this.keysSheet.querySelector(".list").scrollTop = scrolled;
+    // The focus stays on the row being recorded (its button was redrawn).
+    if (recording) {
+      this.keysSheet.querySelector(`[data-id="${CSS.escape(recording)}"] button.change`)?.focus();
+    }
   },
 
   /* ---------- Little Arcla and links from other apps (issues #81, #82; docs/firefox-design.md) ----------
@@ -11104,14 +11718,14 @@ var Arcla = {
     return moved;
   },
 
-  /* Ctrl+Alt+N (Cmd+Option+N on macOS, as in Arc): an empty Little Arcla for a quick search. */
+  /* Ctrl+Alt+N (Cmd+Option+N on macOS, as in Arc): an empty Little Arcla for a quick search. The keys are
+   * SHORTCUTS' littleArc, which the shortcut editor can change. */
   setUpLittleKey() {
+    this.watchShortcuts();
     window.addEventListener(
       "keydown",
       e => {
-        const mac = AppConstants.platform == "macosx";
-        const accel = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-        if (e.code != "KeyN" || !accel || !e.altKey || e.shiftKey || e.getModifierState("AltGraph")) {
+        if (this._recordingShortcut || !this.shortcutMatches(e, this.keysFor("littleArc"))) {
           return;
         }
         const main = this._little ? this.mainWindow() : window;
