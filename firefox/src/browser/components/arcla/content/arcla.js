@@ -7768,7 +7768,9 @@ var Arcla = {
 
   /* ---------- Updates (docs/updates.md) ---------- */
 
-  // Where a build without Firefox's updater (macOS) learns of a new release, and where it may send people.
+  // Where a build without Firefox's updater learns of a new release, and where it may send people. Every
+  // Arcla build has the updater since issue #89 (macOS 0.1.5 and older did not; their copy of this code
+  // reads the same feed, which is why it keeps its name and address).
   UPDATE_FEED: "https://github.com/roee-hersh/arcla/releases/latest/download/update-mac.xml",
   UPDATE_PAGE: /^https:\/\/github\.com\/roee-hersh\/arcla\/releases\/tag\/arcla-\d+\.\d+\.\d+$/,
   PREF_UPDATE_FEED: "arcla.update.feed", // a test's own feed; also turns on Arcla's own check
@@ -7780,14 +7782,14 @@ var Arcla = {
   UPDATE_EVERY: 3600,
   UPDATE_EARLY: 300,
   UPDATE_START_DELAY: 10 * 1000,
-  // Firefox's updater, Windows: the check this run asked for, its timer's last check, its failed checks.
+  // Firefox's updater: the check this run asked for, its timer's last check, its failed checks.
   PREF_UPDATE_START_RUN: "arcla.update.startCheckRun",
   PREF_FIREFOX_LAST_CHECK: "app.update.lastUpdateTime.background-update-timer", // seconds
   PREF_FIREFOX_CHECK_ERRORS: "app.update.backgroundErrors",
 
-  /* The update card above the space switcher. On Windows Firefox's updater does the work and the
-   * card stands in for its prompts on the menu button; on macOS Arcla checks the feed itself and
-   * the card offers the release page. */
+  /* The update card above the space switcher. Firefox's updater does the work (Windows and macOS)
+   * and the card stands in for its prompts on the menu button. A build without the updater checks
+   * the feed itself and the card offers the release page, to install by hand once. */
   setUpUpdates() {
     const el = this.el.bind(this);
     this.updateTitle = el("span", { class: "title" });
@@ -7953,7 +7955,8 @@ var Arcla = {
         id: offer.build,
         kind: "download",
         title: "New Arcla version",
-        detail: this.describeUpdate(offer.version, offer.firefox),
+        // The release a build without the updater is offered has it: one install by hand, then no more.
+        detail: `${this.describeUpdate(offer.version, offer.firefox)}. Install this one by hand; after it, Arcla updates itself.`,
         go: "Download",
         action: () => openTrustedLinkIn(offer.url, "tab"),
       });

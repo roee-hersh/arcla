@@ -8,7 +8,6 @@ ac_add_options --enable-bootstrap
 ac_add_options --enable-optimize
 ac_add_options --with-ccache=sccache
 mk_add_options MOZ_OBJDIR="${ARCLA_WORK}/obj-macos-cross"
-# Not yet on macOS: an update rewrites files inside the app, which have to match the app's signature
-# file for file, and nobody could try that on a Mac (docs/updates.md). Arcla's sidebar offers the new
-# .dmg instead.
-ac_add_options --disable-updater
+# Firefox's updater is on, as on Windows: same channel, same update signing. The update file is the
+# app as package.sh signed it, so an updated app matches its signature file for file
+# (docs/updates.md, "Updates on a Mac").
