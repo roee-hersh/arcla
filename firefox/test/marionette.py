@@ -97,8 +97,12 @@ class Marionette:
             pass
 
 
-def launch(binary, prefs=None, profile=None, args=(), width=1440, height=900):
-    """Start the browser with a throwaway profile and return (process, Marionette, profile dir)."""
+def launch(binary, prefs=None, profile=None, args=(), width=1440, height=900, remote=False):
+    """Start the browser with a throwaway profile and return (process, Marionette, profile dir).
+
+    With remote=True it is started with --new-instance instead of --no-remote: it still never hands its
+    command line to another running copy, but a second process started on the same profile hands its
+    addresses to it, as when another app opens a link (littlearc.py)."""
     profile = profile or tempfile.mkdtemp(prefix="arcla-profile-")
     # A port of our own, so a browser left over from another run can never be driven by mistake.
     with socket.socket() as probe:
@@ -124,7 +128,7 @@ def launch(binary, prefs=None, profile=None, args=(), width=1440, height=900):
     with open(os.path.join(profile, "user.js"), "a") as f:
         for key, value in lines.items():
             f.write(f"user_pref({json.dumps(key)}, {json.dumps(value)});\n")
-    cmd = [binary, "--marionette", "--no-remote", "--profile", profile,
+    cmd = [binary, "--marionette", "--new-instance" if remote else "--no-remote", "--profile", profile,
            "--width", str(width), "--height", str(height), *args]
     # Driving the browser's own window (not just pages) needs this opt-in.
     env = dict(os.environ, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1")

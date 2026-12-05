@@ -6,7 +6,8 @@ every few weeks, and Arcla is only as safe as the Firefox it is built on.
 
 ## What people see
 
-- **Windows.** Arcla uses Firefox's own updater. It checks every 12 hours, downloads an update in the
+- **Windows.** Arcla uses Firefox's own updater. It checks shortly after each start and then every hour
+  ([When it checks](#when-it-checks)), downloads an update in the
   background and checks its signature. When the update is ready, a card above the space switcher says
   **Update ready**, with the new version ("Arcla 0.1.3", or "Arcla 0.1.3, based on Firefox 162.0" when
   Firefox changes too), **Restart** and
@@ -16,12 +17,46 @@ every few weeks, and Arcla is only as safe as the Firefox it is built on.
     Firefox avoids that with its maintenance service, which only works with signed Windows binaries.
   - When an update cannot be installed, the card says **Update couldn't install**, and **Get it** opens the
     latest release's page.
-- **macOS.** The card says **New Arcla version** and **Download** opens the release page, where the
+- **macOS.** Arcla reads the feed shortly after each start and then every hour. The card says **New Arcla version** and **Download** opens the release page, where the
   new `.dmg` is. Installing it is by hand. The reason: Firefox's updater rewrites files inside the app,
   which have to match the app's signature ([below](#the-mac-apps-signature)) file for file, or macOS
   refuses to start it. Nobody could try that on a Mac, so the Mac build has no updater. With an Apple
   Developer ID (signed and notarized builds, issue #35) the Mac could use the updater too.
 - **Arcla 0.1.0** was built without an updater. Everyone installs the first release after it by hand once.
+
+## When it checks
+
+Up to Arcla 0.1.5 a check came every 12 hours, counted from the last one even across restarts, so a release
+published just after a check was not seen for half a day (issue #90). Now:
+
+- **Windows, Firefox's updater.** `app.update.interval` is 3600: Firefox's update timer checks every hour,
+  counted from its last check (`app.update.lastUpdateTime.background-update-timer`), and also catches up
+  about 30 seconds after a start when the hour has passed. On top of that, about 10 seconds after each start,
+  without holding up the start, Arcla asks the updater once (`askFirefoxForUpdates` in `arcla.js`, through
+  Firefox's `checkForBackgroundUpdates`, the call its timer makes), and writes that time as the timer's last
+  check, so the timer's next check is an hour later and not a few seconds after. Arcla does not ask:
+  - more than once a run (`arcla.update.startCheckRun` holds the run's start time), or in a copy without an
+    Arcla version (a preview copy made from stock Firefox);
+  - when Firefox checked less than 10 minutes ago, or since this start (a quick restart);
+  - when Firefox's last check failed (`app.update.backgroundErrors` above 0). That is Firefox's back-off:
+    after a failed check it waits for its timer, an hour, and when it was offline for the network to come
+    back; a restart does not hurry it. After 10 failed checks in a row Firefox shows its "couldn't update"
+    notification, the card's **Update couldn't install**.
+  Firefox's own rules still hold after Arcla asks: nothing while updates are off by policy, nothing while
+  an update is downloading or a whole update is downloaded and waiting for a restart, and an offered update
+  not newer than the one already downloaded is skipped. So the same update is never downloaded twice.
+- **macOS, Arcla's own check.** It reads `update-mac.xml` 15 seconds after the start when the last read
+  (`arcla.update.lastCheck`) was before this start, and then on an hourly tick when the last read is 55
+  minutes old or more (55, not 60, so a window whose tick comes a few minutes before another's still reads).
+  With several windows, the first to get there reads (`arcla.update.reading` marks it while it does); the others
+  see the time. A failed read is not counted
+  as a read, so the next tick, an hour later, tries again.
+
+`update.py` checks the prefs, that Arcla asks Firefox's updater 5 to 25 seconds after a window is ready, that it
+asks once a run and not after a recent or a failed check, that the timer is told, and when the Mac card
+reads its feed (with the clock set by hand). Firefox's updater is replaced there by a stand-in that counts,
+because a test must not ask a real server; asked for real in a test it refuses, as updates are off under
+Marionette, and the test checks that too.
 
 ## How it works
 
@@ -338,7 +373,7 @@ off; **nothing has been signed by SignPath yet**, so the two SignPath steps them
    checks that the files are exactly a release's ([A release's files](#a-releases-files)),
    and makes a **draft** release `arcla-X.Y.Z` with them.
 4. **Publish** the draft as the latest release (not as a pre-release). From then on Windows copies update
-   within about 12 hours, and Macs show the card.
+   within about an hour (at once when Arcla starts), and Macs show the card.
 
 An Arcla-only release (an interface fix, no new Firefox) is the same from step 2: raise `firefox/VERSION` in a
 pull request and merge it.
@@ -464,6 +499,13 @@ On 4 December 2026, for the names and versions (issue #62):
 - **Not tried:** a release from `main` with the new jobs (the draft release step runs only there), an
   update from an installed 0.1.2 to a build with the new texts, and a person looking at Windows'
   Settings → Apps → Installed apps (the job reads the registry values that page shows).
+
+On 5 December 2026, for when it checks (issue #90): `update.py` passed headless on Windows 11 on a preview
+copy of Firefox 161.0. Arcla asked the (stand-in) updater 9 seconds after the window was ready, once; the
+Mac card's reads at a start, after half an hour (none) and after an hour were checked with the clock set by
+hand. **Not seen for real:** an hour passing, Firefox's own timer firing, and a check at start reaching
+GitHub's feed on an installed Arcla, which a test may not do. Those follow from Firefox's timer reading
+`app.update.interval` and from the call Arcla makes being the one that timer makes.
 
 On 5 December 2026, for the move to Firefox 161.0.1 (issue #61), on Windows 11:
 
