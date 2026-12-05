@@ -3579,6 +3579,292 @@
   #context-ask-chat {
     display: none !important;
   }
+
+  /* ---------- Boosts (issue #85; docs/firefox-design.md, "Boosts") ---------- */
+
+  /* The ⚡ at the end of the pill: on hover for a web page, always (in the accent) when the site has Boosts on. */
+  #arcla-boost-btn {
+    appearance: none;
+    position: absolute;
+    inset-inline-end: 6px;
+    top: 50%;
+    width: 24px;
+    height: 24px;
+    margin-top: -12px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--arcla-muted);
+    opacity: 0;
+    z-index: 2;
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: currentColor;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M9.2 1 3 9.1h4.3L6.4 15l6.6-8.6H8.6z'/%3E%3C/svg%3E") center / 14px no-repeat;
+    }
+    &:hover {
+      background: var(--arcla-glass-hover);
+      color: var(--arcla-fg);
+    }
+    &[disabled] {
+      pointer-events: none;
+    }
+  }
+  #urlbar-container:hover #arcla-boost-btn,
+  #arcla-boost-btn:focus-visible {
+    opacity: 1;
+  }
+  #urlbar-container[arcla-boosted] {
+    &::before {
+      inset-inline-end: 34px;
+    }
+    #arcla-boost-btn {
+      opacity: 1;
+      color: var(--arcla-accent);
+    }
+  }
+  #urlbar-container:has(#urlbar[focused]) #arcla-boost-btn {
+    display: none;
+  }
+
+  /* The card, under the pill: 300 wide, as the space menu looks. */
+  #arcla-boosts {
+    --panel: light-dark(rgba(255, 255, 255, 0.97), rgba(40, 40, 46, 0.97));
+    --panel-fg: light-dark(#1d1d1f, #f2f2f4);
+    --panel-dim: light-dark(rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.5));
+    --panel-line: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.1));
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    width: 300px;
+    max-height: calc(100vh - 80px);
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 12px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--panel);
+    color: var(--panel-fg);
+    font-size: 13px;
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 16px 48px rgba(0, 0, 0, 0.3);
+    -moz-window-dragging: no-drag;
+    button {
+      appearance: none;
+      border: 0;
+      font: inherit;
+      color: inherit;
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .bolt {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      background: var(--arcla-accent);
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M9.2 1 3 9.1h4.3L6.4 15l6.6-8.6H8.6z'/%3E%3C/svg%3E") center / 16px no-repeat;
+    }
+    .title {
+      font-weight: 600;
+    }
+    .site {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--panel-dim);
+    }
+    .switch {
+      flex: none;
+      min-width: 44px;
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 12px;
+      background: var(--arcla-accent);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    &[off] .switch {
+      background: var(--panel-line);
+      color: var(--panel-dim);
+    }
+    &[off] :is(.zaps, .fonts, .swatches, textarea) {
+      opacity: 0.45;
+    }
+    .zap {
+      width: 100%;
+      height: 32px;
+      border-radius: 8px;
+      background: var(--panel-line);
+      font-weight: 600;
+      &:hover {
+        background: light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.16));
+      }
+    }
+    label {
+      display: block;
+      margin: 12px 0 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--panel-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .zap-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding-inline: 8px 2px;
+      border-radius: 6px;
+      &:hover {
+        background: var(--panel-line);
+      }
+      .sel {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font: 12px ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+      }
+      .back {
+        flex: none;
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        background: transparent;
+        &::before {
+          content: "";
+          display: block;
+          width: 14px;
+          height: 14px;
+          margin: auto;
+          background: currentColor;
+          mask: url("chrome://global/skin/icons/undo.svg") center / 14px no-repeat;
+        }
+        &:hover {
+          background: var(--panel-line);
+        }
+      }
+    }
+    .seg {
+      display: flex;
+      padding: 2px;
+      border-radius: 8px;
+      background: var(--panel-line);
+      button {
+        flex: 1;
+        height: 26px;
+        border-radius: 6px;
+        background: none;
+        font-size: 12px;
+      }
+      button.sel {
+        background: light-dark(#fff, #1b1b1f);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+        font-weight: 600;
+      }
+    }
+    .swatches {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 6px;
+    }
+    .swatch {
+      aspect-ratio: 1;
+      padding: 0;
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+      &.none {
+        background: linear-gradient(135deg, transparent 45%, #e5484d 45% 55%, transparent 55%), var(--panel);
+        box-shadow: inset 0 0 0 1px var(--panel-line);
+      }
+      &.sel {
+        outline: 2px solid var(--panel-fg);
+        outline-offset: 2px;
+      }
+    }
+    textarea {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
+      min-height: 88px;
+      padding: 8px 9px;
+      border: 0;
+      border-radius: 7px;
+      outline: 0;
+      resize: vertical;
+      background: var(--panel-line);
+      color: inherit;
+      font: 12px/1.45 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+      &:focus {
+        box-shadow: 0 0 0 2px var(--arcla-accent);
+      }
+    }
+    .pop-danger {
+      width: 100%;
+      height: 30px;
+      margin-top: 12px;
+      border-radius: 7px;
+      background: none;
+      color: #e5484d;
+      font-weight: 500;
+      &:hover {
+        background: rgba(229, 72, 77, 0.12);
+      }
+    }
+  }
+
+  /* Zap mode: a bar at the top of the page says what to do. */
+  #arcla-zap-bar {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 6px 6px 12px;
+    border: 0;
+    border-radius: 10px;
+    background: rgba(28, 28, 32, 0.92);
+    color: #fff;
+    font-size: 13px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+    -moz-window-dragging: no-drag;
+    .bolt {
+      width: 14px;
+      height: 14px;
+      background: #ff3b6b;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M9.2 1 3 9.1h4.3L6.4 15l6.6-8.6H8.6z'/%3E%3C/svg%3E") center / 14px no-repeat;
+    }
+    .count {
+      color: rgba(255, 255, 255, 0.6);
+      &:empty {
+        display: none;
+      }
+    }
+    button {
+      appearance: none;
+      height: 26px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 7px;
+      background: #fff;
+      color: #1d1d1f;
+      font: inherit;
+      font-weight: 600;
+    }
+  }
 }
 
 /* ---------- Little Arcla (issue #81; docs/firefox-design.md, "Little Arcla and links from other apps") ----------
