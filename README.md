@@ -56,20 +56,24 @@ In a dark space, in a conversation: the provider's page under Arcla's header
 - **Full screen** – a video goes full screen, and comes back, at once: Firefox's fade to black and back is off.
 - **Everything else is Firefox's**: history, downloads, extensions, settings, and syncing them. Firefox's own promos are off: no feature tips over the window ("Split view: a better way to multitask"), recommendations, what's-new pages, onboarding or "make this your default browser" questions.
 
-Shortcuts added to Firefox's (`⌘` on macOS, `Ctrl` elsewhere):
+Arcla's own shortcuts (`⌘` on macOS, `Ctrl` elsewhere). They can be changed: right-click an empty part of the sidebar and choose **Keyboard Shortcuts…**, click **Change** and press the new keys; **↺** puts one back, **Reset all** all of them. Keys another shortcut already uses are refused with its name, with an offer to swap the two; keys macOS, Windows or Firefox keep for themselves are refused. A change works at once in every window and stays after a restart.
 
-| | |
+| Arcla's own shortcuts | |
 |---|---|
 | Pin or unpin a tab | `Ctrl+D` |
 | Hide or show the sidebar | `Ctrl+S` |
-| Next or previous space | `Ctrl+Alt+→` / `Ctrl+Alt+←` |
-| Go to space 1 to 9 | `Ctrl+1` … `Ctrl+9` (in Firefox these pick a tab) |
+| Next space | `Ctrl+Alt+→` |
+| Previous space | `Ctrl+Alt+←` |
+| Go to space 1 to 9 | `Ctrl+1 … 9` (in Firefox these pick a tab) |
 | Copy the page's link, without tracking parameters | `Ctrl+Shift+C` (Firefox's Inspector is still on `F12` and `Ctrl+Shift+I`) |
-| The tab used last, and back | `Ctrl+Tab` goes through the space's tabs in the order they were used, not their order in the sidebar |
 | Open or close the AI panel | `Ctrl+Alt+X` (`⌃X` on macOS) |
-| In a Peek: close it, or keep it as a tab | `Esc`, `Ctrl+Enter` |
+| In a Peek: close it | `Esc` |
+| In a Peek: keep it as a tab | `Ctrl+Enter` |
+| The tab used last, and back | `Ctrl+Tab` goes through the space's tabs in the order they were used, not their order in the sidebar (Firefox's; it cannot be changed) |
 
-Like Arc's, these keys are Arcla's even inside a page: a web page that uses `Ctrl+Shift+C` (a terminal in the browser, for example) or `Ctrl+1` … `Ctrl+9` for itself does not get them.
+The same editor changes Firefox's shortcuts people use most: new tab, close tab, reopen the closed tab, edit the address, find, reload, back, forward, new window, new private window, bookmarks, history and downloads. **All of Firefox's shortcuts…** at its bottom opens Firefox's own editor (`about:keyboard`, also in Firefox's Settings) for the rest; both keep the same list, so a change in one shows in the other. Next and previous tab (`Ctrl+Page Down` / `Ctrl+Page Up`) cannot be changed.
+
+Like Arc's, Arcla's own keys are Arcla's even inside a page: a web page that uses `Ctrl+Shift+C` (a terminal in the browser, for example) or `Ctrl+1` … `Ctrl+9` for itself does not get them. Keys an Arcla shortcut no longer uses go back to Firefox (`Ctrl+D` bookmarks the page again) and to pages.
 
 `Shift+click` on a link opens it in Peek, not in a new window. `Ctrl+click` and a middle click open a tab, also in a favorite or a pinned tab, whose plain links to other sites open in Peek.
 
