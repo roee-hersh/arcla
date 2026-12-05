@@ -7753,10 +7753,11 @@ var Arcla = {
     this.miniPlay = button("play", "Pause", () => this.miniCall(this.miniController?.isPlaying ? "pause" : "play"));
     this.miniNext = button("next", "Next", () => this.miniCall("nextTrack"));
     this.miniMute = button("mute", "Mute", () => this.miniTab?.toggleMuteAudio());
+    // The card takes a click anywhere off its buttons; its picture and title are also a button, for the keyboard.
     this.miniPlayer = el(
       "div",
       { id: "arcla-miniplayer", hidden: "true", title: "Go to the tab", onclick: () => this.miniGo() },
-      el("div", { class: "info" }, this.miniArt, el("div", { class: "text" }, this.miniTitle, this.miniSub)),
+      el("button", { class: "info" }, this.miniArt, el("div", { class: "text" }, this.miniTitle, this.miniSub)),
       el("div", { class: "controls" }, this.miniPrev, this.miniPlay, this.miniNext, this.miniMute)
     );
     this.updateCard.before(this.miniPlayer);
@@ -7784,17 +7785,9 @@ var Arcla = {
   /* The tab to show, or null: Firefox can control its media and it is not on screen. Of two, the one that
    * began to sound last. */
   miniCandidate() {
-    const here = gBrowser.selectedTab;
-    const onScreen = new Set([here, ...(here?.splitview?.tabs || [])]);
     let best = null;
     let bestAt = -1;
-    for (const tab of gBrowser.tabs) {
-      if (tab.closing || !tab.linkedPanel || onScreen.has(tab) || tab.hasAttribute("pictureinpicture")) {
-        continue;
-      }
-      if (!tab.linkedBrowser?.browsingContext?.mediaController?.isActive) {
-        continue;
-      }
+    for (const tab of this.miniCandidates()) {
       const at = this.miniStarted.get(tab) ?? 0;
       if (at > bestAt) {
         best = tab;
@@ -7802,6 +7795,23 @@ var Arcla = {
       }
     }
     return best;
+  },
+
+  /* Every tab that could have the player. */
+  miniCandidates() {
+    const here = gBrowser.selectedTab;
+    // The selected tab, the other half of its split, and the page a Peek is drawn over.
+    const onScreen = new Set([here, ...(here?.splitview?.tabs || []), this.isPeek(here) ? here._arclaPeekFrom : null]);
+    const found = new Set();
+    for (const tab of gBrowser.tabs) {
+      if (tab.closing || !tab.linkedPanel || onScreen.has(tab) || tab.hasAttribute("pictureinpicture")) {
+        continue;
+      }
+      if (tab.linkedBrowser?.browsingContext?.mediaController?.isActive) {
+        found.add(tab);
+      }
+    }
+    return found;
   },
 
   miniRefresh() {
@@ -7812,7 +7822,10 @@ var Arcla = {
     const tab = this.miniCandidate();
     const wait = (this._miniHold || 0) - Date.now();
     if (tab && tab != this.miniTab && wait > 0) {
-      this.miniShow(null);
+      // A tab just left waits; a player still right for its tab stays meanwhile, so nothing blinks.
+      if (this.miniTab && !this.miniCandidates().has(this.miniTab)) {
+        this.miniShow(null);
+      }
       this._miniTimer = setTimeout(() => this.miniRefresh(), wait);
       return;
     }

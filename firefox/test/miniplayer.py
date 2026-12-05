@@ -269,6 +269,8 @@ def main():
         m.screenshot(os.path.join(args.out, "miniplayer-dark.png"))
 
         step("A click on the player goes back to the tab, in its space, and the player goes")
+        check(m.js("return document.querySelector('#arcla-miniplayer .info').localName") == "button",
+              "the way back to the tab is not a button the keyboard can reach")
         click("#arcla-miniplayer .info")
         s = wait_state(lambda s: not s["shown"], "the player to go")
         check(s["selected"] == song and s["space"] == light, f"after the click: selected {s['selected']}, space {s['space']}")

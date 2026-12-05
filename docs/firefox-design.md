@@ -613,10 +613,12 @@ bottom of the sidebar plays the part of the tab, as in Arc:
   bottom of the sidebar, in that order; none is drawn over another. The update card stays right above the
   space dots, where people know it; the player goes above it and the tab list gets shorter by its height.
 - **Which tab:** a tab whose media Firefox can control (`browsingContext.mediaController.isActive`) and that is
-  not on screen: not the selected tab, and not the other half of a split on screen. Of two such tabs, the one
+  not on screen: not the selected tab, not the other half of a split on screen, and not the page a Peek is
+  open over. Of two such tabs, the one
   that started playing last. It stays while paused, and goes when Firefox's controller is no longer active
   (the media ended, the page went away, the tab closed) or when you come back to the tab.
-- **What it does:** a click on the card (not on a button) selects the tab, in its own space. Play/pause, previous
+- **What it does:** a click on the card (not on a button) selects the tab, in its own space; its picture and
+  title are a button, so the keyboard reaches it too. Play/pause, previous
   and next go through Firefox's media controller (`play()`, `pause("user")`, `prevTrack()`, `nextTrack()`),
   the same way media keys do, so a page with a Media Session gets its own handlers. Mute is the tab's own
   (`toggleMuteAudio`), so the tab's speaker icon agrees. Arcla never runs anything in the page.
