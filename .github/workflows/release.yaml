@@ -209,14 +209,16 @@ jobs:
           path: in
           run-id: ${{ inputs.mac_test_run || github.run_id }}
           github-token: ${{ github.token }}
+      - name: Try Arcla on this Mac
+        run: bash firefox/scripts/check-on-mac.sh in/Arcla-*-mac.dmg mac-test
+      # After the .dmg's checks, so a run from before issue #89 (no such artifact) still gets those.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: ${{ !cancelled() }}
         with:
           name: mac-update-test
           path: update-test
           run-id: ${{ inputs.mac_test_run || github.run_id }}
           github-token: ${{ github.token }}
-      - name: Try Arcla on this Mac
-        run: bash firefox/scripts/check-on-mac.sh in/Arcla-*-mac.dmg mac-test
       - name: Update Arcla on this Mac
         if: ${{ !cancelled() }}
         run: bash firefox/scripts/check-update-on-mac.sh update-test in/Arcla-*-mac.dmg mac-test/update

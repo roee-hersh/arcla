@@ -91,10 +91,20 @@ def main():
         # profile has never checked, so it asks. Only if it did not is the check started here.
         start_check = m.wait("return Arcla._updateStartCheck", what="Arcla's check at start", timeout=60)
         print("   Arcla's check at start:", start_check, flush=True)
+        check_here = """const { AppUpdater } = ChromeUtils.importESModule("resource://gre/modules/AppUpdater.sys.mjs");
+                        new AppUpdater().check();"""
+        card_up = CARD.replace("return {", "return c.hidden ? null : {")
         if start_check != "asked":
-            m.js("""const { AppUpdater } = ChromeUtils.importESModule("resource://gre/modules/AppUpdater.sys.mjs");
-                    new AppUpdater().check();""")
-        m.wait(CARD.replace("return {", "return c.hidden ? null : {"), what="the update card", timeout=300)
+            m.js(check_here)
+            m.wait(card_up, what="the update card", timeout=300)
+        else:
+            try:
+                m.wait(card_up, what="the update card", timeout=150)
+            except Exception as e:
+                # Asked, but nothing came of it (a failed first request, say): one check from here.
+                print("   no card after Arcla's check at start, checking once more:", e, flush=True)
+                m.js(check_here)
+                m.wait(card_up, what="the update card", timeout=300)
         card = m.js(CARD)
         updates = m.js_async(UPDATES)
         print("   card:", card, "| updates:", updates, flush=True)

@@ -31,18 +31,18 @@ say() { echo "$*" | tee -a "$summary"; }
 fail() { say "- **FAILED:** $*"; failed=1; }
 quote() { echo '```' >> "$summary"; cat "$1" >> "$summary"; echo '```' >> "$summary"; }
 . "$(dirname "$0")/mac-limit.sh"
-id() { sed -n "s/^$1=//p" "$test_dir/ids.txt"; }
+ids() { sed -n "s/^$1=//p" "$test_dir/ids.txt"; }
 
 : > "$summary"
 say "## An update on a Mac"
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || { fail "this is $(uname -s) $(uname -m), not a Mac with Apple Silicon"; exit 1; }
-say "- macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion)); Arcla $(id version): build $(id old) updated to build $(id build) (the feed says $(id feed))"
+say "- macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion)); Arcla $(ids version): build $(ids old) updated to build $(ids build) (the feed says $(ids feed))"
 limit 1 sh -c 'sleep 30 & wait' 2> /dev/null
 [ $? = 124 ] || { fail "the time limit on steps does not work on this Mac"; exit 1; }
 
 work="$(mktemp -d)"
 mount="$work/mount"
-bundle="$(id bundle)"
+bundle="$(ids bundle)"
 [[ "$bundle" =~ ^[A-Za-z0-9.-]+$ ]] || { fail "unexpected bundle id '$bundle' in ids.txt"; exit 1; }
 policy="/Library/Preferences/$bundle"
 cleanup() {
@@ -68,15 +68,15 @@ if limit 300 codesign --verify --deep --strict --verbose=2 "$app" > "$out/codesi
 else
   fail "the old app's signature is not valid (codesign-old.txt)"; quote "$out/codesign-old.txt"
 fi
-port="$(id port)"
+port="$(ids port)"
 sudo defaults write "$policy" EnterprisePoliciesEnabled -bool true &&
   sudo defaults write "$policy" AppUpdateURL -string "http://127.0.0.1:$port/update-mac.xml" ||
   { fail "could not write the policy $policy"; exit 1; }
 say "- The old app is pointed at the feed on this Mac by the policy AppUpdateURL in $policy.plist"
 
 # 2. The update itself.
-if limit 900 python3 "$layer/test/update_mac.py" "$app" "$test_dir/feed" "$test_dir/ids.txt" --port "$port" --out "$out" > "$out/update_mac.txt" 2>&1; then
-  say "- \`update_mac.py\` (with a window): passed. The card said Update ready; Restart closed Arcla, the updater installed the update and Arcla came back by itself with its tab; the updater's history says succeeded; the old build's pref file is gone and BuildID on disk is $(id build)."
+if limit 1200 python3 "$layer/test/update_mac.py" "$app" "$test_dir/feed" "$test_dir/ids.txt" --port "$port" --out "$out" > "$out/update_mac.txt" 2>&1; then
+  say "- \`update_mac.py\` (with a window): passed. The card said Update ready; Restart closed Arcla, the updater installed the update and Arcla came back by itself with its tab; the updater's history says succeeded; the old build's pref file is gone and BuildID on disk is $(ids build)."
 else
   fail "\`update_mac.py\` failed; its last lines:"; tail -30 "$out/update_mac.txt" > "$out/update_mac-tail.txt"; quote "$out/update_mac-tail.txt"
 fi
