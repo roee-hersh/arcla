@@ -87,6 +87,7 @@ SETUP = """
     gBrowser.pinTab(gBrowser.addTab(base + p, { triggeringPrincipal: sp, skipAnimation: true, userContextId: space.container }));
   }
   gBrowser.removeTab(first, { animate: false });
+  Arcla.render();
   Arcla.applySpace();
 """
 
