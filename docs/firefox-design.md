@@ -461,8 +461,12 @@ One UTF-8 JSON file. Other browsers may read and write it; Arcla refuses a `vers
   `green`, `red`, `grey`), `collapsed` and `items` (its rows).
 - `favorites`: in order; `space` is the index of the space whose logins it has, or null.
 - `url`: `http` or `https` only. `title`: the tab's name when it was exported.
-- **Not in the file:** cookies, passwords, history, site data, tokens, GitHub folders, tabs below the line, the
-  Archive. A space with its own logins starts signed out after an import.
+- **Not in the file:** cookies, passwords, history, site data, GitHub folders, tabs below the line, the
+  Archive. A space with its own logins starts signed out after an import. (An address is kept whole, as a
+  bookmark keeps it: whatever a site put in it stays in it.)
+- **Security:** a file is untrusted. Only `http` and `https` addresses are opened, unloaded and with no rights
+  of their own (a null principal, as Import from Arc); names, icons and titles are shown as text; colours,
+  themes and settings are checked against what Arcla has; nothing changes until Import is clicked.
 
 ## Logins per space (agreed 2026-12-02; drawing: `docs/firefox/21-space-logins.png`)
 
