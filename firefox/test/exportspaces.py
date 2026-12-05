@@ -384,6 +384,19 @@ def main():
         m.wait("return gBrowser.tabs.length > 20", what="the session restored")
         time.sleep(1)
         same(m.js(STATE), was, "B after a restart")
+
+        step("exported right after the restart, tabs not loaded since are in the file too; a copy of a copy is numbered on")
+        again_path = os.path.join(work_dir, "again.json")
+        m.js(ANSWER_DIALOG, again_path)
+        m.js("Arcla.exportSpaces()")
+        s = sheet(m, "Spaces exported")
+        same(s["steps"], [["ok", "7 spaces, 24 pinned tabs, 4 folders, 4 split views, 2 favourites"]], "what the sheet says")
+        click(m, "Close")
+        with open(again_path, encoding="utf-8") as f:
+            again = json.load(f)
+        same(again["spaces"][1]["pinned"], data["spaces"][1]["pinned"], "Work's rows, exported unloaded")
+        same(again["spaces"][4]["pinned"], data["spaces"][1]["pinned"], "Work (2)'s rows")
+        same(m.js("return Arcla.spacesFileModule().freeName('Work (2)', new Set(['work', 'work (2)']))"), "Work (3)", "the name of a copy of a copy")
     finally:
         if m is not None:
             close(proc, m)

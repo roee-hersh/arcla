@@ -412,6 +412,10 @@ computer without a Mozilla account, and a way to leave Arcla.
 - **How:** `arcla-spaces-file.sys.mjs` writes and reads the format. What is written is the picture of the window
   that Sync makes (`syncProject`): only web pages, no GitHub folders, nothing below the line. What is read is built
   by Import from Arc's `buildFromArc`, so spaces, rows, folders and splits are made in one place.
+  A tab not loaded since a restart is written with the address its session keeps.
+- **Limits:** the file has the pinned rows of the window it is exported from (each window has its own tabs; the
+  spaces are the same in all). A favourite whose address is already a favourite here, with any logins, is not
+  added again.
 
 ### The format (version 1)
 

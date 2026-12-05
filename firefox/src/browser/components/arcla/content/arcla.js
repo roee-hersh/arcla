@@ -5684,7 +5684,7 @@ var Arcla = {
     }
     const mod = this.spacesFileModule();
     const version = Services.prefs.getStringPref("arcla.version", "");
-    const { data, counts } = mod.toFile(this.spaces, this.syncProject(), version ? `Arcla ${version}` : "Arcla");
+    const { data, counts } = mod.toFile(this.spaces, this.syncProject({}, { fromSession: true }), version ? `Arcla ${version}` : "Arcla");
     try {
       await IOUtils.writeUTF8(path, JSON.stringify(data, null, 2) + "\n");
     } catch (e) {
@@ -5935,8 +5935,10 @@ var Arcla = {
     return !tab.linkedPanel || tab.hasAttribute("pending");
   },
 
-  /* id -> record of everything this window has that is synced. `snapshot` is what was last synced. */
-  syncProject(snapshot = {}) {
+  /* id -> record of everything this window has that is synced. `snapshot` is what was last synced.
+   * `fromSession` (Export Spaces): a tab not loaded since a restart, which says about:blank, is taken at the
+   * address its session has for it. */
+  syncProject(snapshot = {}, { fromSession = false } = {}) {
     const out = new Map();
     const used = new Set();
     const before = id => {
@@ -5960,6 +5962,12 @@ var Arcla = {
         url = tab.linkedBrowser.currentURI.spec;
       } catch (e) {}
       const old = before(id);
+      if (fromSession && !/^https?:/i.test(url)) {
+        try {
+          const state = JSON.parse(SessionStore.getTabState(tab));
+          url = state.entries?.[state.index - 1]?.url || url;
+        } catch (e) {}
+      }
       if (!/^https?:/i.test(url) || url.length > 8192) {
         return old?.url ? { url: old.url, title: old.title } : null;
       }

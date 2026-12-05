@@ -267,6 +267,10 @@ export function parse(text, known) {
 /* `name`, or "name (2)", "name (3)" ... : the first not in `taken` (a Set of lower-case names), within 40 letters. */
 export function freeName(name, taken) {
   let out = name;
+  // A copy of a copy is "Work (3)", not "Work (2) (2)".
+  if (taken.has(out.toLowerCase())) {
+    name = name.replace(/ \(\d+\)$/, "") || name;
+  }
   for (let k = 2; taken.has(out.toLowerCase()); k++) {
     const suffix = ` (${k})`;
     out = name.slice(0, 40 - suffix.length) + suffix;
