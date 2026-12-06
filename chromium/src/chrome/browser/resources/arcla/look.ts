@@ -62,12 +62,27 @@ export function applyLook(c: SpaceColour, dark: boolean) {
   root.setAttribute('arcla-mode', dark ? 'dark' : 'light');
 }
 
-// Until there are spaces (milestone 3) the window has the first one:
-// lavender, Appearance Auto, which follows the browser (Chromium's own
-// appearance setting, the system's by default).
+// The colour of the space on screen; light or dark as the window is (the
+// browser sets the window's colour mode from the space's Appearance: Auto
+// leaves the browser's own, which follows the system by default).
+let colour: SpaceColour = COLOURS[0]!;
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
 export function followLook() {
-  const query = window.matchMedia('(prefers-color-scheme: dark)');
-  const apply = () => applyLook(COLOURS[0]!, query.matches);
+  const apply = () => applyLook(colour, darkQuery.matches);
   apply();
-  query.addEventListener('change', apply);
+  darkQuery.addEventListener('change', apply);
+}
+
+// The window is on a space of this colour now.
+export function setLookColour(id: string) {
+  colour = COLOURS.find(c => c.id === id) ?? COLOURS[0]!;
+  applyLook(colour, darkQuery.matches);
+}
+
+// The swatch a colour is shown with in the space's menu (swatchColor in
+// arcla.js).
+export function swatchOf(c: SpaceColour): string {
+  return `linear-gradient(140deg, hsl(${c.h} ${c.s}% 80%), hsl(${c.h + 26} ${
+      c.s}% 70%))`;
 }

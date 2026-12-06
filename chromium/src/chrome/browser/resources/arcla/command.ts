@@ -9,7 +9,7 @@
 
 import {CommandHandlerRemote, CommandPageCallbackRouter, PageHandlerFactory} from './arcla.mojom-webui.js';
 import type {Suggestion} from './arcla.mojom-webui.js';
-import {followLook} from './look.js';
+import {followLook, setLookColour} from './look.js';
 
 class CommandBar {
   readonly handler = new CommandHandlerRemote();
@@ -27,8 +27,13 @@ class CommandBar {
     PageHandlerFactory.getRemote().createCommandHandler(
         this.router_.$.bindNewPipeAndPassRemote(),
         this.handler.$.bindNewPipeAndPassReceiver());
+    // In the space's colour; light or dark comes with the window's colour
+    // mode, which the space's Appearance sets (so `mode` needs nothing here).
     this.router_.open.addListener(
-        (centered: boolean, text: string) => this.openBar(centered, text));
+        (centered: boolean, text: string, color: string, _mode: string) => {
+          setLookColour(color);
+          this.openBar(centered, text);
+        });
     this.router_.place.addListener((x: number, y: number, width: number) => {
       const style = document.documentElement.style;
       style.setProperty('--box-x', `${x}px`);

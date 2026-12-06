@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -75,8 +75,15 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   to be (a tile changing rows moves at once); dragged down into the list it is a tab there again. A folder
   dragged by its name row carries its rows, to another place above the divider. Escape puts everything back.
 
-- light and dark (`dark.py`): until there are spaces the window has the first one, lavender, Appearance Auto,
-  so it follows the browser (and the browser the system). Dark, everything of Arcla's is dark with it: the
+- spaces (`spaces.py`): a first start has one, Personal, lavender. A window shows one space: its name above
+  the divider, its dot lit in the bottom row, its colour and Appearance on the window and the sidebar, and only
+  its tabs. A dot goes to its space and to the tab used there last (a space with none gets a blank tab). The
+  new space button makes "Space N" with the next unused colour, goes to it and opens its menu: icon, name,
+  colour (the Firefox build's eight), Appearance (Auto, Light, Dark) and Delete Space, which gives its tabs to
+  the space before it. Spaces are the profile's (`arcla.spaces`); each tab's space is kept with the session,
+  so a restart brings the window back to the same space with the same tabs.
+
+- light and dark (`dark.py`): a space with Appearance Auto follows the browser (and the browser the system). Dark, everything of Arcla's is dark with it: the
   window's background (the dark space's two colours), its buttons, the sidebar, the command bar (#2A2A30, light
   text), a blank new tab, and what pages see. The colours come from one place for the pages (`look.ts`, the
   Firefox build's applyTheme) and its twin for the window (`arcla_window_background.cc`).

@@ -19,16 +19,20 @@ namespace views {
 class Widget;
 }  // namespace views
 
+class BrowserWindowInterface;
+
 // The colours of the space on screen, as arcla.js's applyTheme makes them.
 struct ArclaWindowLook {
   // Lavender, light: the first space's look.
   static ArclaWindowLook Default();
-  // Lavender, light or dark (applyTheme in arcla.js; look.ts in the pages).
-  static ArclaWindowLook Lavender(bool dark);
-  // The look of the window `widget` (null: light). Until there are spaces
-  // (milestone 3) the first space, Appearance Auto: light or dark as the
-  // browser is, the same answer the pages get from prefers-color-scheme.
-  static ArclaWindowLook For(const views::Widget* widget);
+  // A space's colour (hue, saturation), light or dark (applyTheme in
+  // arcla.js; look.ts in the pages).
+  static ArclaWindowLook Of(float h, float s, bool dark);
+  // The look of `browser`'s window, whose widget is `widget`: the colour of
+  // the space on screen, dark when the window's colours are (the space's
+  // Appearance sets the window's colour mode; Auto leaves the browser's).
+  static ArclaWindowLook For(BrowserWindowInterface* browser,
+                             const views::Widget* widget);
 
   SkColor bg1;
   SkColor bg2;

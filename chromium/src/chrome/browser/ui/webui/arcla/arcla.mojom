@@ -26,6 +26,19 @@ struct PageState {
   bool not_secure;
 };
 
+// A space (docs/firefox-design.md; arcla.spaces in the Firefox build).
+struct Space {
+  string id;
+  string name;
+  // An emoji, or empty.
+  string icon;
+  // One of the eight colours: lavender, rose, peach, sand, mint, sky, ocean,
+  // graphite.
+  string color;
+  // "auto", "light" or "dark".
+  string mode;
+};
+
 interface PageHandlerFactory {
   CreatePageHandler(pending_remote<Page> page,
                     pending_receiver<PageHandler> handler);
@@ -70,8 +83,9 @@ interface CommandHandler {
 // The command bar's page.
 interface CommandPage {
   // The bar opens: in the middle of the page (`centered`) or over the
-  // address pill, holding `text`, all of it selected.
-  Open(bool centered, string text);
+  // address pill, holding `text`, all of it selected; in the colours of the
+  // window's space (`color`, `mode` as in Space).
+  Open(bool centered, string text, string color, string mode);
   // Where the box is drawn in the page (its left and top) and how wide.
   Place(int32 x, int32 y, int32 width);
   SuggestionsChanged(string input, array<Suggestion> list);
@@ -121,14 +135,32 @@ interface PageHandler {
   // Chromium's app menu and its extensions menu, opened there.
   ShowAppMenu(int32 x, int32 y, int32 width, int32 height);
   ShowExtensionsMenu(int32 x, int32 y, int32 width, int32 height);
+
+  // Spaces. The window shows one space's tabs; favorites are in every space.
+  // Goes to the space: its tab used last, or a blank one.
+  SwitchSpace(string space_id);
+  // A new space after the others, with the first colour no space has yet,
+  // and goes to it.
+  AddSpace();
+  // The space's name, icon, colour or appearance changed (its menu).
+  UpdateSpace(Space space);
+  // Its tabs go to the space before it (the next one for the first).
+  DeleteSpace(string space_id);
+  // The tab goes to that space (and the window with it).
+  MoveTabToSpace(string tab_id, string space_id);
 };
 
 // The sidebar page.
 interface Page {
   // Sent once at the start and whenever anything in it changes.
   PageStateChanged(PageState state);
-  // The window's pinned rows and folder holders (ids are tab handles).
-  TabMarksChanged(array<string> pinned_rows, array<string> holders);
+  // The window's pinned rows and folder holders (ids are tab handles), and
+  // each tab's space (by tab handle).
+  TabMarksChanged(array<string> pinned_rows, array<string> holders,
+                  map<string, string> spaces);
+  // The spaces, in order, and the one this window shows. Sent at the start
+  // and whenever either changes.
+  SpacesChanged(array<Space> spaces, string active_id);
   // The folder with this holder has a new name to be typed.
   EditFolderName(string holder_id);
 };

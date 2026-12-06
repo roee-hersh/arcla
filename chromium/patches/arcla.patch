@@ -55,6 +55,38 @@ index 9f35623994..2d4098d83f 100644
    if (webui_browser::IsWebUIBrowserEnabled()) {
      registry.ForWebUI<WebUIBrowserUI>()
          .Add<webui_browser::mojom::PageHandlerFactory>()
+diff --git a/chrome/browser/prefs/BUILD.gn b/chrome/browser/prefs/BUILD.gn
+index fd4a1c2e20..c243291dda 100644
+--- a/chrome/browser/prefs/BUILD.gn
++++ b/chrome/browser/prefs/BUILD.gn
+@@ -58,6 +58,7 @@ source_set("impl") {
+ 
+   deps = [
+     ":prefs",
++    "//chrome/browser/arcla:spaces",
+     ":util",
+     "//chrome/browser:browser_process",
+     "//chrome/browser:browser_process_impl",
+diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
+index 4d70dcc519..ddd12f672b 100644
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -22,6 +22,7 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/about_flags.h"
+ #include "chrome/browser/accessibility/accessibility_labels_service.h"
++#include "chrome/browser/arcla/spaces.h"
+ #include "chrome/browser/accessibility/invert_bubble_prefs.h"
+ #include "chrome/browser/accessibility/page_colors_controller.h"
+ #include "chrome/browser/accessibility/prefers_default_scrollbar_styles_prefs.h"
+@@ -2120,6 +2121,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+ #endif
+   AimEligibilityService::RegisterProfilePrefs(registry);
+   AnnouncementNotificationService::RegisterProfilePrefs(registry);
++  arcla::RegisterProfilePrefs(registry);
+   autofill::prefs::RegisterProfilePrefs(registry);
+   browsing_data::prefs::RegisterBrowserUserPrefs(registry);
+   capture_policy::RegisterProfilePrefs(registry);
 diff --git a/chrome/browser/resources/BUILD.gn b/chrome/browser/resources/BUILD.gn
 index 51c10fac38..e33aa9793d 100644
 --- a/chrome/browser/resources/BUILD.gn
@@ -425,7 +457,7 @@ index 917c20fd14..58652fdda2 100644
    // This can be nullptr before `kExtensionsMenuAccessControl` feature is fully
    // rolled out.
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 70eb3d5ac8..52d3c34130 100644
+index 70eb3d5ac8..c63dec8236 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
 @@ -525,8 +525,18 @@ source_set("horizontal_tab_strip_region_view") {
@@ -465,7 +497,7 @@ index 70eb3d5ac8..52d3c34130 100644
      "//chrome/app:generated_resources",
      "//chrome/browser/ui:browser_actions",
      "//chrome/browser/ui:browser_element_identifiers",
-@@ -1229,7 +1248,11 @@ source_set("themed_background") {
+@@ -1229,11 +1248,19 @@ source_set("themed_background") {
  }
  
  source_set("themed_background_impl") {
@@ -478,7 +510,15 @@ index 70eb3d5ac8..52d3c34130 100644
    public_deps = [ ":themed_background" ]
    deps = [
      ":top_container_view",
-@@ -1731,6 +1754,7 @@ if (is_win) {
+     "//base",
++    "//chrome/browser/arcla:spaces",
++    "//chrome/browser/profiles:profile",
++    "//components/prefs",
++    "//components/sessions",
+     "//chrome/app/theme:theme_resources",
+     "//chrome/browser/themes",
+     "//chrome/browser/ui/color:color_headers",
+@@ -1731,6 +1758,7 @@ if (is_win) {
      deps = [
        ":browser_frame_view_win",
        ":browser_view_layout_params",
@@ -486,7 +526,7 @@ index 70eb3d5ac8..52d3c34130 100644
        ":top_container_view",
        "//chrome/app/theme:theme_resources",
        "//chrome/browser/themes",
-@@ -1788,6 +1812,7 @@ if (is_win) {
+@@ -1788,6 +1816,7 @@ if (is_win) {
        ":frame",
        ":minimize_button_metrics_win",
        ":safe_invoke",
@@ -826,21 +866,22 @@ index 87b2cca2a3..89cbb131ed 100644
    // Want to cut the vertical tabstrip and its decorations out of the top
    // container in transparency mode.
 diff --git a/chrome/browser/ui/views/frame/themed_background.cc b/chrome/browser/ui/views/frame/themed_background.cc
-index 169aee34fb..4d82a36c3f 100644
+index 169aee34fb..f9555e1b29 100644
 --- a/chrome/browser/ui/views/frame/themed_background.cc
 +++ b/chrome/browser/ui/views/frame/themed_background.cc
-@@ -15,7 +15,10 @@
+@@ -15,7 +15,11 @@
  #include "ui/base/theme_provider.h"
  #include "ui/color/color_id.h"
  #include "ui/color/color_provider.h"
 +#include "chrome/browser/ui/browser.h"
 +#include "chrome/browser/ui/views/frame/arcla_window_background.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
  #include "ui/gfx/canvas.h"
 +#include "ui/gfx/geometry/point.h"
  
  namespace {
  
-@@ -103,10 +106,40 @@ void ThemedBackground::PaintThemeAlignedImage(gfx::Canvas* canvas,
+@@ -103,10 +107,43 @@ void ThemedBackground::PaintThemeAlignedImage(gfx::Canvas* canvas,
                         SkTileMode::kRepeat, SkTileMode::kMirror);
  }
  
@@ -863,7 +904,10 @@ index 169aee34fb..4d82a36c3f 100644
 +    gfx::Point origin;
 +    views::View::ConvertPointToTarget(browser_view, view, &origin);
 +    PaintArclaWindowBackground(canvas, origin, browser_view->size(),
-+                               ArclaWindowLook::For(view->GetWidget()));
++                               ArclaWindowLook::For(
++                                   const_cast<BrowserWindowInterface*>(
++                                       browser_view->browser()),
++                                   view->GetWidget()));
 +    // The page is a card on it, with a soft shadow (not in full screen).
 +    const views::View* page =
 +        const_cast<BrowserView*>(browser_view)->contents_container();
@@ -1031,7 +1075,7 @@ index 6abb5907ca..551eaa70b3 100644
  
    const raw_ptr<tabs::VerticalTabStripStateController> state_controller_;
 diff --git a/chrome/browser/ui/views/frame/windows_caption_button.cc b/chrome/browser/ui/views/frame/windows_caption_button.cc
-index a24088e544..7bf5565e00 100644
+index a24088e544..5fd5bedd97 100644
 --- a/chrome/browser/ui/views/frame/windows_caption_button.cc
 +++ b/chrome/browser/ui/views/frame/windows_caption_button.cc
 @@ -12,6 +12,7 @@
@@ -1060,17 +1104,19 @@ index a24088e544..7bf5565e00 100644
    const int width =
        WindowFrameUtil::kWindowsCaptionButtonWidth + GetBetweenButtonSpacing();
  
-@@ -73,6 +83,9 @@ gfx::Size WindowsCaptionButton::CalculatePreferredSize(
+@@ -73,6 +83,11 @@ gfx::Size WindowsCaptionButton::CalculatePreferredSize(
  }
  
  SkColor WindowsCaptionButton::GetBaseForegroundColor() const {
 +  if (IsArclaWindow()) {
-+    return ArclaWindowLook::For(GetWidget()).fg;
++    return ArclaWindowLook::For(frame_view_->GetBrowserView()->browser(),
++                                GetWidget())
++        .fg;
 +  }
    // On Windows, the caption buttons are always on the right. If the horizontal
    // tab strip isn't rendered, then the caption buttons will always be on the
    // toolbar.
-@@ -88,6 +101,23 @@ SkColor WindowsCaptionButton::GetBaseForegroundColor() const {
+@@ -88,6 +103,23 @@ SkColor WindowsCaptionButton::GetBaseForegroundColor() const {
  }
  
  void WindowsCaptionButton::OnPaintBackground(gfx::Canvas* canvas) {
@@ -1094,7 +1140,7 @@ index a24088e544..7bf5565e00 100644
    // Paint the background of the button (the semi-transparent rectangle that
    // appears when you hover or press the button).
    const ui::ThemeProvider* theme_provider = GetThemeProvider();
-@@ -157,6 +187,9 @@ void WindowsCaptionButton::PaintButtonContents(gfx::Canvas* canvas) {
+@@ -157,6 +189,9 @@ void WindowsCaptionButton::PaintButtonContents(gfx::Canvas* canvas) {
  }
  
  int WindowsCaptionButton::GetBetweenButtonSpacing() const {

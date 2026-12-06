@@ -22,6 +22,7 @@ import {TabStripObservation} from '/tab_strip_api/tab_strip_observation.js';
 import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
 
 import {followLook} from './look.js';
+import {Spaces} from './spaces.js';
 import {BLANK, NEW_TAB, Top} from './top.js';
 
 // A tab's id in the tab service is "number:type"; the page handler knows tabs
@@ -89,6 +90,12 @@ class Sidebar implements TabStripObserver {
   // The window's pinned rows and folder holders, as the browser keeps them.
   private pinnedRows_ = new Set<string>();
   private holders_ = new Set<string>();
+  // Each tab's space (by tab handle); the window shows one space's tabs.
+  private tabSpaces_ = new Map<string, string>();
+  private readonly spaces_: Spaces;
+  get spaces(): Spaces {
+    return this.spaces_;
+  }
   private folderById_ = new Map<string, HTMLElement>();
   // A folder whose name is to be typed, once it is drawn.
   private editHolder_: string|null = null;
@@ -102,11 +109,14 @@ class Sidebar implements TabStripObserver {
   constructor(rows: HTMLElement, top: Top) {
     this.rows_ = rows;
     this.top_ = top;
-    top.onTabMarks = (pinned, holders) => {
+    top.onTabMarks = (pinned, holders, spaces) => {
       this.pinnedRows_ = new Set(pinned);
       this.holders_ = new Set(holders);
+      this.tabSpaces_ = spaces;
       this.queueDraw_();
     };
+    this.spaces_ = new Spaces(top);
+    this.spaces_.onChange = () => this.queueDraw_();
     top.onEditFolder = holder => {
       this.editHolder_ = holder;
       this.queueDraw_();
@@ -748,6 +758,13 @@ class Sidebar implements TabStripObserver {
     const above: Item[] = [];
     const below: Tab[] = [];
     const isHolder = (tab: Tab) => this.holders_.has(handleOf(tab.id));
+    // Only the space on screen's tabs (a tab the browser has not given a
+    // space yet is the window's).
+    const here = (tab: Tab) => {
+      const space = this.tabSpaces_.get(handleOf(tab.id));
+      return !space || !this.spaces_.activeId ||
+          space === this.spaces_.activeId;
+    };
     const findUnpinned = (node: Container|null): Container|null => {
       if (!node || node.data.unpinnedTabs) {
         return node;
@@ -763,13 +780,19 @@ class Sidebar implements TabStripObserver {
     const unpinned = findUnpinned(this.root_);
     for (const child of unpinned?.children ?? []) {
       if (child.data.tabGroup) {
-        above.push({folder: child});
+        // A folder is in the space of its tabs (its holder's).
+        const tabs: Tab[] = [];
+        this.tabs_(child, false, tabs);
+        const holder = tabs.find(isHolder) ?? tabs[0];
+        if (!holder || here(holder)) {
+          above.push({folder: child});
+        }
         continue;
       }
       const tabs: Tab[] = [];
       this.tabs_(child, false, tabs);
       for (const tab of tabs) {
-        if (isHolder(tab)) {
+        if (isHolder(tab) || !here(tab)) {
           continue;
         }
         if (this.pinnedRows_.has(handleOf(tab.id))) {
@@ -1239,16 +1262,9 @@ class Sidebar implements TabStripObserver {
   }
 }
 
-// One space until spaces come over (milestone 3): its dot.
-const dot = document.createElement('button');
-dot.className = 'arcla-space-dot active';
-dot.title = 'Personal';
-dot.appendChild(Object.assign(document.createElement('span'), {className: 'dot'}));
-document.querySelector('#arcla-space-dots')!.appendChild(dot);
-
 followLook();
 const rows = document.querySelector<HTMLElement>('#rows')!;
 const top = new Top();
 const sidebar = new Sidebar(rows, top);
 // For tests and the developer tools.
-Object.assign(window, {arcla: {sidebar, top}});
+Object.assign(window, {arcla: {sidebar, top, spaces: sidebar.spaces}});

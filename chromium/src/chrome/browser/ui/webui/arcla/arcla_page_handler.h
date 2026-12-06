@@ -8,13 +8,16 @@
 
 #include <stdint.h>
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+#include "components/prefs/pref_change_registrar.h"
 #include "chrome/browser/ui/webui/arcla/arcla.mojom.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents_observer.h"
@@ -69,7 +72,6 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                const std::string& place,
                const std::string& folder,
                const std::string& before) override;
-  void MoveFolder(int holder, int before);
   void RemoveFromFolder(const std::string& tab_id) override;
   void RenameFolder(const std::string& tab_id,
                     const std::string& name) override;
@@ -77,6 +79,12 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void ShowFolderMenu(const std::string& tab_id,
                       int32_t x,
                       int32_t y) override;
+  void SwitchSpace(const std::string& space_id) override;
+  void AddSpace() override;
+  void UpdateSpace(arcla::mojom::SpacePtr space) override;
+  void DeleteSpace(const std::string& space_id) override;
+  void MoveTabToSpace(const std::string& tab_id,
+                      const std::string& space_id) override;
 
   // ui::SimpleMenuModel::Delegate, for the tab's menu:
   void ExecuteCommand(int command_id, int event_flags) override;
@@ -117,6 +125,24 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void MarkPinnedRow(int index, bool pinned);
   // Sets one of Arcla's marks on a tab and saves it with the session.
   void Mark(int index, const char* key, bool on);
+  void MarkValue(int index, const char* key, const std::string& value);
+  void MoveFolder(int holder, int before);
+
+  // Spaces.
+  int WindowId() const;
+  std::vector<arcla::Space> Spaces() const;
+  // The window's space on screen (set when the sidebar starts).
+  std::string Active() const;
+  // Puts the window on `id` (a space that exists) and tells and repaints.
+  void SetActive(const std::string& id);
+  // The space a tab belongs to (empty if none yet).
+  static std::string SpaceOf(content::WebContents* contents);
+  // Tabs with no space, or one that is gone, join the space on screen.
+  void AdoptTabs();
+  void SendSpaces();
+  // The window's own colours (background, buttons, Chromium's menus).
+  void Repaint();
+  void OnSpacesPrefChanged();
 
   mojo::Receiver<arcla::mojom::PageHandler> receiver_;
   mojo::Remote<arcla::mojom::Page> page_;
@@ -131,6 +157,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   std::unique_ptr<AppMenuModel> app_menu_model_;
   std::unique_ptr<AppMenu> app_menu_;
   tabs::TabHandle menu_tab_;
+  // Each space's tab used last in this window, to go back to.
+  std::map<std::string, tabs::TabHandle> last_tab_;
+  PrefChangeRegistrar prefs_;
   base::WeakPtrFactory<ArclaPageHandler> weak_factory_{this};
 };
 

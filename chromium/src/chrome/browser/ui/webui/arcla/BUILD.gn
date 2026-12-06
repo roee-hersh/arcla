@@ -26,6 +26,8 @@ source_set("arcla") {
   public_deps = [
     ":mojo_bindings",
     "//base",
+    "//chrome/browser/arcla:spaces",
+    "//components/prefs",
     "//chrome/common",
     "//components/browser_apis/tab_strip:mojom",
     "//content/public/browser",

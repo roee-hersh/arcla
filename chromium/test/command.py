@@ -145,8 +145,18 @@ def main():
         page = browser.page(url("Album list"))
 
         step("1. Ctrl+T: a blank tab, no row for it, and the bar in the middle of the page with nothing in it")
+        # Keys reach the browser's shortcuts only from a page with the keyboard (no real keyboard is used).
+        if not page.js("document.hasFocus()"):
+            page.send("Page.bringToFront")
+        page.wait("document.hasFocus()", what="the page has the keyboard")
         key(page, "t", "KeyT", 84, ctrl=True)
-        bar.wait(SHOWN, what="the bar shown")
+        try:
+            bar.wait(SHOWN, what="the bar shown")
+        except AssertionError:
+            print("pages:", [(t["url"][:60], t.get("attached")) for t in browser.targets() if t["type"] == "page"],
+                  "page visible:", page.js("document.visibilityState"), "focus:", page.js("document.hasFocus()"),
+                  flush=True)
+            raise
         assert bar.js("document.documentElement.getAttribute('mode')") == "centered"
         assert bar.js("document.activeElement.id") == "input"
         assert bar.js("document.querySelector('#input').value") == ""

@@ -20,6 +20,7 @@ from command import check_pixels, key, SHOWN
 from smoke import hsl, mix
 
 import math
+import time
 
 
 def step(text):
@@ -57,15 +58,22 @@ def main():
         assert fg == want, (fg, want)
 
         step("2. The window's background is the dark space's, under the rows and around the page")
-        _, _, pixel = browser.pixels()
         left, top = browser.frame()
         w, h = browser.window_size()
-        for name, (x, y) in {"the sidebar, under the rows": (128, 600),
-                             "the strip above the page": (456, 18),
-                             "next to the page's top left corner (no outline there)": (266, 3),
-                             "next to its bottom left corner": (262, h - 3)}.items():
-            want, got = dark_background(x + 0.5, y + 0.5, w, h), pixel(left + x, top + y)
-            assert all(abs(a - b) <= 3 for a, b in zip(want, got)), (name, (x, y), want, got)
+        spots = {"the sidebar, under the rows": (128, 600),
+                 "the strip above the page": (456, 18),
+                 "next to the page's top left corner (no outline there)": (266, 3),
+                 "next to its bottom left corner": (262, h - 3)}
+        deadline = time.time() + 3  # the window repaints once the space's look is known
+        while True:
+            _, _, pixel = browser.pixels()
+            wrong = [(name, (x, y), want, got) for name, (x, y) in spots.items()
+                     for want, got in [(dark_background(x + 0.5, y + 0.5, w, h), pixel(left + x, top + y))]
+                     if not all(abs(a - b) <= 3 for a, b in zip(want, got))]
+            if not wrong or time.time() > deadline:
+                break
+            time.sleep(0.2)
+        assert not wrong, wrong
 
         step("3. Pages see a dark browser")
         page = browser.page(page_url)

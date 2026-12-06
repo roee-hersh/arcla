@@ -8,7 +8,7 @@
 // to bottom"; the Firefox build's updatePill and fitSite).
 
 import {PageCallbackRouter, PageHandlerFactory, PageHandlerRemote} from './arcla.mojom-webui.js';
-import type {PageState} from './arcla.mojom-webui.js';
+import type {PageState, Space} from './arcla.mojom-webui.js';
 
 // A new tab with no page in it. Its pill holds a quiet prompt.
 export const BLANK = new Set([
@@ -31,7 +31,11 @@ export class Top {
   readonly handler = new PageHandlerRemote();
   // The window's pinned rows or folder holders changed (the sidebar draws
   // them); a folder's name is to be typed.
-  onTabMarks: (pinned: string[], holders: string[]) => void = () => {};
+  onTabMarks:
+      (pinned: string[], holders: string[],
+       spaces: Map<string, string>) => void = () => {};
+  // The spaces and the one this window shows.
+  onSpaces: (spaces: Space[], activeId: string) => void = () => {};
   onEditFolder: (holder: string) => void = () => {};
   private readonly router_ = new PageCallbackRouter();
   private readonly back_ = document.querySelector<HTMLButtonElement>('#back')!;
@@ -54,8 +58,14 @@ export class Top {
       this.draw_();
     });
     this.router_.tabMarksChanged.addListener(
-        (pinned: string[], holders: string[]) =>
-            this.onTabMarks(pinned, holders));
+        (pinned: string[], holders: string[],
+         spaces: {[key: string]: string}|Map<string, string>) =>
+            this.onTabMarks(
+                pinned, holders,
+                spaces instanceof Map ? spaces :
+                                        new Map(Object.entries(spaces))));
+    this.router_.spacesChanged.addListener(
+        (spaces: Space[], activeId: string) => this.onSpaces(spaces, activeId));
     this.router_.editFolderName.addListener(
         (holder: string) => this.onEditFolder(holder));
     this.back_.addEventListener('click', () => this.handler.goBack());

@@ -5,6 +5,10 @@
 
 #include "chrome/browser/ui/webui/arcla/arcla_command_handler.h"
 
+#include "chrome/browser/arcla/spaces.h"
+#include "chrome/browser/profiles/profile.h"
+#include "components/prefs/pref_service.h"
+
 #include <utility>
 #include <vector>
 
@@ -96,7 +100,17 @@ ArclaCommandHandler::~ArclaCommandHandler() {
 void ArclaCommandHandler::Open(bool centered, const std::string& text) {
   controller_->Stop(AutocompleteStopReason::kClobbered);
   input_.clear();
-  page_->Open(centered, text);
+  // In the colours of the window's space.
+  std::string color = "lavender";
+  std::string mode = "auto";
+  for (const arcla::Space& space :
+       arcla::LoadSpaces(browser_->GetProfile()->GetPrefs())) {
+    if (space.id == arcla::ActiveSpace(browser_->GetSessionID().id())) {
+      color = space.color;
+      mode = space.mode;
+    }
+  }
+  page_->Open(centered, text, color, mode);
 }
 
 void ArclaCommandHandler::BarDestroying() {

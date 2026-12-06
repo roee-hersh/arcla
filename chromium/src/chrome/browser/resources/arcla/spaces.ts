@@ -1,0 +1,200 @@
+// Copyright 2026 The Arcla Authors
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+// The sidebar's spaces (docs/firefox-design.md): the space's name row, the
+// dots in the bottom row that switch spaces, the new space button and the
+// space's menu, as the Firefox build's render() and openEditor() make them.
+// The list and the window's space come from the browser (SpacesChanged).
+
+import type {Space} from './arcla.mojom-webui.js';
+import {COLOURS, setLookColour, swatchOf} from './look.js';
+import type {Top} from './top.js';
+
+export class Spaces {
+  spaces: Space[] = [];
+  activeId = '';
+  // The window went to another space (the sidebar redraws its rows).
+  onChange: () => void = () => {};
+
+  private readonly top_: Top;
+  private readonly icon_ =
+      document.querySelector<HTMLElement>('#arcla-space-icon')!;
+  private readonly name_ =
+      document.querySelector<HTMLElement>('#arcla-space-name')!;
+  private readonly dots_ =
+      document.querySelector<HTMLElement>('#arcla-space-dots')!;
+  private readonly editor_: HTMLElement;
+  // A space just added: its menu opens once it is on screen.
+  private editNew_ = false;
+
+  constructor(top: Top) {
+    this.top_ = top;
+    this.editor_ = document.createElement('div');
+    this.editor_.id = 'arcla-editor';
+    this.editor_.popover = 'auto';
+    document.body.append(this.editor_);
+    top.onSpaces = (spaces, activeId) => {
+      const moved = activeId !== this.activeId;
+      this.spaces = spaces;
+      this.activeId = activeId;
+      this.render_();
+      if (moved) {
+        this.onChange();
+      }
+      if (this.editNew_) {
+        this.editNew_ = false;
+        this.openEditor();
+      } else if (this.editor_.matches(':popover-open')) {
+        this.fillEditor_(false);
+      }
+    };
+    document.querySelector('#arcla-add-space')!.addEventListener('click', () => {
+      this.editNew_ = true;
+      top.handler.addSpace();
+    });
+    document.querySelector('#arcla-space-more')!.addEventListener(
+        'click', () => this.openEditor());
+  }
+
+  get active(): Space|undefined {
+    return this.spaces.find(s => s.id === this.activeId);
+  }
+
+  // Ctrl+Alt+Arrow and the like: the next space, round the end.
+  step(delta: number) {
+    const i = this.spaces.findIndex(s => s.id === this.activeId);
+    const next =
+        this.spaces[(i + delta + this.spaces.length) % this.spaces.length];
+    if (next) {
+      this.top_.handler.switchSpace(next.id);
+    }
+  }
+
+  private render_() {
+    const space = this.active;
+    if (!space) {
+      return;
+    }
+    // No dot before the name, as in Arc: only an icon the person chose.
+    this.icon_.textContent = space.icon;
+    this.name_.textContent = space.name;
+    document.querySelector('#arcla-space-head')!.toggleAttribute(
+        'has-icon', !!space.icon);
+    this.dots_.replaceChildren(...this.spaces.map(s => {
+      const dot = document.createElement('button');
+      dot.className = 'arcla-space-dot' + (s.id === space.id ? ' active' : '');
+      dot.title = s.name;
+      dot.setAttribute('aria-label', s.name);
+      dot.dataset['space'] = s.id;
+      if (s.icon) {
+        dot.textContent = s.icon;
+      } else {
+        dot.appendChild(
+            Object.assign(document.createElement('span'), {className: 'dot'}));
+      }
+      dot.addEventListener('click', () => this.top_.handler.switchSpace(s.id));
+      return dot;
+    }));
+    setLookColour(space.color);
+  }
+
+  openEditor() {
+    this.fillEditor_(true);
+    const anchor = document.querySelector('#arcla-space-head')!;
+    const r = anchor.getBoundingClientRect();
+    this.editor_.style.left = '2px';
+    this.editor_.style.top = `${Math.round(r.bottom + 4)}px`;
+    this.editor_.showPopover();
+    this.editor_.querySelector<HTMLInputElement>('#arcla-sp-name')?.focus();
+  }
+
+  // The space's menu: its icon and name, its colour, its Appearance, and
+  // Delete Space when there is another space to take its tabs.
+  private fillEditor_(fresh: boolean) {
+    const space = this.active;
+    if (!space) {
+      return;
+    }
+    // The space as it is now: the editor stays open across changes.
+    const update = (changes: Partial<Space>) => {
+      const now = this.spaces.find(s => s.id === space.id);
+      if (now) {
+        this.top_.handler.updateSpace({...now, ...changes});
+      }
+    };
+    if (fresh || this.editor_.dataset['space'] !== space.id) {
+      this.editor_.dataset['space'] = space.id;
+      const label = (text: string) =>
+          Object.assign(document.createElement('label'), {textContent: text});
+      const icon = Object.assign(document.createElement('input'), {
+        id: 'arcla-sp-icon',
+        type: 'text',
+        maxLength: 8,
+        placeholder: '●',
+        value: space.icon,
+      });
+      icon.setAttribute('aria-label', 'Icon');
+      const name = Object.assign(document.createElement('input'), {
+        id: 'arcla-sp-name',
+        type: 'text',
+        maxLength: 40,
+        value: space.name,
+      });
+      name.setAttribute('aria-label', 'Name');
+      icon.addEventListener('input', () => update({icon: icon.value.trim()}));
+      name.addEventListener(
+          'input', () => update({name: name.value.trim() || 'Space'}));
+      name.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          this.editor_.hidePopover();
+        }
+      });
+      const row = document.createElement('div');
+      row.className = 'pop-row';
+      row.append(icon, name);
+      const swatches = document.createElement('div');
+      swatches.className = 'swatches';
+      for (const c of COLOURS) {
+        const b = document.createElement('button');
+        b.className = 'swatch';
+        b.dataset['color'] = c.id;
+        b.title = c.id;
+        b.setAttribute('aria-label', c.id);
+        b.style.background = swatchOf(c);
+        b.addEventListener('click', () => update({color: c.id}));
+        swatches.append(b);
+      }
+      const modes = document.createElement('div');
+      modes.className = 'seg';
+      for (const [m, text] of [['auto', 'Auto'], ['light', 'Light'],
+                               ['dark', 'Dark']] as const) {
+        const b = document.createElement('button');
+        b.dataset['mode'] = m;
+        b.textContent = text;
+        b.addEventListener('click', () => update({mode: m}));
+        modes.append(b);
+      }
+      this.editor_.replaceChildren(
+          label('Space'), row, label('Colour'), swatches, label('Appearance'),
+          modes);
+      if (this.spaces.length > 1) {
+        const del = document.createElement('button');
+        del.className = 'pop-danger';
+        del.textContent = 'Delete Space';
+        del.addEventListener('click', () => {
+          this.editor_.hidePopover();
+          this.top_.handler.deleteSpace(space.id);
+        });
+        this.editor_.append(del);
+      }
+    }
+    for (const b of this.editor_.querySelectorAll<HTMLElement>('[data-color]')) {
+      b.classList.toggle('sel', b.dataset['color'] === space.color);
+    }
+    for (const b of this.editor_.querySelectorAll<HTMLElement>('[data-mode]')) {
+      b.classList.toggle('sel', b.dataset['mode'] === space.mode);
+    }
+  }
+}

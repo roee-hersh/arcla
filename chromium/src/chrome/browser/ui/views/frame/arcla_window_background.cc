@@ -16,6 +16,11 @@
 #include "third_party/skia/include/core/SkRRect.h"
 #include "third_party/skia/include/core/SkRect.h"
 #include "third_party/skia/include/core/SkTileMode.h"
+#include "chrome/browser/arcla/spaces.h"
+#include "components/sessions/core/session_id.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "components/prefs/pref_service.h"
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
 #include "ui/gfx/color_utils.h"
@@ -47,13 +52,11 @@ SkColor4f Hsl(float h, float s, float l) {
 
 // static
 ArclaWindowLook ArclaWindowLook::Default() {
-  return Lavender(/*dark=*/false);
+  return Of(arcla::kColours[0].h, arcla::kColours[0].s, /*dark=*/false);
 }
 
 // static
-ArclaWindowLook ArclaWindowLook::Lavender(bool dark) {
-  // THEMES[0] in arcla.js: { id: "lavender", h: 258, s: 72 }.
-  const float h = 258, s = 72;
+ArclaWindowLook ArclaWindowLook::Of(float h, float s, bool dark) {
   if (dark) {
     return {.bg1 = Hsl(h, s * 0.42f, 19).toSkColor(),
             .bg2 = Hsl(h + 26, s * 0.46f, 13).toSkColor(),
@@ -65,13 +68,26 @@ ArclaWindowLook ArclaWindowLook::Lavender(bool dark) {
 }
 
 // static
-ArclaWindowLook ArclaWindowLook::For(const views::Widget* widget) {
+ArclaWindowLook ArclaWindowLook::For(BrowserWindowInterface* browser,
+                                     const views::Widget* widget) {
   // The widget's colour mode (its key is not public): its colours are a dark
   // set exactly when the mode is dark.
   const ui::ColorProvider* colours = widget ? widget->GetColorProvider() : nullptr;
   const bool dark =
       colours && color_utils::IsDark(colours->GetColor(ui::kColorPrimaryBackground));
-  return Lavender(dark);
+  std::string color = arcla::kColours[0].id;
+  if (browser) {
+    const std::string active =
+        arcla::ActiveSpace(browser->GetSessionID().id());
+    for (const arcla::Space& space :
+         arcla::LoadSpaces(browser->GetProfile()->GetPrefs())) {
+      if (space.id == active) {
+        color = space.color;
+      }
+    }
+  }
+  const arcla::Colour& c = arcla::ColourOf(color);
+  return Of(c.h, c.s, dark);
 }
 
 void PaintArclaWindowBackground(gfx::Canvas* canvas,

@@ -15,3 +15,15 @@ source_set("tab_data") {
     "//content/public/browser",
   ]
 }
+
+# The spaces: the list in the profile, and each window's space on screen.
+source_set("spaces") {
+  sources = [
+    "spaces.cc",
+    "spaces.h",
+  ]
+  deps = [
+    "//base",
+    "//components/prefs",
+  ]
+}

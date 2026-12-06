@@ -26,7 +26,12 @@
 #include "components/tabs/public/tab_group.h"
 #include "url/url_constants.h"
 #include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/arcla/tab_data.h"
+#include "components/prefs/pref_service.h"
+#include "ui/color/color_provider_key.h"
+#include "ui/views/widget/widget.h"
+#include "ui/views/window/non_client_view.h"
 #include "chrome/browser/sessions/session_service.h"
 #include "chrome/browser/sessions/session_service_factory.h"
 #include "components/sessions/content/session_tab_helper.h"
@@ -70,8 +75,38 @@ ArclaPageHandler::ArclaPageHandler(
       page_(std::move(page)),
       browser_(browser) {
   browser_->GetTabStripModel()->AddObserver(this);
+  prefs_.Init(browser_->GetProfile()->GetPrefs());
+  prefs_.Add(arcla::kSpacesPref,
+             base::BindRepeating(&ArclaPageHandler::OnSpacesPrefChanged,
+                                 base::Unretained(this)));
+  // The window's space: the one of the tab on screen (a window put back
+  // from the last session), or where the last window was, or the first.
+  {
+    const std::vector<arcla::Space> spaces = Spaces();
+    auto exists = [&](const std::string& id) {
+      return std::ranges::any_of(spaces,
+                                 [&](const auto& sp) { return sp.id == id; });
+    };
+    TabStripModel* model = browser_->GetTabStripModel();
+    std::string id = Active();
+    if (!exists(id) && model->active_index() >= 0 &&
+        !model->IsTabPinned(model->active_index())) {
+      id = SpaceOf(model->GetWebContentsAt(model->active_index()));
+    }
+    if (!exists(id)) {
+      id = browser_->GetProfile()->GetPrefs()->GetString(
+          arcla::kActiveSpacePref);
+    }
+    if (!exists(id)) {
+      id = spaces.front().id;
+    }
+    arcla::SetActiveSpace(WindowId(), id);
+  }
+  AdoptTabs();
   Follow();
   SendPinnedRows();
+  SendSpaces();
+  Repaint();
   // The command bar's page loads now, so it opens at once the first time.
   if (BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_)) {
     view->arcla_command_bar();
@@ -85,6 +120,7 @@ ArclaPageHandler::ArclaPageHandler(
 
 ArclaPageHandler::~ArclaPageHandler() {
   menu_runner_.reset();
+  arcla::ForgetWindow(WindowId());
   browser_->GetTabStripModel()->RemoveObserver(this);
 }
 
@@ -206,16 +242,22 @@ void ArclaPageHandler::MarkPinnedRow(int index, bool pinned) {
 }
 
 void ArclaPageHandler::Mark(int index, const char* key, bool on) {
+  MarkValue(index, key, on ? "1" : "");
+}
+
+void ArclaPageHandler::MarkValue(int index,
+                                 const char* key,
+                                 const std::string& value) {
   content::WebContents* contents =
       browser_->GetTabStripModel()->GetWebContentsAt(index);
-  arcla::TabData::Set(contents, key, on ? "1" : "");
+  arcla::TabData::Set(contents, key, value);
   SessionService* session =
       SessionServiceFactory::GetForProfile(browser_->GetProfile());
   const SessionID window_id =
       sessions::SessionTabHelper::IdForWindowContainingTab(contents);
   const SessionID tab_id = sessions::SessionTabHelper::IdForTab(contents);
   if (session && window_id.is_valid() && tab_id.is_valid()) {
-    session->AddTabExtraData(window_id, tab_id, key, on ? "1" : "");
+    session->AddTabExtraData(window_id, tab_id, key, value);
   }
 }
 
@@ -847,6 +889,10 @@ void ArclaPageHandler::SendPinnedRows() {
   TabStripModel* model = browser_->GetTabStripModel();
   std::vector<std::string> pinned;
   std::vector<std::string> holders;
+  base::flat_map<std::string, std::string> spaces;
+  for (int i = 0; i < model->count(); ++i) {
+    spaces[IdOf(model->GetTabAtIndex(i))] = SpaceOf(model->GetWebContentsAt(i));
+  }
   for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
     content::WebContents* contents = model->GetWebContentsAt(i);
     if (arcla::TabData::IsPinnedRow(contents)) {
@@ -856,15 +902,37 @@ void ArclaPageHandler::SendPinnedRows() {
       holders.push_back(IdOf(model->GetTabAtIndex(i)));
     }
   }
-  page_->TabMarksChanged(std::move(pinned), std::move(holders));
+  page_->TabMarksChanged(std::move(pinned), std::move(holders),
+                         std::move(spaces));
 }
 
 void ArclaPageHandler::OnTabStripModelChanged(
     TabStripModel* tab_strip_model,
     const TabStripModelChange& change,
     const TabStripSelectionChange& selection) {
+  if (change.type() == TabStripModelChange::kInserted) {
+    AdoptTabs();
+  }
   if (selection.active_tab_changed()) {
     Follow();
+    // A tab of another space brought on screen (a link, Ctrl+Tab, a tab
+    // moved there) takes the window to its space; a favorite is in every
+    // space.
+    const int active = tab_strip_model->active_index();
+    if (active >= 0 && !tab_strip_model->IsTabPinned(active)) {
+      content::WebContents* contents =
+          tab_strip_model->GetWebContentsAt(active);
+      const std::string space = SpaceOf(contents);
+      if (!arcla::TabData::IsHolder(contents)) {
+        if (!space.empty() && space != Active() &&
+            std::ranges::any_of(Spaces(), [&](const auto& sp) {
+              return sp.id == space;
+            })) {
+          SetActive(space);
+        }
+        last_tab_[Active()] = tab_strip_model->GetTabAtIndex(active)->GetHandle();
+      }
+    }
   }
   if (change.type() != TabStripModelChange::kSelectionOnly) {
     SendPinnedRows();
@@ -875,6 +943,242 @@ void ArclaPageHandler::OnTabStripModelChanged(
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, base::BindOnce(&ArclaPageHandler::TidyHolders,
                                   weak_factory_.GetWeakPtr()));
+  }
+}
+
+int ArclaPageHandler::WindowId() const {
+  return browser_->GetSessionID().id();
+}
+
+std::vector<arcla::Space> ArclaPageHandler::Spaces() const {
+  return arcla::LoadSpaces(browser_->GetProfile()->GetPrefs());
+}
+
+std::string ArclaPageHandler::Active() const {
+  return arcla::ActiveSpace(WindowId());
+}
+
+// static
+std::string ArclaPageHandler::SpaceOf(content::WebContents* contents) {
+  return arcla::TabData::Get(contents, arcla::kSpaceKey);
+}
+
+void ArclaPageHandler::SetActive(const std::string& id) {
+  arcla::SetActiveSpace(WindowId(), id);
+  browser_->GetProfile()->GetPrefs()->SetString(arcla::kActiveSpacePref, id);
+  SendSpaces();
+  SendPinnedRows();
+  Repaint();
+}
+
+void ArclaPageHandler::AdoptTabs() {
+  const std::vector<arcla::Space> spaces = Spaces();
+  const std::string active = Active();
+  TabStripModel* model = browser_->GetTabStripModel();
+  for (int i = 0; i < model->count(); ++i) {
+    const std::string space = SpaceOf(model->GetWebContentsAt(i));
+    if (space.empty() || !std::ranges::any_of(spaces, [&](const auto& sp) {
+          return sp.id == space;
+        })) {
+      MarkValue(i, arcla::kSpaceKey, active);
+    }
+  }
+}
+
+void ArclaPageHandler::SendSpaces() {
+  std::vector<arcla::mojom::SpacePtr> list;
+  for (const arcla::Space& space : Spaces()) {
+    list.push_back(arcla::mojom::Space::New(space.id, space.name, space.icon,
+                                            space.color, space.mode));
+  }
+  page_->SpacesChanged(std::move(list), Active());
+}
+
+void ArclaPageHandler::Repaint() {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  views::Widget* widget = view ? view->GetWidget() : nullptr;
+  if (!widget) {
+    return;
+  }
+  // The space's Appearance decides light or dark for the whole window:
+  // Arcla's pages, Chromium's menus, the pages in its tabs. Auto follows the
+  // browser.
+  std::string mode = "auto";
+  for (const arcla::Space& space : Spaces()) {
+    if (space.id == Active()) {
+      mode = space.mode;
+    }
+  }
+  std::optional<ui::ColorProviderKey::ColorMode> override;
+  if (mode == "dark") {
+    override = ui::ColorProviderKey::ColorMode::kDark;
+  } else if (mode == "light") {
+    override = ui::ColorProviderKey::ColorMode::kLight;
+  }
+  widget->SetColorModeOverride(override);
+  // The colours may have changed with the same mode: the frame paints the
+  // space's background, which no theme change asks it to do again.
+  // Views painted on layers of their own (the sidebar's) are asked one by one.
+  widget->ThemeChanged();
+  std::vector<views::View*> todo = {widget->GetRootView()};
+  while (!todo.empty()) {
+    views::View* each = todo.back();
+    todo.pop_back();
+    each->SchedulePaint();
+    for (views::View* child : each->children()) {
+      todo.push_back(child);
+    }
+  }
+}
+
+void ArclaPageHandler::OnSpacesPrefChanged() {
+  const std::vector<arcla::Space> spaces = Spaces();
+  if (!std::ranges::any_of(spaces, [&](const auto& sp) {
+        return sp.id == Active();
+      })) {
+    // The space on screen was deleted (in another window): the first one.
+    arcla::SetActiveSpace(WindowId(), spaces.front().id);
+    AdoptTabs();
+    SwitchSpace(spaces.front().id);
+  }
+  AdoptTabs();
+  SendSpaces();
+  SendPinnedRows();
+  Repaint();
+}
+
+void ArclaPageHandler::SwitchSpace(const std::string& space_id) {
+  const std::vector<arcla::Space> spaces = Spaces();
+  if (!std::ranges::any_of(spaces,
+                           [&](const auto& sp) { return sp.id == space_id; })) {
+    return;
+  }
+  TabStripModel* model = browser_->GetTabStripModel();
+  auto usable = [&](int i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    return i >= 0 && !model->IsTabPinned(i) &&
+           !arcla::TabData::IsHolder(contents) &&
+           SpaceOf(contents) == space_id;
+  };
+  // Already there, with one of its tabs on screen.
+  if (space_id == Active() && model->active_index() >= 0 &&
+      usable(model->active_index())) {
+    return;
+  }
+  SetActive(space_id);
+  // Its tab used last, or its first one, or a blank one.
+  int target = -1;
+  if (const auto last = last_tab_.find(space_id); last != last_tab_.end()) {
+    if (tabs::TabInterface* tab = last->second.Get()) {
+      const int i = model->GetIndexOfTab(tab);
+      if (i >= 0 && usable(i)) {
+        target = i;
+      }
+    }
+  }
+  for (int i = 0; target < 0 && i < model->count(); ++i) {
+    if (usable(i) && !IsBlankNewTab(model->GetWebContentsAt(i))) {
+      target = i;
+    }
+  }
+  for (int i = 0; target < 0 && i < model->count(); ++i) {
+    if (usable(i)) {
+      target = i;
+    }
+  }
+  if (target >= 0) {
+    model->ActivateTabAt(target);
+    return;
+  }
+  NavigateParams params(browser_, GURL(chrome::kChromeUIArclaBlankURL),
+                        ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
+  params.disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
+  Navigate(&params);
+}
+
+void ArclaPageHandler::AddSpace() {
+  std::vector<arcla::Space> spaces = Spaces();
+  // The first colour no space has yet (or round again).
+  std::string color =
+      arcla::kColours[spaces.size() % std::size(arcla::kColours)].id;
+  for (const arcla::Colour& c : arcla::kColours) {
+    if (!std::ranges::any_of(spaces,
+                             [&](const auto& sp) { return sp.color == c.id; })) {
+      color = c.id;
+      break;
+    }
+  }
+  arcla::Space space{.id = arcla::NewSpaceId(),
+                     .name = "Space " + base::NumberToString(spaces.size() + 1),
+                     .icon = "",
+                     .color = color,
+                     .mode = "auto"};
+  const std::string id = space.id;
+  spaces.push_back(std::move(space));
+  arcla::SaveSpaces(browser_->GetProfile()->GetPrefs(), spaces);
+  SwitchSpace(id);
+}
+
+void ArclaPageHandler::UpdateSpace(arcla::mojom::SpacePtr changed) {
+  std::vector<arcla::Space> spaces = Spaces();
+  for (arcla::Space& space : spaces) {
+    if (space.id != changed->id) {
+      continue;
+    }
+    std::string name(base::TrimWhitespaceASCII(changed->name, base::TRIM_ALL));
+    space.name = name.empty() ? "Space" : name;
+    space.icon = std::string(base::TrimWhitespaceASCII(changed->icon, base::TRIM_ALL));
+    space.color = arcla::ColourOf(changed->color).id;
+    space.mode = changed->mode == "light" || changed->mode == "dark"
+                     ? changed->mode
+                     : "auto";
+  }
+  // (Checked again, names and icons clipped, as they are read back.)
+  arcla::SaveSpaces(browser_->GetProfile()->GetPrefs(), spaces);
+}
+
+void ArclaPageHandler::DeleteSpace(const std::string& space_id) {
+  std::vector<arcla::Space> spaces = Spaces();
+  const auto it = std::ranges::find_if(
+      spaces, [&](const auto& sp) { return sp.id == space_id; });
+  if (spaces.size() < 2 || it == spaces.end()) {
+    return;
+  }
+  // Its tabs are kept: they go to the space before it (after it, for the
+  // first).
+  const std::string heir =
+      it == spaces.begin() ? spaces[1].id : std::prev(it)->id;
+  TabStripModel* model = browser_->GetTabStripModel();
+  for (int i = 0; i < model->count(); ++i) {
+    if (SpaceOf(model->GetWebContentsAt(i)) == space_id) {
+      MarkValue(i, arcla::kSpaceKey, heir);
+    }
+  }
+  last_tab_.erase(space_id);
+  const bool on_screen = Active() == space_id;
+  if (on_screen) {
+    arcla::SetActiveSpace(WindowId(), heir);
+  }
+  spaces.erase(it);
+  arcla::SaveSpaces(browser_->GetProfile()->GetPrefs(), spaces);
+  if (on_screen) {
+    SwitchSpace(heir);
+  }
+}
+
+void ArclaPageHandler::MoveTabToSpace(const std::string& tab_id,
+                                      const std::string& space_id) {
+  const int index = IndexOf(tab_id);
+  if (index < 0 || !std::ranges::any_of(Spaces(), [&](const auto& sp) {
+        return sp.id == space_id;
+      })) {
+    return;
+  }
+  MarkValue(index, arcla::kSpaceKey, space_id);
+  if (index == browser_->GetTabStripModel()->active_index()) {
+    SetActive(space_id);
+  } else {
+    SendPinnedRows();
   }
 }
 

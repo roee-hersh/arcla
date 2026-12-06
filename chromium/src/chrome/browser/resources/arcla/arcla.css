@@ -786,3 +786,141 @@ button {
   transition: none !important;
   z-index: 3;
 }
+
+/* The space's menu (the Firefox build's #arcla-editor, arcla.css): a popover
+ * in the sidebar under the space's name row. */
+#arcla-editor {
+  --panel: light-dark(rgba(255, 255, 255, 0.96), rgba(40, 40, 46, 0.96));
+  --panel-fg: light-dark(#1d1d1f, #f2f2f4);
+  --panel-dim: light-dark(rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.5));
+  --panel-line: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.1));
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: 252px;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--panel-fg);
+  font-size: 13px;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 16px 48px rgba(0, 0, 0, 0.3);
+}
+
+#arcla-editor label {
+  display: block;
+  margin: 10px 0 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--panel-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+#arcla-editor label:first-child {
+  margin-top: 0;
+}
+
+#arcla-editor .pop-row {
+  display: flex;
+  gap: 6px;
+}
+
+#arcla-editor input[type='text'] {
+  appearance: none;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 0;
+  outline: 0;
+  min-width: 0;
+  background: var(--panel-line);
+  color: inherit;
+  font: inherit;
+}
+
+#arcla-editor input[type='text']:focus {
+  box-shadow: 0 0 0 2px var(--arcla-accent);
+}
+
+#arcla-sp-icon {
+  width: 38px;
+  text-align: center;
+  padding: 0 !important;
+}
+
+#arcla-sp-name {
+  flex: 1;
+}
+
+#arcla-editor .swatches {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px;
+}
+
+#arcla-editor .swatch {
+  appearance: none;
+  aspect-ratio: 1;
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+}
+
+#arcla-editor .swatch.sel {
+  outline: 2px solid var(--panel-fg);
+  outline-offset: 2px;
+}
+
+#arcla-editor .seg {
+  display: flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--panel-line);
+}
+
+#arcla-editor .seg button {
+  appearance: none;
+  flex: 1;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+
+#arcla-editor .seg button.sel {
+  background: light-dark(#fff, #1b1b1f);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  font-weight: 600;
+}
+
+/* Look: Colour shows the dots and Appearance; Theme shows the installed Firefox themes. */
+#arcla-editor .seg.look {
+  margin-bottom: 8px;
+}
+
+#arcla-editor .pop-danger {
+  appearance: none;
+  width: 100%;
+  height: 30px;
+  margin-top: 12px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: #e5484d;
+  font: inherit;
+  font-weight: 500;
+}
+
+#arcla-editor .pop-danger:hover {
+  background: rgba(229, 72, 77, 0.12);
+}
+
+#arcla-editor button {
+  cursor: default;
+}

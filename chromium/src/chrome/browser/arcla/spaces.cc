@@ -1,0 +1,136 @@
+// Copyright 2026 The Arcla Authors
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+#include "chrome/browser/arcla/spaces.h"
+
+#include <map>
+
+#include "base/no_destructor.h"
+#include "base/rand_util.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
+#include "base/strings/utf_string_conversions.h"
+#include "base/time/time.h"
+#include "base/values.h"
+#include "components/prefs/pref_registry_simple.h"
+#include "components/prefs/pref_service.h"
+
+namespace arcla {
+
+namespace {
+
+std::map<int, std::string>& ActiveSpaces() {
+  static base::NoDestructor<std::map<int, std::string>> spaces;
+  return *spaces;
+}
+
+// At most `letters` characters (not bytes) of `text`.
+std::string Clip(const std::string& text, size_t letters) {
+  std::u16string wide = base::UTF8ToUTF16(text);
+  if (wide.size() > letters) {
+    wide.resize(letters);
+  }
+  return base::UTF16ToUTF8(wide);
+}
+
+bool IsColour(std::string_view id) {
+  for (const Colour& c : kColours) {
+    if (id == c.id) {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
+const Colour& ColourOf(std::string_view id) {
+  for (const Colour& c : kColours) {
+    if (id == c.id) {
+      return c;
+    }
+  }
+  return kColours[0];
+}
+
+void RegisterProfilePrefs(PrefRegistrySimple* registry) {
+  registry->RegisterListPref(kSpacesPref);
+  registry->RegisterStringPref(kActiveSpacePref, std::string());
+}
+
+std::vector<Space> LoadSpaces(PrefService* prefs) {
+  std::vector<Space> spaces;
+  for (const base::Value& entry : prefs->GetList(kSpacesPref)) {
+    const base::DictValue* dict = entry.GetIfDict();
+    const std::string* id = dict ? dict->FindString("id") : nullptr;
+    if (!id || id->empty()) {
+      continue;
+    }
+    Space space;
+    space.id = *id;
+    const std::string* name = dict->FindString("name");
+    space.name = name && !name->empty() ? Clip(*name, 40) : "Space";
+    const std::string* icon = dict->FindString("icon");
+    space.icon = icon ? Clip(*icon, 8) : "";
+    const std::string* color = dict->FindString("color");
+    space.color = color && IsColour(*color) ? *color : "lavender";
+    const std::string* mode = dict->FindString("mode");
+    space.mode = mode && (*mode == "light" || *mode == "dark") ? *mode : "auto";
+    spaces.push_back(std::move(space));
+  }
+  if (spaces.empty()) {
+    spaces.push_back({.id = NewSpaceId(),
+                      .name = "Personal",
+                      .icon = "",
+                      .color = "lavender",
+                      .mode = "auto"});
+    SaveSpaces(prefs, spaces);
+  }
+  return spaces;
+}
+
+void SaveSpaces(PrefService* prefs, const std::vector<Space>& spaces) {
+  base::ListValue list;
+  for (const Space& space : spaces) {
+    list.Append(base::DictValue()
+                    .Set("id", space.id)
+                    .Set("name", space.name)
+                    .Set("icon", space.icon)
+                    .Set("color", space.color)
+                    .Set("mode", space.mode));
+  }
+  prefs->SetList(kSpacesPref, std::move(list));
+}
+
+std::string NewSpaceId() {
+  // "s" + the time and a random number, both in base 36 as in arcla.js.
+  auto base36 = [](uint64_t n) {
+    std::string out;
+    do {
+      out.insert(out.begin(), "0123456789abcdefghijklmnopqrstuvwxyz"[n % 36]);
+      n /= 36;
+    } while (n);
+    return out;
+  };
+  return "s" +
+         base36(static_cast<uint64_t>(
+             base::Time::Now().InMillisecondsSinceUnixEpoch())) +
+         base36(base::RandGenerator(1000000));
+}
+
+std::string ActiveSpace(int window_id) {
+  const auto found = ActiveSpaces().find(window_id);
+  return found == ActiveSpaces().end() ? std::string() : found->second;
+}
+
+void SetActiveSpace(int window_id, std::string_view space_id) {
+  ActiveSpaces()[window_id] = std::string(space_id);
+}
+
+void ForgetWindow(int window_id) {
+  ActiveSpaces().erase(window_id);
+}
+
+}  // namespace arcla
