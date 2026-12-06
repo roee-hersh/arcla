@@ -805,7 +805,7 @@ index 87b2cca2a3..281e26f821 100644
    // Want to cut the vertical tabstrip and its decorations out of the top
    // container in transparency mode.
 diff --git a/chrome/browser/ui/views/frame/themed_background.cc b/chrome/browser/ui/views/frame/themed_background.cc
-index 169aee34fb..d4bcde0fb3 100644
+index 169aee34fb..d746ade354 100644
 --- a/chrome/browser/ui/views/frame/themed_background.cc
 +++ b/chrome/browser/ui/views/frame/themed_background.cc
 @@ -15,7 +15,10 @@
@@ -819,7 +819,16 @@ index 169aee34fb..d4bcde0fb3 100644
  
  namespace {
  
-@@ -107,6 +110,19 @@ void ThemedBackground::PaintBackground(gfx::Canvas* canvas,
+@@ -103,10 +106,39 @@ void ThemedBackground::PaintThemeAlignedImage(gfx::Canvas* canvas,
+                        SkTileMode::kRepeat, SkTileMode::kMirror);
+ }
+ 
++namespace {
++// The page's corners (kArclaPageCornerRadius in the browser view's layout).
++constexpr float kArclaPageShadowRadius = 10.0f;
++}  // namespace
++
+ void ThemedBackground::PaintBackground(gfx::Canvas* canvas,
                                         const views::View* view,
                                         const BrowserView* browser_view,
                                         ThemeChoice theme_choice) {
@@ -833,6 +842,17 @@ index 169aee34fb..d4bcde0fb3 100644
 +    views::View::ConvertPointToTarget(browser_view, view, &origin);
 +    PaintArclaWindowBackground(canvas, origin, browser_view->size(),
 +                               ArclaWindowLook::Default());
++    // The page is a card on it, with a soft shadow (not in full screen).
++    const views::View* page =
++        const_cast<BrowserView*>(browser_view)->contents_container();
++    if (page && page->GetVisible() && page->parent() &&
++        !browser_view->IsFullscreen()) {
++      PaintArclaPageShadow(
++          canvas,
++          gfx::RectF(views::View::ConvertRectToTarget(page->parent(), view,
++                                                      page->bounds())),
++          kArclaPageShadowRadius);
++    }
 +    return;
 +  }
 +

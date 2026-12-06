@@ -11,6 +11,7 @@
 namespace gfx {
 class Canvas;
 class Point;
+class RectF;
 class Size;
 }  // namespace gfx
 
@@ -38,5 +39,12 @@ void PaintArclaWindowBackground(gfx::Canvas* canvas,
                                 const gfx::Point& window_origin,
                                 const gfx::Size& window_size,
                                 const ArclaWindowLook& look);
+
+// Paints the page card's shadow, outside `card` (its corners `radius`) only,
+// as the Firefox build's #tabbrowser-tabbox has it: a 0.5 px ring at 14% and
+// 0 2px 10px at 12%, both black.
+void PaintArclaPageShadow(gfx::Canvas* canvas,
+                          const gfx::RectF& card,
+                          float radius);
 
 #endif  // CHROME_BROWSER_UI_VIEWS_FRAME_ARCLA_WINDOW_BACKGROUND_H_

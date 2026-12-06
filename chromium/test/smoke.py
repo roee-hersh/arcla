@@ -148,11 +148,17 @@ def main():
             "the sidebar's bottom left corner": (6, h - 6),
             "the strip above the page": (256 + 200, 18),
             "right of the page": (w - 4, h // 2),
-            "under the page": (256 + (w - 256) // 2, h - 4),
+            "far under the page's middle (out of its shadow's reach)": (256 + (w - 256) // 2, h - 1),
         }
         for name, (x, y) in spots.items():
             want, got = window_background(x + 0.5, y + 0.5, w, h), pixel(left + x, top + y)
             assert all(abs(a - b) <= 3 for a, b in zip(want, got)), (name, (x, y), want, got)
+        # The page is a card with a soft shadow (0 2px 10px, black at 12%): under it, 4 px down, the
+        # background is a little darker; above it, at the strip's middle, not at all (checked above).
+        x, y = 256 + (w - 256) // 2, h - 4
+        want, got = window_background(x + 0.5, y + 0.5, w, h), pixel(left + x, top + y)
+        dark = 1 - sum(got) / sum(want)
+        assert 0.01 <= dark <= 0.10, ("the page's shadow under it", (x, y), want, got, dark)
 
         step("9. The sidebar's top row and the strip above the page move the window; rows and the page do not")
         row = sidebar.rect(".row.tab")

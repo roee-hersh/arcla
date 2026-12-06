@@ -11,7 +11,10 @@
 
 #include "cc/paint/paint_flags.h"
 #include "cc/paint/paint_shader.h"
+#include "third_party/skia/include/core/SkClipOp.h"
 #include "third_party/skia/include/core/SkPoint.h"
+#include "third_party/skia/include/core/SkRRect.h"
+#include "third_party/skia/include/core/SkRect.h"
 #include "third_party/skia/include/core/SkTileMode.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/geometry/point.h"
@@ -19,6 +22,8 @@
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/scoped_canvas.h"
+#include "ui/gfx/shadow_value.h"
+#include "ui/gfx/skia_paint_util.h"
 
 namespace {
 
@@ -74,4 +79,36 @@ void PaintArclaWindowBackground(gfx::Canvas* canvas,
   flags.setShader(cc::PaintShader::MakeLinearGradient(
       points, colours, nullptr, 2, SkTileMode::kClamp));
   canvas->DrawRect(gfx::RectF(clip), flags);
+}
+
+void PaintArclaPageShadow(gfx::Canvas* canvas,
+                          const gfx::RectF& card,
+                          float radius) {
+  if (card.IsEmpty()) {
+    return;
+  }
+  const SkRRect shape =
+      SkRRect::MakeRectXY(SkRect::MakeXYWH(card.x(), card.y(), card.width(), card.height()), radius, radius);
+  gfx::ScopedCanvas scoped(canvas);
+  canvas->sk_canvas()->clipRRect(shape, SkClipOp::kDifference,
+                                 /*do_anti_alias=*/true);
+
+  // 0 2px 10px rgba(0, 0, 0, 0.12).
+  cc::PaintFlags shadow;
+  shadow.setAntiAlias(true);
+  shadow.setColor(SK_ColorBLACK);
+  shadow.setLooper(gfx::CreateShadowDrawLooper(
+      {gfx::ShadowValue(gfx::Vector2d(0, 2), 10, SkColorSetA(SK_ColorBLACK, 31))}));
+  canvas->sk_canvas()->drawRRect(shape, shadow);
+
+  // 0 0 0 0.5px rgba(0, 0, 0, 0.14): half a pixel of ring, drawn as a line
+  // 1 px wide at half the strength, centred half a pixel out.
+  SkRRect ring = shape;
+  ring.outset(0.5f, 0.5f);
+  cc::PaintFlags line;
+  line.setAntiAlias(true);
+  line.setStyle(cc::PaintFlags::kStroke_Style);
+  line.setStrokeWidth(1.0f);
+  line.setColor(SkColorSetA(SK_ColorBLACK, 18));
+  canvas->sk_canvas()->drawRRect(ring, line);
 }

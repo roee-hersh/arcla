@@ -24,6 +24,7 @@ scripts' steps (6 h 40 min, first build), and `out\Arcla\chrome.exe` starts and 
 - the sidebar page (`chrome://arcla/`) docked left, 256 wide, listing the tabs live: open, close, switch, New Tab;
 - no Chromium tab strip or toolbar; the page is a card, 36 from the top, 8 from the right and bottom, corners 10;
 - one window background behind everything, the Firefox build's three gradients, checked pixel by pixel;
+- the page card has the Firefox build's soft shadow (a 0.5 px ring and 0 2px 10px, black);
 - the window moves when dragged by the sidebar's top row;
 - named Arcla, with Arcla's icon; its data is in `%LOCALAPPDATA%\Arcla Chromium`, apart from Chromium's and from
   the released Arcla's;
