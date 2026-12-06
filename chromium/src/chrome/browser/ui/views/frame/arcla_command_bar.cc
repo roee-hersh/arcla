@@ -76,11 +76,11 @@ void ArclaCommandBar::ShowForActiveTab() {
   content::WebContents* page = browser_view_->GetActiveWebContents();
   // Asked again while open for this tab (a blank tab asks once more when it
   // has loaded): what is typed stays.
-  if (GetVisible() && page && page == opened_for_) {
+  if (GetVisible() && page && page == opened_for_.get()) {
     RequestFocus();
     return;
   }
-  opened_for_ = page;
+  opened_for_ = page ? page->GetWeakPtr() : nullptr;
   const GURL url = page ? page->GetVisibleURL() : GURL();
   VerticalTabStripRegionView* sidebar = browser_view_->arcla_sidebar_region();
   const bool sidebar_shown = sidebar && sidebar->GetVisible() &&
@@ -131,7 +131,7 @@ void ArclaCommandBar::Hide(bool refocus_page) {
     return;
   }
   const bool had_focus = HasFocus();
-  opened_for_ = nullptr;
+  opened_for_.reset();
   SetVisible(false);
   GetWebContents()->WasHidden();
   if (refocus_page || had_focus) {

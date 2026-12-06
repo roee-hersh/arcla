@@ -16,6 +16,19 @@ source_set("tab_data") {
   ]
 }
 
+# The Archive: tabs closed by auto-archive and Clear, kept in the profile.
+source_set("archive") {
+  sources = [
+    "archive.cc",
+    "archive.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    "//content/public/browser",
+    "//url",
+  ]
+}
+
 # The spaces: the list in the profile, and each window's space on screen.
 source_set("spaces") {
   sources = [

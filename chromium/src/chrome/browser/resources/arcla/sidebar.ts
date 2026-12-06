@@ -21,6 +21,7 @@ import {TabAlertState, TabNetworkState} from '/tab_strip_api/tabs.mojom-webui.js
 import {TabStripObservation} from '/tab_strip_api/tab_strip_observation.js';
 import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
 
+import {Archive} from './archive.js';
 import {followLook} from './look.js';
 import {Spaces} from './spaces.js';
 import {BLANK, NEW_TAB, Top} from './top.js';
@@ -96,6 +97,13 @@ class Sidebar implements TabStripObserver {
   get spaces(): Spaces {
     return this.spaces_;
   }
+  private readonly archive_: Archive;
+  get archive(): Archive {
+    return this.archive_;
+  }
+  // The tab on screen, to see it change (the Archive then closes, so that
+  // tab is in sight).
+  private activeTab_ = '';
   private folderById_ = new Map<string, HTMLElement>();
   // A folder whose name is to be typed, once it is drawn.
   private editHolder_: string|null = null;
@@ -116,7 +124,11 @@ class Sidebar implements TabStripObserver {
       this.queueDraw_();
     };
     this.spaces_ = new Spaces(top);
-    this.spaces_.onChange = () => this.queueDraw_();
+    this.archive_ = new Archive(top, this.spaces_);
+    this.spaces_.onChange = () => {
+      this.archive_.spacesChanged();
+      this.queueDraw_();
+    };
     top.onEditFolder = holder => {
       this.editHolder_ = holder;
       this.queueDraw_();
@@ -712,6 +724,12 @@ class Sidebar implements TabStripObserver {
     if (!from) {
       return;
     }
+    if (from === this.root_ && id !== this.activeTab_) {
+      this.activeTab_ = id;
+      if (this.archive_.isOpen) {
+        this.archive_.toggle(false);
+      }
+    }
     if (from.data.tab) {
       from.data.tab.isActive = from.data.tab.id === id;
     }
@@ -1221,14 +1239,15 @@ class Sidebar implements TabStripObserver {
     const clear = document.createElement('button');
     clear.id = 'arcla-clear';
     clear.textContent = 'Clear';
+    clear.title = 'Archive all unpinned tabs';
     clear.addEventListener('click', () => this.clear_());
     divider.appendChild(clear);
     return divider;
   }
 
-  // Clear: the tabs below the line go. The window keeps a tab to show: the
-  // first pinned row, or a new blank tab.
-  // TODO(arcla): they go to the Archive (milestone 3); for now they close.
+  // Clear: the tabs below the line go to the Archive (so a Clear by mistake
+  // can be undone). The window keeps a tab to show: the first pinned row, or
+  // a new blank tab.
   private async clear_() {
     const ids = this.unpinnedIds_.slice();
     if (!ids.length) {
@@ -1239,7 +1258,7 @@ class Sidebar implements TabStripObserver {
     } else {
       await this.service_.createTabAt(null, null);
     }
-    this.service_.closeNodes(ids);
+    this.top_.handler.clearTabs(ids.map(handleOf));
   }
 
   private newTabRow_(): HTMLElement {
@@ -1267,4 +1286,5 @@ const rows = document.querySelector<HTMLElement>('#rows')!;
 const top = new Top();
 const sidebar = new Sidebar(rows, top);
 // For tests and the developer tools.
-Object.assign(window, {arcla: {sidebar, top, spaces: sidebar.spaces}});
+Object.assign(
+    window, {arcla: {sidebar, top, spaces: sidebar.spaces, archive: sidebar.archive}});

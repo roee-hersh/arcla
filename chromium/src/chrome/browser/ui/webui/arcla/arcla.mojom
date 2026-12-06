@@ -37,6 +37,24 @@ struct Space {
   string color;
   // "auto", "light" or "dark".
   string mode;
+  // Tabs below the line unused this long go to the Archive: 12, 24, 168 or
+  // 720 hours.
+  int32 archive_after;
+};
+
+// A tab in the Archive (docs/firefox-design.md, "Auto-archive").
+struct ArchivedTab {
+  string id;
+  string title;
+  url.mojom.Url url;
+  // The space it was in, and that space's name then (for a space deleted
+  // since).
+  string space;
+  string space_name;
+  // When it was archived, in milliseconds since 1970.
+  double at;
+  // "auto" or "clear".
+  string why;
 };
 
 interface PageHandlerFactory {
@@ -146,8 +164,16 @@ interface PageHandler {
   UpdateSpace(Space space);
   // Its tabs go to the space before it (the next one for the first).
   DeleteSpace(string space_id);
-  // The tab goes to that space (and the window with it).
+  // The tab goes to that space: the first of its tabs below the line. The
+  // window stays in its space.
   MoveTabToSpace(string tab_id, string space_id);
+
+  // The Archive. Clear: these tabs (below the line) go to it at once.
+  ClearTabs(array<string> tab_ids);
+  // Opens the archived tab again, with its history: the first tab below the
+  // line in the space on screen, selected. It leaves the Archive.
+  OpenArchived(string id);
+  RemoveArchived(string id);
 };
 
 // The sidebar page.
@@ -163,4 +189,6 @@ interface Page {
   SpacesChanged(array<Space> spaces, string active_id);
   // The folder with this holder has a new name to be typed.
   EditFolderName(string holder_id);
+  // The Archive, newest first. Sent at the start and whenever it changes.
+  ArchiveChanged(array<ArchivedTab> tabs);
 };

@@ -26,6 +26,7 @@ source_set("arcla") {
   public_deps = [
     ":mojo_bindings",
     "//base",
+    "//chrome/browser/arcla:archive",
     "//chrome/browser/arcla:spaces",
     "//components/prefs",
     "//chrome/common",
@@ -37,6 +38,8 @@ source_set("arcla") {
 
   deps = [
     "//chrome/browser/arcla:tab_data",
+    "//chrome/browser/ui:browser_tabrestore",
+    "//components/sessions",
     "//chrome/browser/autocomplete",
     "//chrome/browser/sessions",
     "//chrome/browser/profiles:profile",

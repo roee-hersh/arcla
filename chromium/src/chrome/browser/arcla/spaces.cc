@@ -46,6 +46,15 @@ bool IsColour(std::string_view id) {
 
 }  // namespace
 
+bool IsArchiveHours(int hours) {
+  for (int h : kArchiveHours) {
+    if (h == hours) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const Colour& ColourOf(std::string_view id) {
   for (const Colour& c : kColours) {
     if (id == c.id) {
@@ -78,6 +87,8 @@ std::vector<Space> LoadSpaces(PrefService* prefs) {
     space.color = color && IsColour(*color) ? *color : "lavender";
     const std::string* mode = dict->FindString("mode");
     space.mode = mode && (*mode == "light" || *mode == "dark") ? *mode : "auto";
+    const std::optional<int> hours = dict->FindInt("archiveAfter");
+    space.archive_after = hours && IsArchiveHours(*hours) ? *hours : 12;
     spaces.push_back(std::move(space));
   }
   if (spaces.empty()) {
@@ -85,7 +96,8 @@ std::vector<Space> LoadSpaces(PrefService* prefs) {
                       .name = "Personal",
                       .icon = "",
                       .color = "lavender",
-                      .mode = "auto"});
+                      .mode = "auto",
+                      .archive_after = 12});
     SaveSpaces(prefs, spaces);
   }
   return spaces;
@@ -99,7 +111,8 @@ void SaveSpaces(PrefService* prefs, const std::vector<Space>& spaces) {
                     .Set("name", space.name)
                     .Set("icon", space.icon)
                     .Set("color", space.color)
-                    .Set("mode", space.mode));
+                    .Set("mode", space.mode)
+                    .Set("archiveAfter", space.archive_after));
   }
   prefs->SetList(kSpacesPref, std::move(list));
 }

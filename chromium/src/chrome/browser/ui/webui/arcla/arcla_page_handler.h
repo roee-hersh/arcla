@@ -15,6 +15,9 @@
 
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/power_monitor/power_observer.h"
+#include "base/timer/timer.h"
+#include "chrome/browser/arcla/archive.h"
 #include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "components/prefs/pref_change_registrar.h"
@@ -40,7 +43,9 @@ class MenuRunner;
 class ArclaPageHandler : public arcla::mojom::PageHandler,
                          public TabStripModelObserver,
                          public content::WebContentsObserver,
-                         public ui::SimpleMenuModel::Delegate {
+                         public ui::SimpleMenuModel::Delegate,
+                         public arcla::Archive::Observer,
+                         public base::PowerSuspendObserver {
  public:
   ArclaPageHandler(mojo::PendingReceiver<arcla::mojom::PageHandler> receiver,
                    mojo::PendingRemote<arcla::mojom::Page> page,
@@ -85,6 +90,14 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void DeleteSpace(const std::string& space_id) override;
   void MoveTabToSpace(const std::string& tab_id,
                       const std::string& space_id) override;
+  void ClearTabs(const std::vector<std::string>& tab_ids) override;
+  void OpenArchived(const std::string& id) override;
+  void RemoveArchived(const std::string& id) override;
+
+  // arcla::Archive::Observer:
+  void OnArchiveChanged() override;
+  // base::PowerSuspendObserver: a check a minute after the computer wakes.
+  void OnResume() override;
 
   // ui::SimpleMenuModel::Delegate, for the tab's menu:
   void ExecuteCommand(int command_id, int event_flags) override;
@@ -149,10 +162,23 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // The window outlives the sidebar's page, which is one of its views.
   const raw_ptr<BrowserWindowInterface> browser_;
 
-  // The tab's menu while it is open, and the tab it is for.
   // Arcla's keys for spaces and rows, from the browser's command table.
   void OnKey(arcla::Key key, int place);
 
+  // The Archive.
+  // An entry for the tab, or none for a tab with no web page in it.
+  std::optional<arcla::ArchiveEntry> EntryFor(content::WebContents* contents,
+                                              const std::string& why);
+  // Closes the tabs into the Archive.
+  void ArchiveTabs(const std::vector<tabs::TabHandle>& tabs,
+                   const std::string& why);
+  // Auto-archive: tabs below the line unused for their space's time.
+  void ArchiveDue();
+  void SendArchive();
+  // Where a tab goes to be the first below the line in `space`.
+  int TopIndex(const std::string& space, int skip);
+
+  // The tab's menu while it is open, and the tab it is for.
   std::unique_ptr<ui::SimpleMenuModel> menu_model_;
   // The tab menu's "Move to Space" and the spaces it lists, in its order.
   std::unique_ptr<ui::SimpleMenuModel> space_menu_model_;
@@ -166,6 +192,11 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // Each space's tab used last in this window, to go back to.
   std::map<std::string, tabs::TabHandle> last_tab_;
   PrefChangeRegistrar prefs_;
+  // The profile's Archive, and the checks for tabs to archive: a minute
+  // after the window opens or the computer wakes, then every 5 minutes.
+  raw_ptr<arcla::Archive> archive_;
+  base::OneShotTimer archive_soon_;
+  base::RepeatingTimer archive_every_;
   base::WeakPtrFactory<ArclaPageHandler> weak_factory_{this};
 };
 

@@ -8,7 +8,7 @@
 // to bottom"; the Firefox build's updatePill and fitSite).
 
 import {PageCallbackRouter, PageHandlerFactory, PageHandlerRemote} from './arcla.mojom-webui.js';
-import type {PageState, Space} from './arcla.mojom-webui.js';
+import type {ArchivedTab, PageState, Space} from './arcla.mojom-webui.js';
 
 // A new tab with no page in it. Its pill holds a quiet prompt.
 export const BLANK = new Set([
@@ -37,6 +37,8 @@ export class Top {
   // The spaces and the one this window shows.
   onSpaces: (spaces: Space[], activeId: string) => void = () => {};
   onEditFolder: (holder: string) => void = () => {};
+  // The Archive, newest first (never sent for a private window).
+  onArchive: (tabs: ArchivedTab[]) => void = () => {};
   private readonly router_ = new PageCallbackRouter();
   private readonly back_ = document.querySelector<HTMLButtonElement>('#back')!;
   private readonly forward_ =
@@ -68,6 +70,8 @@ export class Top {
         (spaces: Space[], activeId: string) => this.onSpaces(spaces, activeId));
     this.router_.editFolderName.addListener(
         (holder: string) => this.onEditFolder(holder));
+    this.router_.archiveChanged.addListener(
+        (tabs: ArchivedTab[]) => this.onArchive(tabs));
     this.back_.addEventListener('click', () => this.handler.goBack());
     this.forward_.addEventListener('click', () => this.handler.goForward());
     this.reload_.addEventListener('click', () => this.handler.reloadOrStop());

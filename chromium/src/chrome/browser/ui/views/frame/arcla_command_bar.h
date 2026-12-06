@@ -10,6 +10,7 @@
 #include <string>
 
 #include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
 #include "base/scoped_multi_source_observation.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/gfx/geometry/rect.h"
@@ -18,6 +19,10 @@
 #include "ui/views/view_observer.h"
 
 class BrowserView;
+
+namespace content {
+class WebContents;
+}  // namespace content
 
 // Arcla's command bar (docs/firefox-design.md, "Command bar (new tab)" and
 // "Editing an address"): chrome://arcla/command.html in a see-through
@@ -85,8 +90,8 @@ class ArclaCommandBar : public views::WebView,
 
   const raw_ptr<BrowserView> browser_view_;
   raw_ptr<Client> client_ = nullptr;
-  // The tab the bar was opened for (compared only, never used).
-  raw_ptr<const void> opened_for_ = nullptr;
+  // The tab the bar was opened for (compared only; empty once it closes).
+  base::WeakPtr<content::WebContents> opened_for_;
   bool centered_ = true;
   int box_height_ = 0;
   // Open() waiting for the page to be ready.

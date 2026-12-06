@@ -34,7 +34,12 @@ struct Space {
   std::string color;
   // "auto", "light" or "dark".
   std::string mode;
+  // Tabs below the line unused this long go to the Archive (hours: one of
+  // kArchiveHours; 12, as in Arc, for a new space).
+  int archive_after = 12;
 };
+inline constexpr int kArchiveHours[] = {12, 24, 168, 720};
+bool IsArchiveHours(int hours);
 
 // The eight colours a space can have (THEMES in arcla.js): a hue and a
 // saturation, from which the light and dark looks are made.

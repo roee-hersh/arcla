@@ -295,6 +295,25 @@ index 3dd21b8a25..0ec6414b94 100644
  
        // If some non-default value is set for the index, we should tell the
        // TabStripModel to respect it.
+diff --git a/chrome/browser/ui/sessions/session_service_browser_helper.cc b/chrome/browser/ui/sessions/session_service_browser_helper.cc
+index 18329efc8f..ccb4e4c958 100644
+--- a/chrome/browser/ui/sessions/session_service_browser_helper.cc
++++ b/chrome/browser/ui/sessions/session_service_browser_helper.cc
+@@ -150,6 +150,14 @@ void SessionServiceBrowserHelper::OnTabStripModelChanged(
+     case TabStripModelChange::kMoved: {
+       auto* move = change.GetMove();
+       SyncHistoryWithTabs(std::min(move->from_index, move->to_index));
++      // Arcla: a move changes where the tab on screen is (Arcla moves tabs
++      // when they are pinned to a row or change space); the session keeps
++      // it by its place, so without this a restart shows another tab.
++      if (SessionServiceBase* service = GetSessionServiceIfExisting();
++          service && !tab_strip_model->closing_all()) {
++        service->SetSelectedTabInWindow(session_id_,
++                                        tab_strip_model->active_index());
++      }
+       break;
+     }
+     case TabStripModelChange::kReplaced: {
 diff --git a/chrome/browser/ui/startup/first_run_service.cc b/chrome/browser/ui/startup/first_run_service.cc
 index 0ab672afcd..4028d2fd83 100644
 --- a/chrome/browser/ui/startup/first_run_service.cc

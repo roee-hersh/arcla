@@ -26,6 +26,14 @@
 #include "components/tabs/public/tab_group.h"
 #include "url/url_constants.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/base64.h"
+#include "base/pickle.h"
+#include "base/power_monitor/power_monitor.h"
+#include "chrome/browser/ui/browser_tabrestore.h"
+#include "components/sessions/content/content_serialized_navigation_builder.h"
+#include "components/sessions/core/serialized_navigation_entry.h"
+#include "components/sessions/core/serialized_user_agent_override.h"
+#include "content/public/browser/navigation_entry.h"
 #include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/arcla/tab_data.h"
 #include "components/prefs/pref_service.h"
@@ -110,6 +118,20 @@ ArclaPageHandler::ArclaPageHandler(
   SendPinnedRows();
   SendSpaces();
   Repaint();
+  // The Archive (none for a private window: it archives nothing).
+  if (!browser_->GetProfile()->IsOffTheRecord()) {
+    archive_ = arcla::Archive::For(browser_->GetProfile());
+    archive_->AddObserver(this);
+    SendArchive();
+    archive_soon_.Start(
+        FROM_HERE, arcla::ClockMoved() ? base::Seconds(2) : base::Minutes(1),
+        base::BindOnce(&ArclaPageHandler::ArchiveDue, base::Unretained(this)));
+    archive_every_.Start(
+        FROM_HERE, base::Minutes(5),
+        base::BindRepeating(&ArclaPageHandler::ArchiveDue,
+                            base::Unretained(this)));
+    base::PowerMonitor::GetInstance()->AddPowerSuspendObserver(this);
+  }
   // The command bar's page loads now, so it opens at once the first time.
   if (BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_)) {
     view->arcla_command_bar();
@@ -123,6 +145,10 @@ ArclaPageHandler::ArclaPageHandler(
 
 ArclaPageHandler::~ArclaPageHandler() {
   menu_runner_.reset();
+  if (archive_) {
+    archive_->RemoveObserver(this);
+    base::PowerMonitor::GetInstance()->RemovePowerSuspendObserver(this);
+  }
   arcla::SetKeyHandler(WindowId(), arcla::KeyHandler());
   arcla::ForgetWindow(WindowId());
   browser_->GetTabStripModel()->RemoveObserver(this);
@@ -1017,7 +1043,8 @@ void ArclaPageHandler::SendSpaces() {
   std::vector<arcla::mojom::SpacePtr> list;
   for (const arcla::Space& space : Spaces()) {
     list.push_back(arcla::mojom::Space::New(space.id, space.name, space.icon,
-                                            space.color, space.mode));
+                                            space.color, space.mode,
+                                            space.archive_after));
   }
   page_->SpacesChanged(std::move(list), Active());
 }
@@ -1181,7 +1208,8 @@ void ArclaPageHandler::AddSpace() {
                      .name = "Space " + base::NumberToString(spaces.size() + 1),
                      .icon = "",
                      .color = color,
-                     .mode = "auto"};
+                     .mode = "auto",
+                     .archive_after = 12};
   const std::string id = space.id;
   spaces.push_back(std::move(space));
   arcla::SaveSpaces(browser_->GetProfile()->GetPrefs(), spaces);
@@ -1201,6 +1229,9 @@ void ArclaPageHandler::UpdateSpace(arcla::mojom::SpacePtr changed) {
     space.mode = changed->mode == "light" || changed->mode == "dark"
                      ? changed->mode
                      : "auto";
+    if (arcla::IsArchiveHours(changed->archive_after)) {
+      space.archive_after = changed->archive_after;
+    }
   }
   // (Checked again, names and icons clipped, as they are read back.)
   arcla::SaveSpaces(browser_->GetProfile()->GetPrefs(), spaces);
@@ -1259,20 +1290,7 @@ void ArclaPageHandler::MoveTabToSpace(const std::string& tab_id,
   }
   MarkPinnedRow(index, false);
   MarkValue(index, arcla::kSpaceKey, space_id);
-  int to = -1;
-  for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
-    content::WebContents* contents = model->GetWebContentsAt(i);
-    if (i != index && SpaceOf(contents) == space_id &&
-        !arcla::TabData::IsPinnedRow(contents) &&
-        !arcla::TabData::IsHolder(contents) &&
-        !model->GetTabGroupForTab(i).has_value()) {
-      to = index < i ? i - 1 : i;
-      break;
-    }
-  }
-  if (to < 0) {
-    to = FirstLooseIndex(model, index);
-  }
+  const int to = TopIndex(space_id, index);
   if (to != index) {
     model->MoveWebContentsAt(index, to, /*select_after_move=*/false);
   }
@@ -1280,6 +1298,239 @@ void ArclaPageHandler::MoveTabToSpace(const std::string& tab_id,
     SwitchSpace(here);
   } else {
     SendPinnedRows();
+  }
+}
+
+int ArclaPageHandler::TopIndex(const std::string& space, int skip) {
+  // Before the space's first tab below the line; with none, the first place
+  // below the line. `skip` (a tab being moved) is left out, and the index
+  // is where it is to end up.
+  TabStripModel* model = browser_->GetTabStripModel();
+  for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    if (i != skip && SpaceOf(contents) == space &&
+        !arcla::TabData::IsPinnedRow(contents) &&
+        !arcla::TabData::IsHolder(contents) &&
+        !model->GetTabGroupForTab(i).has_value()) {
+      return skip >= 0 && skip < i ? i - 1 : i;
+    }
+  }
+  return FirstLooseIndex(model, skip);
+}
+
+std::optional<arcla::ArchiveEntry> ArclaPageHandler::EntryFor(
+    content::WebContents* contents,
+    const std::string& why) {
+  content::NavigationController& controller = contents->GetController();
+  const int current = controller.GetLastCommittedEntryIndex();
+  content::NavigationEntry* on_screen = controller.GetLastCommittedEntry();
+  if (!on_screen || !on_screen->GetURL().SchemeIsHTTPOrHTTPS()) {
+    return std::nullopt;
+  }
+  arcla::ArchiveEntry entry;
+  // Its history of web pages, without form contents (the page state).
+  for (int i = 0; i < controller.GetEntryCount(); ++i) {
+    content::NavigationEntry* nav = controller.GetEntryAtIndex(i);
+    if (!nav->GetURL().SchemeIsHTTPOrHTTPS()) {
+      continue;
+    }
+    if (i == current) {
+      entry.index = static_cast<int>(entry.history.size());
+    }
+    const sessions::SerializedNavigationEntry serialized =
+        sessions::ContentSerializedNavigationBuilder::FromNavigationEntry(
+            static_cast<int>(entry.history.size()), nav,
+            sessions::ContentSerializedNavigationBuilder::EXCLUDE_PAGE_STATE);
+    base::Pickle pickle;
+    serialized.WriteToPickle(64 * 1024, &pickle);
+    entry.history.push_back(base::Base64Encode(pickle));
+  }
+  // At most kMaxHistory, kept round the page on screen.
+  while (entry.history.size() > arcla::Archive::kMaxHistory) {
+    if (entry.index > 0) {
+      entry.history.erase(entry.history.begin());
+      --entry.index;
+    } else {
+      entry.history.pop_back();
+    }
+  }
+  entry.id = arcla::Archive::NewId();
+  entry.why = why;
+  entry.at = arcla::Now();
+  entry.url = on_screen->GetURL().spec();
+  // The page's own title: a tab restored but not loaded yet has only that
+  // (the tab's title would be its address).
+  entry.title = base::UTF16ToUTF8(on_screen->GetTitle().empty()
+                                      ? contents->GetTitle()
+                                      : on_screen->GetTitle());
+  entry.space = SpaceOf(contents);
+  for (const arcla::Space& space : Spaces()) {
+    if (space.id == entry.space) {
+      entry.space_name = space.name;
+    }
+  }
+  return entry;
+}
+
+void ArclaPageHandler::ArchiveTabs(const std::vector<tabs::TabHandle>& tabs,
+                                   const std::string& why) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (archive_) {
+    std::vector<arcla::ArchiveEntry> entries;
+    for (const tabs::TabHandle& handle : tabs) {
+      if (tabs::TabInterface* tab = handle.Get()) {
+        if (std::optional<arcla::ArchiveEntry> entry =
+                EntryFor(tab->GetContents(), why)) {
+          entries.push_back(std::move(*entry));
+        }
+      }
+    }
+    archive_->Add(std::move(entries));
+  }
+  // Closed as they are (they are in the Archive, not Recently Closed).
+  for (const tabs::TabHandle& handle : tabs) {
+    if (tabs::TabInterface* tab = handle.Get()) {
+      const int index = model->GetIndexOfTab(tab);
+      if (index != TabStripModel::kNoTab) {
+        model->CloseWebContentsAt(index, TabCloseTypes::CLOSE_NONE);
+      }
+    }
+  }
+}
+
+void ArclaPageHandler::ArchiveDue() {
+  if (!archive_ || !archive_->loaded()) {
+    return;
+  }
+  const base::Time now = arcla::Now();
+  const std::vector<arcla::Space> spaces = Spaces();
+  TabStripModel* model = browser_->GetTabStripModel();
+  std::vector<tabs::TabHandle> due;
+  for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    // What always stays: favorites (above), pinned rows, folders, the tab on
+    // screen, a tab playing sound, a page that asks before it is left, and
+    // what is no web page (Settings, a new tab).
+    if (i == model->active_index() || arcla::TabData::IsPinnedRow(contents) ||
+        arcla::TabData::IsHolder(contents) ||
+        model->GetTabGroupForTab(i).has_value() ||
+        contents->IsCurrentlyAudible() ||
+        contents->NeedToFireBeforeUnloadOrUnloadEvents()) {
+      continue;
+    }
+    content::NavigationEntry* entry =
+        contents->GetController().GetLastCommittedEntry();
+    const GURL url = entry ? entry->GetURL() : contents->GetVisibleURL();
+    if (!url.SchemeIsHTTPOrHTTPS()) {
+      continue;
+    }
+    int hours = 12;
+    const std::string space = SpaceOf(contents);
+    for (const arcla::Space& sp : spaces) {
+      if (sp.id == space) {
+        hours = sp.archive_after;
+      }
+    }
+    // Counted from the last moment it was on screen (kept with the session,
+    // so the clock runs while the browser is closed).
+    const base::Time last = contents->GetLastActiveTime();
+    if (!last.is_null() && now - last >= base::Hours(hours)) {
+      due.push_back(model->GetTabAtIndex(i)->GetHandle());
+    }
+  }
+  ArchiveTabs(due, "auto");
+}
+
+void ArclaPageHandler::SendArchive() {
+  if (!archive_) {
+    return;
+  }
+  std::vector<arcla::mojom::ArchivedTabPtr> list;
+  for (const arcla::ArchiveEntry& e : archive_->entries()) {
+    list.push_back(arcla::mojom::ArchivedTab::New(
+        e.id, e.title, GURL(e.url), e.space, e.space_name,
+        e.at.InMillisecondsFSinceUnixEpoch(), e.why));
+  }
+  page_->ArchiveChanged(std::move(list));
+}
+
+void ArclaPageHandler::OnArchiveChanged() {
+  SendArchive();
+}
+
+void ArclaPageHandler::OnResume() {
+  archive_soon_.Start(
+      FROM_HERE, base::Minutes(1),
+      base::BindOnce(&ArclaPageHandler::ArchiveDue, base::Unretained(this)));
+}
+
+void ArclaPageHandler::ClearTabs(const std::vector<std::string>& tab_ids) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  std::vector<tabs::TabHandle> tabs;
+  for (const std::string& id : tab_ids) {
+    const int index = IndexOf(id);
+    if (index >= 0 && !model->IsTabPinned(index)) {
+      tabs.push_back(model->GetTabAtIndex(index)->GetHandle());
+    }
+  }
+  ArchiveTabs(tabs, "clear");
+}
+
+void ArclaPageHandler::OpenArchived(const std::string& id) {
+  if (!archive_) {
+    return;
+  }
+  std::optional<arcla::ArchiveEntry> entry = archive_->Take(id);
+  if (!entry) {
+    return;
+  }
+  std::vector<sessions::SerializedNavigationEntry> navs;
+  int selected = 0;
+  for (size_t i = 0; i < entry->history.size(); ++i) {
+    std::string bytes;
+    if (!base::Base64Decode(entry->history[i], &bytes)) {
+      continue;
+    }
+    base::Pickle pickle =
+        base::Pickle::WithUnownedBuffer(base::as_byte_span(bytes));
+    base::PickleIterator it(pickle);
+    sessions::SerializedNavigationEntry nav;
+    if (!nav.ReadFromPickle(&it)) {
+      continue;
+    }
+    if (static_cast<int>(i) <= entry->index) {
+      selected = static_cast<int>(navs.size());
+    }
+    nav.set_index(static_cast<int>(navs.size()));
+    navs.push_back(std::move(nav));
+  }
+  const std::string space = Active();
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (navs.empty()) {
+    // Its history could not be read: the page alone.
+    NavigateParams params(browser_, GURL(entry->url),
+                          ui::PAGE_TRANSITION_AUTO_BOOKMARK);
+    params.disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
+    Navigate(&params);
+    return;
+  }
+  content::WebContents* contents = chrome::AddRestoredTab(
+      browser_, navs, TopIndex(space, -1), selected,
+      /*extension_app_id=*/std::string(), /*group=*/std::nullopt,
+      /*select=*/true, /*pin=*/false, base::TimeTicks::Now(),
+      base::Time::Now(), /*storage_namespace=*/nullptr,
+      sessions::SerializedUserAgentOverride(), /*extra_data=*/{},
+      /*from_session_restore=*/false, /*is_active_browser=*/std::nullopt);
+  const int index = contents ? model->GetIndexOfWebContents(contents) : -1;
+  if (index >= 0) {
+    MarkValue(index, arcla::kSpaceKey, space);
+    SendPinnedRows();
+  }
+}
+
+void ArclaPageHandler::RemoveArchived(const std::string& id) {
+  if (archive_) {
+    archive_->Remove(id);
   }
 }
 

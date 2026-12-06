@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -87,6 +87,19 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   space, round the end), Ctrl+1 to 9 (the space at that place, in place of Chromium's tab numbers), Ctrl+D
   (pin or unpin the tab on screen; the app menu's "Bookmark this tab" still bookmarks), and Ctrl+Tab only
   walks the space's tabs and the favorites.
+
+- the Archive (`archive.py`): Clear ("Archive all unpinned tabs") sends the tabs below the line to it, and a
+  tab below the line not used for the space's time goes by itself: 12 hours, 24 hours, 7 days or 30 days, in
+  the space's menu ("Archive tabs after"). The time counts from when the tab was last on screen, kept with the
+  session, so it runs while the browser is closed. The tab on screen, pinned rows, folders, a tab playing
+  sound, a page that asks before it is left and what is no web page always stay. The box in the bottom row
+  opens the Archive in place of the space's rows: newest first under the day, search (every word, in the title
+  or the address), this space or All spaces, a click opens the tab again as the first tab of its space with
+  its back and forward history (without what was typed in forms), x removes one. It is kept in the profile
+  (`arcla-archive.json`): 30 days, at most 1000 tabs; a private window has none. `--arcla-clock-offset=N`
+  moves Arcla's clock N seconds ahead, for the test. Two Chromium changes come with it: the session keeps
+  which tab is on screen when tabs move (`session_service_browser_helper.cc`), and the command bar no longer
+  keeps a pointer to a closed tab.
 
 - light and dark (`dark.py`): a space with Appearance Auto follows the browser (and the browser the system). Dark, everything of Arcla's is dark with it: the
   window's background (the dark space's two colours), its buttons, the sidebar, the command bar (#2A2A30, light

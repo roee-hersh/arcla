@@ -182,9 +182,24 @@ export class Spaces {
         b.addEventListener('click', () => update({mode: m}));
         modes.append(b);
       }
+      const archive = document.createElement('div');
+      archive.className = 'seg archive';
+      for (const [hours, text] of [[12, '12 hours'], [24, '24 hours'],
+                                   [168, '7 days'], [720, '30 days']] as const) {
+        const b = document.createElement('button');
+        b.dataset['archive'] = String(hours);
+        b.textContent = text;
+        b.addEventListener('click', () => update({archiveAfter: hours}));
+        archive.append(b);
+      }
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.textContent =
+          'Tabs below the line you have not used for this long go to the ' +
+          'Archive.';
       this.editor_.replaceChildren(
           label('Space'), row, label('Colour'), swatches, label('Appearance'),
-          modes);
+          modes, label('Archive tabs after'), archive, hint);
       if (this.spaces.length > 1) {
         const del = document.createElement('button');
         del.className = 'pop-danger';
@@ -201,6 +216,11 @@ export class Spaces {
     }
     for (const b of this.editor_.querySelectorAll<HTMLElement>('[data-mode]')) {
       b.classList.toggle('sel', b.dataset['mode'] === space.mode);
+    }
+    for (const b of
+             this.editor_.querySelectorAll<HTMLElement>('[data-archive]')) {
+      b.classList.toggle(
+          'sel', b.dataset['archive'] === String(space.archiveAfter));
     }
   }
 }

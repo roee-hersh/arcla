@@ -45,6 +45,7 @@ build_webui("build") {
     "command.ts",
     "look.ts",
     "sidebar.ts",
+    "archive.ts",
     "spaces.ts",
     "top.ts",
   ]
