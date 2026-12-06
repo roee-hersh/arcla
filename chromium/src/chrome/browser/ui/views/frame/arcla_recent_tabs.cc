@@ -9,13 +9,15 @@
 #include <tuple>
 
 #include "base/auto_reset.h"
+#include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/arcla/tab_data.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/events/event.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 
-ArclaRecentTabs::ArclaRecentTabs(TabStripModel* model) : model_(model) {
+ArclaRecentTabs::ArclaRecentTabs(TabStripModel* model, int window_id)
+    : model_(model), window_id_(window_id) {
   model_->AddObserver(this);
   NoteUsed(model_->GetActiveTab());
 }
@@ -45,9 +47,12 @@ void ArclaRecentTabs::Step(bool back) {
     // The order now: used last first; tabs never used here (put back from
     // the last session) after them, the one shown last first.
     std::vector<tabs::TabInterface*> tabs;
+    const std::string space = arcla::ActiveSpace(window_id_);
     for (int i = 0; i < model_->count(); ++i) {
       content::WebContents* contents = model_->GetWebContentsAt(i);
-      if (!arcla::TabData::IsHolder(contents)) {
+      if (!arcla::TabData::IsHolder(contents) &&
+          (space.empty() || model_->IsTabPinned(i) ||
+           arcla::TabData::Get(contents, arcla::kSpaceKey) == space)) {
         tabs.push_back(model_->GetTabAtIndex(i));
       }
     }

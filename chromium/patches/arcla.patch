@@ -159,7 +159,7 @@ index 7948634953..810c900595 100644
  
  void SessionService::ScheduleResetCommands() {
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index 8efc130eb6..42197f7437 100644
+index 8efc130eb6..9b0aa9ae58 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -487,6 +487,7 @@ if (!is_android) {
@@ -178,6 +178,14 @@ index 8efc130eb6..42197f7437 100644
        ":browser_commands",
        ":browser_init_state",
        ":browser_tab_strip",
+@@ -826,6 +828,7 @@ if (!is_android) {
+     sources = [ "browser_commands.cc" ]
+     public_deps = [ ":browser_commands" ]
+     deps = [
++      "//chrome/browser/arcla:spaces",
+       ":accelerator_utils_headers",
+       ":browser_command_controller",
+       ":browser_init_state",
 diff --git a/chrome/browser/ui/accelerator_table.cc b/chrome/browser/ui/accelerator_table.cc
 index 894876ec16..3579f40171 100644
 --- a/chrome/browser/ui/accelerator_table.cc
@@ -192,6 +200,40 @@ index 894876ec16..3579f40171 100644
      {ui::VKEY_9, ui::EF_PLATFORM_ACCELERATOR, IDC_SELECT_LAST_TAB},
      {ui::VKEY_NUMPAD9, ui::EF_PLATFORM_ACCELERATOR, IDC_SELECT_LAST_TAB},
      // Control modifier is rarely used on Mac, so we allow it only in several
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index 99a8ccd83b..57396c6dd4 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "chrome/browser/arcla/spaces.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ 
+ #include <algorithm>
+@@ -1587,6 +1588,10 @@ void MoveTabPrevious(BrowserWindowInterface* browser) {
+ void SelectNumberedTab(BrowserWindowInterface* browser,
+                        int index,
+                        TabStripUserGestureDetails gesture_detail) {
++  // Arcla: Ctrl+1 to 8 go to the space at that place, as in Arc.
++  if (arcla::RunKey(browser->GetSessionID().id(), arcla::Key::kSpace, index)) {
++    return;
++  }
+   TabStripModel* model = browser->GetTabStripModel();
+   std::optional<tab_groups::TabGroupId> focused_group =
+       model->GetFocusedGroup();
+@@ -1607,6 +1612,10 @@ void SelectNumberedTab(BrowserWindowInterface* browser,
+ 
+ void SelectLastTab(BrowserWindowInterface* browser,
+                    TabStripUserGestureDetails gesture_detail) {
++  // Arcla: Ctrl+9 is the ninth space.
++  if (arcla::RunKey(browser->GetSessionID().id(), arcla::Key::kSpace, 8)) {
++    return;
++  }
+   TabStripModel* model = browser->GetTabStripModel();
+   std::optional<tab_groups::TabGroupId> focused_group =
+       model->GetFocusedGroup();
 diff --git a/chrome/browser/ui/browser_live_tab_context.cc b/chrome/browser/ui/browser_live_tab_context.cc
 index cfca5cf128..5701e64867 100644
 --- a/chrome/browser/ui/browser_live_tab_context.cc
@@ -457,7 +499,7 @@ index 917c20fd14..58652fdda2 100644
    // This can be nullptr before `kExtensionsMenuAccessControl` feature is fully
    // rolled out.
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 70eb3d5ac8..c63dec8236 100644
+index 70eb3d5ac8..32423ec804 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
 @@ -525,8 +525,18 @@ source_set("horizontal_tab_strip_region_view") {
@@ -481,7 +523,7 @@ index 70eb3d5ac8..c63dec8236 100644
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -552,6 +562,15 @@ source_set("vertical_tab_strip_region_view") {
+@@ -552,6 +562,16 @@ source_set("vertical_tab_strip_region_view") {
      ":frame_separator",
      ":safe_invoke",
      ":shadow",
@@ -493,11 +535,20 @@ index 70eb3d5ac8..c63dec8236 100644
 +    "//third_party/blink/public/common",
 +    "//ui/views/controls/webview",
 +    "//components/url_formatter",
++    "//chrome/browser/arcla:spaces",
 +    "//chrome/browser/arcla:tab_data",
      "//chrome/app:generated_resources",
      "//chrome/browser/ui:browser_actions",
      "//chrome/browser/ui:browser_element_identifiers",
-@@ -1229,11 +1248,19 @@ source_set("themed_background") {
+@@ -753,6 +773,7 @@ source_set("browser_view") {
+   sources = [ "browser_view.cc" ]
+   public_deps = [ ":browser_view_header" ]
+   deps = [
++    "//chrome/browser/arcla:spaces",
+     ":app_menu_button",
+     ":browser_frame_view",
+     ":browser_native_widget",
+@@ -1229,11 +1250,19 @@ source_set("themed_background") {
  }
  
  source_set("themed_background_impl") {
@@ -518,7 +569,7 @@ index 70eb3d5ac8..c63dec8236 100644
      "//chrome/app/theme:theme_resources",
      "//chrome/browser/themes",
      "//chrome/browser/ui/color:color_headers",
-@@ -1731,6 +1758,7 @@ if (is_win) {
+@@ -1731,6 +1760,7 @@ if (is_win) {
      deps = [
        ":browser_frame_view_win",
        ":browser_view_layout_params",
@@ -526,7 +577,7 @@ index 70eb3d5ac8..c63dec8236 100644
        ":top_container_view",
        "//chrome/app/theme:theme_resources",
        "//chrome/browser/themes",
-@@ -1788,6 +1816,7 @@ if (is_win) {
+@@ -1788,6 +1818,7 @@ if (is_win) {
        ":frame",
        ":minimize_button_metrics_win",
        ":safe_invoke",
@@ -590,30 +641,32 @@ index 8bcc77c6b9..529cd150af 100644
                                         WindowTopY(), preferred_size.width(),
                                         height);
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 0dabb77645..a29720c9e5 100644
+index 0dabb77645..0d1d6b04d5 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -3,6 +3,8 @@
+@@ -3,6 +3,9 @@
  // found in the LICENSE file.
  
  #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/arcla/spaces.h"
 +#include "chrome/browser/ui/views/frame/arcla_command_bar.h"
 +#include "chrome/browser/ui/views/frame/arcla_recent_tabs.h"
  
  #include <stdint.h>
  
-@@ -944,6 +946,10 @@ BrowserView::BrowserView(BrowserWindowInterface* browser)
+@@ -944,6 +947,11 @@ BrowserView::BrowserView(BrowserWindowInterface* browser)
    SetProperty(views::kElementIdentifierKey, kBrowserViewElementId);
  
    browser_->GetTabStripModel()->AddObserver(this);
 +  if (browser_->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL) {
 +    arcla_recent_tabs_ =
-+        std::make_unique<ArclaRecentTabs>(browser_->GetTabStripModel());
++        std::make_unique<ArclaRecentTabs>(browser_->GetTabStripModel(),
++                                          browser_->GetSessionID().id());
 +  }
  
    main_background_region_ =
        AddChildView(std::make_unique<MainBackgroundRegionView>(*this));
-@@ -1165,6 +1171,7 @@ BrowserView::~BrowserView() {
+@@ -1165,6 +1173,7 @@ BrowserView::~BrowserView() {
    window_scrim_view_ = nullptr;
    side_panel_content_transition_scrim_view_ = nullptr;
    vertical_tab_strip_region_view_ = nullptr;
@@ -621,7 +674,7 @@ index 0dabb77645..a29720c9e5 100644
    vertical_tab_strip_background_blur_backdrop_ = nullptr;
    vertical_tab_strip_top_corner_ = nullptr;
    vertical_tab_strip_bottom_corner_ = nullptr;
-@@ -1334,6 +1341,16 @@ TabStrip* BrowserView::horizontal_tab_strip_for_testing() {
+@@ -1334,6 +1343,16 @@ TabStrip* BrowserView::horizontal_tab_strip_for_testing() {
    return nullptr;
  }
  
@@ -638,7 +691,7 @@ index 0dabb77645..a29720c9e5 100644
  views::View* BrowserView::contents_container() {
    return multi_contents_view_;
  }
-@@ -2418,6 +2435,13 @@ PinnedToolbarActions* BrowserView::GetPinnedToolbarActions() {
+@@ -2418,6 +2437,13 @@ PinnedToolbarActions* BrowserView::GetPinnedToolbarActions() {
  }
  
  void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
@@ -652,7 +705,7 @@ index 0dabb77645..a29720c9e5 100644
    // On Windows, changing focus to the location bar causes the browser window to
    // become active. This can steal focus if the user has another window open
    // already. On Chrome OS, changing focus makes a view believe it has a focus
-@@ -3146,6 +3170,12 @@ bool BrowserView::IsToolbarVisible() const {
+@@ -3146,6 +3172,12 @@ bool BrowserView::IsToolbarVisible() const {
    }
  #endif
  
@@ -665,7 +718,7 @@ index 0dabb77645..a29720c9e5 100644
    // It's possible to reach here before we've been notified of being added to a
    // widget, so |toolbar_| is still null.  Return false in this case so callers
    // don't assume they can access the toolbar yet.
-@@ -3303,6 +3333,16 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
+@@ -3303,6 +3335,41 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
      return content::KeyboardEventProcessingResult::NOT_HANDLED;
    }
  
@@ -678,11 +731,36 @@ index 0dabb77645..a29720c9e5 100644
 +          event.GetModifiers() & blink::WebInputEvent::kAltKey)) {
 +    return content::KeyboardEventProcessingResult::HANDLED;
 +  }
++  // Arcla's keys for spaces and rows (SHORTCUTS in the Firefox build): Ctrl+Alt
++  // +Right and Left, the next and previous space (the browser's own table
++  // takes no Ctrl+Alt keys: Windows keeps them for AltGr); Ctrl+D, pin or
++  // unpin the tab on screen (the menu's "Bookmark this tab" still bookmarks).
++  if (event.GetType() == blink::WebInputEvent::Type::kRawKeyDown) {
++    const int mods = event.GetModifiers() &
++                     (blink::WebInputEvent::kControlKey |
++                      blink::WebInputEvent::kAltKey |
++                      blink::WebInputEvent::kShiftKey |
++                      blink::WebInputEvent::kMetaKey);
++    const int ctrl_alt =
++        blink::WebInputEvent::kControlKey | blink::WebInputEvent::kAltKey;
++    std::optional<arcla::Key> key;
++    if (mods == ctrl_alt && event.windows_key_code == ui::VKEY_RIGHT) {
++      key = arcla::Key::kNextSpace;
++    } else if (mods == ctrl_alt && event.windows_key_code == ui::VKEY_LEFT) {
++      key = arcla::Key::kPreviousSpace;
++    } else if (mods == blink::WebInputEvent::kControlKey &&
++               event.windows_key_code == ui::VKEY_D) {
++      key = arcla::Key::kPin;
++    }
++    if (key && arcla::RunKey(browser_->GetSessionID().id(), *key)) {
++      return content::KeyboardEventProcessingResult::HANDLED;
++    }
++  }
 +
    ui::Accelerator accelerator =
        ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
  
-@@ -4814,6 +4854,18 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4814,6 +4881,18 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
        }
        return HTCLIENT;
      } else {
@@ -701,7 +779,7 @@ index 0dabb77645..a29720c9e5 100644
        gfx::Point test_point2(point);
        if (ConvertedHitTest(parent(), top_container_, &test_point2) &&
            top_container_->IsPositionInWindowCaption(test_point2)) {
-@@ -5080,6 +5132,11 @@ void BrowserView::AddedToWidget() {
+@@ -5080,6 +5159,11 @@ void BrowserView::AddedToWidget() {
  
    views::ClientView::AddedToWidget();
  
@@ -713,7 +791,7 @@ index 0dabb77645..a29720c9e5 100644
  #if BUILDFLAG(IS_WIN)
    // Register for screen capture exclusion updates. This is specific to
    // Document PiP windows, which are fully-fledged BrowserViews.
-@@ -5283,6 +5340,10 @@ void BrowserView::AddedToWidget() {
+@@ -5283,6 +5367,10 @@ void BrowserView::AddedToWidget() {
  
  void BrowserView::RemovedFromWidget() {
    CHECK(GetFocusManager());

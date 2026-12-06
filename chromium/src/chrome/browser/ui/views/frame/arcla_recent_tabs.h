@@ -22,10 +22,12 @@ class TabStripModel;
 // used"): the tab used last, and with Ctrl still held each further Tab goes
 // one further back (Shift+Tab one forward); letting go of Ctrl makes the tab
 // on screen the one used last. The tabs in between count as not used. Tabs
-// the sidebar does not show (a folder's holder) are never gone to.
+// the sidebar does not show (a folder's holder, another space's tabs) are
+// never gone to; favorites are in every space.
 class ArclaRecentTabs : public TabStripModelObserver, public ui::EventHandler {
  public:
-  explicit ArclaRecentTabs(TabStripModel* model);
+  // `window_id`: the window's session id, for its space on screen.
+  ArclaRecentTabs(TabStripModel* model, int window_id);
   ArclaRecentTabs(const ArclaRecentTabs&) = delete;
   ArclaRecentTabs& operator=(const ArclaRecentTabs&) = delete;
   ~ArclaRecentTabs() override;
@@ -51,6 +53,7 @@ class ArclaRecentTabs : public TabStripModelObserver, public ui::EventHandler {
   void NoteUsed(tabs::TabInterface* tab);
 
   raw_ptr<TabStripModel> model_;
+  const int window_id_;
   // When each tab was last used, counted up.
   std::map<tabs::TabHandle, uint64_t> used_;
   uint64_t clock_ = 0;

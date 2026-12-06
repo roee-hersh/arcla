@@ -81,7 +81,12 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   new space button makes "Space N" with the next unused colour, goes to it and opens its menu: icon, name,
   colour (the Firefox build's eight), Appearance (Auto, Light, Dark) and Delete Space, which gives its tabs to
   the space before it. Spaces are the profile's (`arcla.spaces`); each tab's space is kept with the session,
-  so a restart brings the window back to the same space with the same tabs.
+  so a restart brings the window back to the same space with the same tabs. The tab's menu has **Move to
+  Space** (the other spaces): the tab leaves its folder or the pinned rows and is the first tab of that space;
+  the window stays where it is. Keys, as the Firefox build's: Ctrl+Alt+Right and Left (next and previous
+  space, round the end), Ctrl+1 to 9 (the space at that place, in place of Chromium's tab numbers), Ctrl+D
+  (pin or unpin the tab on screen; the app menu's "Bookmark this tab" still bookmarks), and Ctrl+Tab only
+  walks the space's tabs and the favorites.
 
 - light and dark (`dark.py`): a space with Appearance Auto follows the browser (and the browser the system). Dark, everything of Arcla's is dark with it: the
   window's background (the dark space's two colours), its buttons, the sidebar, the command bar (#2A2A30, light

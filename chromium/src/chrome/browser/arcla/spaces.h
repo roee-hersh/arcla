@@ -10,6 +10,8 @@
 #include <string_view>
 #include <vector>
 
+#include "base/functional/callback.h"
+
 class PrefRegistrySimple;
 class PrefService;
 
@@ -62,6 +64,22 @@ std::string NewSpaceId();
 std::string ActiveSpace(int window_id);
 void SetActiveSpace(int window_id, std::string_view space_id);
 void ForgetWindow(int window_id);
+
+// Arcla's keys that act on spaces and rows (SHORTCUTS in arcla.js). The
+// browser's command table sends them here; the window's sidebar, which knows
+// the spaces and rows, takes them.
+enum class Key {
+  kNextSpace,      // Ctrl+Alt+Right
+  kPreviousSpace,  // Ctrl+Alt+Left
+  kSpace,          // Ctrl+1 to 9: the space at that place (0 to 8)
+  kPin,            // Ctrl+D: pin or unpin the tab on screen
+};
+using KeyHandler = base::RepeatingCallback<void(Key key, int place)>;
+// A null handler forgets the window.
+void SetKeyHandler(int window_id, KeyHandler handler);
+// False when the window has no sidebar to take it (the key is then the
+// browser's own, as before).
+bool RunKey(int window_id, Key key, int place = 0);
 
 }  // namespace arcla
 

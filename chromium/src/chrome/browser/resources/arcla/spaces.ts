@@ -72,6 +72,12 @@ export class Spaces {
     }
   }
 
+  // The tab menu's "Move to Space" (the menu is the browser's own).
+  // `tabId` is a row's id or the tab's handle alone.
+  moveTab(tabId: string, spaceId: string) {
+    this.top_.handler.moveTabToSpace(tabId.split(':')[0]!, spaceId);
+  }
+
   private render_() {
     const space = this.active;
     if (!space) {

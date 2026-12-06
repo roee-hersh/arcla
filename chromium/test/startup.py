@@ -46,8 +46,14 @@ def main():
 
         step("4. No bar over the page (API keys, default browser, pin to taskbar): the page has its full height")
         page = browser.page(url)
-        client = browser.window_size()
-        assert page.js("[innerWidth, innerHeight]") == [client[0] - 256 - 8, client[1] - 36 - 8], client
+        # (Asked again for a moment: just after it opens the window can still be at its first, tiny size.)
+        for _ in range(30):
+            client = browser.window_size()
+            inner = page.js("[innerWidth, innerHeight]")
+            if inner == [client[0] - 256 - 8, client[1] - 36 - 8]:
+                break
+            time.sleep(0.1)
+        assert inner == [client[0] - 256 - 8, client[1] - 36 - 8], (client, inner)
 
         step("5. The pages that name the browser call it Arcla")
         browser.new_tab("chrome://version/")

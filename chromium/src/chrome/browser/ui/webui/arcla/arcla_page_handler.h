@@ -150,7 +150,13 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   const raw_ptr<BrowserWindowInterface> browser_;
 
   // The tab's menu while it is open, and the tab it is for.
+  // Arcla's keys for spaces and rows, from the browser's command table.
+  void OnKey(arcla::Key key, int place);
+
   std::unique_ptr<ui::SimpleMenuModel> menu_model_;
+  // The tab menu's "Move to Space" and the spaces it lists, in its order.
+  std::unique_ptr<ui::SimpleMenuModel> space_menu_model_;
+  std::vector<std::string> menu_spaces_;
   std::unique_ptr<views::MenuRunner> menu_runner_;
   // Chromium's app menu, opened from the bottom row (the menu after its
   // model: it holds a pointer to it).

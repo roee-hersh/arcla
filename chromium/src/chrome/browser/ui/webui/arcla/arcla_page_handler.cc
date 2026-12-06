@@ -102,6 +102,9 @@ ArclaPageHandler::ArclaPageHandler(
     }
     arcla::SetActiveSpace(WindowId(), id);
   }
+  arcla::SetKeyHandler(WindowId(),
+                       base::BindRepeating(&ArclaPageHandler::OnKey,
+                                           base::Unretained(this)));
   AdoptTabs();
   Follow();
   SendPinnedRows();
@@ -120,6 +123,7 @@ ArclaPageHandler::ArclaPageHandler(
 
 ArclaPageHandler::~ArclaPageHandler() {
   menu_runner_.reset();
+  arcla::SetKeyHandler(WindowId(), arcla::KeyHandler());
   arcla::ForgetWindow(WindowId());
   browser_->GetTabStripModel()->RemoveObserver(this);
 }
@@ -371,6 +375,8 @@ enum MenuCommand {
   kRenameFolder,
   kUngroupFolder,
   kDeleteFolder,
+  // "Move to Space": one command per space listed, from here on.
+  kMoveToSpace = 1000,
 };
 
 std::string IdOf(tabs::TabInterface* tab) {
@@ -429,6 +435,23 @@ void ArclaPageHandler::ShowTabMenu(const std::string& tab_id,
   if (in_folder) {
     menu_model_->AddItem(kRemoveFromFolder, u"Remove from Folder");
   }
+  // The other spaces; a favorite belongs to no space.
+  menu_spaces_.clear();
+  space_menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
+  const std::string from = SpaceOf(model->GetWebContentsAt(index));
+  for (const arcla::Space& space : Spaces()) {
+    if (space.id != from) {
+      space_menu_model_->AddItem(
+          kMoveToSpace + static_cast<int>(menu_spaces_.size()),
+          base::UTF8ToUTF16(space.icon.empty() ? space.name
+                                               : space.icon + " " + space.name));
+      menu_spaces_.push_back(space.id);
+    }
+  }
+  if (!favorite && !menu_spaces_.empty()) {
+    menu_model_->AddSubMenu(kMoveToSpace - 1, u"Move to Space",
+                            space_menu_model_.get());
+  }
   menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
   menu_model_->AddItem(kReload, u"Reload");
   menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
@@ -477,6 +500,11 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
   const std::string id = IdOf(tab);
   const std::optional<tab_groups::TabGroupId> group =
       model->GetTabGroupForTab(index);
+  if (command_id >= kMoveToSpace &&
+      command_id - kMoveToSpace < static_cast<int>(menu_spaces_.size())) {
+    MoveTabToSpace(id, menu_spaces_[command_id - kMoveToSpace]);
+    return;
+  }
   switch (command_id) {
     case kFavorite:
       SetFavorite(id, !model->IsTabPinned(index));
@@ -1096,6 +1124,47 @@ void ArclaPageHandler::SwitchSpace(const std::string& space_id) {
   Navigate(&params);
 }
 
+void ArclaPageHandler::OnKey(arcla::Key key, int place) {
+  const std::vector<arcla::Space> spaces = Spaces();
+  const auto here = std::ranges::find_if(
+      spaces, [&](const auto& sp) { return sp.id == Active(); });
+  const int at = here == spaces.end()
+                     ? 0
+                     : static_cast<int>(here - spaces.begin());
+  const int count = static_cast<int>(spaces.size());
+  switch (key) {
+    case arcla::Key::kNextSpace:
+    case arcla::Key::kPreviousSpace: {
+      // The next space, round the end (the Firefox build's stepSpace).
+      const int step = key == arcla::Key::kNextSpace ? 1 : -1;
+      SwitchSpace(spaces[(at + step + count) % count].id);
+      break;
+    }
+    case arcla::Key::kSpace:
+      if (place >= 0 && place < count) {
+        SwitchSpace(spaces[place].id);
+      }
+      break;
+    case arcla::Key::kPin: {
+      // The tab on screen: a pinned row is unpinned, a loose tab pinned; a
+      // tab in a folder leaves it (it is pinned there). A favorite stays.
+      TabStripModel* model = browser_->GetTabStripModel();
+      const int index = model->active_index();
+      if (index < 0 || model->IsTabPinned(index)) {
+        break;
+      }
+      const std::string id = IdOf(model->GetTabAtIndex(index));
+      if (model->GetTabGroupForTab(index).has_value()) {
+        RemoveFromFolder(id);
+      } else {
+        SetPinnedRow(id, !arcla::TabData::IsPinnedRow(
+                             model->GetWebContentsAt(index)));
+      }
+      break;
+    }
+  }
+}
+
 void ArclaPageHandler::AddSpace() {
   std::vector<arcla::Space> spaces = Spaces();
   // The first colour no space has yet (or round again).
@@ -1168,15 +1237,47 @@ void ArclaPageHandler::DeleteSpace(const std::string& space_id) {
 
 void ArclaPageHandler::MoveTabToSpace(const std::string& tab_id,
                                       const std::string& space_id) {
-  const int index = IndexOf(tab_id);
-  if (index < 0 || !std::ranges::any_of(Spaces(), [&](const auto& sp) {
+  // As the Firefox build's moveToSpace: the tab leaves its folder and the
+  // pinned rows and is the first tab under the other space's divider; the
+  // window stays in its space (a tab of it comes on screen if the moved one
+  // was).
+  TabStripModel* model = browser_->GetTabStripModel();
+  int index = IndexOf(tab_id);
+  if (index < 0 || model->IsTabPinned(index) ||
+      arcla::TabData::IsHolder(model->GetWebContentsAt(index)) ||
+      SpaceOf(model->GetWebContentsAt(index)) == space_id ||
+      !std::ranges::any_of(Spaces(), [&](const auto& sp) {
         return sp.id == space_id;
       })) {
     return;
   }
+  const bool on_screen = index == model->active_index();
+  const std::string here = Active();
+  if (model->GetTabGroupForTab(index).has_value()) {
+    model->RemoveFromGroup({index});
+    index = IndexOf(tab_id);
+  }
+  MarkPinnedRow(index, false);
   MarkValue(index, arcla::kSpaceKey, space_id);
-  if (index == browser_->GetTabStripModel()->active_index()) {
-    SetActive(space_id);
+  int to = -1;
+  for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    if (i != index && SpaceOf(contents) == space_id &&
+        !arcla::TabData::IsPinnedRow(contents) &&
+        !arcla::TabData::IsHolder(contents) &&
+        !model->GetTabGroupForTab(i).has_value()) {
+      to = index < i ? i - 1 : i;
+      break;
+    }
+  }
+  if (to < 0) {
+    to = FirstLooseIndex(model, index);
+  }
+  if (to != index) {
+    model->MoveWebContentsAt(index, to, /*select_after_move=*/false);
+  }
+  if (on_screen) {
+    SwitchSpace(here);
   } else {
     SendPinnedRows();
   }

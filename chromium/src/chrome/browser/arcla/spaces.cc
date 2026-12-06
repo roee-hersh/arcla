@@ -133,4 +133,30 @@ void ForgetWindow(int window_id) {
   ActiveSpaces().erase(window_id);
 }
 
+namespace {
+
+std::map<int, KeyHandler>& KeyHandlers() {
+  static base::NoDestructor<std::map<int, KeyHandler>> handlers;
+  return *handlers;
+}
+
+}  // namespace
+
+void SetKeyHandler(int window_id, KeyHandler handler) {
+  if (handler) {
+    KeyHandlers()[window_id] = std::move(handler);
+  } else {
+    KeyHandlers().erase(window_id);
+  }
+}
+
+bool RunKey(int window_id, Key key, int place) {
+  auto it = KeyHandlers().find(window_id);
+  if (it == KeyHandlers().end()) {
+    return false;
+  }
+  it->second.Run(key, place);
+  return true;
+}
+
 }  // namespace arcla

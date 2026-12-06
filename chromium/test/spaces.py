@@ -116,26 +116,86 @@ def main():
         sidebar.js("document.querySelector('.arcla-space-dot[title=Work]').click()")
         wait_state(sidebar, "Work", ["Personal", "Work*"], ["Beta"], "in Work again")
         assert browser.page(page_url("Beta")).js("document.visibilityState") == "visible", "Beta on screen"
+
+        step("6. Move to Space: the tab leaves for the other space's top; the window stays, another tab shown")
+        browser.new_tab(page_url("Gamma"))
+        wait_state(sidebar, "Work", ["Personal", "Work*"], ["Gamma", "Beta"], "Gamma in Work")
+        gamma = sidebar.js("[...document.querySelectorAll('.row.tab')].find(e => e.textContent.includes('Gamma')).dataset.id")
+        personal = sidebar.js("arcla.spaces.spaces.find(s => s.name == 'Personal').id")
+        sidebar.js(f"arcla.spaces.moveTab({json.dumps(gamma)}, {json.dumps(personal)})")
+        wait_state(sidebar, "Work", ["Personal", "Work*"], ["Beta"], "Gamma gone from Work")
+        sidebar.wait("document.querySelector('.row.tab[selected]')?.textContent.includes('Beta')", what="Beta on screen")
+        sidebar.js("document.querySelector('.arcla-space-dot[title=Personal]').click()")
+        wait_state(sidebar, "Personal", ["Personal*", "Work"], ["Gamma", "Alpha"], "Gamma first in Personal")
+        sidebar.js("arcla.spaces.moveTab(" + json.dumps(gamma) + ", arcla.spaces.spaces.find(s => s.name == 'Work').id)")
+        wait_state(sidebar, "Personal", ["Personal*", "Work"], ["Alpha"], "Gamma back to Work")
+        sidebar.js("document.querySelector('.arcla-space-dot[title=Work]').click()")
+        wait_state(sidebar, "Work", ["Personal", "Work*"], ["Gamma", "Beta"], "Gamma first in Work")
+
+        step("7. Keys: Ctrl+Alt+Left and Right, Ctrl+1 and 2, Ctrl+D pins, Ctrl+Tab stays in the space")
+        selected = "document.querySelector('.row.tab[selected] .title')?.textContent"
+
+        def press(name, code, vk, ctrl=False, alt=False):
+            page = browser.page(page_url(sidebar.js(selected)))
+            if not page.js("document.hasFocus()"):
+                page.send("Page.bringToFront")
+            page.wait("document.visibilityState == 'visible' && document.hasFocus()", what="the page focused")
+            for kind in ("rawKeyDown", "keyUp"):
+                page.send("Input.dispatchKeyEvent", type=kind, key=name, code=code, windowsVirtualKeyCode=vk,
+                          nativeVirtualKeyCode=vk, modifiers=(2 if ctrl else 0) | (1 if alt else 0))
+
+        press("ArrowLeft", "ArrowLeft", 0x25, ctrl=True, alt=True)
+        wait_state(sidebar, "Personal", ["Personal*", "Work"], ["Alpha"], "Ctrl+Alt+Left: Personal")
+        press("ArrowLeft", "ArrowLeft", 0x25, ctrl=True, alt=True)
+        wait_state(sidebar, "Work", ["Personal", "Work*"], ["Gamma", "Beta"], "Ctrl+Alt+Left again: round to Work")
+        press("ArrowRight", "ArrowRight", 0x27, ctrl=True, alt=True)
+        wait_state(sidebar, "Personal", ["Personal*", "Work"], ["Alpha"], "Ctrl+Alt+Right: Personal")
+        press("2", "Digit2", 0x32, ctrl=True)
+        wait_state(sidebar, "Work", ["Personal", "Work*"], ["Gamma", "Beta"], "Ctrl+2: Work")
+        press("1", "Digit1", 0x31, ctrl=True)
+        wait_state(sidebar, "Personal", ["Personal*", "Work"], ["Alpha"], "Ctrl+1: Personal")
+        press("3", "Digit3", 0x33, ctrl=True)  # no third space: nothing happens
+        time.sleep(0.5)
+        wait_state(sidebar, "Personal", ["Personal*", "Work"], ["Alpha"], "Ctrl+3: still Personal")
+        press("d", "KeyD", 0x44, ctrl=True)
+        sidebar.wait("document.querySelector('.row.tab[selected]').compareDocumentPosition("
+                     "document.querySelector('#arcla-divider')) & Node.DOCUMENT_POSITION_FOLLOWING",
+                     what="Ctrl+D: Alpha pinned, above the divider")
+        press("d", "KeyD", 0x44, ctrl=True)
+        sidebar.wait("document.querySelector('.row.tab[selected]').compareDocumentPosition("
+                     "document.querySelector('#arcla-divider')) & Node.DOCUMENT_POSITION_PRECEDING",
+                     what="Ctrl+D again: Alpha under the divider")
+        press("2", "Digit2", 0x32, ctrl=True)
+        wait_state(sidebar, "Work", ["Personal", "Work*"], ["Gamma", "Beta"], "in Work")
+        seen = set()
+        for _ in range(3):
+            before = sidebar.js(selected)
+            press("Tab", "Tab", 9, ctrl=True)
+            browser.window_key_up(0x11)
+            sidebar.wait(f"{selected} != {json.dumps(before)}", what=f"Ctrl+Tab from {before}")
+            seen.add(sidebar.js(selected))
+            assert sidebar.js("document.querySelector('#arcla-space-name').textContent") == "Work"
+        assert seen == {"Gamma", "Beta"}, seen
         time.sleep(3)  # the session is written every few seconds
 
-        step("6. After a restart: the spaces, their tabs, the space the window was in")
+        step("8. After a restart: the spaces, their tabs, the space the window was in")
         cdp.quit(proc, browser, profile, keep_profile=True)
         kept = True
         proc, browser, _ = cdp.launch(args.binary, args=["--restore-last-session"], profile=profile)
         kept = False
         sidebar = browser.page("chrome://arcla/")
         sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")
-        wait_state(sidebar, "Work", ["Personal", "Work*"], ["Beta"], "the restored window")
+        wait_state(sidebar, "Work", ["Personal", "Work*"], ["Gamma", "Beta"], "the restored window")
         background(browser, 152, 46, "mint, dark, restored", dark=True)
         sidebar.js("document.querySelector('.arcla-space-dot[title=Personal]').click()")
         wait_state(sidebar, "Personal", ["Personal*", "Work"], ["Alpha"], "Personal restored")
 
-        step("7. Delete Space gives its tabs to the space before it")
+        step("9. Delete Space gives its tabs to the space before it")
         sidebar.js("document.querySelector('.arcla-space-dot[title=Work]').click()")
-        wait_state(sidebar, "Work", ["Personal", "Work*"], ["Beta"], "in Work")
+        wait_state(sidebar, "Work", ["Personal", "Work*"], ["Gamma", "Beta"], "in Work")
         sidebar.js("arcla.spaces.openEditor()")
         editor(sidebar, "e.querySelector('.pop-danger').click();")
-        wait_state(sidebar, "Personal", ["Personal*"], ["Beta", "Alpha"], "Work deleted, Beta in Personal")
+        wait_state(sidebar, "Personal", ["Personal*"], ["Alpha", "Gamma", "Beta"], "Work deleted, its tabs in Personal")
         sidebar.js("arcla.spaces.openEditor()")
         assert editor(sidebar, "return !!e.querySelector('.pop-danger')") is False, "the last space can't go"
 
