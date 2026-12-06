@@ -1,0 +1,134 @@
+/* Copyright 2026 The Arcla Authors
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/* Milestone 1: the sidebar's frame and rows, to docs/firefox-design.md
+ * ("Window", "Sidebar, top to bottom"). The rest of firefox's arcla.css
+ * comes over in milestone 2. */
+
+:root {
+  --arcla-bg-top: #CFC2F2;
+  --arcla-bg-bottom: #C4BCEB;
+  --arcla-text: #2A2340;
+  --arcla-quiet: #4E4669;
+  color-scheme: light;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: linear-gradient(var(--arcla-bg-top), var(--arcla-bg-bottom));
+  color: var(--arcla-text);
+  cursor: default;
+  font: 13px system-ui;
+  user-select: none;
+}
+
+#sidebar {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0 8px 8px;
+}
+
+#toprow {
+  -webkit-app-region: drag;
+  flex: none;
+  height: 36px;
+}
+
+#rows {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.row {
+  align-items: center;
+  border-radius: 8px;
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  height: 32px;
+  padding-inline: 10px 6px;
+  position: relative;
+}
+
+.row:hover {
+  background: rgb(255 255 255 / 36%);
+}
+
+.row[selected] {
+  background: rgb(255 255 255 / 70%);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%),
+      0 0 0 0.5px color-mix(in srgb, var(--arcla-text) 6%, transparent);
+}
+
+.row .icon {
+  flex: none;
+  height: 16px;
+  margin-inline-end: 8px;
+  width: 16px;
+}
+
+.row .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row .close {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  display: none;
+  flex: none;
+  font: inherit;
+  height: 20px;
+  justify-content: center;
+  padding: 0;
+  width: 20px;
+}
+
+.row:hover .close,
+.row[selected] .close {
+  display: flex;
+}
+
+.row .close:hover {
+  background: color-mix(in srgb, var(--arcla-text) 12%, transparent);
+}
+
+.row.newtab {
+  color: var(--arcla-quiet);
+}
+
+.divider {
+  flex: none;
+  height: 18px;
+  position: relative;
+}
+
+.divider::before {
+  background: color-mix(in srgb, var(--arcla-text) 14%, transparent);
+  content: '';
+  height: 1px;
+  inset-inline: 10px;
+  position: absolute;
+  top: 9px;
+}

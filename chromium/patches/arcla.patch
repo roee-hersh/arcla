@@ -1,0 +1,234 @@
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index 5386c5281d..a3de2659c3 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -566,6 +566,7 @@ if (!is_android) {
+       "//chrome/browser/ui/webui/omnibox_internals/logging:mojo_bindings",
+       "//chrome/browser/ui/webui/omnibox_popup",
+       "//chrome/browser/ui/webui/on_device_internals",
++      "//chrome/browser/ui/webui/arcla",
+       "//chrome/browser/ui/webui/organizer_panel",
+       "//chrome/browser/ui/webui/organizer_panel:mojo_bindings",
+       "//chrome/browser/ui/webui/page_action_internals",
+diff --git a/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc b/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc
+index 9f35623994..7fbe977241 100644
+--- a/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc
++++ b/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc
+@@ -65,6 +65,7 @@
+ #include "chrome/browser/ui/webui/omnibox_internals/omnibox_internals_ui.h"
+ #include "chrome/browser/ui/webui/omnibox_popup/omnibox_popup_ui.h"
+ #include "chrome/browser/ui/webui/on_device_internals/on_device_internals_ui.h"
++#include "chrome/browser/ui/webui/arcla/arcla_ui.h"
+ #include "chrome/browser/ui/webui/organizer_panel/foreign_tabs.mojom.h"
+ #include "chrome/browser/ui/webui/organizer_panel/organizer_panel_ui.h"
+ #include "chrome/browser/ui/webui/organizer_panel/tab_groups.mojom.h"
+@@ -609,6 +610,8 @@ void PopulateChromeWebUIFrameInterfaceBrokersTrustedPartsDesktop(
+       .Add<help_bubble::mojom::HelpBubbleHandlerFactory>()
+       .Add<settings_search::mojom::SettingsSearchHandlerFactory>();
+ 
++  registry.ForWebUI<ArclaUI>().Add<tabs_api::mojom::TabStripService>();
++
+   if (webui_browser::IsWebUIBrowserEnabled()) {
+     registry.ForWebUI<WebUIBrowserUI>()
+         .Add<webui_browser::mojom::PageHandlerFactory>()
+diff --git a/chrome/browser/resources/BUILD.gn b/chrome/browser/resources/BUILD.gn
+index 51c10fac38..e33aa9793d 100644
+--- a/chrome/browser/resources/BUILD.gn
++++ b/chrome/browser/resources/BUILD.gn
+@@ -87,6 +87,7 @@ group("resources") {
+       "new_tab_footer:resources",
+       "omnibox_everywhere:resources",
+       "omnibox_popup:resources",
++      "arcla:resources",
+       "organizer_panel:resources",
+       "password_manager:resources",
+       "profile_internals:resources",
+diff --git a/chrome/browser/ui/tabs/tab_strip_prefs.cc b/chrome/browser/ui/tabs/tab_strip_prefs.cc
+index 9a855747c2..199a11b869 100644
+--- a/chrome/browser/ui/tabs/tab_strip_prefs.cc
++++ b/chrome/browser/ui/tabs/tab_strip_prefs.cc
+@@ -25,7 +25,8 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(prefs::kOrganizerPanelPinnedToTabstrip, true);
+   registry->RegisterBooleanPref(prefs::kEverythingMenuPinnedToTabstrip, true);
+   registry->RegisterBooleanPref(prefs::kTabScrollButtonsPinnedToTabstrip, true);
+-  registry->RegisterBooleanPref(prefs::kVerticalTabsEnabled, false);
++  // Arcla: the sidebar is the vertical tab strip, always.
++  registry->RegisterBooleanPref(prefs::kVerticalTabsEnabled, true);
+   registry->RegisterBooleanPref(prefs::kVerticalTabsExpandOnHoverEnabled, true);
+   registry->RegisterBooleanPref(prefs::kVerticalTabsEnabledFirstTime, false);
+   registry->RegisterBooleanPref(prefs::kVerticalTabsCollapsedState, false);
+diff --git a/chrome/browser/ui/tabs/vertical_tab_strip_state.h b/chrome/browser/ui/tabs/vertical_tab_strip_state.h
+index 1cc98a4df8..29b5442fbf 100644
+--- a/chrome/browser/ui/tabs/vertical_tab_strip_state.h
++++ b/chrome/browser/ui/tabs/vertical_tab_strip_state.h
+@@ -7,7 +7,7 @@
+ 
+ namespace tabs {
+ 
+-inline constexpr int kVerticalTabStripDefaultUncollapsedWidth = 240;
++inline constexpr int kVerticalTabStripDefaultUncollapsedWidth = 256;
+ // TODO(crbug.com/465833741): Replace constant with derived value based on
+ // caption buttons.
+ inline constexpr int kVerticalTabStripUncollapsedMinWidth = 126;
+diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
+index 70eb3d5ac8..c9e817941d 100644
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -525,8 +525,14 @@ source_set("horizontal_tab_strip_region_view") {
+ }
+ 
+ source_set("vertical_tab_strip_region_view") {
+-  public = [ "vertical_tab_strip_region_view.h" ]
+-  sources = [ "vertical_tab_strip_region_view.cc" ]
++  public = [
++    "arcla_sidebar_view.h",
++    "vertical_tab_strip_region_view.h",
++  ]
++  sources = [
++    "arcla_sidebar_view.cc",
++    "vertical_tab_strip_region_view.cc",
++  ]
+   public_deps = [
+     ":base_tab_strip_region_view",
+     "//base",
+@@ -552,6 +558,13 @@ source_set("vertical_tab_strip_region_view") {
+     ":frame_separator",
+     ":safe_invoke",
+     ":shadow",
++    "//chrome/browser/profiles:profile",
++    "//chrome/browser/ui/webui:webui_util",
++    "//chrome/common",
++    "//content/public/browser",
++    "//skia",
++    "//third_party/blink/public/common",
++    "//ui/views/controls/webview",
+     "//chrome/app:generated_resources",
+     "//chrome/browser/ui:browser_actions",
+     "//chrome/browser/ui:browser_element_identifiers",
+diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+index 6aab2644ff..4b75e1f168 100644
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -36,6 +36,7 @@
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/animations/tab_strip_animations.h"
++#include "chrome/browser/ui/views/frame/arcla_sidebar_view.h"
+ #include "chrome/browser/ui/views/frame/base_tab_strip_region_view.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/custom_corners_background.h"
+@@ -223,6 +224,12 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
+       kExpandOnHoverShadowElevation, kExpandOnHoverShadowAlpha));
+   shadow_frame_->SetProperty(views::kViewIgnoredByLayoutKey, true);
+ 
++  // Arcla: the sidebar page covers the native strip. It is the last child, so
++  // it is on top; the resize area keeps its few pixels at the edge.
++  arcla_sidebar_ = AddChildView(
++      std::make_unique<ArclaSidebarView>(browser_view->browser()));
++  arcla_sidebar_->SetProperty(views::kViewIgnoredByLayoutKey, true);
++
+   if (base::FeatureList::IsEnabled(features::kTabGroupsFocusing)) {
+     focus_swipe_controller_ =
+         std::make_unique<VerticalTabStripFocusSwipeController>(this);
+@@ -514,6 +521,8 @@ void VerticalTabStripRegionView::Layout(PassKey) {
+                                         bounds().height()));
+   resize_area_->SetVisible(ShouldShowResizeArea());
+   shadow_frame_->SetBoundsRect(GetLocalBounds());
++  arcla_sidebar_->SetBoundsRect(gfx::Rect(
++      0, 0, std::max(0, width() - resize_area_width_), height()));
+ 
+   // Ensure that we update the drop arrow position so that it does not render in
+   // the collapsed state when expand on hover is active.
+diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
+index 6abb5907ca..7d78f7dee5 100644
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
+@@ -38,6 +38,7 @@ class BrowserView;
+ class VerticalTabStripTopContainer;
+ class VerticalTabStripBottomContainer;
+ class VerticalTabStripFocusSwipeController;
++class ArclaSidebarView;
+ class ShadowFrameView;
+ 
+ namespace tabs {
+@@ -234,6 +235,8 @@ class VerticalTabStripRegionView final
+   raw_ptr<views::View> gemini_button_ = nullptr;
+   raw_ptr<views::ResizeArea> resize_area_ = nullptr;
+   raw_ptr<ShadowFrameView> shadow_frame_ = nullptr;
++  // Arcla: the sidebar page, drawn over everything else in this view.
++  raw_ptr<ArclaSidebarView> arcla_sidebar_ = nullptr;
+   int resize_area_width_;
+ 
+   const raw_ptr<tabs::VerticalTabStripStateController> state_controller_;
+diff --git a/chrome/browser/ui/webui/BUILD.gn b/chrome/browser/ui/webui/BUILD.gn
+index c56b156d64..715bc5c335 100644
+--- a/chrome/browser/ui/webui/BUILD.gn
++++ b/chrome/browser/ui/webui/BUILD.gn
+@@ -134,6 +134,7 @@ source_set("configs") {
+       "//chrome/browser/ui/webui/omnibox_everywhere",
+       "//chrome/browser/ui/webui/omnibox_popup",
+       "//chrome/browser/ui/webui/on_device_internals",
++      "//chrome/browser/ui/webui/arcla",
+       "//chrome/browser/ui/webui/organizer_panel",
+       "//chrome/browser/ui/webui/page_action_internals",
+       "//chrome/browser/ui/webui/password_manager:password_manager_ui",
+diff --git a/chrome/browser/ui/webui/chrome_web_ui_configs.cc b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
+index 4503ab6e34..9da27d1a3a 100644
+--- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
++++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
+@@ -125,6 +125,7 @@
+ #include "chrome/browser/ui/webui/omnibox_everywhere/omnibox_everywhere_ui.h"
+ #include "chrome/browser/ui/webui/omnibox_popup/omnibox_popup_ui.h"
+ #include "chrome/browser/ui/webui/on_device_internals/on_device_internals_ui.h"
++#include "chrome/browser/ui/webui/arcla/arcla_ui.h"
+ #include "chrome/browser/ui/webui/organizer_panel/organizer_panel_ui.h"
+ #include "chrome/browser/ui/webui/page_action_internals/page_action_internals_ui.h"
+ #include "chrome/browser/ui/webui/password_manager/password_manager_ui.h"
+@@ -400,6 +401,7 @@ void RegisterChromeWebUIConfigs() {
+   map.AddWebUIConfig(std::make_unique<NewTabUIConfig>());
+   map.AddWebUIConfig(std::make_unique<OmniboxEverywhereUIConfig>());
+   map.AddWebUIConfig(std::make_unique<OmniboxPopupUIConfig>());
++  map.AddWebUIConfig(std::make_unique<ArclaUIConfig>());
+   map.AddWebUIConfig(std::make_unique<OrganizerPanelUIConfig>());
+   map.AddWebUIConfig(
+       std::make_unique<on_device_internals::OnDeviceInternalsUIConfig>());
+diff --git a/chrome/chrome_paks.gni b/chrome/chrome_paks.gni
+index 631fbe8903..66ad724fa2 100644
+--- a/chrome/chrome_paks.gni
++++ b/chrome/chrome_paks.gni
+@@ -264,6 +264,7 @@ template("chrome_extra_paks") {
+         "$root_gen_dir/chrome/new_tab_footer_resources.pak",
+         "$root_gen_dir/chrome/omnibox_everywhere_resources.pak",
+         "$root_gen_dir/chrome/omnibox_popup_resources.pak",
++        "$root_gen_dir/chrome/arcla_resources.pak",
+         "$root_gen_dir/chrome/organizer_panel_resources.pak",
+         "$root_gen_dir/chrome/password_manager_resources.pak",
+         "$root_gen_dir/chrome/profile_internals_resources.pak",
+diff --git a/chrome/common/webui_url_constants.h b/chrome/common/webui_url_constants.h
+index 0ef7979f77..658eea6a73 100644
+--- a/chrome/common/webui_url_constants.h
++++ b/chrome/common/webui_url_constants.h
+@@ -254,6 +254,8 @@ inline constexpr char kChromeUIOmniboxPopupURL[] =
+     "chrome://omnibox-popup.top-chrome/";
+ inline constexpr char kChromeUIOmniboxPopupAimURL[] =
+     "chrome://omnibox-popup.top-chrome/omnibox_popup_aim.html";
++inline constexpr char kChromeUIArclaHost[] = "arcla";
++inline constexpr char kChromeUIArclaURL[] = "chrome://arcla/";
+ inline constexpr char kChromeUIOrganizerPanelHost[] =
+     "organizer-panel.top-chrome";
+ inline constexpr char kChromeUIOrganizerPanelURL[] =
+diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
+index 0ec9775ff5..9f820679b5 100644
+--- a/tools/gritsettings/resource_ids.spec
++++ b/tools/gritsettings/resource_ids.spec
+@@ -228,6 +228,10 @@
+     "META": {"sizes": {"includes": [45]}},
+     "includes": [2800],
+   },
++  "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/arcla/resources.grd": {
++    "META": {"sizes": {"includes": [5]}},
++    "includes": [2815],
++  },
+   "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/ash/extended_updates/resources.grd": {
+     "META": {"sizes": {"includes": [20]}},
+     "includes": [2820],

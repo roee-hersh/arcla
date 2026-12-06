@@ -1,0 +1,308 @@
+// Copyright 2026 The Arcla Authors
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+// Arcla's sidebar, milestone 1: the window's tabs as rows, live, with pinned
+// tabs above a divider, a New Tab row, and click to switch or close.
+//
+// The browser sends one snapshot of the tab tree and then events. The tree is
+// kept here as it was sent and each event is applied to it, so the rows are
+// always drawn from one place. An event that does not fit the tree (a parent
+// this page has not heard of) makes the page ask for a fresh snapshot.
+
+import {TabStripService} from '/tab_strip_api/tab_strip_api.mojom-webui.js';
+import type {TabStripServiceRemote} from '/tab_strip_api/tab_strip_api.mojom-webui.js';
+import type {Container, Tab} from '/tab_strip_api/tab_strip_api_data_model.mojom-webui.js';
+import type {OnCollectionCreatedEvent, OnDataChangedEvent, OnNodeMovedEvent, OnNodesClosedEvent, OnTabsCreatedEvent} from '/tab_strip_api/tab_strip_api_events.mojom-webui.js';
+import type {Position} from '/tab_strip_api/tab_strip_api_types.mojom-webui.js';
+import {TabStripObservation} from '/tab_strip_api/tab_strip_observation.js';
+import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
+
+function nodeId(node: Container): string {
+  const d = node.data;
+  return (d.tab || d.tabStrip || d.pinnedTabs || d.unpinnedTabs ||
+          d.tabGroup || d.splitTab || d.window)!.id;
+}
+
+class Sidebar implements TabStripObserver {
+  private readonly service_: TabStripServiceRemote =
+      TabStripService.getRemote();
+  private readonly rows_: HTMLElement;
+  private root_: Container|null = null;
+  // Kept so that an observation that is still delivering is not collected.
+  private observations_: TabStripObservation[] = [];
+  // Counts snapshots, so an event from an older stream is dropped.
+  private generation_ = 0;
+  private drawQueued_ = false;
+
+  constructor(rows: HTMLElement) {
+    this.rows_ = rows;
+    this.resync_();
+  }
+
+  private async resync_() {
+    const generation = ++this.generation_;
+    const snapshot = await this.service_.getTabs();
+    if (generation !== this.generation_) {
+      return;
+    }
+    this.root_ = snapshot.tabStrip;
+    const observation = new TabStripObservation(this.guard_(generation));
+    this.observations_.push(observation);
+    observation.bind(snapshot.stream.handle);
+    this.queueDraw_();
+  }
+
+  // An observer that only passes events of the current snapshot on.
+  private guard_(generation: number): TabStripObserver {
+    const current = () => generation === this.generation_;
+    return {
+      onTabsCreated: e => current() && this.onTabsCreated(e),
+      onNodesClosed: e => current() && this.onNodesClosed(e),
+      onDataChanged: e => current() && this.onDataChanged(e),
+      onCollectionCreated: e => current() && this.onCollectionCreated(e),
+      onNodeMoved: e => current() && this.onNodeMoved(e),
+    };
+  }
+
+  // TabStripObserver:
+
+  onTabsCreated(event: OnTabsCreatedEvent) {
+    for (const created of event.tabs) {
+      const node = {data: {tab: created.tab}, children: []} as Container;
+      if (!this.insert_(node, created.position)) {
+        return;
+      }
+      if (created.tab.isActive) {
+        this.setActive_(created.tab.id);
+      }
+    }
+    this.queueDraw_();
+  }
+
+  onNodesClosed(event: OnNodesClosedEvent) {
+    for (const id of event.nodeIds) {
+      this.remove_(id);
+    }
+    this.queueDraw_();
+  }
+
+  onDataChanged(event: OnDataChangedEvent) {
+    if (event.tab) {
+      const node = this.find_(event.tab.data.id);
+      if (!node) {
+        this.resync_();
+        return;
+      }
+      node.data.tab = event.tab.data;
+      if (event.tab.data.isActive) {
+        this.setActive_(event.tab.data.id);
+      }
+    } else if (event.tabGroup) {
+      const node = this.find_(event.tabGroup.data.id);
+      if (node) {
+        node.data.tabGroup = event.tabGroup.data;
+      }
+    } else if (event.splitTab) {
+      const node = this.find_(event.splitTab.data.id);
+      if (node) {
+        node.data.splitTab = event.splitTab.data;
+      }
+    }
+    this.queueDraw_();
+  }
+
+  onCollectionCreated(event: OnCollectionCreatedEvent) {
+    if (this.insert_(event.collection, event.position)) {
+      this.queueDraw_();
+    }
+  }
+
+  onNodeMoved(event: OnNodeMovedEvent) {
+    const node = this.remove_(event.id);
+    if (!node) {
+      this.resync_();
+      return;
+    }
+    if (this.insert_(node, event.to)) {
+      this.queueDraw_();
+    }
+  }
+
+  // The tree:
+
+  private find_(id: string, from: Container|null = this.root_): Container|null {
+    if (!from) {
+      return null;
+    }
+    if (nodeId(from) === id) {
+      return from;
+    }
+    for (const child of from.children) {
+      const found = this.find_(id, child);
+      if (found) {
+        return found;
+      }
+    }
+    return null;
+  }
+
+  private remove_(id: string, from: Container|null = this.root_): Container|
+      null {
+    if (!from) {
+      return null;
+    }
+    const index = from.children.findIndex(child => nodeId(child) === id);
+    if (index >= 0) {
+      return from.children.splice(index, 1)[0]!;
+    }
+    for (const child of from.children) {
+      const removed = this.remove_(id, child);
+      if (removed) {
+        return removed;
+      }
+    }
+    return null;
+  }
+
+  // Puts `node` at `position`: among the children of the last collection on
+  // its path, or of the root for an empty path. False, after asking for a
+  // fresh snapshot, when that collection is not in the tree.
+  private insert_(node: Container, position: Position): boolean {
+    const path = position.path.components;
+    const parent =
+        path.length ? this.find_(path[path.length - 1]!) : this.root_;
+    if (!parent) {
+      this.resync_();
+      return false;
+    }
+    const index = Math.min(position.index, parent.children.length);
+    parent.children.splice(index, 0, node);
+    return true;
+  }
+
+  private setActive_(id: string, from: Container|null = this.root_) {
+    if (!from) {
+      return;
+    }
+    if (from.data.tab) {
+      from.data.tab.isActive = from.data.tab.id === id;
+    }
+    for (const child of from.children) {
+      this.setActive_(id, child);
+    }
+  }
+
+  private tabs_(from: Container|null, pinned: boolean, out: Tab[]) {
+    if (!from) {
+      return;
+    }
+    if (from.data.tab) {
+      out.push(from.data.tab);
+    }
+    for (const child of from.children) {
+      if (!!child.data.pinnedTabs === pinned || !from.data.tabStrip) {
+        this.tabs_(child, pinned, out);
+      }
+    }
+  }
+
+  // Drawing:
+
+  private queueDraw_() {
+    if (this.drawQueued_) {
+      return;
+    }
+    this.drawQueued_ = true;
+    requestAnimationFrame(() => {
+      this.drawQueued_ = false;
+      this.draw_();
+    });
+  }
+
+  private draw_() {
+    const pinned: Tab[] = [];
+    const unpinned: Tab[] = [];
+    this.tabs_(this.root_, true, pinned);
+    this.tabs_(this.root_, false, unpinned);
+
+    const rows: HTMLElement[] = pinned.map(tab => this.row_(tab, true));
+    if (pinned.length) {
+      const divider = document.createElement('div');
+      divider.className = 'divider';
+      rows.push(divider);
+    }
+    rows.push(this.newTabRow_());
+    // Newest first, as in Arc: a new tab is the first row under New Tab.
+    for (const tab of unpinned.reverse()) {
+      rows.push(this.row_(tab, false));
+    }
+    this.rows_.replaceChildren(...rows);
+    document.documentElement.toggleAttribute('arcla-ready', true);
+  }
+
+  private row_(tab: Tab, pinned: boolean): HTMLElement {
+    const row = document.createElement('div');
+    row.className = 'row tab';
+    row.dataset['id'] = tab.id;
+    row.setAttribute('role', 'tab');
+    row.setAttribute('aria-selected', String(tab.isActive));
+    row.toggleAttribute('selected', tab.isActive);
+    row.toggleAttribute('pinned', pinned);
+
+    const icon = document.createElement('img');
+    icon.className = 'icon';
+    icon.alt = '';
+    const favicon = tab.favicon.dataUrl;
+    if (favicon) {
+      icon.src = favicon;
+    } else {
+      icon.style.visibility = 'hidden';
+    }
+    row.appendChild(icon);
+
+    const title = document.createElement('span');
+    title.className = 'title';
+    title.textContent = tab.title || tab.url;
+    row.appendChild(title);
+
+    const close = document.createElement('button');
+    close.className = 'close';
+    close.textContent = '×';
+    close.setAttribute('aria-label', 'Close');
+    close.addEventListener('click', e => {
+      e.stopPropagation();
+      this.service_.closeNodes([tab.id]);
+    });
+    row.appendChild(close);
+
+    row.addEventListener('click', () => this.service_.activateTab(tab.id));
+    row.addEventListener('auxclick', e => {
+      if (e.button === 1) {
+        this.service_.closeNodes([tab.id]);
+      }
+    });
+    return row;
+  }
+
+  private newTabRow_(): HTMLElement {
+    const row = document.createElement('div');
+    row.className = 'row newtab';
+    row.setAttribute('role', 'button');
+    const plus = document.createElement('span');
+    plus.className = 'icon';
+    plus.textContent = '+';
+    plus.style.textAlign = 'center';
+    row.appendChild(plus);
+    const title = document.createElement('span');
+    title.className = 'title';
+    title.textContent = 'New Tab';
+    row.appendChild(title);
+    row.addEventListener('click', () => this.service_.createTabAt(null, null));
+    return row;
+  }
+}
+
+const rows = document.querySelector<HTMLElement>('#rows')!;
+new Sidebar(rows);

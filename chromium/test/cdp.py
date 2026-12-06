@@ -1,0 +1,363 @@
+"""Drive a Chromium build of Arcla from a test, with the standard library only.
+
+Chromium's counterpart of firefox/test/marionette.py: starts the browser on a throwaway profile with
+its remote debugging port open, and talks the Chrome DevTools Protocol to any of its pages, Arcla's
+sidebar (chrome://arcla/) included.
+
+    proc, browser, profile = cdp.launch(binary)
+    sidebar = browser.page("chrome://arcla/")
+    sidebar.js("document.querySelectorAll('.row.tab').length")
+    browser.screenshot(path)            # the whole window, Arcla's own parts included (Windows)
+    cdp.quit(proc, browser, profile)
+
+Tests make no requests to real sites: launch() turns the browser's own background requests off, and
+pages are data: URLs or a local server.
+"""
+
+import base64
+import ctypes
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import zlib
+
+TIMEOUT = 30
+
+
+class WebSocket:
+    """A minimal RFC 6455 client: text frames, masking, fragments, ping."""
+
+    def __init__(self, url):
+        assert url.startswith("ws://"), url
+        hostport, _, path = url[5:].partition("/")
+        host, _, port = hostport.partition(":")
+        self.sock = socket.create_connection((host, int(port)), timeout=TIMEOUT)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall(
+            (
+                f"GET /{path} HTTP/1.1\r\nHost: {hostport}\r\nUpgrade: websocket\r\n"
+                f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            ).encode()
+        )
+        self.buf = b""
+        while b"\r\n\r\n" not in self.buf:
+            self.buf += self._read()
+        head, _, self.buf = self.buf.partition(b"\r\n\r\n")
+        assert b" 101 " in head.split(b"\r\n")[0], head
+
+    def _read(self):
+        data = self.sock.recv(65536)
+        if not data:
+            raise ConnectionError("the browser closed the connection")
+        return data
+
+    def _take(self, n):
+        while len(self.buf) < n:
+            self.buf += self._read()
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def send(self, text):
+        data = text.encode()
+        head = bytes([0x81])
+        if len(data) < 126:
+            head += bytes([0x80 | len(data)])
+        elif len(data) < 65536:
+            head += bytes([0x80 | 126]) + struct.pack(">H", len(data))
+        else:
+            head += bytes([0x80 | 127]) + struct.pack(">Q", len(data))
+        mask = os.urandom(4)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+        self.sock.sendall(head + mask + masked)
+
+    def recv(self):
+        message = b""
+        while True:
+            b0, b1 = self._take(2)
+            length = b1 & 0x7F
+            if length == 126:
+                (length,) = struct.unpack(">H", self._take(2))
+            elif length == 127:
+                (length,) = struct.unpack(">Q", self._take(8))
+            payload = self._take(length)
+            opcode = b0 & 0x0F
+            if opcode == 0x8:
+                raise ConnectionError("the browser closed the connection")
+            if opcode == 0x9:  # ping: answer with a pong
+                self.sock.sendall(bytes([0x8A, 0x80]) + os.urandom(4))
+                continue
+            if opcode == 0xA:
+                continue
+            message += payload
+            if b0 & 0x80:
+                return message.decode()
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+class Page:
+    """One debugging target: a tab, or one of Arcla's own pages."""
+
+    def __init__(self, info):
+        self.info = info
+        self.ws = WebSocket(info["webSocketDebuggerUrl"])
+        self.next_id = 0
+        self.events = []
+
+    def send(self, method, **params):
+        self.next_id += 1
+        self.ws.send(json.dumps({"id": self.next_id, "method": method, "params": params}))
+        while True:
+            message = json.loads(self.ws.recv())
+            if message.get("id") == self.next_id:
+                if "error" in message:
+                    raise RuntimeError(f"{method}: {message['error']}")
+                return message.get("result", {})
+            self.events.append(message)
+
+    def js(self, expression, await_promise=True):
+        """The value of a JavaScript expression in the page (JSON-serializable)."""
+        result = self.send(
+            "Runtime.evaluate", expression=expression, returnByValue=True, awaitPromise=await_promise
+        )
+        if "exceptionDetails" in result:
+            details = result["exceptionDetails"]
+            raise RuntimeError(details.get("exception", {}).get("description") or details.get("text"))
+        return result["result"].get("value")
+
+    def wait(self, expression, what=None, timeout=TIMEOUT):
+        """Waits until the expression is truthy and returns its value."""
+        end = time.time() + timeout
+        while True:
+            value = self.js(expression)
+            if value:
+                return value
+            if time.time() > end:
+                raise AssertionError(f"timed out waiting for: {what or expression}")
+            time.sleep(0.05)
+
+    def rect(self, selector):
+        """[x, y, width, height] of the first element matching the selector, or None."""
+        return self.js(
+            "(() => { const e = document.querySelector(%s); if (!e) return null;"
+            " const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()"
+            % json.dumps(selector)
+        )
+
+    def click(self, selector):
+        """A real mouse click (pressed and released) in the middle of the element, inside the page."""
+        x, y, w, h = self.rect(selector)
+        for kind in ("mousePressed", "mouseReleased"):
+            self.send(
+                "Input.dispatchMouseEvent", type=kind, x=x + w / 2, y=y + h / 2, button="left", clickCount=1
+            )
+
+    def close(self):
+        self.ws.close()
+
+
+class Browser:
+    def __init__(self, port, pid):
+        self.port = port
+        self.pid = pid
+        self.pages = []
+
+    def targets(self):
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/list", timeout=TIMEOUT) as r:
+            return json.load(r)
+
+    def page(self, url_prefix, timeout=TIMEOUT):
+        """Attaches to the first target whose URL starts with url_prefix, waiting for it to exist."""
+        end = time.time() + timeout
+        while True:
+            for info in self.targets():
+                if info.get("url", "").startswith(url_prefix) and "webSocketDebuggerUrl" in info:
+                    page = Page(info)
+                    self.pages.append(page)
+                    return page
+            if time.time() > end:
+                urls = [t.get("url") for t in self.targets()]
+                raise AssertionError(f"no page at {url_prefix}; there are: {urls}")
+            time.sleep(0.1)
+
+    def new_tab(self, url):
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/json/new?{urllib.request.quote(url, safe='')}", method="PUT"
+        )
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as r:
+            return json.load(r)
+
+    def window(self):
+        """The handle of the browser's main window (Windows)."""
+        return _find_window(self.pid)
+
+    def window_size(self):
+        """(width, height) of the window's client area, in physical pixels."""
+        rect = ctypes.wintypes.RECT()
+        ctypes.windll.user32.GetClientRect(self.window(), ctypes.byref(rect))
+        return rect.right, rect.bottom
+
+    def screenshot(self, path):
+        """Saves the whole window as a PNG: the frame, Arcla's parts and the page. No focus needed."""
+        _print_window(self.window(), path)
+        return path
+
+    def close(self):
+        for page in self.pages:
+            page.close()
+
+
+def launch(binary, args=(), size=(1440, 900), profile=None):
+    """Starts the browser on a throwaway profile. Returns (process, Browser, profile directory)."""
+    profile = profile or tempfile.mkdtemp(prefix="arcla-cr-")
+    port_file = os.path.join(profile, "DevToolsActivePort")
+    if os.path.exists(port_file):
+        os.remove(port_file)
+    command = [
+        binary,
+        f"--user-data-dir={profile}",
+        "--remote-debugging-port=0",
+        "--remote-allow-origins=*",
+        "--no-first-run",
+        "--test-type",  # no "unsupported command-line flag" bar over the page
+        "--no-default-browser-check",
+        # Nothing of the browser's own goes to the network during a test.
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-sync",
+        "--disable-domain-reliability",
+        "--no-pings",
+        "--metrics-recording-only",
+        "--disable-features=OptimizationHints,MediaRouter,Translate",
+        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost",
+        f"--window-size={size[0]},{size[1]}",
+        "--window-position=40,40",
+        "--force-device-scale-factor=1",
+        *args,
+    ]
+    proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    end = time.time() + 60
+    while not os.path.exists(port_file):
+        if proc.poll() is not None:
+            raise RuntimeError(f"the browser exited at once with code {proc.returncode}")
+        if time.time() > end:
+            proc.kill()
+            raise RuntimeError("the browser did not open its debugging port within 60 seconds")
+        time.sleep(0.1)
+    time.sleep(0.2)
+    with open(port_file) as f:
+        port = int(f.readline())
+    return proc, Browser(port, proc.pid), profile
+
+
+def quit(proc, browser, profile, keep_profile=False):
+    browser.close()
+    try:
+        request = urllib.request.Request(f"http://127.0.0.1:{browser.port}/json/version")
+        with urllib.request.urlopen(request, timeout=5) as r:
+            ws = WebSocket(json.load(r)["webSocketDebuggerUrl"])
+            ws.send(json.dumps({"id": 1, "method": "Browser.close"}))
+            ws.close()
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    if not keep_profile:
+        for _ in range(20):
+            try:
+                shutil.rmtree(profile)
+                break
+            except OSError:
+                time.sleep(0.25)
+
+
+# --- Windows: find the window and copy its pixels -------------------------------------------------
+
+if sys.platform == "win32":
+    import ctypes.wintypes
+
+
+def _find_window(pid):
+    user32 = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.wintypes.HWND, ctypes.wintypes.LPARAM)
+    def each(hwnd, _):
+        owner = ctypes.wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(hwnd):
+            name = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(hwnd, name, 64)
+            if name.value.startswith("Chrome_WidgetWin_1"):
+                found.append(hwnd)
+        return True
+
+    end = time.time() + TIMEOUT
+    while not found:
+        user32.EnumWindows(each, 0)
+        if found:
+            break
+        if time.time() > end:
+            raise AssertionError("the browser has no visible window")
+        time.sleep(0.1)
+    return found[0]
+
+
+def _print_window(hwnd, path):
+    user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
+    rect = ctypes.wintypes.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    width, height = rect.right - rect.left, rect.bottom - rect.top
+    window_dc = user32.GetWindowDC(hwnd)
+    memory_dc = gdi32.CreateCompatibleDC(window_dc)
+    bitmap = gdi32.CreateCompatibleBitmap(window_dc, width, height)
+    gdi32.SelectObject(memory_dc, bitmap)
+    PW_RENDERFULLCONTENT = 2  # what the compositor drew, also for a window that is covered
+    user32.PrintWindow(hwnd, memory_dc, PW_RENDERFULLCONTENT)
+
+    class BITMAPINFOHEADER(ctypes.Structure):
+        _fields_ = [
+            ("biSize", ctypes.c_uint32), ("biWidth", ctypes.c_int32), ("biHeight", ctypes.c_int32),
+            ("biPlanes", ctypes.c_uint16), ("biBitCount", ctypes.c_uint16), ("biCompression", ctypes.c_uint32),
+            ("biSizeImage", ctypes.c_uint32), ("biXPelsPerMeter", ctypes.c_int32),
+            ("biYPelsPerMeter", ctypes.c_int32), ("biClrUsed", ctypes.c_uint32), ("biClrImportant", ctypes.c_uint32),
+        ]
+
+    header = BITMAPINFOHEADER(ctypes.sizeof(BITMAPINFOHEADER), width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
+    pixels = ctypes.create_string_buffer(width * height * 4)
+    gdi32.GetDIBits(memory_dc, bitmap, 0, height, pixels, ctypes.byref(header), 0)
+    gdi32.DeleteObject(bitmap)
+    gdi32.DeleteDC(memory_dc)
+    user32.ReleaseDC(hwnd, window_dc)
+
+    raw = bytearray()
+    stride = width * 4
+    data = pixels.raw
+    for y in range(height):
+        row = data[y * stride:(y + 1) * stride]
+        raw.append(0)
+        rgb = bytearray(width * 3)
+        rgb[0::3], rgb[1::3], rgb[2::3] = row[2::4], row[1::4], row[0::4]  # BGRA to RGB
+        raw += rgb
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)))
+        f.write(chunk(b"IDAT", zlib.compress(bytes(raw), 6)))
+        f.write(chunk(b"IEND", b""))
