@@ -150,6 +150,14 @@ def main():
         for name, (x, y) in spots.items():
             want, got = window_background(x + 0.5, y + 0.5, w, h), pixel(left + x, top + y)
             assert all(abs(a - b) <= 3 for a, b in zip(want, got)), (name, (x, y), want, got)
+
+        step("9. The sidebar's top row and the strip above the page move the window; rows and the page do not")
+        row = sidebar.rect(".row.tab")
+        assert browser.hit(128, 18) == "caption", browser.hit(128, 18)
+        assert browser.hit(256 + 200, 18) == "caption", browser.hit(256 + 200, 18)
+        assert browser.hit(int(row[0] + 60), int(row[1] + 16)) == "client"
+        assert browser.hit(256 + 200, 300) == "client"
+
         print(f"smoke test passed; screenshot in {shot}")
     finally:
         cdp.quit(proc, browser, profile)

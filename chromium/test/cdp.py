@@ -202,6 +202,20 @@ class Browser:
         """The handle of the browser's main window (Windows)."""
         return _find_window(self.pid)
 
+    def hit(self, x, y):
+        """What the window says is at (x, y) of its client area: "caption" (moves the window),
+        "client", or the number Windows uses for anything else. Asks the window; moves no mouse."""
+        user32 = ctypes.windll.user32
+        point = ctypes.wintypes.POINT(x, y)
+        user32.ClientToScreen(self.window(), ctypes.byref(point))
+        WM_NCHITTEST = 0x0084
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.SendMessageW.argtypes = [
+            ctypes.wintypes.HWND, ctypes.c_uint, ctypes.wintypes.WPARAM, ctypes.wintypes.LPARAM,
+        ]
+        code = user32.SendMessageW(self.window(), WM_NCHITTEST, 0, (point.y << 16) | (point.x & 0xFFFF))
+        return {1: "client", 2: "caption"}.get(code, code)
+
     def windows(self):
         """Titles of all the browser's visible top-level windows."""
         return _window_titles(self.pid)

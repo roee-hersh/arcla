@@ -35,9 +35,15 @@ class Sidebar implements TabStripObserver {
   // Counts snapshots, so an event from an older stream is dropped.
   private generation_ = 0;
   private drawQueued_ = false;
+  private rowById_ = new Map<string, HTMLElement>();
+  private divider_: HTMLElement;
+  private newTab_: HTMLElement;
 
   constructor(rows: HTMLElement) {
     this.rows_ = rows;
+    this.divider_ = document.createElement('div');
+    this.divider_.className = 'divider';
+    this.newTab_ = this.newTabRow_();
     this.resync_();
   }
 
@@ -227,44 +233,60 @@ class Sidebar implements TabStripObserver {
     this.tabs_(this.root_, true, pinned);
     this.tabs_(this.root_, false, unpinned);
 
-    const rows: HTMLElement[] = pinned.map(tab => this.row_(tab, true));
+    // Rows are kept and changed in place: a row that is redrawn from nothing
+    // while the mouse is down on it never gets its click.
+    const seen = new Set<string>();
+    const rows: HTMLElement[] = [];
+    const add = (tab: Tab, isPinned: boolean) => {
+      let row = this.rowById_.get(tab.id);
+      if (!row) {
+        row = this.row_(tab.id);
+        this.rowById_.set(tab.id, row);
+      }
+      this.fill_(row, tab, isPinned);
+      seen.add(tab.id);
+      rows.push(row);
+    };
+    pinned.forEach(tab => add(tab, true));
     if (pinned.length) {
-      const divider = document.createElement('div');
-      divider.className = 'divider';
-      rows.push(divider);
+      rows.push(this.divider_);
     }
-    rows.push(this.newTabRow_());
+    rows.push(this.newTab_);
     // Newest first, as in Arc: a new tab is the first row under New Tab.
     for (const tab of unpinned.reverse()) {
-      rows.push(this.row_(tab, false));
+      add(tab, false);
     }
-    this.rows_.replaceChildren(...rows);
+    for (const id of [...this.rowById_.keys()]) {
+      if (!seen.has(id)) {
+        this.rowById_.delete(id);
+      }
+    }
+
+    // Put the rows in order, touching only those out of place.
+    rows.forEach((row, index) => {
+      if (this.rows_.children[index] !== row) {
+        this.rows_.insertBefore(row, this.rows_.children[index] ?? null);
+      }
+    });
+    while (this.rows_.children.length > rows.length) {
+      this.rows_.lastElementChild!.remove();
+    }
     document.documentElement.toggleAttribute('arcla-ready', true);
   }
 
-  private row_(tab: Tab, pinned: boolean): HTMLElement {
+  private row_(id: string): HTMLElement {
     const row = document.createElement('div');
     row.className = 'row tab';
-    row.dataset['id'] = tab.id;
+    row.dataset['id'] = id;
     row.setAttribute('role', 'tab');
-    row.setAttribute('aria-selected', String(tab.isActive));
-    row.toggleAttribute('selected', tab.isActive);
-    row.toggleAttribute('pinned', pinned);
 
     const icon = document.createElement('img');
     icon.className = 'icon';
     icon.alt = '';
-    const favicon = tab.favicon.dataUrl;
-    if (favicon) {
-      icon.src = favicon;
-    } else {
-      icon.style.visibility = 'hidden';
-    }
     row.appendChild(icon);
 
     const title = document.createElement('span');
     title.className = 'title';
-    title.textContent = tab.title || tab.url;
     row.appendChild(title);
 
     const close = document.createElement('button');
@@ -273,17 +295,42 @@ class Sidebar implements TabStripObserver {
     close.setAttribute('aria-label', 'Close');
     close.addEventListener('click', e => {
       e.stopPropagation();
-      this.service_.closeNodes([tab.id]);
+      this.service_.closeNodes([id]);
     });
     row.appendChild(close);
 
-    row.addEventListener('click', () => this.service_.activateTab(tab.id));
+    row.addEventListener('click', () => this.service_.activateTab(id));
     row.addEventListener('auxclick', e => {
       if (e.button === 1) {
-        this.service_.closeNodes([tab.id]);
+        this.service_.closeNodes([id]);
       }
     });
     return row;
+  }
+
+  // Sets what a row shows; writes only what changed.
+  private fill_(row: HTMLElement, tab: Tab, pinned: boolean) {
+    row.setAttribute('aria-selected', String(tab.isActive));
+    row.toggleAttribute('selected', tab.isActive);
+    row.toggleAttribute('pinned', pinned);
+
+    const icon = row.querySelector<HTMLImageElement>('.icon')!;
+    const favicon = tab.favicon.dataUrl;
+    if (favicon) {
+      if (icon.getAttribute('src') !== favicon) {
+        icon.src = favicon;
+      }
+      icon.style.visibility = '';
+    } else {
+      icon.removeAttribute('src');
+      icon.style.visibility = 'hidden';
+    }
+
+    const title = row.querySelector<HTMLElement>('.title')!;
+    const text = tab.title || tab.url;
+    if (title.textContent !== text) {
+      title.textContent = text;
+    }
   }
 
   private newTabRow_(): HTMLElement {
