@@ -138,3 +138,43 @@ Set by script: `--arcla-bg1`, `--arcla-bg2`, `--arcla-fg`, `--arcla-muted`, `--a
   `Reader · host`, `File · name`, `Extension · name`; host without `www.`, cut at the start with `…` to fit.
 - **Times**: row slide 180; space switch 260 (`cubic-bezier(.2,.8,.2,1)`, ±46% and fade); swipe back 220; pin slot
   140; page-drop 160/200; Peek in/out/grow 180/140/200; toast 200.
+
+## How the Chromium build keeps what the Firefox build kept (researched 2026-12-06, Chromium 159)
+
+**Values per tab that survive a restart** (space, pinned row, placeholder): the session service's "extra data".
+
+- Write: `SessionServiceFactory::GetForProfile(profile)->AddTabExtraData(window_id, tab_id, key, value)`, ids from
+  `sessions::SessionTabHelper::IdForWindowContainingTab(wc)` / `IdForTab(wc)`. Keys are static strings
+  (`"arcla.space"`), values strings. It does nothing for a window that is not tracked yet.
+- Read back: `CreateRestoredTab` in `chrome/browser/ui/browser_tabrestore.cc` gets the `extra_data` map before the tab
+  is in a window; each feature stashes its keys in a `WebContentsUserData` there (pattern:
+  `contextual_tasks/contextual_tasks_tab_restore_data.h`). There is no general store: add Arcla's line there.
+- **It is lost when the session file is rebuilt** (every 250 commands and at start-up) unless
+  `SessionService::BuildCommandsForTab` (`chrome/browser/sessions/session_service.cc`) writes it again from the
+  tab's own data: patch that with `AppendRebuildCommand(CreateAddTabExtraDataCommand(...))`. Restored tabs get new
+  session ids, so the same patch covers them.
+- A closed tab opened again takes a separate road: add Arcla's keys in
+  `BrowserLiveTabContext::GetExtraDataForTab` (`chrome/browser/ui/browser_live_tab_context.cc`); they come back
+  through the same `AddRestoredTab`.
+
+**Which tab is which**: a tab's id in `tabs_api` is the decimal `tabs::TabHandle::raw_value()`
+(`components/browser_apis/tab_strip/types/node_id.h`, target `//components/browser_apis/tab_strip/types`):
+`tabs_api::NodeId(Type::kContent, id).ToTabHandle()->Get()` is the `TabInterface*`. Handles are for this run only:
+never saved.
+
+**Favorites** are Chromium's pinned tabs, as they were Firefox's. Pin and unpin through the tab service:
+`MoveNode(id, Position{path: [window, tabstrip, pinned or unpinned collection], index})`; the page hears one
+`OnNodeMovedEvent`. A tab has no "pinned" field: it is pinned when it is in the pinned collection.
+
+**Spaces and settings**: a profile service (`KeyedService` with a `ProfileKeyedServiceFactory`, registered in
+`chrome_browser_main_extra_parts_profiles.cc`; pattern: `chrome/browser/ui/tabs/pinned_tab_service*`), saving to
+profile prefs registered by the factory's own `RegisterProfilePrefs`, watched with `PrefChangeRegistrar` so every
+window follows.
+
+**Hiding tabs**: Chromium has nothing like Firefox's `hideTab`. Tabs of other spaces stay in the window's tab list and
+the sidebar leaves them out; keyboard tab switching (Ctrl+Tab) has to skip them (to do with spaces).
+
+**Where a new tab goes**: `TabStripModel::AddTab` (`chrome/browser/ui/tabs/tab_strip_model.cc`), after the index is
+worked out and before the group fix-ups: for a tab that is opened in front and was given no place of its own
+(`!(add_types & (ADD_FORCE_INDEX | ADD_PINNED)) && (add_types & ADD_ACTIVE)`), the place Arcla wants. Session restore
+and reopening a closed tab use `InsertWebContentsAt` and keep their places.

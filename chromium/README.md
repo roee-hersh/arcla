@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -34,3 +34,15 @@ Still open in milestone 1: Chromium's bars over the page (infobars) sit above th
 strip's controls still exist, unseen, under the sidebar; the installer's registry ids are still Chromium's
 (milestone 7); in languages other than English, strings with the browser's name fall back to English until the
 translations are rewritten by rule (milestone 7).
+
+**Milestone 2, in progress (2026-12-06):** the sidebar. Done and measured against the design (`design.py`, 45
+measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox build is held to):
+
+- the top row (back, forward, reload, the sidebar button) and the address pill, fed by `arcla.mojom`;
+- the space's name row, the divider with Clear, the New Tab row, tab rows with a letter tile for pages without an
+  icon of their own, the bottom row (menu, extensions, archive, the space's dot, new space);
+- the window's own buttons at 40 x 28, 4 from the top, 8 from the right, drawn in the space's text colour;
+- the sidebar's edge resizes it.
+
+Not yet: favorites, pinned rows, folders, the command bar, drag and drop, the menus behind the bottom row's
+buttons, hiding the sidebar. The colours are still the first space's (lavender, light) wherever they are drawn.

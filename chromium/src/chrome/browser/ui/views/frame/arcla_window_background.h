@@ -21,16 +21,15 @@ struct ArclaWindowLook {
 
   SkColor bg1;
   SkColor bg2;
-  SkColor accent;
-  bool dark = false;
+  // Text and icons.
+  SkColor fg;
 };
 
-// Paints Arcla's window background, the same three layers as the Firefox
-// build's `:root > body` rule in arcla.css:
+// Paints Arcla's window background, as the Firefox build's design rule does
+// (arcla.css, "The design"): one colour per space, drifting from the top of
+// the window to the bottom:
 //
-//   radial-gradient(90% 60% at 0% 0%, mix(bg1, white|black 35%), transparent),
-//   radial-gradient(70% 70% at 100% 100%, mix(bg2, accent 18%), transparent),
-//   linear-gradient(155deg, bg1, bg2)
+//   linear-gradient(172deg, bg1, bg2)
 //
 // over a window of `window_size` whose top left corner is at `window_origin`
 // in the canvas's coordinates. Every view that shows a piece of the window's

@@ -3,15 +3,26 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
+import("//mojo/public/tools/bindings/mojom.gni")
+
 assert(is_linux || is_win || is_mac)
+
+mojom("mojo_bindings") {
+  sources = [ "arcla.mojom" ]
+  webui_module_path = "/"
+  public_deps = [ "//url/mojom:url_mojom_gurl" ]
+}
 
 source_set("arcla") {
   sources = [
+    "arcla_page_handler.cc",
+    "arcla_page_handler.h",
     "arcla_ui.cc",
     "arcla_ui.h",
   ]
 
   public_deps = [
+    ":mojo_bindings",
     "//base",
     "//chrome/common",
     "//components/browser_apis/tab_strip:mojom",
@@ -21,12 +32,24 @@ source_set("arcla") {
   ]
 
   deps = [
+    "//chrome/browser/autocomplete",
     "//chrome/browser/profiles:profile",
+    "//chrome/browser/ssl",
     "//chrome/browser/resources/arcla:resources",
     "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/browser/ui/tabs:tab_strip_model_observer",
     "//chrome/browser/ui/tabs/tab_strip_api",
+    "//chrome/browser/ui/views/frame:browser_view_header",
+    "//chrome/browser/ui/views/frame:vertical_tab_strip_region_view",
     "//chrome/browser/ui/webui:theme_source",
     "//chrome/browser/ui/webui:webui_util",
     "//components/browser_apis/tab_strip/resources",
+    "//components/omnibox/browser",
+    "//components/security_state/core",
+    "//components/url_formatter",
+    "//third_party/metrics_proto",
+    "//ui/base/mojom",
+    "//url",
   ]
 }

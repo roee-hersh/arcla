@@ -11,6 +11,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_api/tab_strip_service_feature.h"
+#include "chrome/browser/ui/webui/arcla/arcla_page_handler.h"
 #include "chrome/browser/ui/webui/theme_source.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
 #include "chrome/common/webui_url_constants.h"
@@ -49,6 +50,25 @@ void ArclaUI::BindInterface(
   if (auto* feature = TabStripServiceFeature::From(browser)) {
     feature->Accept(std::move(receiver));
   }
+}
+
+void ArclaUI::BindInterface(
+    mojo::PendingReceiver<arcla::mojom::PageHandlerFactory> receiver) {
+  factory_receiver_.reset();
+  factory_receiver_.Bind(std::move(receiver));
+}
+
+void ArclaUI::CreatePageHandler(
+    mojo::PendingRemote<arcla::mojom::Page> page,
+    mojo::PendingReceiver<arcla::mojom::PageHandler> handler) {
+  // As for the tabs: only the sidebar of a window has a window to speak for.
+  BrowserWindowInterface* browser =
+      webui::GetBrowserWindowInterface(web_ui()->GetWebContents());
+  if (!browser) {
+    return;
+  }
+  page_handler_ = std::make_unique<ArclaPageHandler>(
+      std::move(handler), std::move(page), browser);
 }
 
 WEB_UI_CONTROLLER_TYPE_IMPL(ArclaUI)

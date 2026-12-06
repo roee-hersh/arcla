@@ -44,27 +44,17 @@ def mix(a, b, amount):
 def window_background(x, y, w, h, hue=258, saturation=72):
     """The colour the Firefox build's window background has at (x, y) of a w by h window.
 
-    Its rule, from arcla.css, for a light space (bg1, bg2 and accent as arcla.js's applyTheme makes them):
+    Its rule, from arcla.css ("The design"), for a light space, bg1 and bg2 as arcla.js's applyTheme makes them:
 
-        radial-gradient(90% 60% at 0% 0%, color-mix(in srgb, bg1, white 35%), transparent),
-        radial-gradient(70% 70% at 100% 100%, color-mix(in srgb, bg2, accent 18%), transparent),
-        linear-gradient(155deg, bg1, bg2)
+        linear-gradient(172deg, bg1, bg2)
     """
     bg1 = hsl(hue, saturation * 0.9, 85)
     bg2 = hsl(hue + 28, saturation * 0.9, 84)
-    accent = hsl(hue, max(saturation * 0.8, 8), 52)
-
-    angle = math.radians(155)
+    angle = math.radians(172)
     dx, dy = math.sin(angle), -math.cos(angle)
     length = abs(w * dx) + abs(h * dy)
     along = ((x - w / 2) * dx + (y - h / 2) * dy) / length + 0.5
-    colour = mix(bg1, bg2, min(1, max(0, along)))
-
-    far = math.hypot((x - w) / (0.7 * w), (y - h) / (0.7 * h))
-    colour = mix(mix(bg2, accent, 0.18), colour, min(1, far))
-    far = math.hypot(x / (0.9 * w), y / (0.6 * h))
-    colour = mix(mix(bg1, (255, 255, 255), 0.35), colour, min(1, far))
-    return tuple(round(c) for c in colour)
+    return tuple(round(c) for c in mix(bg1, bg2, min(1, max(0, along))))
 
 
 def main():
@@ -97,7 +87,7 @@ def main():
         x, y, w, h = sidebar.rect(".row.tab")
         assert (x, h) == (8, 32), (x, y, w, h)
         assert w == width - 16, (w, width)
-        icon = sidebar.rect(".row.tab .icon")
+        icon = sidebar.rect(".row.tab .icon:not([hidden])")
         assert icon[2:] == [16, 16] and icon[0] == 18, icon
         selected = sidebar.js("getComputedStyle(document.querySelector('.row.tab[selected]')).backgroundColor")
         assert selected == "rgba(255, 255, 255, 0.7)", selected

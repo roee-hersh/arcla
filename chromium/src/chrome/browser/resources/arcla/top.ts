@@ -1,0 +1,155 @@
+// Copyright 2026 The Arcla Authors
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+// The top of the sidebar: back, forward, reload, and the address pill, which
+// shows the name of the site on screen (docs/firefox-design.md, "Sidebar, top
+// to bottom"; the Firefox build's updatePill and fitSite).
+
+import {PageCallbackRouter, PageHandlerFactory, PageHandlerRemote} from './arcla.mojom-webui.js';
+import type {PageState} from './arcla.mojom-webui.js';
+
+// A new tab with no page in it. Its pill holds a quiet prompt.
+const BLANK = new Set([
+  'about:blank',
+  'chrome://newtab/',
+  'chrome://new-tab-page/',
+  'chrome://new-tab-page-third-party/',
+]);
+
+export class Top {
+  private readonly handler_ = new PageHandlerRemote();
+  private readonly router_ = new PageCallbackRouter();
+  private readonly back_ = document.querySelector<HTMLButtonElement>('#back')!;
+  private readonly forward_ =
+      document.querySelector<HTMLButtonElement>('#forward')!;
+  private readonly reload_ =
+      document.querySelector<HTMLButtonElement>('#reload')!;
+  private readonly pill_ = document.querySelector<HTMLElement>('#pill')!;
+  private readonly pillText_ =
+      document.querySelector<HTMLElement>('#pill-text')!;
+  private state_: PageState|null = null;
+  private measure_: CanvasRenderingContext2D|null = null;
+
+  constructor() {
+    PageHandlerFactory.getRemote().createPageHandler(
+        this.router_.$.bindNewPipeAndPassRemote(),
+        this.handler_.$.bindNewPipeAndPassReceiver());
+    this.router_.pageStateChanged.addListener((state: PageState) => {
+      this.state_ = state;
+      this.draw_();
+    });
+    this.back_.addEventListener('click', () => this.handler_.goBack());
+    this.forward_.addEventListener('click', () => this.handler_.goForward());
+    this.reload_.addEventListener('click', () => this.handler_.reloadOrStop());
+    this.watchEdge_();
+    // The pill follows the sidebar's width.
+    new ResizeObserver(() => this.draw_()).observe(this.pill_);
+  }
+
+  // Dragging the sidebar's edge resizes it. The pointer is held, so the drag
+  // goes on over the page; positions are the screen's, since the sidebar
+  // itself moves under the pointer.
+  private watchEdge_() {
+    const edge = document.querySelector<HTMLElement>('#edge')!;
+    let from: number|null = null;
+    edge.addEventListener('pointerdown', e => {
+      if (e.button !== 0) {
+        return;
+      }
+      from = e.screenX;
+      edge.setPointerCapture(e.pointerId);
+    });
+    edge.addEventListener('pointermove', e => {
+      if (from !== null) {
+        this.handler_.resizeSidebar(Math.round(e.screenX - from), false);
+      }
+    });
+    const end = (e: PointerEvent) => {
+      if (from !== null) {
+        this.handler_.resizeSidebar(Math.round(e.screenX - from), true);
+        from = null;
+      }
+    };
+    edge.addEventListener('pointerup', end);
+    edge.addEventListener('pointercancel', end);
+  }
+
+  private draw_() {
+    const state = this.state_;
+    if (!state) {
+      return;
+    }
+    this.back_.disabled = !state.canGoBack;
+    this.forward_.disabled = !state.canGoForward;
+    this.reload_.toggleAttribute('loading', state.loading);
+    const label = state.loading ? 'Stop' : 'Reload';
+    this.reload_.title = label;
+    this.reload_.setAttribute('aria-label', label);
+
+    const text = this.pillTextFor_(state);
+    document.documentElement.toggleAttribute('arcla-pill-empty', !text);
+    const shown = text || 'Search or enter address';
+    if (this.pillText_.textContent !== shown) {
+      this.pillText_.textContent = shown;
+    }
+    this.pill_.setAttribute('arcla-pill', text);
+  }
+
+  // The site's name only: no scheme, www., path or icon. Never a title, since
+  // a page picks its own.
+  private pillTextFor_(state: PageState): string {
+    const spec = state.url;
+    if (!spec || BLANK.has(spec)) {
+      return '';
+    }
+    const scheme = spec.slice(0, spec.indexOf(':'));
+    const site = state.site.replace(/^www\./, '');
+    if (scheme === 'https' && site) {
+      return this.fitSite_(state.notSecure ? 'Not secure · ' : '', site);
+    }
+    if (scheme === 'http' && site) {
+      return this.fitSite_('Not secure · ', site);
+    }
+    if (scheme === 'blob') {
+      // Made by a site's script: the site is in the address after "blob:".
+      return this.fitSite_('blob: ', site);
+    }
+    if (scheme === 'chrome' || scheme === 'about') {
+      // The browser's own pages show their address.
+      return spec.split(/[?#]/)[0]!.replace(/\/$/, '');
+    }
+    if (scheme === 'file') {
+      let name = spec.split(/[?#]/)[0]!.split('/').pop()!;
+      try {
+        name = decodeURIComponent(name);
+      } catch (e) {
+      }
+      return 'File · ' + name;
+    }
+    if (scheme === 'chrome-extension') {
+      // TODO(arcla): the extension's name, from the browser.
+      return 'Extension · ' + site;
+    }
+    return scheme + ':';
+  }
+
+  // A site's name that does not fit the pill loses its start, not its end:
+  // who runs a site is at the end of its name (accounts.google.com.example.org
+  // is example.org's).
+  private fitSite_(prefix: string, site: string): string {
+    // 12 on each side, and 2 to spare.
+    const room = this.pill_.getBoundingClientRect().width - 26;
+    this.measure_ ||= document.createElement('canvas').getContext('2d')!;
+    this.measure_.font = `13px ${getComputedStyle(this.pill_).fontFamily}`;
+    let shown = prefix + site;
+    for (let cut = 1;
+         room > 0 && cut < site.length &&
+         this.measure_.measureText(shown).width > room;
+         cut++) {
+      shown = prefix + '…' + site.slice(cut);
+    }
+    return shown;
+  }
+}

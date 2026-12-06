@@ -6,13 +6,19 @@
 #ifndef CHROME_BROWSER_UI_WEBUI_ARCLA_ARCLA_UI_H_
 #define CHROME_BROWSER_UI_WEBUI_ARCLA_ARCLA_UI_H_
 
+#include <memory>
+
+#include "chrome/browser/ui/webui/arcla/arcla.mojom.h"
 #include "chrome/common/webui_url_constants.h"
 #include "components/browser_apis/tab_strip/tab_strip_api.mojom.h"
 #include "content/public/browser/webui_config.h"
 #include "content/public/common/url_constants.h"
 #include "mojo/public/cpp/bindings/pending_receiver.h"
+#include "mojo/public/cpp/bindings/pending_remote.h"
+#include "mojo/public/cpp/bindings/receiver.h"
 #include "ui/webui/mojo_web_ui_controller.h"
 
+class ArclaPageHandler;
 class ArclaUI;
 
 class ArclaUIConfig : public content::DefaultWebUIConfig<ArclaUI> {
@@ -25,7 +31,8 @@ class ArclaUIConfig : public content::DefaultWebUIConfig<ArclaUI> {
 // WebUIController for chrome://arcla/, Arcla's sidebar. The page is shown by
 // ArclaSidebarView at the left edge of a browser window and talks to that
 // window's tab strip through tabs_api::mojom::TabStripService.
-class ArclaUI : public ui::MojoWebUIController {
+class ArclaUI : public ui::MojoWebUIController,
+                public arcla::mojom::PageHandlerFactory {
  public:
   explicit ArclaUI(content::WebUI* web_ui);
   ArclaUI(const ArclaUI&) = delete;
@@ -34,8 +41,18 @@ class ArclaUI : public ui::MojoWebUIController {
 
   void BindInterface(
       mojo::PendingReceiver<tabs_api::mojom::TabStripService> receiver);
+  void BindInterface(
+      mojo::PendingReceiver<arcla::mojom::PageHandlerFactory> receiver);
 
  private:
+  // arcla::mojom::PageHandlerFactory:
+  void CreatePageHandler(
+      mojo::PendingRemote<arcla::mojom::Page> page,
+      mojo::PendingReceiver<arcla::mojom::PageHandler> handler) override;
+
+  mojo::Receiver<arcla::mojom::PageHandlerFactory> factory_receiver_{this};
+  std::unique_ptr<ArclaPageHandler> page_handler_;
+
   WEB_UI_CONTROLLER_TYPE_DECL();
 };
 

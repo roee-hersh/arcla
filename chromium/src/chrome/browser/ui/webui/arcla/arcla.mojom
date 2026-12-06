@@ -1,0 +1,52 @@
+// Copyright 2026 The Arcla Authors
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+// What Arcla's sidebar page (chrome://arcla/) asks of the browser beyond the
+// list of tabs, which it gets from tabs_api.mojom.TabStripService.
+module arcla.mojom;
+
+import "url/mojom/url.mojom";
+
+// The tab on screen, as the top of the sidebar shows it: the buttons and the
+// address pill.
+struct PageState {
+  // The address a person would say the tab is at (the visible one).
+  url.mojom.Url url;
+  // The site's name as people read it: the address's host, or for a page a
+  // site's script made (blob:) the host of that site; in its own script when
+  // that is safe to show, never as "xn--". Empty when there is none.
+  string site;
+  bool can_go_back;
+  bool can_go_forward;
+  bool loading;
+  // The browser warns about this page's connection: no https, a certificate
+  // that was accepted by hand or is wrong, content loaded without https.
+  bool not_secure;
+};
+
+interface PageHandlerFactory {
+  CreatePageHandler(pending_remote<Page> page,
+                    pending_receiver<PageHandler> handler);
+};
+
+// Browser side.
+interface PageHandler {
+  GoBack();
+  GoForward();
+  // Loads the page again; while it is loading, stops it instead.
+  ReloadOrStop();
+  // Goes to what was typed, an address or words to search for, in the tab on
+  // screen or in a new one.
+  Open(string text, bool in_new_tab);
+  // The sidebar's edge is being dragged: `amount` pixels wider (or narrower,
+  // negative) than when the drag began; `done` when the button is let go.
+  ResizeSidebar(int32 amount, bool done);
+};
+
+// The sidebar page.
+interface Page {
+  // Sent once at the start and whenever anything in it changes.
+  PageStateChanged(PageState state);
+};

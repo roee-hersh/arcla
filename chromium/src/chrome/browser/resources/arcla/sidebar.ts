@@ -3,8 +3,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-// Arcla's sidebar, milestone 1: the window's tabs as rows, live, with pinned
-// tabs above a divider, a New Tab row, and click to switch or close.
+// Arcla's sidebar: the window's tabs as rows, live, with pinned tabs above a
+// divider, a New Tab row, and click to switch or close. The top of the sidebar
+// (buttons, address pill) is top.ts.
 //
 // The browser sends one snapshot of the tab tree and then events. The tree is
 // kept here as it was sent and each event is applied to it, so the rows are
@@ -18,6 +19,8 @@ import type {OnCollectionCreatedEvent, OnDataChangedEvent, OnNodeMovedEvent, OnN
 import type {Position} from '/tab_strip_api/tab_strip_api_types.mojom-webui.js';
 import {TabStripObservation} from '/tab_strip_api/tab_strip_observation.js';
 import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
+
+import {Top} from './top.js';
 
 function nodeId(node: Container): string {
   const d = node.data;
@@ -38,11 +41,15 @@ class Sidebar implements TabStripObserver {
   private rowById_ = new Map<string, HTMLElement>();
   private divider_: HTMLElement;
   private newTab_: HTMLElement;
+  private unpinnedIds_: string[] = [];
+  private firstPinnedId_: string|null = null;
+  private shown_: Element|null = null;
 
   constructor(rows: HTMLElement) {
     this.rows_ = rows;
-    this.divider_ = document.createElement('div');
-    this.divider_.className = 'divider';
+    this.divider_ = this.dividerRow_();
+    new ResizeObserver(() => this.fit_()).observe(this.rows_);
+    this.rows_.addEventListener('scroll', () => this.fit_(), {passive: true});
     this.newTab_ = this.newTabRow_();
     this.resync_();
   }
@@ -248,10 +255,14 @@ class Sidebar implements TabStripObserver {
       rows.push(row);
     };
     pinned.forEach(tab => add(tab, true));
-    if (pinned.length) {
-      rows.push(this.divider_);
-    }
+    // The divider and New Tab are always there, right above the first
+    // unpinned row; Clear shows when there is something to clear.
+    rows.push(this.divider_);
     rows.push(this.newTab_);
+    this.unpinnedIds_ = unpinned.map(tab => tab.id);
+    this.firstPinnedId_ = pinned.length ? pinned[0]!.id : null;
+    document.querySelector('#sidebar')!.toggleAttribute(
+        'arcla-has-tabs', unpinned.length > 0);
     // Newest first, as in Arc: a new tab is the first row under New Tab.
     for (const tab of unpinned.reverse()) {
       add(tab, false);
@@ -271,7 +282,29 @@ class Sidebar implements TabStripObserver {
     while (this.rows_.children.length > rows.length) {
       this.rows_.lastElementChild!.remove();
     }
+    this.fit_();
+    // The row on screen is kept in sight.
+    const selected = this.rows_.querySelector('.row.tab[selected]');
+    if (selected && selected !== this.shown_) {
+      selected.scrollIntoView({block: 'nearest'});
+    }
+    this.shown_ = selected;
     document.documentElement.toggleAttribute('arcla-ready', true);
+  }
+
+  // What depends on sizes: titles that do not fit fade out, and a list longer
+  // than its room fades at the end that has more.
+  private fit_() {
+    const list = this.rows_;
+    list.toggleAttribute('overflowing', list.scrollHeight > list.clientHeight);
+    list.toggleAttribute('scrolledtostart', list.scrollTop <= 0);
+    list.toggleAttribute(
+        'scrolledtoend',
+        list.scrollTop + list.clientHeight >= list.scrollHeight - 1);
+    for (const title of list.querySelectorAll<HTMLElement>('.row .title')) {
+      title.toggleAttribute(
+          'textoverflow', title.scrollWidth > title.clientWidth);
+    }
   }
 
   private row_(id: string): HTMLElement {
@@ -280,10 +313,16 @@ class Sidebar implements TabStripObserver {
     row.dataset['id'] = id;
     row.setAttribute('role', 'tab');
 
+    // The site's icon; without one, a letter tile (or a globe) in its place.
     const icon = document.createElement('img');
     icon.className = 'icon';
     icon.alt = '';
+    icon.draggable = false;
     row.appendChild(icon);
+    const stand = document.createElement('span');
+    stand.className = 'icon';
+    stand.hidden = true;
+    row.appendChild(stand);
 
     const title = document.createElement('span');
     title.className = 'title';
@@ -291,7 +330,7 @@ class Sidebar implements TabStripObserver {
 
     const close = document.createElement('button');
     close.className = 'close';
-    close.textContent = '×';
+    close.title = 'Close';
     close.setAttribute('aria-label', 'Close');
     close.addEventListener('click', e => {
       e.stopPropagation();
@@ -314,23 +353,74 @@ class Sidebar implements TabStripObserver {
     row.toggleAttribute('selected', tab.isActive);
     row.toggleAttribute('pinned', pinned);
 
-    const icon = row.querySelector<HTMLImageElement>('.icon')!;
+    const text = tab.title || tab.url;
+    const icon = row.querySelector<HTMLImageElement>('img.icon')!;
+    const stand = row.querySelector<HTMLElement>('span.icon')!;
     const favicon = tab.favicon.dataUrl;
     if (favicon) {
       if (icon.getAttribute('src') !== favicon) {
         icon.src = favicon;
       }
-      icon.style.visibility = '';
     } else {
       icon.removeAttribute('src');
-      icon.style.visibility = 'hidden';
+      // As the Firefox build: the first letter or digit of the title on a
+      // tile whose colour comes from the title; a globe when there is none.
+      const letter =
+          (text.trim().match(/[\p{L}\p{N}]/u)?.[0] || '').toLocaleUpperCase();
+      if (letter && tab.title) {
+        let hash = 0;
+        for (const ch of text.trim()) {
+          hash = (hash * 31 + ch.codePointAt(0)!) >>> 0;
+        }
+        stand.className = 'icon letter';
+        stand.style.setProperty('--arcla-letter-hue', String(hash % 360));
+        if (stand.textContent !== letter) {
+          stand.textContent = letter;
+        }
+        stand.style.removeProperty('--icon');
+      } else {
+        stand.className = 'icon mask';
+        stand.textContent = '';
+        stand.style.setProperty('--icon', 'url(icons/defaultFavicon.svg)');
+      }
     }
+    icon.hidden = !favicon;
+    stand.hidden = !!favicon;
 
     const title = row.querySelector<HTMLElement>('.title')!;
-    const text = tab.title || tab.url;
     if (title.textContent !== text) {
       title.textContent = text;
     }
+  }
+
+  private dividerRow_(): HTMLElement {
+    const divider = document.createElement('div');
+    divider.id = 'arcla-divider';
+    const line = document.createElement('span');
+    line.className = 'line';
+    divider.appendChild(line);
+    const clear = document.createElement('button');
+    clear.id = 'arcla-clear';
+    clear.textContent = 'Clear';
+    clear.addEventListener('click', () => this.clear_());
+    divider.appendChild(clear);
+    return divider;
+  }
+
+  // Clear: the tabs below the line go. The window keeps a tab to show: the
+  // first pinned row, or a new blank tab.
+  // TODO(arcla): they go to the Archive (milestone 3); for now they close.
+  private async clear_() {
+    const ids = this.unpinnedIds_.slice();
+    if (!ids.length) {
+      return;
+    }
+    if (this.firstPinnedId_) {
+      this.service_.activateTab(this.firstPinnedId_);
+    } else {
+      await this.service_.createTabAt(null, null);
+    }
+    this.service_.closeNodes(ids);
   }
 
   private newTabRow_(): HTMLElement {
@@ -338,9 +428,7 @@ class Sidebar implements TabStripObserver {
     row.className = 'row newtab';
     row.setAttribute('role', 'button');
     const plus = document.createElement('span');
-    plus.className = 'icon';
-    plus.textContent = '+';
-    plus.style.textAlign = 'center';
+    plus.className = 'icon mask';
     row.appendChild(plus);
     const title = document.createElement('span');
     title.className = 'title';
@@ -351,5 +439,13 @@ class Sidebar implements TabStripObserver {
   }
 }
 
+// One space until spaces come over (milestone 3): its dot.
+const dot = document.createElement('button');
+dot.className = 'arcla-space-dot active';
+dot.title = 'Personal';
+dot.appendChild(Object.assign(document.createElement('span'), {className: 'dot'}));
+document.querySelector('#arcla-space-dots')!.appendChild(dot);
+
 const rows = document.querySelector<HTMLElement>('#rows')!;
 new Sidebar(rows);
+new Top();

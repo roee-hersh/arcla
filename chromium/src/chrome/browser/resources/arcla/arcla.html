@@ -7,8 +7,32 @@
 </head>
 <body>
   <div id="sidebar">
-    <div id="toprow"></div>
+    <div id="toprow">
+      <button id="back" class="top-btn" title="Back" aria-label="Back"></button>
+      <button id="forward" class="top-btn" title="Forward" aria-label="Forward"></button>
+      <button id="reload" class="top-btn" title="Reload" aria-label="Reload"></button>
+      <span class="grow"></span>
+      <button id="sidebar-button" class="top-btn" title="Hide sidebar" aria-label="Hide sidebar"></button>
+    </div>
+    <div id="pill" role="button" tabindex="0" aria-label="Address"><span id="pill-text"></span></div>
+    <div id="favs" hidden></div>
+    <div id="arcla-space-head">
+      <span id="arcla-space-icon"></span>
+      <span id="arcla-space-name">Personal</span>
+      <button id="arcla-new-folder" class="arcla-icon-btn small" title="New Folder" aria-label="New Folder"></button>
+      <button id="arcla-space-more" class="arcla-icon-btn small" title="Space options" aria-label="Space options"></button>
+    </div>
     <div id="rows" role="tablist" aria-orientation="vertical"></div>
+    <div id="arcla-bottom">
+      <button id="arcla-menu-btn" class="arcla-icon-btn" title="Menu" aria-label="Menu"></button>
+      <button id="arcla-extensions-btn" class="arcla-icon-btn" title="Extensions" aria-label="Extensions"></button>
+      <button id="arcla-archive-btn" class="arcla-icon-btn" title="Archive" aria-label="Archive"></button>
+      <span class="grow"></span>
+      <div id="arcla-space-dots"></div>
+      <span class="grow"></span>
+      <button id="arcla-add-space" class="arcla-icon-btn" title="New Space" aria-label="New Space"></button>
+    </div>
+    <div id="edge" title="Drag to resize the sidebar"></div>
   </div>
   <script type="module" src="sidebar.js"></script>
 </body>

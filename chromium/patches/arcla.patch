@@ -33,7 +33,7 @@ index 5386c5281d..a3de2659c3 100644
        "//chrome/browser/ui/webui/organizer_panel:mojo_bindings",
        "//chrome/browser/ui/webui/page_action_internals",
 diff --git a/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc b/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc
-index 9f35623994..7fbe977241 100644
+index 9f35623994..2d4098d83f 100644
 --- a/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc
 +++ b/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc
 @@ -65,6 +65,7 @@
@@ -44,11 +44,13 @@ index 9f35623994..7fbe977241 100644
  #include "chrome/browser/ui/webui/organizer_panel/foreign_tabs.mojom.h"
  #include "chrome/browser/ui/webui/organizer_panel/organizer_panel_ui.h"
  #include "chrome/browser/ui/webui/organizer_panel/tab_groups.mojom.h"
-@@ -609,6 +610,8 @@ void PopulateChromeWebUIFrameInterfaceBrokersTrustedPartsDesktop(
+@@ -609,6 +610,10 @@ void PopulateChromeWebUIFrameInterfaceBrokersTrustedPartsDesktop(
        .Add<help_bubble::mojom::HelpBubbleHandlerFactory>()
        .Add<settings_search::mojom::SettingsSearchHandlerFactory>();
  
-+  registry.ForWebUI<ArclaUI>().Add<tabs_api::mojom::TabStripService>();
++  registry.ForWebUI<ArclaUI>()
++      .Add<tabs_api::mojom::TabStripService>()
++      .Add<arcla::mojom::PageHandlerFactory>();
 +
    if (webui_browser::IsWebUIBrowserEnabled()) {
      registry.ForWebUI<WebUIBrowserUI>()
@@ -110,6 +112,23 @@ index 94d977bdfc..bf259e3635 100644
  #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
      if (base::FeatureList::IsEnabled(features::kSeparateDefaultAndPinPrompt)) {
        const int seed = features::kSeparateDefaultAndPinPromptRandSeed.Get();
+diff --git a/chrome/browser/ui/tabs/tab_strip_api/tab_strip_model_impl/converters/tab_converters.cc b/chrome/browser/ui/tabs/tab_strip_api/tab_strip_model_impl/converters/tab_converters.cc
+index e4f3a0d20b..e0bcadb87b 100644
+--- a/chrome/browser/ui/tabs/tab_strip_api/tab_strip_model_impl/converters/tab_converters.cc
++++ b/chrome/browser/ui/tabs/tab_strip_api/tab_strip_model_impl/converters/tab_converters.cc
+@@ -50,6 +50,12 @@ gfx::ImageSkia RasterizeThemedFavicon(tabs::TabInterface* tab,
+   // A tab uses the (theme-independent) default favicon whenever it has no valid
+   // site favicon. Those, along with chrome:// page favicons, must be recolored
+   // for the active theme.
++  // Arcla: a page without an icon of its own gets none here; the sidebar
++  // draws a letter tile for it, as the Firefox build does.
++  if (!favicon_driver->FaviconIsValid() &&
++      !tab_ui_helper->ShouldThemifyFavicon()) {
++    return gfx::ImageSkia();
++  }
+   if (!favicon_driver->FaviconIsValid() ||
+       tab_ui_helper->ShouldThemifyFavicon()) {
+     return tabs::ThemeFaviconForTab(rasterized, color_provider);
 diff --git a/chrome/browser/ui/tabs/tab_strip_prefs.cc b/chrome/browser/ui/tabs/tab_strip_prefs.cc
 index 9a855747c2..199a11b869 100644
 --- a/chrome/browser/ui/tabs/tab_strip_prefs.cc
@@ -138,7 +157,7 @@ index 1cc98a4df8..29b5442fbf 100644
  // caption buttons.
  inline constexpr int kVerticalTabStripUncollapsedMinWidth = 126;
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 70eb3d5ac8..8c8a4d8e64 100644
+index 70eb3d5ac8..29ea3a02b9 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
 @@ -525,8 +525,14 @@ source_set("horizontal_tab_strip_region_view") {
@@ -185,7 +204,15 @@ index 70eb3d5ac8..8c8a4d8e64 100644
    public_deps = [ ":themed_background" ]
    deps = [
      ":top_container_view",
-@@ -1788,6 +1805,7 @@ if (is_win) {
+@@ -1731,6 +1748,7 @@ if (is_win) {
+     deps = [
+       ":browser_frame_view_win",
+       ":browser_view_layout_params",
++      ":themed_background_impl",
+       ":top_container_view",
+       "//chrome/app/theme:theme_resources",
+       "//chrome/browser/themes",
+@@ -1788,6 +1806,7 @@ if (is_win) {
        ":frame",
        ":minimize_button_metrics_win",
        ":safe_invoke",
@@ -194,7 +221,7 @@ index 70eb3d5ac8..8c8a4d8e64 100644
        "//chrome/app:command_ids",
        "//chrome/browser/themes",
 diff --git a/chrome/browser/ui/views/frame/browser_frame_view_win.cc b/chrome/browser/ui/views/frame/browser_frame_view_win.cc
-index 8bcc77c6b9..b58c62ee55 100644
+index 8bcc77c6b9..529cd150af 100644
 --- a/chrome/browser/ui/views/frame/browser_frame_view_win.cc
 +++ b/chrome/browser/ui/views/frame/browser_frame_view_win.cc
 @@ -27,6 +27,7 @@
@@ -205,7 +232,20 @@ index 8bcc77c6b9..b58c62ee55 100644
  #include "chrome/browser/ui/views/tabs/new_tab_button.h"
  #include "chrome/browser/ui/views/tabs/tab.h"
  #include "chrome/browser/ui/views/tabs/tab_strip.h"
-@@ -464,6 +465,14 @@ bool BrowserFrameViewWin::IsMaximized() const {
+@@ -358,8 +359,11 @@ int BrowserFrameViewWin::NonClientHitTest(const gfx::Point& point) {
+   // corner of the window. This code ensures the mouse isn't set to a size
+   // cursor while hovering over the caption buttons, thus giving the incorrect
+   // impression that the user can resize the window.
++  // Arcla's own buttons are not where Windows would draw them, and what is
++  // beside them moves the window.
+   RECT button_bounds = {0};
+-  if (SUCCEEDED(DwmGetWindowAttribute(views::HWNDForWidget(browser_widget()),
++  if (!GetBrowserView()->GetIsNormalType() &&
++      SUCCEEDED(DwmGetWindowAttribute(views::HWNDForWidget(browser_widget()),
+                                       DWMWA_CAPTION_BUTTON_BOUNDS,
+                                       &button_bounds, sizeof(button_bounds)))) {
+     gfx::RectF button_bounds_in_dips = gfx::ConvertRectToDips(
+@@ -464,6 +468,14 @@ bool BrowserFrameViewWin::IsMaximized() const {
  
  void BrowserFrameViewWin::OnPaint(gfx::Canvas* canvas) {
    TRACE_EVENT0("views.frame", "BrowserFrameViewWin::OnPaint");
@@ -220,6 +260,21 @@ index 8bcc77c6b9..b58c62ee55 100644
    PaintTitlebar(canvas);
  }
  
+@@ -739,6 +751,14 @@ void BrowserFrameViewWin::LayoutCaptionButtons() {
+           ? (TitlebarHeight(false) - WindowTopY())
+           : GetFrameHeight();
+ 
++  if (GetBrowserView()->GetIsNormalType()) {
++    // Arcla's design: 4 from the window's top, 8 from its right edge.
++    caption_button_container_->SetBounds(
++        width() - 8 - preferred_size.width(), WindowTopY() + 4,
++        preferred_size.width(), preferred_size.height());
++    return;
++  }
++
+   caption_button_container_->SetBounds(width() - preferred_size.width(),
+                                        WindowTopY(), preferred_size.width(),
+                                        height);
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
 index 0dabb77645..f20dc455f2 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
@@ -256,6 +311,22 @@ index 0dabb77645..f20dc455f2 100644
        gfx::Point test_point2(point);
        if (ConvertedHitTest(parent(), top_container_, &test_point2) &&
            top_container_->IsPositionInWindowCaption(test_point2)) {
+diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
+index 39f1b1c431..bf3ccdd0c8 100644
+--- a/chrome/browser/ui/views/frame/browser_view.h
++++ b/chrome/browser/ui/views/frame/browser_view.h
+@@ -279,6 +279,11 @@ class BrowserView : public BrowserWindow,
+   // browsers even if it is not the active TabStrip. Prefer to use
+   // VerticalTabsBrowserTestMixin or VerticalTabsInteractiveTestMixin to be
+   // automatically placed into VerticalTabs mode.
++  // Arcla: the strip that holds the sidebar page, for the page's own handle
++  // on its edge.
++  VerticalTabStripRegionView* arcla_sidebar_region() {
++    return vertical_tab_strip_region_view_.get();
++  }
+   VerticalTabStripRegionView* vertical_tab_strip_region_view_for_testing()
+       const {
+     return vertical_tab_strip_region_view_.get();
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 index 87b2cca2a3..be9dd019a4 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
@@ -359,7 +430,7 @@ index 169aee34fb..d4bcde0fb3 100644
        PaintThemeCustomImage(canvas, view, browser_view, theme_choice);
    if (!painted) {
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-index 6aab2644ff..389fc40b07 100644
+index 6aab2644ff..4b6e39c80a 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 @@ -36,6 +36,7 @@
@@ -404,12 +475,13 @@ index 6aab2644ff..389fc40b07 100644
    if (IsHitInView(top_button_container_, point)) {
      gfx::Point point_in_child = point;
      views::View::ConvertPointToTarget(this, top_button_container_,
-@@ -514,6 +535,8 @@ void VerticalTabStripRegionView::Layout(PassKey) {
+@@ -514,6 +535,9 @@ void VerticalTabStripRegionView::Layout(PassKey) {
                                          bounds().height()));
    resize_area_->SetVisible(ShouldShowResizeArea());
    shadow_frame_->SetBoundsRect(GetLocalBounds());
-+  arcla_sidebar_->SetBoundsRect(gfx::Rect(
-+      0, 0, std::max(0, width() - resize_area_width_), height()));
++  // The whole strip: the page has its own handle on its edge (the native
++  // resize area is under the page and gets no mouse).
++  arcla_sidebar_->SetBoundsRect(GetLocalBounds());
  
    // Ensure that we update the drop arrow position so that it does not render in
    // the collapsed state when expand on hover is active.
@@ -434,6 +506,97 @@ index 6abb5907ca..7d78f7dee5 100644
    int resize_area_width_;
  
    const raw_ptr<tabs::VerticalTabStripStateController> state_controller_;
+diff --git a/chrome/browser/ui/views/frame/windows_caption_button.cc b/chrome/browser/ui/views/frame/windows_caption_button.cc
+index a24088e544..9257b3aa87 100644
+--- a/chrome/browser/ui/views/frame/windows_caption_button.cc
++++ b/chrome/browser/ui/views/frame/windows_caption_button.cc
+@@ -12,6 +12,7 @@
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/frame/window_frame_util.h"
+ #include "chrome/browser/ui/layout_constants.h"
++#include "chrome/browser/ui/views/frame/arcla_window_background.h"
+ #include "chrome/browser/ui/views/frame/browser_frame_view_win.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/layout/browser_view_layout_params.h"
+@@ -52,8 +53,17 @@ WindowsCaptionButton::CreateIconPainter() {
+   return std::make_unique<Windows10IconPainter>();
+ }
+ 
++// Arcla draws the buttons of its own windows to its design: 40 x 28 each, no
++// gap, corners 6, in the space's text colour (arcla.css, "The design").
++bool WindowsCaptionButton::IsArclaWindow() const {
++  return frame_view_->GetBrowserView()->GetIsNormalType();
++}
++
+ gfx::Size WindowsCaptionButton::CalculatePreferredSize(
+     const views::SizeBounds& available_size) const {
++  if (IsArclaWindow()) {
++    return gfx::Size(kArclaWidth, kArclaHeight);
++  }
+   const int width =
+       WindowFrameUtil::kWindowsCaptionButtonWidth + GetBetweenButtonSpacing();
+ 
+@@ -73,6 +83,9 @@ gfx::Size WindowsCaptionButton::CalculatePreferredSize(
+ }
+ 
+ SkColor WindowsCaptionButton::GetBaseForegroundColor() const {
++  if (IsArclaWindow()) {
++    return ArclaWindowLook::Default().fg;
++  }
+   // On Windows, the caption buttons are always on the right. If the horizontal
+   // tab strip isn't rendered, then the caption buttons will always be on the
+   // toolbar.
+@@ -88,6 +101,23 @@ SkColor WindowsCaptionButton::GetBaseForegroundColor() const {
+ }
+ 
+ void WindowsCaptionButton::OnPaintBackground(gfx::Canvas* canvas) {
++  if (IsArclaWindow()) {
++    // Hovered: the text colour at 12%; the close button, Windows' red.
++    const bool close = button_type_ == VIEW_ID_CLOSE_BUTTON;
++    const SkColor base =
++        close ? SkColorSetRGB(0xC4, 0x2B, 0x1C) : GetBaseForegroundColor();
++    const SkAlpha full = close ? SK_AlphaOPAQUE : 0x1F;
++    const SkAlpha alpha =
++        GetState() == STATE_PRESSED
++            ? full
++            : gfx::Tween::IntValueBetween(hover_animation().GetCurrentValue(),
++                                          SK_AlphaTRANSPARENT, full);
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(SkColorSetA(base, alpha));
++    canvas->DrawRoundRect(GetContentsBounds(), 6, flags);
++    return;
++  }
+   // Paint the background of the button (the semi-transparent rectangle that
+   // appears when you hover or press the button).
+   const ui::ThemeProvider* theme_provider = GetThemeProvider();
+@@ -157,6 +187,9 @@ void WindowsCaptionButton::PaintButtonContents(gfx::Canvas* canvas) {
+ }
+ 
+ int WindowsCaptionButton::GetBetweenButtonSpacing() const {
++  if (IsArclaWindow()) {
++    return 0;
++  }
+   const int display_order_index = GetButtonDisplayOrderIndex();
+   return display_order_index == 0
+              ? 0
+diff --git a/chrome/browser/ui/views/frame/windows_caption_button.h b/chrome/browser/ui/views/frame/windows_caption_button.h
+index 4f46f5cd83..2676887cf8 100644
+--- a/chrome/browser/ui/views/frame/windows_caption_button.h
++++ b/chrome/browser/ui/views/frame/windows_caption_button.h
+@@ -42,6 +42,12 @@ class WindowsCaptionButton : public views::Button {
+   // buttons to avoid the sliver of deadspace that would result.
+   int GetBetweenButtonSpacing() const;
+ 
++  // Arcla: whether this is a browser window, whose buttons are drawn to
++  // Arcla's design.
++  bool IsArclaWindow() const;
++  static constexpr int kArclaWidth = 40;
++  static constexpr int kArclaHeight = 28;
++
+   // Returns the order in which this button will be displayed (with 0 being
+   // drawn farthest to the left, and larger indices being drawn to the right of
+   // smaller indices).
 diff --git a/chrome/browser/ui/webui/BUILD.gn b/chrome/browser/ui/webui/BUILD.gn
 index c56b156d64..715bc5c335 100644
 --- a/chrome/browser/ui/webui/BUILD.gn
@@ -528,17 +691,20 @@ index a6d969df56..59f2756183 100644
              L"{7D2B3E1D-D096-4594-9D8F-A6667F12E0AC}",  // Active Setup
                                                          // GUID.
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
-index 0ec9775ff5..9f820679b5 100644
+index 0ec9775ff5..ec08713aaa 100644
 --- a/tools/gritsettings/resource_ids.spec
 +++ b/tools/gritsettings/resource_ids.spec
-@@ -228,6 +228,10 @@
-     "META": {"sizes": {"includes": [45]}},
-     "includes": [2800],
+@@ -1815,6 +1815,13 @@
+     "includes": [12000],
    },
+ 
++  # Arcla: after everything of Chromium's, with room to grow, so that Arcla's
++  # resources never move Chromium's ids (which rebuilds most of the browser).
 +  "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/arcla/resources.grd": {
-+    "META": {"sizes": {"includes": [5]}},
-+    "includes": [2815],
++    "META": {"sizes": {"includes": [400]}},
++    "includes": [12800],
 +  },
-   "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/ash/extended_updates/resources.grd": {
-     "META": {"sizes": {"includes": [20]}},
-     "includes": [2820],
++
+   # END "everything else" section.
+   # Everything but chrome/, components/, content/, and ios/
+ 
