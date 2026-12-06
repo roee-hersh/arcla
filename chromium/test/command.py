@@ -102,16 +102,15 @@ def main():
         assert bar.js(HIDDEN), "the bar is not shown until asked for"
         page = browser.page(url("Album list"))
 
-        step("1. Ctrl+T: a blank tab, and the bar in the middle of the page with nothing in it")
+        step("1. Ctrl+T: a blank tab, no row for it, and the bar in the middle of the page with nothing in it")
         key(page, "t", "KeyT", 84, ctrl=True)
         bar.wait(SHOWN, what="the bar shown")
         assert bar.js("document.documentElement.getAttribute('mode')") == "centered"
         assert bar.js("document.activeElement.id") == "input"
         assert bar.js("document.querySelector('#input').value") == ""
-        sidebar.wait(f"{titles}.length == 4 && document.querySelector('.row.tab[selected] .title')"
-                     ".textContent == 'New Tab'", what="the new tab, selected")
-        icon = "document.querySelector('.row.tab[selected] .icon:not([hidden])')"
-        assert sidebar.js(f"{icon}.classList.contains('mask')"), "a blank tab has a globe, not a letter"
+        # The blank tab is no row: the bar stands for it. No row is selected.
+        sidebar.wait("!document.querySelector('.row.tab[selected]')", what="no row selected")
+        assert sidebar.js(f"{titles}.length") == 3, sidebar.js(titles)
 
         step("2. The box: 640 wide, 160 under the page's top, a 2 px grey line, white")
         time.sleep(0.5)
@@ -213,6 +212,28 @@ def main():
         sidebar.wait("document.querySelector('.row.tab[selected] .title').textContent == 'Delta'",
                      what="Delta in the tab that was on screen")
         assert sidebar.js(f"{titles}.length") == 3, sidebar.js(titles)
+
+        step("9. A blank tab left for another closes; one a page loads in is a row")
+        key(page, "t", "KeyT", 84, ctrl=True)
+        bar.wait(SHOWN, what="the bar shown")
+        blank = lambda: [t for t in browser.targets() if t.get("url") in ("chrome://newtab/", "chrome://arcla/blank.html")]
+        assert len(blank()) == 1, browser.targets()
+        key(bar, "Escape", "Escape", 27)
+        bar.wait(HIDDEN, what="the bar closed")
+        sidebar.js("[...document.querySelectorAll('.row.tab')].find(e => e.textContent.includes('Album list')).click()")
+        sidebar.wait("document.querySelector('.row.tab[selected] .title')?.textContent == 'Album list'",
+                     what="Album list on screen")
+        end = time.time() + 5
+        while blank() and time.time() < end:
+            time.sleep(0.1)
+        assert not blank(), "the blank tab that was left is closed"
+        page = browser.page(url("Album list"))
+        key(page, "t", "KeyT", 84, ctrl=True)
+        bar.wait(SHOWN, what="the bar shown")
+        type_in(bar, url("Echo"))
+        key(bar, "Enter", "Enter", 13)
+        sidebar.wait(f"{titles}.includes('Echo')", what="the tab a page loaded in, a row")
+        assert sidebar.js(f"{titles}.length") == 4, sidebar.js(titles)
 
         print(f"command test passed; screenshots in {args.out}")
     finally:

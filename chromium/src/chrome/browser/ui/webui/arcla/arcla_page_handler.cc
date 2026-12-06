@@ -155,6 +155,21 @@ int FirstLooseIndex(TabStripModel* model, int skip = -1) {
 
 }  // namespace
 
+namespace {
+
+// A new tab with no page in it yet (the command bar is over it).
+bool IsBlankNewTab(content::WebContents* contents) {
+  if (contents->IsLoading()) {
+    return false;
+  }
+  const GURL& url = contents->GetVisibleURL();
+  return url == GURL(chrome::kChromeUINewTabURL) ||
+         url == GURL(chrome::kChromeUIArclaBlankURL) ||
+         url == GURL(chrome::kChromeUINewTabPageURL);
+}
+
+}  // namespace
+
 int ArclaPageHandler::IndexOf(const std::string& tab_id) const {
   int raw = 0;
   if (!base::StringToInt(tab_id, &raw)) {
@@ -547,6 +562,19 @@ void ArclaPageHandler::TidyHolders() {
   for (int i = model->count() - 1; i >= 0; --i) {
     if (arcla::TabData::IsHolder(model->GetWebContentsAt(i)) &&
         !model->GetTabGroupForTab(i).has_value() && model->count() > 1) {
+      model->CloseWebContentsAt(i, TabCloseTypes::CLOSE_NONE);
+    }
+  }
+  // A blank new tab that is not on screen is closed: it was left (or put
+  // back from the last session and never shown), as in the Firefox build.
+  // One that a page is loading in is not blank.
+  for (int i = model->count() - 1; i >= 0; --i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    if (i != model->active_index() && model->count() > 1 &&
+        IsBlankNewTab(contents) && !model->IsTabPinned(i) &&
+        !model->GetTabGroupForTab(i).has_value() &&
+        !arcla::TabData::IsPinnedRow(contents) &&
+        !arcla::TabData::IsHolder(contents)) {
       model->CloseWebContentsAt(i, TabCloseTypes::CLOSE_NONE);
     }
   }

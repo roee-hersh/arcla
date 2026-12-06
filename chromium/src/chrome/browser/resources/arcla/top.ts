@@ -19,6 +19,14 @@ export const BLANK = new Set([
   'chrome://new-tab-page-third-party/',
 ]);
 
+// A new tab with nothing loaded in it: it is no row in the list (the command
+// bar over the page stands for it).
+export const NEW_TAB = new Set([
+  'chrome://newtab/',
+  'chrome://arcla/blank.html',
+  'chrome://new-tab-page/',
+]);
+
 export class Top {
   readonly handler = new PageHandlerRemote();
   // The window's pinned rows or folder holders changed (the sidebar draws

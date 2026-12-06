@@ -53,7 +53,9 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - the command bar (`command.py`): a new tab is blank (`chrome://arcla/blank.html`), and Ctrl+T, Ctrl+L, the New
   Tab row and a click on the pill open Arcla's own bar, a WebUI page over the window, in the middle of a blank
   tab (640 wide, 160 under the page's top) or exactly over the pill; its rows come from Chromium's own
-  suggestions (history, open tabs as "Switch to Tab", the search engine), drawn to the Firefox build's numbers.
+  suggestions (history, open tabs as "Switch to Tab", the search engine), drawn to the Firefox build's numbers;
+- a blank new tab is no row (the bar over it stands for it) until a page loads in it, and it closes when you
+  leave it (`command.py`, `smoke.py`).
 
-Not yet: blank tabs closing when you leave them, drag and drop, the menus behind the bottom row's
+Not yet: drag and drop, the menus behind the bottom row's
 buttons, hiding the sidebar. The colours are still the first space's (lavender, light) wherever they are drawn.

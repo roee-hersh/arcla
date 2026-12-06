@@ -107,13 +107,26 @@ def main():
         first = browser.page(page_url("First"))
         assert first.js("document.visibilityState") == "visible"
 
-        step("6. New Tab opens a tab; its close button closes it")
+        step("6. New Tab opens a blank tab with the command bar over it (no row); a row's close button closes it")
         sidebar.click(".row.newtab")
-        sidebar.wait("document.querySelectorAll('.row.tab').length == 3", what="three tab rows")
-        sidebar.wait("document.querySelector('.row.tab').hasAttribute('selected')", what="the new tab selected")
-        sidebar.click(".row.tab[selected] .close")
-        sidebar.wait("document.querySelectorAll('.row.tab').length == 2", what="two tab rows again")
+        bar = browser.page("chrome://arcla/command.html")
+        bar.wait("document.visibilityState == 'visible' && document.documentElement.getAttribute('mode') == 'centered'",
+                 what="the command bar, centred")
+        sidebar.wait("!document.querySelector('.row.tab[selected]')", what="the blank tab on screen, no row for it")
         assert sorted(titles(sidebar)) == ["First", "Second"], titles(sidebar)
+        blank = lambda: [t for t in browser.targets() if t.get("url") in ("chrome://newtab/", "chrome://arcla/blank.html")]
+        end = time.time() + 10
+        while not blank() and time.time() < end:
+            time.sleep(0.1)
+        assert len(blank()) == 1, browser.targets()
+        time.sleep(0.5)
+        sidebar.click(".row.tab:not([selected])")  # leaving the blank tab closes it
+        sidebar.wait("!!document.querySelector('.row.tab[selected]')", what="a row selected again")
+        sidebar.click(".row.tab[selected] .close")
+        sidebar.wait("document.querySelectorAll('.row.tab').length == 1", what="one tab row left")
+        browser.new_tab(page_url("Second"))
+        sidebar.wait("JSON.stringify([...document.querySelectorAll('.row.tab .title')].map(e => e.textContent).sort())"
+                     " == '[\"First\",\"Second\"]'", what="two tab rows again, First and Second")
 
         step("7. No tab strip and no toolbar of Chromium's: the page starts at the sidebar's edge")
         page = browser.page(page_url("First"))

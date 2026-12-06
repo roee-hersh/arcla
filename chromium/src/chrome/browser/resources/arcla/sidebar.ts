@@ -20,7 +20,7 @@ import type {Position} from '/tab_strip_api/tab_strip_api_types.mojom-webui.js';
 import {TabStripObservation} from '/tab_strip_api/tab_strip_observation.js';
 import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
 
-import {BLANK, Top} from './top.js';
+import {BLANK, NEW_TAB, Top} from './top.js';
 
 // A tab's id in the tab service is "number:type"; the page handler knows tabs
 // by the number (the browser's handle of the tab).
@@ -298,7 +298,8 @@ class Sidebar implements TabStripObserver {
         }
         if (this.pinnedRows_.has(handleOf(tab.id))) {
           above.push({tab});
-        } else {
+        } else if (!NEW_TAB.has(tab.url)) {
+          // A blank new tab becomes a row once a page starts loading in it.
           below.push(tab);
         }
       }
