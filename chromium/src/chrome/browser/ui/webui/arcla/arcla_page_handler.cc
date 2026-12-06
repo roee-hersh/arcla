@@ -562,6 +562,123 @@ void ArclaPageHandler::MoveToNewFolder(const std::string& tab_id) {
   MakeFolder({std::min(holder, index), std::max(holder, index)});
 }
 
+void ArclaPageHandler::MoveTab(const std::string& tab_id,
+                               const std::string& place,
+                               const std::string& folder,
+                               const std::string& before) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  int index = IndexOf(tab_id);
+  if (index < 0 || arcla::TabData::IsHolder(model->GetWebContentsAt(index))) {
+    return;
+  }
+  tabs::TabInterface* tab = model->GetTabAtIndex(index);
+  const int before_index = before.empty() ? -1 : IndexOf(before);
+  tabs::TabInterface* before_tab =
+      before_index < 0 ? nullptr : model->GetTabAtIndex(before_index);
+  if (before_tab == tab) {
+    before_tab = nullptr;
+  }
+  // Where `before_tab` is now, as a place for the tab once it has left its
+  // own (the tab is taken out first, so a later place is one less).
+  const auto place_before = [&](int b) { return b > index ? b - 1 : b; };
+
+  if (place == "favorite") {
+    if (model->GetTabGroupForTab(index).has_value()) {
+      model->RemoveFromGroup({index});
+      index = model->GetIndexOfTab(tab);
+    }
+    MarkPinnedRow(index, false);
+    if (!model->IsTabPinned(index)) {
+      index = model->SetTabPinned(index, true);
+    }
+    int to = model->IndexOfFirstNonPinnedTab() - 1;
+    if (before_tab) {
+      const int b = model->GetIndexOfTab(before_tab);
+      if (b >= 0 && model->IsTabPinned(b)) {
+        to = place_before(b);
+      }
+    }
+    if (to != index) {
+      model->MoveWebContentsAt(index, to, /*select_after_move=*/false);
+    }
+    SendPinnedRows();
+    return;
+  }
+
+  // Everywhere else it is not a favorite.
+  if (model->IsTabPinned(index)) {
+    index = model->SetTabPinned(index, false);
+  }
+
+  if (place == "folder") {
+    const int holder = IndexOf(folder);
+    const std::optional<tab_groups::TabGroupId> group =
+        holder < 0 ? std::nullopt : model->GetTabGroupForTab(holder);
+    if (!group) {
+      return;
+    }
+    MarkPinnedRow(index, false);
+    if (model->GetTabGroupForTab(index) != group) {
+      model->AddToExistingGroup({index}, *group, /*add_to_end=*/true);
+      index = model->GetIndexOfTab(tab);
+    }
+    const gfx::Range range =
+        model->group_model()->GetTabGroup(*group)->ListTabs();
+    int to = static_cast<int>(range.end()) - 1;
+    if (before_tab) {
+      const int b = model->GetIndexOfTab(before_tab);
+      if (b >= 0 && model->GetTabGroupForTab(b) == group) {
+        to = place_before(b);
+      }
+    }
+    if (to != index) {
+      model->MoveWebContentsAt(index, to, /*select_after_move=*/false, group);
+    }
+    // A closed folder opens for the tab dropped in it.
+    const tab_groups::TabGroupVisualData* visuals =
+        model->group_model()->GetTabGroup(*group)->visual_data();
+    if (visuals->is_collapsed()) {
+      model->ChangeTabGroupVisuals(
+          *group, tab_groups::TabGroupVisualData(
+                      visuals->title(), visuals->color(), /*is_collapsed=*/false));
+    }
+    SendPinnedRows();
+    return;
+  }
+
+  if (place != "pinned" && place != "loose") {
+    return;
+  }
+  if (model->GetTabGroupForTab(index).has_value()) {
+    model->RemoveFromGroup({index});
+    index = model->GetIndexOfTab(tab);
+  }
+  const bool pinned = place == "pinned";
+  MarkPinnedRow(index, pinned);
+  // The rows above the divider (pinned rows and folders) come first.
+  const int first_loose = FirstLooseIndex(model, index);
+  int to = pinned ? first_loose : model->count() - 1;
+  if (before_tab) {
+    int b = model->GetIndexOfTab(before_tab);
+    // Before a folder: before its first tab.
+    if (const std::optional<tab_groups::TabGroupId> group =
+            b >= 0 ? model->GetTabGroupForTab(b) : std::nullopt) {
+      b = static_cast<int>(
+          model->group_model()->GetTabGroup(*group)->ListTabs().start());
+    }
+    if (b >= 0) {
+      to = place_before(b);
+    }
+  }
+  // Pinned rows stay above the loose ones, and loose ones below.
+  to = pinned ? std::min(to, first_loose) : std::max(to, first_loose);
+  to = std::clamp(to, model->IndexOfFirstNonPinnedTab(), model->count() - 1);
+  if (to != index) {
+    model->MoveWebContentsAt(index, to, /*select_after_move=*/false);
+  }
+  SendPinnedRows();
+}
+
 void ArclaPageHandler::RemoveFromFolder(const std::string& tab_id) {
   TabStripModel* model = browser_->GetTabStripModel();
   const int index = IndexOf(tab_id);

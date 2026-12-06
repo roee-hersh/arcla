@@ -675,3 +675,49 @@ button {
     display: none !important;
   }
 }
+
+/* Dragging a row (docs/firefox-design.md, "Dragging a tab"): the others slide
+ * aside to open the place it will land in; it is lifted with a shadow. */
+#rows[dragging] > * {
+  transition: transform 140ms ease-out;
+}
+
+#rows[settling] > *,
+#rows > .row[dragging] {
+  transition: none !important;
+}
+
+#rows > .row[dragging] {
+  background: var(--arcla-active-bg);
+  box-shadow:
+      0 6px 16px color-mix(in srgb, var(--arcla-fg) 18%, transparent),
+      0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 8%, transparent);
+  cursor: grabbing;
+  z-index: 3;
+}
+
+#rows[dragging] > .row.tab:not([dragging]):hover {
+  background: none;
+}
+
+#rows[dragging] > .row.tab[selected]:not([dragging]):hover {
+  background: var(--arcla-active-bg);
+}
+
+/* Over a folder: its name row lit in the sidebar's glass, a faint ring. */
+.row.folder[droptarget] {
+  background: var(--arcla-glass);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--arcla-fg) 14%, transparent);
+}
+
+#favs[droptarget] {
+  border-radius: var(--arcla-row-radius);
+  outline: 1.5px dashed color-mix(in srgb, var(--arcla-fg) 30%, transparent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #rows[dragging] > * {
+    transition: none;
+  }
+}

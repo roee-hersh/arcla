@@ -66,4 +66,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - the bottom row's menu and extensions buttons (`menus.py`) open Chromium's own app menu and extensions menu
   at the button (where the Firefox build opens Firefox's); with no extensions, the Extensions page.
 
-Not yet: drag and drop. The colours are still the first space's (lavender, light) wherever they are drawn.
+- dragging a tab row (`drag.py`): it is lifted and follows the pointer while the other rows part live; let go
+  below the divider it is a loose tab there, above it a pinned row, on a folder (its name row or between its
+  rows) in the folder, which opens; over the favorites a favorite. Escape puts it back.
+
+Not yet: dragging favorite tiles and folders, the quiet "Pin" slot, a tab dragged onto the page. The colours are still the first space's (lavender, light) wherever they are drawn.

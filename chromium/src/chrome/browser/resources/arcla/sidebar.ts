@@ -29,6 +29,30 @@ function handleOf(id: string): string {
   return id.split(':')[0]!;
 }
 
+// Where a dragged tab goes, as the browser is told (ArclaPageHandler::MoveTab).
+interface Drop {
+  place: 'favorite'|'pinned'|'folder'|'loose';
+  folder: string;
+  before: string;
+}
+
+// A tab row being dragged in the list (docs/firefox-design.md, "Dragging a
+// tab"): the rows as they were when it began, and where it would land.
+interface RowDrag {
+  row: HTMLElement;
+  id: string;
+  pointerId: number;
+  startY: number;
+  started: boolean;
+  grab: number;
+  items: HTMLElement[];
+  tops: number[];
+  pitch: number;
+  from: number;
+  drop: Drop|null;
+  slotTop: number;
+}
+
 function nodeId(node: Container): string {
   const d = node.data;
   return (d.tab || d.tabStrip || d.pinnedTabs || d.unpinnedTabs ||
@@ -60,6 +84,11 @@ class Sidebar implements TabStripObserver {
   private folderById_ = new Map<string, HTMLElement>();
   // A folder whose name is to be typed, once it is drawn.
   private editHolder_: string|null = null;
+  private drag_: RowDrag|null = null;
+  // A drop is on its way to the browser: the rows stay where they were shown
+  // until it has redrawn them in their new order.
+  private dropping_ = 0;
+  private swallowClick_ = false;
 
   constructor(rows: HTMLElement, top: Top) {
     this.rows_ = rows;
@@ -79,7 +108,251 @@ class Sidebar implements TabStripObserver {
     new ResizeObserver(() => this.fit_()).observe(this.rows_);
     this.rows_.addEventListener('scroll', () => this.fit_(), {passive: true});
     this.newTab_ = this.newTabRow_();
+    this.rows_.addEventListener('pointerdown', e => this.dragDown_(e));
+    this.rows_.addEventListener('pointermove', e => this.dragMove_(e));
+    this.rows_.addEventListener('pointerup', e => this.dragUp_(e));
+    this.rows_.addEventListener('pointercancel', () => this.dragCancel_());
+    this.rows_.addEventListener('lostpointercapture', () => this.dragCancel_());
+    // The click that ends a drag is not a click on the row.
+    this.rows_.addEventListener('click', e => {
+      if (this.swallowClick_) {
+        this.swallowClick_ = false;
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    }, true);
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && this.drag_?.started) {
+        e.preventDefault();
+        this.dragCancel_();
+      }
+    });
     this.resync_();
+  }
+
+  // Dragging a row:
+
+  private dragDown_(e: PointerEvent) {
+    const target = e.target as HTMLElement;
+    const row = target.closest<HTMLElement>('.row.tab');
+    if (e.button !== 0 || !row || target.closest('button, input') ||
+        this.drag_) {
+      return;
+    }
+    this.drag_ = {
+      row,
+      id: row.dataset['id']!,
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      started: false,
+      grab: 0,
+      items: [],
+      tops: [],
+      pitch: 0,
+      from: -1,
+      drop: null,
+      slotTop: 0,
+    };
+  }
+
+  private listY_(clientY: number): number {
+    return clientY - this.rows_.getBoundingClientRect().top +
+        this.rows_.scrollTop;
+  }
+
+  private dragMove_(e: PointerEvent) {
+    const drag = this.drag_;
+    if (!drag || e.pointerId !== drag.pointerId) {
+      return;
+    }
+    if (!drag.started) {
+      if (Math.abs(e.clientY - drag.startY) < 4) {
+        return;
+      }
+      drag.started = true;
+      this.rows_.setPointerCapture(e.pointerId);
+      drag.items = [...this.rows_.children] as HTMLElement[];
+      drag.tops = drag.items.map(item => this.listY_(item.getBoundingClientRect().top));
+      drag.from = drag.items.indexOf(drag.row);
+      const next = drag.tops[drag.from + 1];
+      drag.pitch = next !== undefined ? next - drag.tops[drag.from]! :
+                                         drag.row.offsetHeight + 2;
+      drag.grab = this.listY_(drag.startY) - drag.tops[drag.from]!;
+      drag.row.toggleAttribute('dragging', true);
+      drag.row.dataset['wasInFolder'] = String(drag.row.hasAttribute('infolder'));
+      this.rows_.toggleAttribute('dragging', true);
+    }
+    this.dragUpdate_(e.clientX, e.clientY);
+  }
+
+  // Where the row would land with the pointer at (x, y), and the rows parted
+  // to show it.
+  private dragUpdate_(clientX: number, clientY: number) {
+    const drag = this.drag_!;
+    const others = drag.items.filter((_, i) => i !== drag.from);
+    const origin = others.map(item => drag.items.indexOf(item));
+    // Where each row is with the dragged one taken out.
+    const closedTop = (j: number) => drag.tops[origin[j]!]! -
+        (origin[j]! > drag.from ? drag.pitch : 0);
+    const slotTop = (k: number) => k < others.length ? closedTop(k) :
+        (others.length ? closedTop(others.length - 1) + drag.pitch : 0);
+    const want = this.listY_(clientY) - drag.grab;
+    const divider = others.indexOf(this.divider_);
+
+    for (const folder of this.folderById_.values()) {
+      folder.removeAttribute('droptarget');
+    }
+    this.favs_.removeAttribute('droptarget');
+
+    let slot: number|null = null;
+    let drop: Drop;
+    if (clientY < this.rows_.getBoundingClientRect().top) {
+      // Over the favorites: a favorite, before the tile nearest the pointer.
+      const tiles = [...this.favs_.children] as HTMLElement[];
+      let before = '';
+      let best = Infinity;
+      tiles.forEach((tile, i) => {
+        if (tile.dataset['id'] === drag.id) {
+          return;
+        }
+        const r = tile.getBoundingClientRect();
+        const d = Math.hypot(clientX - (r.left + r.width / 2),
+                             clientY - (r.top + r.height / 2));
+        if (d < best) {
+          best = d;
+          const after = clientX > r.left + r.width / 2;
+          const next = tiles[i + 1];
+          before = after ? (next ? next.dataset['id']! : '') : tile.dataset['id']!;
+        }
+      });
+      drop = {place: 'favorite', folder: '', before: before ? handleOf(before) : ''};
+      this.favs_.toggleAttribute('droptarget', true);
+    } else {
+      // A folder's name row under the middle of the dragged row: into it,
+      // first.
+      const middle = want + drag.pitch / 2;
+      const overFolder = others.findIndex((item, j) =>
+          item.classList.contains('folder') &&
+          middle > closedTop(j) + 6 && middle < closedTop(j) + drag.pitch - 6);
+      if (overFolder >= 0) {
+        slot = overFolder + 1;
+      } else {
+        let best = Infinity;
+        for (let k = 0; k <= others.length; ++k) {
+          // Not between the divider and New Tab.
+          if (divider >= 0 && k === divider + 1) {
+            continue;
+          }
+          const d = Math.abs(want - slotTop(k));
+          if (d < best) {
+            best = d;
+            slot = k;
+          }
+        }
+      }
+      drop = this.dropAt_(others, slot!, divider, overFolder >= 0);
+    }
+
+    // The rows part: those after the dragged one close up, those from the
+    // slot on make room.
+    others.forEach((item, j) => {
+      const shift = (origin[j]! > drag.from ? -drag.pitch : 0) +
+          (slot !== null && j >= slot ? drag.pitch : 0);
+      item.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+    drag.slotTop = slot !== null ? slotTop(slot) : want;
+    drag.drop = drop;
+    drag.row.toggleAttribute('infolder', drop.place === 'folder');
+    drag.row.style.transform =
+        `translateY(${want - drag.tops[drag.from]!}px)`;
+  }
+
+  // What a drop in slot `k` of `others` (the rows without the dragged one)
+  // gives.
+  private dropAt_(others: HTMLElement[], k: number, divider: number,
+                  intoFolder: boolean): Drop {
+    const prev = others[k - 1];
+    const next = others[k];
+    const isTab = (e?: HTMLElement) => !!e?.classList.contains('tab');
+    const isFolder = (e?: HTMLElement) => !!e?.classList.contains('folder');
+    const folderOf = (j: number) => {
+      for (let i = j; i >= 0; --i) {
+        if (isFolder(others[i])) {
+          return others[i]!;
+        }
+      }
+      return null;
+    };
+    const tabHandle = (e?: HTMLElement) =>
+        isTab(e) ? handleOf(e!.dataset['id']!) : '';
+    const mark = (folder: HTMLElement|null) => {
+      folder?.toggleAttribute('droptarget', true);
+      return folder?.dataset['holder'] ?? '';
+    };
+    if (next?.hasAttribute('infolder')) {
+      return {place: 'folder', folder: mark(folderOf(k)), before: tabHandle(next)};
+    }
+    if (isFolder(prev) && (intoFolder || prev!.hasAttribute('open'))) {
+      return {place: 'folder', folder: mark(prev!), before: ''};
+    }
+    if (divider < 0 || k <= divider) {
+      const before = isFolder(next) ? next!.dataset['holder'] ?? '' : tabHandle(next);
+      return {place: 'pinned', folder: '', before};
+    }
+    return {place: 'loose', folder: '', before: tabHandle(next)};
+  }
+
+  private dragUp_(e: PointerEvent) {
+    const drag = this.drag_;
+    if (!drag || e.pointerId !== drag.pointerId) {
+      return;
+    }
+    this.drag_ = null;
+    if (!drag.started || !drag.drop) {
+      return;
+    }
+    this.swallowClick_ = true;
+    // It settles into the open place, and the browser is told.
+    if (drag.drop.place !== 'favorite') {
+      drag.row.style.transform =
+          `translateY(${drag.slotTop - drag.tops[drag.from]!}px)`;
+    }
+    this.rows_.releasePointerCapture(e.pointerId);
+    const {place, folder, before} = drag.drop;
+    this.top_.handler.moveTab(handleOf(drag.id), place, folder, before);
+    const token = ++this.dropping_;
+    // Nothing moved (dropped where it was): the rows are already right.
+    setTimeout(() => {
+      if (this.dropping_ === token) {
+        this.dragClear_();
+      }
+    }, 1000);
+  }
+
+  private dragCancel_() {
+    if (!this.drag_) {
+      return;
+    }
+    const drag = this.drag_;
+    this.drag_ = null;
+    if (drag.started) {
+      drag.row.toggleAttribute('infolder', drag.row.dataset['wasInFolder'] === 'true');
+      this.dragClear_();
+    }
+  }
+
+  // Back to rows in their places, at once (no sliding back).
+  private dragClear_() {
+    this.dropping_ = 0;
+    this.rows_.toggleAttribute('settling', true);
+    this.rows_.removeAttribute('dragging');
+    for (const item of this.rows_.children) {
+      (item as HTMLElement).style.transform = '';
+      item.removeAttribute('dragging');
+      item.removeAttribute('droptarget');
+    }
+    this.favs_.removeAttribute('droptarget');
+    requestAnimationFrame(() => this.rows_.removeAttribute('settling'));
   }
 
   private async resync_() {
@@ -375,6 +648,9 @@ class Sidebar implements TabStripObserver {
     });
     while (this.rows_.children.length > rows.length) {
       this.rows_.lastElementChild!.remove();
+    }
+    if (this.dropping_ && !this.drag_) {
+      this.dragClear_();
     }
     if (this.editHolder_) {
       this.editFolderName_(this.editHolder_);

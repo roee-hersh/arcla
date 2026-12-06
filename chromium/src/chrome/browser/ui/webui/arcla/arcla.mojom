@@ -102,6 +102,11 @@ interface PageHandler {
   // An empty folder at the top of the pinned section, its name to be typed.
   NewFolder();
   MoveToNewFolder(string tab_id);
+  // A tab dropped in the sidebar. `place` is "favorite", "pinned" (above the
+  // divider), "folder" (into the folder whose holder is `folder`) or "loose"
+  // (below the divider); it goes right before the tab `before` there (a
+  // folder's holder: before that folder), or last when `before` is empty.
+  MoveTab(string tab_id, string place, string folder, string before);
   RemoveFromFolder(string tab_id);
   RenameFolder(string tab_id, string name);
   SetFolderOpen(string tab_id, bool open);

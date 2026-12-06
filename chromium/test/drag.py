@@ -1,0 +1,145 @@
+"""Dragging a tab row in the Chromium build's sidebar (docs/firefox-design.md, "Dragging a tab").
+
+    py -3 drag.py C:/cr/chromium/src/out/Arcla/chrome.exe --out DIR
+
+While a row is dragged it is lifted and follows the pointer, and the other rows part live to show the place
+it will land in. Let go: below the divider it is a loose tab at that place, above it a pinned row, on a
+folder (its name row or between its rows) in the folder, over the favorites a favorite. Escape puts
+everything back. The drop is not a click: the tab on screen stays.
+
+No real sites: the pages are data: URLs.
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+
+import cdp
+from folders import ROWS, type_name, wait_rows
+
+
+def step(text):
+    print(f"step {text}", flush=True)
+
+
+def page_url(title):
+    return f"data:text/html,<title>{title}</title><h1>{title}</h1>"
+
+
+def row_rect(sidebar, title):
+    return sidebar.js(
+        "(() => { const e = [...document.querySelectorAll('.row')].find(e => "
+        f"e.querySelector('.title')?.textContent == {json.dumps(title)}); if (!e) return null; "
+        "const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()")
+
+
+def mouse(sidebar, kind, x, y, buttons):
+    sidebar.send("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left" if kind != "mouseMoved" else
+                 ("left" if buttons else "none"), buttons=buttons, clickCount=1 if kind != "mouseMoved" else 0)
+
+
+def press_and_move(sidebar, title, to_y, to_x=None):
+    """Presses on the row and moves the pointer to (to_x, to_y) in steps, still pressed."""
+    x, y, w, h = row_rect(sidebar, title)
+    x0, y0 = x + w / 2, y + h / 2
+    x1 = x0 if to_x is None else to_x
+    mouse(sidebar, "mouseMoved", x0, y0, 0)
+    mouse(sidebar, "mousePressed", x0, y0, 1)
+    for i in range(1, 13):
+        mouse(sidebar, "mouseMoved", x0 + (x1 - x0) * i / 12, y0 + (to_y - y0) * i / 12, 1)
+        time.sleep(0.02)
+    time.sleep(0.25)  # the rows slide aside (140 ms)
+    return x1, to_y
+
+
+def drag(sidebar, title, to_y, to_x=None):
+    x1, y1 = press_and_move(sidebar, title, to_y, to_x)
+    mouse(sidebar, "mouseReleased", x1, y1, 0)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("binary")
+    parser.add_argument("--out", default="out")
+    args = parser.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+
+    proc, browser, profile = cdp.launch(args.binary, args=[page_url("Alpha")])
+    try:
+        sidebar = browser.page("chrome://arcla/")
+        sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")
+        for title in ["Beta", "Gamma"]:
+            browser.new_tab(page_url(title))
+        wait_rows(sidebar, ["|", "Gamma", "Beta", "Alpha"], "three rows")
+        selected = "document.querySelector('.row.tab[selected] .title')?.textContent"
+        assert sidebar.js(selected) == "Gamma"
+
+        step("1. Lifted and followed; the rows part live to open the place it will land in")
+        gamma = row_rect(sidebar, "Gamma")
+        press_and_move(sidebar, "Alpha", gamma[1] + 4)
+        state = sidebar.js("""(() => {
+          const t = title => [...document.querySelectorAll('.row')].find(e => e.querySelector('.title')?.textContent == title);
+          return {lifted: t('Alpha').hasAttribute('dragging'), gamma: t('Gamma').style.transform,
+                  beta: t('Beta').style.transform, newtab: document.querySelector('#rows > :nth-child(2)').style.transform};
+        })()""")
+        assert state == {"lifted": True, "gamma": "translateY(34px)", "beta": "translateY(34px)", "newtab": ""}, state
+        browser.screenshot(os.path.join(args.out, "drag-lifted.png"))
+
+        step("2. Let go there: Alpha is the first row under New Tab; the tab on screen stays")
+        mouse(sidebar, "mouseReleased", gamma[0] + gamma[2] / 2, gamma[1] + 4, 0)
+        wait_rows(sidebar, ["|", "Alpha", "Gamma", "Beta"], "Alpha first")
+        sidebar.wait("![...document.querySelectorAll('#rows > *')].some(e => e.style.transform)",
+                     what="no row left moved")
+        assert sidebar.js(selected) == "Gamma", "the drop was taken as a click"
+
+        step("3. Escape while dragging puts everything back")
+        divider = sidebar.rect("#arcla-divider")
+        press_and_move(sidebar, "Beta", divider[1] - 10)
+        sidebar.send("Input.dispatchKeyEvent", type="rawKeyDown", key="Escape", code="Escape",
+                     windowsVirtualKeyCode=27)
+        sidebar.wait("!document.querySelector('#rows').hasAttribute('dragging')", what="the drag over")
+        mouse(sidebar, "mouseReleased", 120, divider[1] - 10, 0)
+        time.sleep(0.5)
+        assert sidebar.js(ROWS) == ["|", "Alpha", "Gamma", "Beta"], sidebar.js(ROWS)
+
+        step("4. Above the divider it is a pinned row")
+        drag(sidebar, "Beta", divider[1] + 3)
+        wait_rows(sidebar, ["Beta", "|", "Alpha", "Gamma"], "Beta pinned")
+        assert sidebar.js("[...window.arcla.sidebar.pinnedRows_].length") == 1
+
+        step("5. On a folder's name row it goes into the folder; the folder opens")
+        sidebar.js("document.querySelector('#arcla-new-folder').click()")
+        type_name(sidebar, "Work")
+        wait_rows(sidebar, ["folder:Work+", "Beta", "|", "Alpha", "Gamma"], "the folder Work")
+        sidebar.js("document.querySelector('.row.folder').click()")
+        wait_rows(sidebar, ["folder:Work", "Beta", "|", "Alpha", "Gamma"], "Work closed")
+        folder = sidebar.rect(".row.folder")
+        drag(sidebar, "Gamma", folder[1] + folder[3] / 2)
+        wait_rows(sidebar, ["folder:Work+", "  Gamma", "Beta", "|", "Alpha"], "Gamma in Work")
+
+        step("6. Between a folder's rows, into the folder at that place; out of it, below the divider")
+        gamma = row_rect(sidebar, "Gamma")
+        drag(sidebar, "Alpha", gamma[1] + 6)
+        wait_rows(sidebar, ["folder:Work+", "  Alpha", "  Gamma", "Beta", "|"], "Alpha first in Work")
+        divider = sidebar.rect("#arcla-divider")
+        drag(sidebar, "Gamma", divider[1] + 70)
+        wait_rows(sidebar, ["folder:Work+", "  Alpha", "Beta", "|", "Gamma"], "Gamma loose again")
+
+        step("7. Over the favorites it is a favorite")
+        top = sidebar.js("document.querySelector('#rows').getBoundingClientRect().top")
+        drag(sidebar, "Beta", top - 20)
+        sidebar.wait("document.querySelectorAll('#favs .fav').length == 1", what="a favorite")
+        wait_rows(sidebar, ["folder:Work+", "  Alpha", "|", "Gamma"], "Beta out of the list")
+        sidebar.wait("!document.querySelector('#favs').hasAttribute('droptarget')", what="the favorites' mark gone")
+
+        browser.screenshot(os.path.join(args.out, "drag-window.png"))
+        print(f"drag test passed; screenshots in {args.out}")
+    finally:
+        cdp.quit(proc, browser, profile)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

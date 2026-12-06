@@ -65,6 +65,10 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void ShowTabMenu(const std::string& tab_id, int32_t x, int32_t y) override;
   void NewFolder() override;
   void MoveToNewFolder(const std::string& tab_id) override;
+  void MoveTab(const std::string& tab_id,
+               const std::string& place,
+               const std::string& folder,
+               const std::string& before) override;
   void RemoveFromFolder(const std::string& tab_id) override;
   void RenameFolder(const std::string& tab_id,
                     const std::string& name) override;
