@@ -19,6 +19,10 @@ namespace arcla {
 // under these keys and come back with a restored or reopened tab.
 inline constexpr char kPinnedKey[] = "arcla.pinned";
 inline constexpr char kSpaceKey[] = "arcla.space";
+// A folder's holder: a blank tab that is never a row, never shown and never
+// counted. The browser ends a tab group when its last tab leaves, and a folder
+// stays until it is deleted (as in Arc), so every folder keeps one.
+inline constexpr char kHolderKey[] = "arcla.holder";
 
 class TabData : public content::WebContentsUserData<TabData> {
  public:
@@ -37,6 +41,7 @@ class TabData : public content::WebContentsUserData<TabData> {
   // A pinned row: a tab above the sidebar's divider. (A favorite is one of
   // Chromium's own pinned tabs, and is not this.)
   static bool IsPinnedRow(content::WebContents* contents);
+  static bool IsHolder(content::WebContents* contents);
 
   // Every value of the tab, for the session.
   static const std::map<std::string, std::string>& All(

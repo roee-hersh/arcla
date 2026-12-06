@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -45,7 +45,11 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - the sidebar's edge resizes it;
 - favorites (the browser's pinned tabs) as tiles, pinned rows above the divider, both kept through a restart and
   when a closed tab is reopened (`pins.py`); a new tab, from anywhere, is the first row under New Tab; the tab's
-  menu (right click) with Add to Favorites, Pin, Reload, Close Tab.
+  menu (right click) with Add to Favorites, Pin, Move to New Folder, Remove from Folder, Reload, Close Tab;
+- folders (the browser's tab groups) above the divider: the folder button makes an empty one with its name being
+  typed, a click opens or closes it (the tab on screen stays in sight), rows in it are 16 further in, it stays
+  when its last tab leaves (each folder keeps a hidden blank "holder" tab, as in the Firefox build), and its menu
+  has Rename Folder, Ungroup Tabs, Delete Folder (`folders.py`, restart included).
 
-Not yet: folders, the command bar, drag and drop, the menus behind the bottom row's
+Not yet: the command bar, drag and drop, the menus behind the bottom row's
 buttons, hiding the sidebar. The colours are still the first space's (lavender, light) wherever they are drawn.

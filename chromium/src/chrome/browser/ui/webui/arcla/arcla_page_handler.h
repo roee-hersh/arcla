@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/webui/arcla/arcla.mojom.h"
 #include "components/tabs/public/tab_interface.h"
@@ -52,6 +53,15 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void SetPinnedRow(const std::string& tab_id, bool pinned) override;
   void SetFavorite(const std::string& tab_id, bool favorite) override;
   void ShowTabMenu(const std::string& tab_id, int32_t x, int32_t y) override;
+  void NewFolder() override;
+  void MoveToNewFolder(const std::string& tab_id) override;
+  void RemoveFromFolder(const std::string& tab_id) override;
+  void RenameFolder(const std::string& tab_id,
+                    const std::string& name) override;
+  void SetFolderOpen(const std::string& tab_id, bool open) override;
+  void ShowFolderMenu(const std::string& tab_id,
+                      int32_t x,
+                      int32_t y) override;
 
   // ui::SimpleMenuModel::Delegate, for the tab's menu:
   void ExecuteCommand(int command_id, int event_flags) override;
@@ -61,6 +71,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
       TabStripModel* tab_strip_model,
       const TabStripModelChange& change,
       const TabStripSelectionChange& selection) override;
+  void OnTabGroupChanged(const TabGroupChange& change) override;
 
   // content::WebContentsObserver, for the tab on screen:
   void DidStartLoading() override;
@@ -75,10 +86,22 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void Follow();
   void Send();
   void SendPinnedRows();
+  void RunMenu(int32_t x, int32_t y);
+  // A new holder at `index`; returns its index (-1 if none was made).
+  int MakeHolder(int index);
+  // Puts the tabs at these (sorted, side by side) indices into a new folder
+  // and has its name typed.
+  void MakeFolder(const std::vector<int>& indices);
+  // Keeps the window right around holders: one in every folder, never on
+  // screen, never the only tabs left.
+  void TidyHolders();
+  bool tidy_queued_ = false;
   // The index of the window's tab with this tab service id, or -1.
   int IndexOf(const std::string& tab_id) const;
   // Marks a pinned row and saves the mark with the session.
   void MarkPinnedRow(int index, bool pinned);
+  // Sets one of Arcla's marks on a tab and saves it with the session.
+  void Mark(int index, const char* key, bool on);
 
   mojo::Receiver<arcla::mojom::PageHandler> receiver_;
   mojo::Remote<arcla::mojom::Page> page_;
@@ -89,6 +112,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   std::unique_ptr<ui::SimpleMenuModel> menu_model_;
   std::unique_ptr<views::MenuRunner> menu_runner_;
   tabs::TabHandle menu_tab_;
+  base::WeakPtrFactory<ArclaPageHandler> weak_factory_{this};
 };
 
 #endif  // CHROME_BROWSER_UI_WEBUI_ARCLA_ARCLA_PAGE_HANDLER_H_

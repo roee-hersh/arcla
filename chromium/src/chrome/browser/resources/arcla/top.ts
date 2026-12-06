@@ -20,8 +20,10 @@ const BLANK = new Set([
 
 export class Top {
   readonly handler = new PageHandlerRemote();
-  // The window's pinned rows changed (the sidebar draws them).
-  onPinnedRows: (ids: string[]) => void = () => {};
+  // The window's pinned rows or folder holders changed (the sidebar draws
+  // them); a folder's name is to be typed.
+  onTabMarks: (pinned: string[], holders: string[]) => void = () => {};
+  onEditFolder: (holder: string) => void = () => {};
   private readonly router_ = new PageCallbackRouter();
   private readonly back_ = document.querySelector<HTMLButtonElement>('#back')!;
   private readonly forward_ =
@@ -42,8 +44,11 @@ export class Top {
       this.state_ = state;
       this.draw_();
     });
-    this.router_.pinnedRowsChanged.addListener(
-        (ids: string[]) => this.onPinnedRows(ids));
+    this.router_.tabMarksChanged.addListener(
+        (pinned: string[], holders: string[]) =>
+            this.onTabMarks(pinned, holders));
+    this.router_.editFolderName.addListener(
+        (holder: string) => this.onEditFolder(holder));
     this.back_.addEventListener('click', () => this.handler.goBack());
     this.forward_.addEventListener('click', () => this.handler.goForward());
     this.reload_.addEventListener('click', () => this.handler.reloadOrStop());

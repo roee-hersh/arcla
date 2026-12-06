@@ -46,6 +46,11 @@ bool TabData::IsPinnedRow(content::WebContents* contents) {
 }
 
 // static
+bool TabData::IsHolder(content::WebContents* contents) {
+  return Get(contents, kHolderKey) == "1";
+}
+
+// static
 const std::map<std::string, std::string>& TabData::All(
     content::WebContents* contents) {
   static const base::NoDestructor<std::map<std::string, std::string>> none;

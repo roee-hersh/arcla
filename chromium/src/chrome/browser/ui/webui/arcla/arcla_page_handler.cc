@@ -7,7 +7,24 @@
 
 #include <utility>
 
+#include <algorithm>
+#include <cstdlib>
+#include <optional>
+
+#include "base/functional/bind.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
+#include "base/task/sequenced_task_runner.h"
+#include "chrome/browser/ui/navigator/browser_navigator.h"
+#include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/tabs/tab_enums.h"
+#include "chrome/browser/ui/tabs/tab_group_model.h"
+#include "chrome/common/webui_url_constants.h"
+#include "components/tab_groups/tab_group_color.h"
+#include "components/tab_groups/tab_group_id.h"
+#include "components/tab_groups/tab_group_visual_data.h"
+#include "components/tabs/public/tab_group.h"
+#include "url/url_constants.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/arcla/tab_data.h"
 #include "chrome/browser/sessions/session_service.h"
@@ -138,17 +155,20 @@ int ArclaPageHandler::IndexOf(const std::string& tab_id) const {
 }
 
 void ArclaPageHandler::MarkPinnedRow(int index, bool pinned) {
+  Mark(index, arcla::kPinnedKey, pinned);
+}
+
+void ArclaPageHandler::Mark(int index, const char* key, bool on) {
   content::WebContents* contents =
       browser_->GetTabStripModel()->GetWebContentsAt(index);
-  arcla::TabData::Set(contents, arcla::kPinnedKey, pinned ? "1" : "");
+  arcla::TabData::Set(contents, key, on ? "1" : "");
   SessionService* session =
       SessionServiceFactory::GetForProfile(browser_->GetProfile());
   const SessionID window_id =
       sessions::SessionTabHelper::IdForWindowContainingTab(contents);
   const SessionID tab_id = sessions::SessionTabHelper::IdForTab(contents);
   if (session && window_id.is_valid() && tab_id.is_valid()) {
-    session->AddTabExtraData(window_id, tab_id, arcla::kPinnedKey,
-                             pinned ? "1" : "");
+    session->AddTabExtraData(window_id, tab_id, key, on ? "1" : "");
   }
 }
 
@@ -188,14 +208,51 @@ void ArclaPageHandler::SetFavorite(const std::string& tab_id, bool favorite) {
 }
 
 namespace {
-// The tab menu's commands, as the Firefox build's (arcla-ctx-*) and the few of
-// the browser's own a tab's menu needs.
-enum TabMenuCommand {
+
+// The menus' commands: the tab menu's, as the Firefox build's (arcla-ctx-*)
+// and the few of the browser's own a tab's menu needs, and the folder menu's.
+enum MenuCommand {
   kFavorite = 1,
   kPin,
+  kMoveToNewFolder,
+  kRemoveFromFolder,
   kReload,
   kClose,
+  kRenameFolder,
+  kUngroupFolder,
+  kDeleteFolder,
 };
+
+std::string IdOf(tabs::TabInterface* tab) {
+  return base::NumberToString(tab->GetHandle().raw_value());
+}
+
+// Where a new folder goes: the top of the pinned section, as the Firefox
+// build's newFolder: before the first pinned row that is not in a folder, or
+// after the folders when there is none.
+int FolderIndex(TabStripModel* model, int skip = -1) {
+  for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
+    if (i != skip &&
+        arcla::TabData::IsPinnedRow(model->GetWebContentsAt(i)) &&
+        !model->GetTabGroupForTab(i).has_value()) {
+      return i;
+    }
+  }
+  return FirstLooseIndex(model, skip);
+}
+
+// The folder's tabs (holder included), as indices.
+std::vector<int> FolderTabs(TabStripModel* model,
+                            const tab_groups::TabGroupId& group) {
+  const gfx::Range range =
+      model->group_model()->GetTabGroup(group)->ListTabs();
+  std::vector<int> indices;
+  for (uint32_t i = range.start(); i < range.end(); ++i) {
+    indices.push_back(static_cast<int>(i));
+  }
+  return indices;
+}
+
 }  // namespace
 
 void ArclaPageHandler::ShowTabMenu(const std::string& tab_id,
@@ -203,26 +260,54 @@ void ArclaPageHandler::ShowTabMenu(const std::string& tab_id,
                                    int32_t y) {
   TabStripModel* model = browser_->GetTabStripModel();
   const int index = IndexOf(tab_id);
-  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
-  if (index < 0 || !view || !view->arcla_sidebar_region()) {
+  if (index < 0) {
     return;
   }
   menu_tab_ = model->GetTabAtIndex(index)->GetHandle();
   const bool favorite = model->IsTabPinned(index);
+  const bool in_folder = model->GetTabGroupForTab(index).has_value();
   menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
   menu_model_->AddItem(kFavorite, favorite ? u"Remove from Favorites"
                                            : u"Add to Favorites");
-  if (!favorite && !model->GetTabGroupForTab(index).has_value()) {
+  if (!favorite && !in_folder) {
     menu_model_->AddItem(
         kPin, arcla::TabData::IsPinnedRow(model->GetWebContentsAt(index))
                   ? u"Unpin"
                   : u"Pin");
+    menu_model_->AddItem(kMoveToNewFolder, u"Move to New Folder");
+  }
+  if (in_folder) {
+    menu_model_->AddItem(kRemoveFromFolder, u"Remove from Folder");
   }
   menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
   menu_model_->AddItem(kReload, u"Reload");
   menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
   menu_model_->AddItem(kClose, u"Close Tab");
+  RunMenu(x, y);
+}
 
+void ArclaPageHandler::ShowFolderMenu(const std::string& tab_id,
+                                      int32_t x,
+                                      int32_t y) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int index = IndexOf(tab_id);
+  if (index < 0 || !model->GetTabGroupForTab(index).has_value()) {
+    return;
+  }
+  menu_tab_ = model->GetTabAtIndex(index)->GetHandle();
+  menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
+  menu_model_->AddItem(kRenameFolder, u"Rename Folder");
+  menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+  menu_model_->AddItem(kUngroupFolder, u"Ungroup Tabs");
+  menu_model_->AddItem(kDeleteFolder, u"Delete Folder");
+  RunMenu(x, y);
+}
+
+void ArclaPageHandler::RunMenu(int32_t x, int32_t y) {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  if (!view || !view->arcla_sidebar_region()) {
+    return;
+  }
   gfx::Point at(x, y);
   views::View::ConvertPointToScreen(view->arcla_sidebar_region(), &at);
   menu_runner_ = std::make_unique<views::MenuRunner>(
@@ -239,13 +324,21 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
   if (index < 0) {
     return;
   }
-  const std::string id = base::NumberToString(menu_tab_.raw_value());
+  const std::string id = IdOf(tab);
+  const std::optional<tab_groups::TabGroupId> group =
+      model->GetTabGroupForTab(index);
   switch (command_id) {
     case kFavorite:
       SetFavorite(id, !model->IsTabPinned(index));
       break;
     case kPin:
       SetPinnedRow(id, !arcla::TabData::IsPinnedRow(tab->GetContents()));
+      break;
+    case kMoveToNewFolder:
+      MoveToNewFolder(id);
+      break;
+    case kRemoveFromFolder:
+      RemoveFromFolder(id);
       break;
     case kReload:
       tab->GetContents()->GetController().Reload(content::ReloadType::NORMAL,
@@ -254,19 +347,234 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
     case kClose:
       model->CloseWebContentsAt(index, TabCloseTypes::CLOSE_USER_GESTURE);
       break;
+    case kRenameFolder:
+      if (group) {
+        SetFolderOpen(id, true);
+        for (int i : FolderTabs(model, *group)) {
+          if (arcla::TabData::IsHolder(model->GetWebContentsAt(i))) {
+            page_->EditFolderName(IdOf(model->GetTabAtIndex(i)));
+          }
+        }
+      }
+      break;
+    case kUngroupFolder:
+      // Its tabs stay, as pinned rows where the folder was; the folder goes.
+      if (group) {
+        std::vector<tabs::TabInterface*> holders;
+        std::vector<int> real;
+        for (int i : FolderTabs(model, *group)) {
+          if (arcla::TabData::IsHolder(model->GetWebContentsAt(i))) {
+            holders.push_back(model->GetTabAtIndex(i));
+          } else {
+            real.push_back(i);
+            MarkPinnedRow(i, true);
+          }
+        }
+        model->RemoveFromGroup(FolderTabs(model, *group));
+        for (tabs::TabInterface* holder : holders) {
+          model->CloseWebContentsAt(model->GetIndexOfTab(holder),
+                                    TabCloseTypes::CLOSE_NONE);
+        }
+      }
+      break;
+    case kDeleteFolder:
+      // The folder and everything in it.
+      if (group) {
+        std::vector<tabs::TabInterface*> tabs;
+        for (int i : FolderTabs(model, *group)) {
+          tabs.push_back(model->GetTabAtIndex(i));
+        }
+        for (tabs::TabInterface* each : tabs) {
+          model->CloseWebContentsAt(model->GetIndexOfTab(each),
+                                    TabCloseTypes::CLOSE_USER_GESTURE);
+        }
+      }
+      break;
+  }
+  SendPinnedRows();
+}
+
+int ArclaPageHandler::MakeHolder(int index) {
+  NavigateParams params(browser_, GURL(url::kAboutBlankURL),
+                        ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
+  params.disposition = ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
+  params.tabstrip_index = index;
+  params.tabstrip_add_types = AddTabTypes::ADD_FORCE_INDEX;
+  Navigate(&params);
+  if (!params.navigated_or_inserted_contents) {
+    return -1;
+  }
+  const int at = browser_->GetTabStripModel()->GetIndexOfWebContents(
+      params.navigated_or_inserted_contents);
+  if (at >= 0) {
+    Mark(at, arcla::kHolderKey, true);
+  }
+  return at;
+}
+
+void ArclaPageHandler::MakeFolder(const std::vector<int>& indices) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const tab_groups::TabGroupId group = model->AddToNewGroup(indices);
+  model->ChangeTabGroupVisuals(
+      group, tab_groups::TabGroupVisualData(u"New Folder",
+                                            tab_groups::TabGroupColorId::kGrey,
+                                            /*is_collapsed=*/false));
+  SendPinnedRows();
+  for (int i : FolderTabs(model, group)) {
+    if (arcla::TabData::IsHolder(model->GetWebContentsAt(i))) {
+      page_->EditFolderName(IdOf(model->GetTabAtIndex(i)));
+    }
+  }
+}
+
+void ArclaPageHandler::NewFolder() {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int at = MakeHolder(FolderIndex(model));
+  if (at >= 0) {
+    MakeFolder({at});
+  }
+}
+
+void ArclaPageHandler::MoveToNewFolder(const std::string& tab_id) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  int index = IndexOf(tab_id);
+  if (index < 0 || model->IsTabPinned(index) ||
+      model->GetTabGroupForTab(index).has_value()) {
+    return;
+  }
+  tabs::TabInterface* tab = model->GetTabAtIndex(index);
+  MarkPinnedRow(index, false);
+  const int to = FolderIndex(model, index);
+  index = model->MoveWebContentsAt(index, to, /*select_after_move=*/false);
+  const int holder = MakeHolder(index);
+  if (holder < 0) {
+    return;
+  }
+  index = model->GetIndexOfTab(tab);
+  MakeFolder({std::min(holder, index), std::max(holder, index)});
+}
+
+void ArclaPageHandler::RemoveFromFolder(const std::string& tab_id) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int index = IndexOf(tab_id);
+  if (index < 0 || !model->GetTabGroupForTab(index).has_value() ||
+      arcla::TabData::IsHolder(model->GetWebContentsAt(index))) {
+    return;
+  }
+  // As the Firefox build: out of the folder, it is the first row under the
+  // divider.
+  tabs::TabInterface* tab = model->GetTabAtIndex(index);
+  model->RemoveFromGroup({index});
+  const int now = model->GetIndexOfTab(tab);
+  const int to = FirstLooseIndex(model, now);
+  if (to != now) {
+    model->MoveWebContentsAt(now, to, /*select_after_move=*/false);
+  }
+  SendPinnedRows();
+}
+
+void ArclaPageHandler::RenameFolder(const std::string& tab_id,
+                                    const std::string& name) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int index = IndexOf(tab_id);
+  const std::optional<tab_groups::TabGroupId> group =
+      index < 0 ? std::nullopt : model->GetTabGroupForTab(index);
+  const std::u16string title(base::TrimWhitespace(
+      base::UTF8ToUTF16(name).substr(0, 60), base::TRIM_ALL));
+  if (!group || title.empty()) {
+    return;
+  }
+  const tab_groups::TabGroupVisualData* old =
+      model->group_model()->GetTabGroup(*group)->visual_data();
+  model->ChangeTabGroupVisuals(
+      *group, tab_groups::TabGroupVisualData(title, old->color(),
+                                             old->is_collapsed()));
+}
+
+void ArclaPageHandler::SetFolderOpen(const std::string& tab_id, bool open) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int index = IndexOf(tab_id);
+  const std::optional<tab_groups::TabGroupId> group =
+      index < 0 ? std::nullopt : model->GetTabGroupForTab(index);
+  if (!group) {
+    return;
+  }
+  const tab_groups::TabGroupVisualData* old =
+      model->group_model()->GetTabGroup(*group)->visual_data();
+  if (old->is_collapsed() == !open) {
+    return;
+  }
+  model->ChangeTabGroupVisuals(
+      *group,
+      tab_groups::TabGroupVisualData(old->title(), old->color(), !open));
+}
+
+void ArclaPageHandler::TidyHolders() {
+  tidy_queued_ = false;
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (!model->group_model()) {
+    return;
+  }
+  // Every folder keeps a holder (one made before folders had them, too).
+  for (const tab_groups::TabGroupId& group :
+       model->group_model()->ListTabGroups()) {
+    bool has_holder = false;
+    for (int i : FolderTabs(model, group)) {
+      has_holder |= arcla::TabData::IsHolder(model->GetWebContentsAt(i));
+    }
+    if (!has_holder) {
+      const int at = MakeHolder(FolderTabs(model, group).back() + 1);
+      if (at >= 0) {
+        model->AddToExistingGroup({at}, group);
+      }
+    }
+  }
+  // A holder out of its folder (the folder was ungrouped by other means) is
+  // not needed.
+  for (int i = model->count() - 1; i >= 0; --i) {
+    if (arcla::TabData::IsHolder(model->GetWebContentsAt(i)) &&
+        !model->GetTabGroupForTab(i).has_value() && model->count() > 1) {
+      model->CloseWebContentsAt(i, TabCloseTypes::CLOSE_NONE);
+    }
+  }
+  // A holder is never on screen: the tab next to it is, or a new tab when
+  // only holders are left.
+  const int active = model->active_index();
+  if (active >= 0 &&
+      arcla::TabData::IsHolder(model->GetWebContentsAt(active))) {
+    int other = -1;
+    for (int i = 0; i < model->count(); ++i) {
+      if (!arcla::TabData::IsHolder(model->GetWebContentsAt(i)) &&
+          (other < 0 || std::abs(i - active) < std::abs(other - active))) {
+        other = i;
+      }
+    }
+    if (other >= 0) {
+      model->ActivateTabAt(other);
+    } else {
+      NavigateParams params(browser_, GURL(chrome::kChromeUINewTabURL),
+                            ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
+      params.disposition =
+          ui::mojom::WindowOpenDisposition::kNewForegroundTab;
+      Navigate(&params);
+    }
   }
 }
 
 void ArclaPageHandler::SendPinnedRows() {
   TabStripModel* model = browser_->GetTabStripModel();
-  std::vector<std::string> ids;
+  std::vector<std::string> pinned;
+  std::vector<std::string> holders;
   for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
-    if (arcla::TabData::IsPinnedRow(model->GetWebContentsAt(i))) {
-      ids.push_back(base::NumberToString(
-          model->GetTabAtIndex(i)->GetHandle().raw_value()));
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    if (arcla::TabData::IsPinnedRow(contents)) {
+      pinned.push_back(IdOf(model->GetTabAtIndex(i)));
+    }
+    if (arcla::TabData::IsHolder(contents)) {
+      holders.push_back(IdOf(model->GetTabAtIndex(i)));
     }
   }
-  page_->PinnedRowsChanged(std::move(ids));
+  page_->TabMarksChanged(std::move(pinned), std::move(holders));
 }
 
 void ArclaPageHandler::OnTabStripModelChanged(
@@ -279,6 +587,17 @@ void ArclaPageHandler::OnTabStripModelChanged(
   if (change.type() != TabStripModelChange::kSelectionOnly) {
     SendPinnedRows();
   }
+  // The model takes no changes while it tells of one.
+  if (!tidy_queued_) {
+    tidy_queued_ = true;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ArclaPageHandler::TidyHolders,
+                                  weak_factory_.GetWeakPtr()));
+  }
+}
+
+void ArclaPageHandler::OnTabGroupChanged(const TabGroupChange& change) {
+  SendPinnedRows();
 }
 
 void ArclaPageHandler::DidStartLoading() {

@@ -53,16 +53,27 @@ class Sidebar implements TabStripObserver {
   private readonly top_: Top;
   private readonly favs_ = document.querySelector<HTMLElement>('#favs')!;
   private tileById_ = new Map<string, HTMLElement>();
-  // The window's pinned rows, as the browser keeps them.
+  // The window's pinned rows and folder holders, as the browser keeps them.
   private pinnedRows_ = new Set<string>();
+  private holders_ = new Set<string>();
+  private folderById_ = new Map<string, HTMLElement>();
+  // A folder whose name is to be typed, once it is drawn.
+  private editHolder_: string|null = null;
 
   constructor(rows: HTMLElement, top: Top) {
     this.rows_ = rows;
     this.top_ = top;
-    top.onPinnedRows = ids => {
-      this.pinnedRows_ = new Set(ids);
+    top.onTabMarks = (pinned, holders) => {
+      this.pinnedRows_ = new Set(pinned);
+      this.holders_ = new Set(holders);
       this.queueDraw_();
     };
+    top.onEditFolder = holder => {
+      this.editHolder_ = holder;
+      this.queueDraw_();
+    };
+    document.querySelector('#arcla-new-folder')!.addEventListener(
+        'click', () => top.handler.newFolder());
     this.divider_ = this.dividerRow_();
     new ResizeObserver(() => this.fit_()).observe(this.rows_);
     this.rows_.addEventListener('scroll', () => this.fit_(), {passive: true});
@@ -251,48 +262,106 @@ class Sidebar implements TabStripObserver {
   }
 
   private draw_() {
-    // The browser's pinned tabs are the favorites; of the others, the pinned
-    // rows go above the divider. The window keeps them first, so the order on
-    // screen is the tab order.
     const favorites: Tab[] = [];
-    const others: Tab[] = [];
     this.tabs_(this.root_, true, favorites);
-    this.tabs_(this.root_, false, others);
-    const isPinned = (tab: Tab) => this.pinnedRows_.has(handleOf(tab.id));
-    const pinned = others.filter(isPinned);
-    const unpinned = others.filter(tab => !isPinned(tab));
     this.drawFavorites_(favorites);
+
+    // Of the other tabs, the pinned rows and the folders go above the divider.
+    // The window keeps them first, so the order on screen is the tab order.
+    type Item = {tab: Tab}|{folder: Container};
+    const above: Item[] = [];
+    const below: Tab[] = [];
+    const isHolder = (tab: Tab) => this.holders_.has(handleOf(tab.id));
+    const findUnpinned = (node: Container|null): Container|null => {
+      if (!node || node.data.unpinnedTabs) {
+        return node;
+      }
+      for (const child of node.children) {
+        const found = findUnpinned(child);
+        if (found) {
+          return found;
+        }
+      }
+      return null;
+    };
+    const unpinned = findUnpinned(this.root_);
+    for (const child of unpinned?.children ?? []) {
+      if (child.data.tabGroup) {
+        above.push({folder: child});
+        continue;
+      }
+      const tabs: Tab[] = [];
+      this.tabs_(child, false, tabs);
+      for (const tab of tabs) {
+        if (isHolder(tab)) {
+          continue;
+        }
+        if (this.pinnedRows_.has(handleOf(tab.id))) {
+          above.push({tab});
+        } else {
+          below.push(tab);
+        }
+      }
+    }
 
     // Rows are kept and changed in place: a row that is redrawn from nothing
     // while the mouse is down on it never gets its click.
     const seen = new Set<string>();
     const rows: HTMLElement[] = [];
-    const add = (tab: Tab, isPinned: boolean) => {
+    const add = (tab: Tab, isPinned: boolean, inFolder = false) => {
       let row = this.rowById_.get(tab.id);
       if (!row) {
         row = this.row_(tab.id);
         this.rowById_.set(tab.id, row);
       }
       this.fill_(row, tab, isPinned);
+      row.toggleAttribute('infolder', inFolder);
       seen.add(tab.id);
       rows.push(row);
     };
-    pinned.forEach(tab => add(tab, true));
+    let firstPinned: string|null = null;
+    for (const item of above) {
+      if ('tab' in item) {
+        add(item.tab, true);
+        firstPinned ??= item.tab.id;
+        continue;
+      }
+      const tabs: Tab[] = [];
+      this.tabs_(item.folder, false, tabs);
+      const holder = tabs.find(isHolder) ?? tabs[0];
+      const real = tabs.filter(tab => !isHolder(tab));
+      const data = item.folder.data.tabGroup!;
+      const open = !data.data.isCollapsed;
+      rows.push(this.folderRow_(data.id, data.data.title, open, holder));
+      seen.add(data.id);
+      // A closed folder still shows the tab on screen, as Firefox keeps it.
+      for (const tab of real) {
+        if (open || tab.isActive) {
+          add(tab, true, true);
+        }
+      }
+      firstPinned ??= real[0]?.id ?? null;
+    }
     // The divider and New Tab are always there, right above the first
     // unpinned row; Clear shows when there is something to clear.
     rows.push(this.divider_);
     rows.push(this.newTab_);
-    this.unpinnedIds_ = unpinned.map(tab => tab.id);
-    this.firstPinnedId_ = pinned.length ? pinned[0]!.id : null;
+    this.unpinnedIds_ = below.map(tab => tab.id);
+    this.firstPinnedId_ = firstPinned;
     document.querySelector('#sidebar')!.toggleAttribute(
-        'arcla-has-tabs', unpinned.length > 0);
+        'arcla-has-tabs', below.length > 0);
     // A new tab is the first row under New Tab: the browser puts it there.
-    for (const tab of unpinned) {
+    for (const tab of below) {
       add(tab, false);
     }
     for (const id of [...this.rowById_.keys()]) {
       if (!seen.has(id)) {
         this.rowById_.delete(id);
+      }
+    }
+    for (const id of [...this.folderById_.keys()]) {
+      if (!seen.has(id)) {
+        this.folderById_.delete(id);
       }
     }
 
@@ -305,6 +374,9 @@ class Sidebar implements TabStripObserver {
     while (this.rows_.children.length > rows.length) {
       this.rows_.lastElementChild!.remove();
     }
+    if (this.editHolder_) {
+      this.editFolderName_(this.editHolder_);
+    }
     this.fit_();
     // The row on screen is kept in sight.
     const selected = this.rows_.querySelector('.row.tab[selected]');
@@ -313,6 +385,104 @@ class Sidebar implements TabStripObserver {
     }
     this.shown_ = selected;
     document.documentElement.toggleAttribute('arcla-ready', true);
+  }
+
+  // A folder's name row: the folder icon (open while the folder is), its
+  // name. A click opens or closes it; the right click is the folder's menu.
+  private folderRow_(id: string, name: string, open: boolean, holder?: Tab):
+      HTMLElement {
+    let row = this.folderById_.get(id);
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'row folder';
+      row.setAttribute('role', 'button');
+      const icon = document.createElement('span');
+      icon.className = 'icon mask';
+      row.appendChild(icon);
+      const title = document.createElement('span');
+      title.className = 'title';
+      row.appendChild(title);
+      const self = row;
+      row.addEventListener('click', () => {
+        if (self.dataset['holder'] && !self.hasAttribute('editing')) {
+          this.top_.handler.setFolderOpen(
+              self.dataset['holder'], !self.hasAttribute('open'));
+        }
+      });
+      row.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        if (self.dataset['holder']) {
+          this.top_.handler.showFolderMenu(
+              self.dataset['holder'], Math.round(e.clientX),
+              Math.round(e.clientY));
+        }
+      });
+      this.folderById_.set(id, row);
+    }
+    row.dataset['id'] = id;
+    if (holder) {
+      row.dataset['holder'] = handleOf(holder.id);
+    }
+    row.toggleAttribute('open', open);
+    row.setAttribute('aria-expanded', String(open));
+    const title = row.querySelector<HTMLElement>('.title')!;
+    if (title.textContent !== name) {
+      title.textContent = name;
+    }
+    return row;
+  }
+
+  // A folder's name, typed in place: Enter or a click elsewhere keeps it,
+  // Escape the old one (the Firefox build's editFolderName).
+  private editFolderName_(holder: string) {
+    const row = [...this.folderById_.values()].find(
+        r => r.dataset['holder'] === holder);
+    if (!row) {
+      return;  // not drawn yet: tried again on the next draw
+    }
+    this.editHolder_ = null;
+    if (row.querySelector('input')) {
+      return;
+    }
+    const old = row.querySelector('.title')!.textContent || '';
+    const input = document.createElement('input');
+    input.className = 'arcla-folder-name';
+    input.type = 'text';
+    input.maxLength = 60;
+    input.value = old;
+    row.toggleAttribute('editing', true);
+    row.appendChild(input);
+    let done = false;
+    const finish = (keep: boolean) => {
+      if (done) {
+        return;
+      }
+      done = true;
+      const name = input.value.trim();
+      if (keep && name && name !== old) {
+        row.querySelector('.title')!.textContent = name;
+        this.top_.handler.renameFolder(holder, name);
+      }
+      input.remove();
+      row.removeAttribute('editing');
+    };
+    for (const type of ['mousedown', 'mouseup', 'click', 'dblclick',
+                        'contextmenu']) {
+      input.addEventListener(type, e => e.stopPropagation());
+    }
+    input.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        finish(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener('blur', () => finish(true));
+    input.focus();
+    input.select();
   }
 
   // Favorites: up to four tiles to a row, filling it (as in Arc: one is the
@@ -382,6 +552,14 @@ class Sidebar implements TabStripObserver {
 
   setFavorite(id: string, favorite: boolean) {
     this.top_.handler.setFavorite(handleOf(id), favorite);
+  }
+
+  moveToNewFolder(id: string) {
+    this.top_.handler.moveToNewFolder(handleOf(id));
+  }
+
+  removeFromFolder(id: string) {
+    this.top_.handler.removeFromFolder(handleOf(id));
   }
 
   // What depends on sizes: titles that do not fit fade out, and a list longer

@@ -48,6 +48,16 @@ interface PageHandler {
   SetPinnedRow(string tab_id, bool pinned);
   // A favorite is one of the browser's own pinned tabs, shown as a tile.
   SetFavorite(string tab_id, bool favorite);
+
+  // Folders are the browser's tab groups, above the divider. A folder is
+  // named by any tab in it (the page uses its holder).
+  // An empty folder at the top of the pinned section, its name to be typed.
+  NewFolder();
+  MoveToNewFolder(string tab_id);
+  RemoveFromFolder(string tab_id);
+  RenameFolder(string tab_id, string name);
+  SetFolderOpen(string tab_id, bool open);
+  ShowFolderMenu(string tab_id, int32 x, int32 y);
   // The tab's menu, at (x, y) of the sidebar.
   ShowTabMenu(string tab_id, int32 x, int32 y);
 };
@@ -56,6 +66,8 @@ interface PageHandler {
 interface Page {
   // Sent once at the start and whenever anything in it changes.
   PageStateChanged(PageState state);
-  // The window's pinned rows, in order.
-  PinnedRowsChanged(array<string> tab_ids);
+  // The window's pinned rows and folder holders (ids are tab handles).
+  TabMarksChanged(array<string> pinned_rows, array<string> holders);
+  // The folder with this holder has a new name to be typed.
+  EditFolderName(string holder_id);
 };
