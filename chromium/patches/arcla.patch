@@ -724,7 +724,7 @@ index 39f1b1c431..649875d5bf 100644
        vertical_tab_strip_background_blur_backdrop_ = nullptr;
  
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-index 87b2cca2a3..281e26f821 100644
+index 87b2cca2a3..89cbb131ed 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 @@ -67,6 +67,11 @@
@@ -765,7 +765,28 @@ index 87b2cca2a3..281e26f821 100644
      layout.AddChild(views().vertical_tab_strip_region_view,
                      vertical_tab_strip_bounds,
                      layout_data_->tab_strip_type == TabStripType::kVertical);
-@@ -1286,11 +1303,22 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1004,8 +1021,10 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+                    views().browser_view)) {
+     gfx::Rect corner_bounds;
+     const double top_corner = layout_data_->vertical_tabs_top_corner();
++    // Arcla: no corner pieces. The page is a card on one background; these
++    // drew an outline where Chromium's strip meets the frame, plain in dark.
+     const bool top_corner_visible =
+-        layout_data_->tab_strip_type == TabStripType::kVertical &&
++        /* Arcla */ (false) && layout_data_->tab_strip_type == TabStripType::kVertical &&
+         top_corner > 0.0;
+ 
+     // The top corner is drawn when the tabstrip goes all the way to the top.
+@@ -1028,7 +1047,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+     gfx::Rect corner_bounds;
+     const double bottom_corner = layout_data_->vertical_tabs_bottom_corner();
+     const bool bottom_corner_visible =
+-        layout_data_->tab_strip_type == TabStripType::kVertical &&
++        /* Arcla */ (false) && layout_data_->tab_strip_type == TabStripType::kVertical &&
+         bottom_corner > 0.0;
+     if (bottom_corner_visible) {
+       auto preferred =
+@@ -1286,11 +1305,22 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      content_right =
          std::min(content_right, browser_params.visual_client_area.right());
    }
@@ -792,7 +813,7 @@ index 87b2cca2a3..281e26f821 100644
  
    // Maybe expand and clip the web contents to avoid issues during animation.
    if (browser_animations::GetPanelAnimationType() ==
-@@ -1604,6 +1632,11 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+@@ -1604,6 +1634,11 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
      }
      views().multi_contents_view->SetBackgroundRadii(content_corners);
    }
@@ -805,7 +826,7 @@ index 87b2cca2a3..281e26f821 100644
    // Want to cut the vertical tabstrip and its decorations out of the top
    // container in transparency mode.
 diff --git a/chrome/browser/ui/views/frame/themed_background.cc b/chrome/browser/ui/views/frame/themed_background.cc
-index 169aee34fb..d746ade354 100644
+index 169aee34fb..4d82a36c3f 100644
 --- a/chrome/browser/ui/views/frame/themed_background.cc
 +++ b/chrome/browser/ui/views/frame/themed_background.cc
 @@ -15,7 +15,10 @@
@@ -819,7 +840,7 @@ index 169aee34fb..d746ade354 100644
  
  namespace {
  
-@@ -103,10 +106,39 @@ void ThemedBackground::PaintThemeAlignedImage(gfx::Canvas* canvas,
+@@ -103,10 +106,40 @@ void ThemedBackground::PaintThemeAlignedImage(gfx::Canvas* canvas,
                         SkTileMode::kRepeat, SkTileMode::kMirror);
  }
  
@@ -835,13 +856,14 @@ index 169aee34fb..d746ade354 100644
 +  // Arcla: a normal window has one background, the same picture behind the
 +  // sidebar, around the page and in the strip above it. Placed by the browser
 +  // view, so every view that paints a piece of it lines up.
-+  // TODO(arcla): the colours come from the space on screen (milestone 3).
++  // TODO(arcla): the colours come from the space on screen (milestone 3);
++  // for now the first space's, light or dark as the browser is.
 +  if (browser_view->browser()->GetType() ==
 +      BrowserWindowInterface::Type::TYPE_NORMAL) {
 +    gfx::Point origin;
 +    views::View::ConvertPointToTarget(browser_view, view, &origin);
 +    PaintArclaWindowBackground(canvas, origin, browser_view->size(),
-+                               ArclaWindowLook::Default());
++                               ArclaWindowLook::For(view->GetWidget()));
 +    // The page is a card on it, with a soft shadow (not in full screen).
 +    const views::View* page =
 +        const_cast<BrowserView*>(browser_view)->contents_container();
@@ -1009,7 +1031,7 @@ index 6abb5907ca..551eaa70b3 100644
  
    const raw_ptr<tabs::VerticalTabStripStateController> state_controller_;
 diff --git a/chrome/browser/ui/views/frame/windows_caption_button.cc b/chrome/browser/ui/views/frame/windows_caption_button.cc
-index a24088e544..9257b3aa87 100644
+index a24088e544..7bf5565e00 100644
 --- a/chrome/browser/ui/views/frame/windows_caption_button.cc
 +++ b/chrome/browser/ui/views/frame/windows_caption_button.cc
 @@ -12,6 +12,7 @@
@@ -1043,7 +1065,7 @@ index a24088e544..9257b3aa87 100644
  
  SkColor WindowsCaptionButton::GetBaseForegroundColor() const {
 +  if (IsArclaWindow()) {
-+    return ArclaWindowLook::Default().fg;
++    return ArclaWindowLook::For(GetWidget()).fg;
 +  }
    // On Windows, the caption buttons are always on the right. If the horizontal
    // tab strip isn't rendered, then the caption buttons will always be on the

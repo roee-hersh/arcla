@@ -15,10 +15,20 @@ class RectF;
 class Size;
 }  // namespace gfx
 
+namespace views {
+class Widget;
+}  // namespace views
+
 // The colours of the space on screen, as arcla.js's applyTheme makes them.
 struct ArclaWindowLook {
   // Lavender, light: the first space's look.
   static ArclaWindowLook Default();
+  // Lavender, light or dark (applyTheme in arcla.js; look.ts in the pages).
+  static ArclaWindowLook Lavender(bool dark);
+  // The look of the window `widget` (null: light). Until there are spaces
+  // (milestone 3) the first space, Appearance Auto: light or dark as the
+  // browser is, the same answer the pages get from prefers-color-scheme.
+  static ArclaWindowLook For(const views::Widget* widget);
 
   SkColor bg1;
   SkColor bg2;

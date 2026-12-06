@@ -43,6 +43,7 @@ build_webui("build") {
 
   ts_files = [
     "command.ts",
+    "look.ts",
     "sidebar.ts",
     "top.ts",
   ]

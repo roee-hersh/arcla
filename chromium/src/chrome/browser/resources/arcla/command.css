@@ -9,10 +9,24 @@
  * shadow and says where the box is (--box-x, --box-y, --box-width). */
 
 :root {
-  /* The lavender space, as the sidebar (arcla.css). */
+  /* The lavender space, light, as the sidebar (arcla.css), until look.ts
+   * sets the space's colours. */
+  --arcla-bg1: hsl(258 64.8% 85%);
   --arcla-fg: rgb(43 34 63);
   --arcla-muted: rgb(78 69 104);
+  /* The box: on a blank tab white (dark: #2A2A30), over the pill the
+   * sidebar's colour a shade lighter. */
+  --bar-surface: light-dark(#fff, #2a2a30);
+  --bar-text: light-dark(rgb(29 29 31), #f2f2f4);
+  --bar-highlight: light-dark(rgb(237 237 241), rgb(255 255 255 / 0.1));
+  --bar-url: light-dark(rgb(118 78 221), var(--arcla-muted));
+  --pill-surface: light-dark(rgb(237 231 250),
+                             color-mix(in srgb, var(--arcla-bg1), white 14%));
   color-scheme: light;
+}
+
+:root[arcla-mode='dark'] {
+  color-scheme: dark;
 }
 
 html,
@@ -43,25 +57,25 @@ body {
 
 /* In the middle of a blank tab: plain white. */
 :root[mode='centered'] #box {
-  background: #fff;
+  background: var(--bar-surface);
   background-clip: border-box;
   border: 2px solid transparent;
   border-radius: 14px;
   box-shadow:
-      0 0 0 1px rgb(0 0 0 / 0.07),
+      0 0 0 1px light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.10)),
       0 4px 12px rgb(0 0 0 / 0.10),
       0 24px 72px rgb(0 0 0 / 0.38);
-  color: rgb(29 29 31);
+  color: var(--bar-text);
 }
 
 /* Over the pill: the sidebar's colour a shade lighter. */
 :root[mode='anchored'] #box {
-  background: rgb(237 231 250);
+  background: var(--pill-surface);
   background-clip: border-box;
   border: 2px solid transparent;
   border-radius: 10px;
   box-shadow:
-      0 0 0 1px rgb(43 34 63 / 0.10),
+      0 0 0 1px color-mix(in srgb, var(--arcla-fg) 10%, transparent),
       0 4px 12px rgb(0 0 0 / 0.10),
       0 20px 60px rgb(0 0 0 / 0.34);
   color: var(--arcla-fg);
@@ -183,11 +197,11 @@ body {
 }
 
 :root[mode='centered'] .result[selected] .inner {
-  background: rgb(237 237 241);
+  background: var(--bar-highlight);
 }
 
 :root[mode='anchored'] .result[selected] .inner {
-  background: rgb(43 34 63 / 0.09);
+  background: color-mix(in srgb, var(--arcla-fg) 9%, transparent);
 }
 
 .result .icon {
@@ -239,9 +253,9 @@ body {
 }
 
 :root[mode='centered'] .result .detail.url {
-  color: rgb(118 78 221);
+  color: var(--bar-url);
 }
 
 :root[mode='anchored'] .result .detail.url {
-  color: rgb(80 69 104);
+  color: var(--arcla-muted);
 }

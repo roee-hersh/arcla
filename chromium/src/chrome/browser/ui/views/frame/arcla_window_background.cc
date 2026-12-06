@@ -16,6 +16,9 @@
 #include "third_party/skia/include/core/SkRRect.h"
 #include "third_party/skia/include/core/SkRect.h"
 #include "third_party/skia/include/core/SkTileMode.h"
+#include "ui/color/color_id.h"
+#include "ui/color/color_provider.h"
+#include "ui/gfx/color_utils.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/geometry/point.h"
 #include "ui/gfx/geometry/rect.h"
@@ -24,6 +27,7 @@
 #include "ui/gfx/scoped_canvas.h"
 #include "ui/gfx/shadow_value.h"
 #include "ui/gfx/skia_paint_util.h"
+#include "ui/views/widget/widget.h"
 
 namespace {
 
@@ -43,11 +47,31 @@ SkColor4f Hsl(float h, float s, float l) {
 
 // static
 ArclaWindowLook ArclaWindowLook::Default() {
-  // THEMES[0] in arcla.js: { id: "lavender", h: 258, s: 72 }, light.
+  return Lavender(/*dark=*/false);
+}
+
+// static
+ArclaWindowLook ArclaWindowLook::Lavender(bool dark) {
+  // THEMES[0] in arcla.js: { id: "lavender", h: 258, s: 72 }.
   const float h = 258, s = 72;
+  if (dark) {
+    return {.bg1 = Hsl(h, s * 0.42f, 19).toSkColor(),
+            .bg2 = Hsl(h + 26, s * 0.46f, 13).toSkColor(),
+            .fg = Hsl(h, 35, 96).toSkColor()};
+  }
   return {.bg1 = Hsl(h, s * 0.9f, 85).toSkColor(),
           .bg2 = Hsl(h + 28, s * 0.9f, 84).toSkColor(),
           .fg = Hsl(h, 29, 19).toSkColor()};
+}
+
+// static
+ArclaWindowLook ArclaWindowLook::For(const views::Widget* widget) {
+  // The widget's colour mode (its key is not public): its colours are a dark
+  // set exactly when the mode is dark.
+  const ui::ColorProvider* colours = widget ? widget->GetColorProvider() : nullptr;
+  const bool dark =
+      colours && color_utils::IsDark(colours->GetColor(ui::kColorPrimaryBackground));
+  return Lavender(dark);
 }
 
 void PaintArclaWindowBackground(gfx::Canvas* canvas,

@@ -9,6 +9,7 @@
 
 import {CommandHandlerRemote, CommandPageCallbackRouter, PageHandlerFactory} from './arcla.mojom-webui.js';
 import type {Suggestion} from './arcla.mojom-webui.js';
+import {followLook} from './look.js';
 
 class CommandBar {
   readonly handler = new CommandHandlerRemote();
@@ -201,6 +202,7 @@ class CommandBar {
   }
 }
 
+followLook();
 const bar = new CommandBar();
 // For tests (chromium/test/command.py).
 Object.assign(window, {arcla: {command: bar}});

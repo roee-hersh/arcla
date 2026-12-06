@@ -21,6 +21,7 @@ import {TabAlertState, TabNetworkState} from '/tab_strip_api/tabs.mojom-webui.js
 import {TabStripObservation} from '/tab_strip_api/tab_strip_observation.js';
 import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
 
+import {followLook} from './look.js';
 import {BLANK, NEW_TAB, Top} from './top.js';
 
 // A tab's id in the tab service is "number:type"; the page handler knows tabs
@@ -1245,6 +1246,7 @@ dot.title = 'Personal';
 dot.appendChild(Object.assign(document.createElement('span'), {className: 'dot'}));
 document.querySelector('#arcla-space-dots')!.appendChild(dot);
 
+followLook();
 const rows = document.querySelector<HTMLElement>('#rows')!;
 const top = new Top();
 const sidebar = new Sidebar(rows, top);

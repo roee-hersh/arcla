@@ -9,7 +9,8 @@
  * were Arcla's own there (#arcla-*, .arcla-*) keep their names. */
 
 :root {
-  /* Set per space by theme.ts (applyTheme); these are the lavender space's. */
+  /* Set per space by look.ts (applyLook); these are the lavender space's,
+   * light, before it runs. */
   --arcla-bg1: hsl(258 64.8% 85%);
   --arcla-bg2: hsl(286 64.8% 84%);
   --arcla-fg: hsl(258 29% 19%);
@@ -41,6 +42,9 @@
 
 html,
 body {
+  /* See-through, light or dark (color-scheme: dark would give the page a
+   * dark canvas). */
+  background: transparent;
   height: 100%;
   margin: 0;
   overflow: hidden;
