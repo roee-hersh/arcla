@@ -77,7 +77,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 
 - spaces (`spaces.py`): a first start has one, Personal, lavender. A window shows one space: its name above
   the divider, its dot lit in the bottom row, its colour and Appearance on the window and the sidebar, and only
-  its tabs. A dot goes to its space and to the tab used there last (a space with none gets a blank tab). The
+  its tabs. A dot goes to its space and to the tab used there last (a space with none gets a blank tab). The name and the tabs
+  slide in from the new space's side (0.26 s, as in the Firefox build). The
   new space button makes "Space N" with the next unused colour, goes to it and opens its menu: icon, name,
   colour (the Firefox build's eight), Appearance (Auto, Light, Dark) and Delete Space, which gives its tabs to
   the space before it. Spaces are the profile's (`arcla.spaces`); each tab's space is kept with the session,

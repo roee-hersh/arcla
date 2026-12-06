@@ -37,11 +37,20 @@ export class Spaces {
     document.body.append(this.editor_);
     top.onSpaces = (spaces, activeId) => {
       const moved = activeId !== this.activeId;
+      const from = this.spaces.findIndex(s => s.id === this.activeId);
+      const to = spaces.findIndex(s => s.id === activeId);
       this.spaces = spaces;
       this.activeId = activeId;
       this.render_();
       if (moved) {
         this.onChange();
+        // Not on the first draw, nor when the space it was on is gone.
+        if (from >= 0 && to >= 0) {
+          const sidebar = document.querySelector<HTMLElement>('#sidebar')!;
+          sidebar.removeAttribute('arcla-slide');
+          sidebar.getBoundingClientRect();  // (so the animation starts again)
+          sidebar.setAttribute('arcla-slide', to > from ? 'next' : 'prev');
+        }
       }
       if (this.editNew_) {
         this.editNew_ = false;

@@ -110,11 +110,19 @@ def main():
         step("5. A dot goes to its space: its rows, its look, the tab used there last")
         sidebar.js("document.querySelector('.arcla-space-dot[title=Personal]').click()")
         wait_state(sidebar, "Personal", ["Personal*", "Work"], ["Alpha"], "back in Personal")
+        assert sidebar.js("document.querySelector('#sidebar').getAttribute('arcla-slide')") == "prev"
+        assert sidebar.js("['#rows', '#arcla-space-head'].map(q => "
+                          "getComputedStyle(document.querySelector(q)).animationName).join()") == \
+            "arcla-slide-prev,arcla-slide-prev", "the name and the rows slide in"
         sidebar.wait("document.documentElement.getAttribute('arcla-mode') == 'light'", what="the sidebar light")
         background(browser, 258, 72, "lavender again")
         assert browser.page(page_url("Alpha")).js("document.visibilityState") == "visible", "Alpha on screen"
         sidebar.js("document.querySelector('.arcla-space-dot[title=Work]').click()")
         wait_state(sidebar, "Work", ["Personal", "Work*"], ["Beta"], "in Work again")
+        assert sidebar.js("document.querySelector('#sidebar').getAttribute('arcla-slide')") == "next"
+        assert sidebar.js("['#rows', '#arcla-space-head'].map(q => "
+                          "getComputedStyle(document.querySelector(q)).animationName).join()") == \
+            "arcla-slide-next,arcla-slide-next", "the name and the rows slide in"
         assert browser.page(page_url("Beta")).js("document.visibilityState") == "visible", "Beta on screen"
 
         step("6. Move to Space: the tab leaves for the other space's top; the window stays, another tab shown")

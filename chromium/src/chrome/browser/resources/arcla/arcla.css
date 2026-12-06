@@ -78,6 +78,7 @@ button {
   display: flex;
   flex-direction: column;
   height: 100%;
+  overflow-x: clip;
   position: relative;
 }
 
@@ -591,6 +592,30 @@ button {
  * name and rows; the pill and the favorites stay. */
 #sidebar[arcla-archive] > :is(#arcla-space-head, #rows) {
   display: none;
+}
+
+/* Another space: its name and its tabs slide in from its side (the Firefox
+ * build's arcla-slide). */
+#sidebar[arcla-slide='next'] > :is(#arcla-space-head, #rows) {
+  animation: arcla-slide-next 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+#sidebar[arcla-slide='prev'] > :is(#arcla-space-head, #rows) {
+  animation: arcla-slide-prev 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes arcla-slide-next {
+  from {
+    opacity: 0;
+    transform: translateX(46%);
+  }
+}
+
+@keyframes arcla-slide-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-46%);
+  }
 }
 
 #arcla-archive {
