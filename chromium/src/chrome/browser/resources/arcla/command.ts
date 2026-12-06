@@ -51,9 +51,8 @@ class CommandBar {
         this.dismiss_(true);
       }
     });
-    // So does the keyboard going elsewhere (a click on the page or the
-    // sidebar, another window).
-    window.addEventListener('blur', () => this.dismiss_(false));
+    // So does the keyboard going to the page or the sidebar (the browser
+    // sees that: ArclaCommandBar::OnDidChangeFocus).
     new ResizeObserver(() => this.handler.setBoxHeight(
                            Math.ceil(this.box_.getBoundingClientRect().height)))
         .observe(this.box_);

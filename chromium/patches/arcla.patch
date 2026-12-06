@@ -146,6 +146,20 @@ index 8efc130eb6..42197f7437 100644
        ":browser_commands",
        ":browser_init_state",
        ":browser_tab_strip",
+diff --git a/chrome/browser/ui/accelerator_table.cc b/chrome/browser/ui/accelerator_table.cc
+index 894876ec16..3579f40171 100644
+--- a/chrome/browser/ui/accelerator_table.cc
++++ b/chrome/browser/ui/accelerator_table.cc
+@@ -72,7 +72,8 @@ constexpr AcceleratorMapping kAcceleratorMap[] = {
+     {ui::VKEY_R, ui::EF_PLATFORM_ACCELERATOR, IDC_RELOAD},
+     {ui::VKEY_R, ui::EF_SHIFT_DOWN | ui::EF_PLATFORM_ACCELERATOR,
+      IDC_RELOAD_BYPASSING_CACHE},
+-    {ui::VKEY_S, ui::EF_PLATFORM_ACCELERATOR, IDC_SAVE_PAGE},
++    // Arcla: Ctrl+S hides and shows the sidebar, as in Arc.
++    {ui::VKEY_S, ui::EF_PLATFORM_ACCELERATOR, IDC_TOGGLE_VERTICAL_TABS_COLLAPSE},
+     {ui::VKEY_9, ui::EF_PLATFORM_ACCELERATOR, IDC_SELECT_LAST_TAB},
+     {ui::VKEY_NUMPAD9, ui::EF_PLATFORM_ACCELERATOR, IDC_SELECT_LAST_TAB},
+     // Control modifier is rarely used on Mac, so we allow it only in several
 diff --git a/chrome/browser/ui/browser_live_tab_context.cc b/chrome/browser/ui/browser_live_tab_context.cc
 index cfca5cf128..5701e64867 100644
 --- a/chrome/browser/ui/browser_live_tab_context.cc
@@ -595,7 +609,7 @@ index 39f1b1c431..356f359c09 100644
        vertical_tab_strip_background_blur_backdrop_ = nullptr;
  
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-index 87b2cca2a3..be9dd019a4 100644
+index 87b2cca2a3..281e26f821 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 @@ -67,6 +67,11 @@
@@ -622,7 +636,21 @@ index 87b2cca2a3..be9dd019a4 100644
    return info;
  }
  
-@@ -1286,11 +1296,22 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -984,6 +994,13 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+             0, horizontal_layout.vertical_tab_strip_width, 0, 0));
+       }
+     }
++    // Arcla: a hidden sidebar keeps only the window's top left corner, where
++    // its button is ([8, 4], 28 x 28); the page is 8 from the left (the
++    // strip's own width).
++    if (layout_data_->tab_strip_type == TabStripType::kVertical &&
++        views().vertical_tab_strip_region_view->arcla_hidden()) {
++      vertical_tab_strip_bounds.set_size(gfx::Size(40, 36));
++    }
+     layout.AddChild(views().vertical_tab_strip_region_view,
+                     vertical_tab_strip_bounds,
+                     layout_data_->tab_strip_type == TabStripType::kVertical);
+@@ -1286,11 +1303,22 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      content_right =
          std::min(content_right, browser_params.visual_client_area.right());
    }
@@ -649,7 +677,7 @@ index 87b2cca2a3..be9dd019a4 100644
  
    // Maybe expand and clip the web contents to avoid issues during animation.
    if (browser_animations::GetPanelAnimationType() ==
-@@ -1604,6 +1625,11 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+@@ -1604,6 +1632,11 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
      }
      views().multi_contents_view->SetBackgroundRadii(content_corners);
    }
@@ -697,7 +725,7 @@ index 169aee34fb..d4bcde0fb3 100644
        PaintThemeCustomImage(canvas, view, browser_view, theme_choice);
    if (!painted) {
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-index 6aab2644ff..4b6e39c80a 100644
+index 6aab2644ff..3033bf5c8f 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 @@ -36,6 +36,7 @@
@@ -708,7 +736,19 @@ index 6aab2644ff..4b6e39c80a 100644
  #include "chrome/browser/ui/views/frame/base_tab_strip_region_view.h"
  #include "chrome/browser/ui/views/frame/browser_view.h"
  #include "chrome/browser/ui/views/frame/custom_corners_background.h"
-@@ -223,6 +224,20 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
+@@ -85,6 +86,11 @@
+ #include "ui/views/view_utils.h"
+ 
+ namespace {
++
++// Arcla: a hidden sidebar leaves the 8 px gap beside the page, and its button
++// in the strip above the page: 28 x 28 at [8, 4] (docs/firefox-design.md).
++constexpr int kArclaHiddenWidth = 8;
++
+ constexpr int kResizeAreaWidth = 5;
+ constexpr int kCollapsedResizeAreaWidth = 2;
+ constexpr int kKeyboardResizeWidth = 50;
+@@ -223,6 +229,22 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
        kExpandOnHoverShadowElevation, kExpandOnHoverShadowAlpha));
    shadow_frame_->SetProperty(views::kViewIgnoredByLayoutKey, true);
  
@@ -725,11 +765,13 @@ index 6aab2644ff..4b6e39c80a 100644
 +      *arcla_sidebar_, *browser_view,
 +      /*primary_color=*/CustomCornersBackground::FrameTheme(),
 +      /*corner_color=*/CustomCornersBackground::FrameTheme()));
++  // Chromium's own expand on hover is not Arcla's.
++  state_controller_->SetExpandOnHoverEnabled(false);
 +
    if (base::FeatureList::IsEnabled(features::kTabGroupsFocusing)) {
      focus_swipe_controller_ =
          std::make_unique<VerticalTabStripFocusSwipeController>(this);
-@@ -314,6 +329,12 @@ bool VerticalTabStripRegionView::IsPositionInWindowCaption(
+@@ -314,6 +336,12 @@ bool VerticalTabStripRegionView::IsPositionInWindowCaption(
      return false;
    }
  
@@ -742,18 +784,52 @@ index 6aab2644ff..4b6e39c80a 100644
    if (IsHitInView(top_button_container_, point)) {
      gfx::Point point_in_child = point;
      views::View::ConvertPointToTarget(this, top_button_container_,
-@@ -514,6 +535,9 @@ void VerticalTabStripRegionView::Layout(PassKey) {
+@@ -514,6 +542,12 @@ void VerticalTabStripRegionView::Layout(PassKey) {
                                          bounds().height()));
    resize_area_->SetVisible(ShouldShowResizeArea());
    shadow_frame_->SetBoundsRect(GetLocalBounds());
 +  // The whole strip: the page has its own handle on its edge (the native
 +  // resize area is under the page and gets no mouse).
 +  arcla_sidebar_->SetBoundsRect(GetLocalBounds());
++  // Chromium's own strip is never seen: the page covers it, and with the
++  // sidebar hidden its pieces (on their own layers) would show over the page.
++  content_area_view_->SetVisible(false);
  
    // Ensure that we update the drop arrow position so that it does not render in
    // the collapsed state when expand on hover is active.
+@@ -522,10 +556,15 @@ void VerticalTabStripRegionView::Layout(PassKey) {
+   }
+ }
+ 
++void VerticalTabStripRegionView::ArclaToggleHidden() {
++  state_controller_->RequestCollapse(!arcla_hidden());
++  InvalidateLayout();
++}
++
+ gfx::Size VerticalTabStripRegionView::GetMinimumSize() const {
+   auto min_size = BaseTabStripRegionView::GetMinimumSize();
+   min_size.set_width((state_controller_->IsCollapsed() || IsAnimatingSize())
+-                         ? tabs::kVerticalTabStripCollapsedWidth
++                         ? kArclaHiddenWidth
+                          : tabs::kVerticalTabStripUncollapsedMinWidth);
+   return min_size;
+ }
+@@ -539,11 +578,11 @@ gfx::Size VerticalTabStripRegionView::CalculatePreferredSize(
+       controller->GetCurrentMotion(TabStripAnimations::kVerticalTabStrip);
+   const int expand_amount =
+       std::max(0, target_collapse_state_.uncollapsed_width -
+-                      tabs::kVerticalTabStripCollapsedWidth);
++                      kArclaHiddenWidth);
+   const double expand_percent =
+       *controller->GetCurrentValue(TabStripAnimations::kVerticalTabStrip,
+                                    TabStripAnimations::kTabStripWidth);
+-  size.set_width(tabs::kVerticalTabStripCollapsedWidth +
++  size.set_width(kArclaHiddenWidth +
+                  (motion == TabStripAnimations::kExpand
+                       ? std::floor<double>
+                       : std::ceil<double>)(expand_amount * expand_percent));
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
-index 6abb5907ca..7d78f7dee5 100644
+index 6abb5907ca..42f80a1b90 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
 @@ -38,6 +38,7 @@ class BrowserView;
@@ -764,12 +840,21 @@ index 6abb5907ca..7d78f7dee5 100644
  class ShadowFrameView;
  
  namespace tabs {
-@@ -234,6 +235,8 @@ class VerticalTabStripRegionView final
+@@ -234,6 +235,17 @@ class VerticalTabStripRegionView final
    raw_ptr<views::View> gemini_button_ = nullptr;
    raw_ptr<views::ResizeArea> resize_area_ = nullptr;
    raw_ptr<ShadowFrameView> shadow_frame_ = nullptr;
 +  // Arcla: the sidebar page, drawn over everything else in this view.
 +  raw_ptr<ArclaSidebarView> arcla_sidebar_ = nullptr;
++
++ public:
++  // Arcla: the sidebar is hidden (Chromium's "collapsed"): the strip is the
++  // 8 px gap beside the page, and of the sidebar only its button is left, at
++  // the window's top left.
++  bool arcla_hidden() const { return target_collapse_state_.collapsed; }
++  void ArclaToggleHidden();
++
++ private:
    int resize_area_width_;
  
    const raw_ptr<tabs::VerticalTabStripStateController> state_controller_;

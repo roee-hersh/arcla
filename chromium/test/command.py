@@ -72,6 +72,28 @@ ROWS = """[...document.querySelectorAll('.result')].map(r => [r.dataset.kind, r.
     r.querySelector('.detail')?.textContent ?? ''])"""
 
 
+def check_pixels(browser, checks, timeout=3.0):
+    """Each ((x, y), colour, what) is that colour on screen (3 apart per channel at most), x and y from the
+    window's inside corner; a colour (None, c) means anything but c. The frame on screen can lag the page by a
+    frame or two, so it looks again for up to `timeout` seconds."""
+    near = lambda a, b: all(abs(p - q) <= 3 for p, q in zip(a, b))
+    end = time.time() + timeout
+    while True:
+        width, height, pixel = browser.pixels()
+        fx, fy = browser.frame()
+        bad = []
+        for (x, y), want, what in checks:
+            got = pixel(fx + x, fy + y)
+            ok = not near(got, want[1]) if isinstance(want[0], type(None)) else near(got, want)
+            if not ok:
+                bad.append(f"{what} at ({x}, {y}): {got}, design {want}")
+        if not bad:
+            return
+        if time.time() > end:
+            raise AssertionError("; ".join(bad))
+        time.sleep(0.1)
+
+
 def close(got, want, what, tolerance=1.0):
     assert len(got) == len(want) and all(abs(a - b) <= tolerance for a, b in zip(got, want)), \
         f"{what}: drawn {got}, design {want}"
@@ -113,24 +135,14 @@ def main():
         assert sidebar.js(f"{titles}.length") == 3, sidebar.js(titles)
 
         step("2. The box: 640 wide, 160 under the page's top, a 2 px grey line, white")
-        time.sleep(0.5)
-        width, height, pixel = browser.pixels()
-        fx, fy = browser.frame()
-        at = lambda x, y: pixel(fx + x, fy + y)
         line, white = (207, 207, 214), (255, 255, 255)
-        near = lambda a, b: all(abs(p - q) <= 3 for p, q in zip(a, b))
-        for (x, y), want, what in [
+        check_pixels(browser, [
             ((524, 222), line, "the left line"), ((525, 222), line, "the left line's second pixel"),
             ((526, 222), white, "inside the left line"), ((1163, 222), line, "the right line"),
             ((800, 196), line, "the top line"), ((800, 197), line, "the top line's second pixel"),
             ((800, 198), white, "under the top line"), ((800, 247), line, "the bottom line"),
-            ((800, 248), None, "under the box"),
-        ]:
-            got = at(x, y)
-            if want is None:
-                assert not near(got, line), f"{what} at ({x}, {y}): {got}, the box is taller than 52"
-            else:
-                assert near(got, want), f"{what} at ({x}, {y}): {got}, design {want}"
+            ((800, 248), (None, line), "under the box (not the line: the box is 52 high)"),
+        ])
         box = bar.rect("#box")
         input_ = bar.rect("#input")
         assert box[2:] == [640, 52], box
@@ -187,13 +199,10 @@ def main():
         assert value == url("Alpine trip"), value
         assert bar.js("(() => { const i = document.querySelector('#input');"
                       " return i.selectionStart == 0 && i.selectionEnd == i.value.length; })()")
-        time.sleep(0.5)
-        width, height, pixel = browser.pixels()
         line = (198, 192, 212)
-        for (x, y), what in [((8, 56), "the left line"), ((9, 56), "its second pixel"), ((247, 56), "the right line"),
-                             ((120, 38), "the top line"), ((120, 73), "the bottom line")]:
-            got = at(x, y)
-            assert near(got, line), f"{what} at ({x}, {y}): {got}, design {line}"
+        check_pixels(browser, [(xy, line, what) for xy, what in [
+            ((8, 56), "the left line"), ((9, 56), "its second pixel"), ((247, 56), "the right line"),
+            ((120, 38), "the top line"), ((120, 73), "the bottom line")]])
         close([bar.rect("#input")[0] - bar.rect("#box")[0]], [12], "where the text starts (as in the pill, 20)")
         browser.screenshot(os.path.join(args.out, "command-anchored.png"))
 
@@ -234,6 +243,14 @@ def main():
         key(bar, "Enter", "Enter", 13)
         sidebar.wait(f"{titles}.includes('Echo')", what="the tab a page loaded in, a row")
         assert sidebar.js(f"{titles}.length") == 4, sidebar.js(titles)
+
+        step("10. A click on the page closes the bar")
+        page = browser.page(url("Echo"))
+        key(page, "l", "KeyL", 76, ctrl=True)
+        bar.wait(SHOWN, what="the bar shown")
+        browser.window_click(700, 400)  # the middle of the page
+        bar.wait(HIDDEN, what="the bar closed by the click")
+        page.wait("document.hasFocus()", what="the page focused")
 
         print(f"command test passed; screenshots in {args.out}")
     finally:

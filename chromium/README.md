@@ -55,7 +55,9 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   tab (640 wide, 160 under the page's top) or exactly over the pill; its rows come from Chromium's own
   suggestions (history, open tabs as "Switch to Tab", the search engine), drawn to the Firefox build's numbers;
 - a blank new tab is no row (the bar over it stands for it) until a page loads in it, and it closes when you
-  leave it (`command.py`, `smoke.py`).
+  leave it (`command.py`, `smoke.py`);
+- hiding the sidebar (`hide.py`): the sidebar button or Ctrl+S leaves only the button, the page takes the
+  window's width, the command bar opens in the middle of the page; a new window always has its sidebar.
 
 Not yet: drag and drop, the menus behind the bottom row's
-buttons, hiding the sidebar. The colours are still the first space's (lavender, light) wherever they are drawn.
+buttons. The colours are still the first space's (lavender, light) wherever they are drawn.

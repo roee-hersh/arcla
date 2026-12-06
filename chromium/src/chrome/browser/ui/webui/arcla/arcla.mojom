@@ -108,6 +108,8 @@ interface PageHandler {
   ShowTabMenu(string tab_id, int32 x, int32 y);
   // The pill was clicked: the command bar opens over it with the address.
   EditAddress();
+  // The sidebar button: hides the sidebar, or shows it again.
+  ToggleSidebar();
 };
 
 // The sidebar page.

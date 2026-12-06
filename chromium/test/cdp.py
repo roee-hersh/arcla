@@ -228,6 +228,20 @@ class Browser:
         code = user32.SendMessageW(self.window(), WM_NCHITTEST, 0, (point.y << 16) | (point.x & 0xFFFF))
         return {1: "client", 2: "caption"}.get(code, code)
 
+    def window_click(self, x, y):
+        """A left click at (x, y) of the window's client area, sent to the window as messages: it goes
+        through the browser's own window code (focus moves between its parts) as a person's would.
+        Moves no mouse."""
+        user32 = ctypes.windll.user32
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.SendMessageW.argtypes = [
+            ctypes.wintypes.HWND, ctypes.c_uint, ctypes.wintypes.WPARAM, ctypes.wintypes.LPARAM,
+        ]
+        WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON = 0x0200, 0x0201, 0x0202, 0x0001
+        at = (y << 16) | (x & 0xFFFF)
+        for message, keys in ((WM_MOUSEMOVE, 0), (WM_LBUTTONDOWN, MK_LBUTTON), (WM_LBUTTONUP, 0)):
+            user32.SendMessageW(self.window(), message, keys, at)
+
     def windows(self):
         """Titles of all the browser's visible top-level windows."""
         return _window_titles(self.pid)

@@ -14,6 +14,7 @@
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/views/controls/webview/webview.h"
+#include "ui/views/focus/focus_manager.h"
 #include "ui/views/view_observer.h"
 
 class BrowserView;
@@ -26,7 +27,9 @@ class BrowserView;
 //
 // The view is the box with room round it for its shadow; the page draws the
 // box at the place it is told.
-class ArclaCommandBar : public views::WebView, public views::ViewObserver {
+class ArclaCommandBar : public views::WebView,
+                        public views::ViewObserver,
+                        public views::FocusChangeListener {
   METADATA_HEADER(ArclaCommandBar, views::WebView)
 
  public:
@@ -62,7 +65,17 @@ class ArclaCommandBar : public views::WebView, public views::ViewObserver {
   void OnViewBoundsChanged(views::View* observed_view) override;
   void OnViewIsDeleting(views::View* observed_view) override;
 
+  // views::FocusChangeListener: the keyboard going to another part of the
+  // window (the page, the sidebar) closes the bar; the window losing it to
+  // another window does not.
+  void OnWillChangeFocus(views::View* focused_before,
+                         views::View* focused_now) override {}
+  void OnDidChangeFocus(views::View* focused_before,
+                        views::View* focused_now) override;
+
   // views::WebView:
+  void AddedToWidget() override;
+  void RemovedFromWidget() override;
   bool HandleContextMenu(content::RenderFrameHost& render_frame_host,
                          const content::ContextMenuParams& params) override;
 
@@ -72,6 +85,8 @@ class ArclaCommandBar : public views::WebView, public views::ViewObserver {
 
   const raw_ptr<BrowserView> browser_view_;
   raw_ptr<Client> client_ = nullptr;
+  // The tab the bar was opened for (compared only, never used).
+  raw_ptr<const void> opened_for_ = nullptr;
   bool centered_ = true;
   int box_height_ = 0;
   // Open() waiting for the page to be ready.

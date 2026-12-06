@@ -61,6 +61,17 @@ export class Top {
     this.back_.addEventListener('click', () => this.handler.goBack());
     this.forward_.addEventListener('click', () => this.handler.goForward());
     this.reload_.addEventListener('click', () => this.handler.reloadOrStop());
+    const sidebarButton = document.querySelector('#sidebar-button')!;
+    sidebarButton.addEventListener('click', () => this.handler.toggleSidebar());
+    // Hidden, the browser leaves this page only the button's corner.
+    const hidden = matchMedia('(max-width: 100px)');
+    const label = () => {
+      const text = hidden.matches ? 'Show sidebar' : 'Hide sidebar';
+      sidebarButton.setAttribute('title', text);
+      sidebarButton.setAttribute('aria-label', text);
+    };
+    hidden.addEventListener('change', label);
+    label();
     // The address is edited in the command bar, opened over the pill.
     this.pill_.addEventListener('click', () => this.handler.editAddress());
     this.pill_.addEventListener('keydown', e => {

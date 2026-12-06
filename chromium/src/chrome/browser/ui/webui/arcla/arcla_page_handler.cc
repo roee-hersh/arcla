@@ -68,6 +68,11 @@ ArclaPageHandler::ArclaPageHandler(
   // The command bar's page loads now, so it opens at once the first time.
   if (BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_)) {
     view->arcla_command_bar();
+    // A window opens with its sidebar, whatever the last one ended on.
+    if (view->arcla_sidebar_region() &&
+        view->arcla_sidebar_region()->arcla_hidden()) {
+      view->arcla_sidebar_region()->ArclaToggleHidden();
+    }
   }
 }
 
@@ -115,6 +120,13 @@ void ArclaPageHandler::Open(const std::string& text, bool in_new_tab) {
   browser_->OpenGURL(match.destination_url,
                      in_new_tab ? ui::mojom::WindowOpenDisposition::kNewForegroundTab
                                 : ui::mojom::WindowOpenDisposition::kCurrentTab);
+}
+
+void ArclaPageHandler::ToggleSidebar() {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  if (view && view->arcla_sidebar_region()) {
+    view->arcla_sidebar_region()->ArclaToggleHidden();
+  }
 }
 
 void ArclaPageHandler::EditAddress() {

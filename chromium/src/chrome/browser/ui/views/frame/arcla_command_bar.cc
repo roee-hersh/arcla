@@ -74,10 +74,17 @@ ArclaCommandBar::~ArclaCommandBar() {
 
 void ArclaCommandBar::ShowForActiveTab() {
   content::WebContents* page = browser_view_->GetActiveWebContents();
+  // Asked again while open for this tab (a blank tab asks once more when it
+  // has loaded): what is typed stays.
+  if (GetVisible() && page && page == opened_for_) {
+    RequestFocus();
+    return;
+  }
+  opened_for_ = page;
   const GURL url = page ? page->GetVisibleURL() : GURL();
   VerticalTabStripRegionView* sidebar = browser_view_->arcla_sidebar_region();
   const bool sidebar_shown = sidebar && sidebar->GetVisible() &&
-                             sidebar->width() > 0;
+                             !sidebar->arcla_hidden();
   if (IsBlank(url) || !sidebar_shown) {
     Show(/*centered=*/true, IsBlank(url) ? std::string() :
                                            url.possibly_invalid_spec());
@@ -103,8 +110,11 @@ void ArclaCommandBar::Show(bool centered, const std::string& text) {
       observations_.AddObservation(browser_view_->arcla_sidebar_region());
     }
   }
-  // On top of everything else in the window.
-  parent()->ReorderChildView(this, parent()->children().size());
+  // On top of everything else in the window (moved only when it is not:
+  // moving it takes the keyboard from it).
+  if (parent()->children().back() != this) {
+    parent()->ReorderChildView(this, parent()->children().size());
+  }
   SetVisible(true);
   GetWebContents()->WasShown();
   Reposition();
@@ -121,6 +131,7 @@ void ArclaCommandBar::Hide(bool refocus_page) {
     return;
   }
   const bool had_focus = HasFocus();
+  opened_for_ = nullptr;
   SetVisible(false);
   GetWebContents()->WasHidden();
   if (refocus_page || had_focus) {
@@ -152,6 +163,28 @@ void ArclaCommandBar::OnViewBoundsChanged(views::View* observed_view) {
 
 void ArclaCommandBar::OnViewIsDeleting(views::View* observed_view) {
   observations_.RemoveObservation(observed_view);
+}
+
+void ArclaCommandBar::OnDidChangeFocus(views::View* focused_before,
+                                       views::View* focused_now) {
+  if (GetVisible() && focused_before == this && focused_now &&
+      focused_now != this) {
+    Hide(/*refocus_page=*/false);
+  }
+}
+
+void ArclaCommandBar::AddedToWidget() {
+  views::WebView::AddedToWidget();
+  if (views::FocusManager* focus = GetFocusManager()) {
+    focus->AddFocusChangeListener(this);
+  }
+}
+
+void ArclaCommandBar::RemovedFromWidget() {
+  if (views::FocusManager* focus = GetFocusManager()) {
+    focus->RemoveFocusChangeListener(this);
+  }
+  views::WebView::RemovedFromWidget();
 }
 
 bool ArclaCommandBar::HandleContextMenu(
