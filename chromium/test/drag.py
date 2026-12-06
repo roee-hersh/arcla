@@ -85,6 +85,8 @@ def main():
                   beta: t('Beta').style.transform, newtab: document.querySelector('#rows > :nth-child(2)').style.transform};
         })()""")
         assert state == {"lifted": True, "gamma": "translateY(34px)", "beta": "translateY(34px)", "newtab": ""}, state
+        pin = "getComputedStyle(document.querySelector('#arcla-divider'), '::after').content"
+        assert sidebar.js(pin) == '"Pin"', sidebar.js(pin)
         browser.screenshot(os.path.join(args.out, "drag-lifted.png"))
 
         step("2. Let go there: Alpha is the first row under New Tab; the tab on screen stays")
@@ -96,11 +98,15 @@ def main():
 
         step("3. Escape while dragging puts everything back")
         divider = sidebar.rect("#arcla-divider")
-        press_and_move(sidebar, "Beta", divider[1] - 10)
+        assert sidebar.js(pin) == "none", "the Pin slot is there only while a drag is on"
+        press_and_move(sidebar, "Beta", divider[1] + divider[3] / 2)
+        assert sidebar.js(pin) == "none", "over the Pin slot the row is drawn in its place"
+        shot = sidebar.js("document.querySelector('#arcla-divider').style.transform")
+        assert shot == "translateY(34px)", shot
         sidebar.send("Input.dispatchKeyEvent", type="rawKeyDown", key="Escape", code="Escape",
                      windowsVirtualKeyCode=27)
         sidebar.wait("!document.querySelector('#rows').hasAttribute('dragging')", what="the drag over")
-        mouse(sidebar, "mouseReleased", 120, divider[1] - 10, 0)
+        mouse(sidebar, "mouseReleased", 120, divider[1] + divider[3] / 2, 0)
         time.sleep(0.5)
         assert sidebar.js(ROWS) == ["|", "Alpha", "Gamma", "Beta"], sidebar.js(ROWS)
 
@@ -133,6 +139,82 @@ def main():
         sidebar.wait("document.querySelectorAll('#favs .fav').length == 1", what="a favorite")
         wait_rows(sidebar, ["folder:Work+", "  Alpha", "|", "Gamma"], "Beta out of the list")
         sidebar.wait("!document.querySelector('#favs').hasAttribute('droptarget')", what="the favorites' mark gone")
+
+        favs = "[...document.querySelectorAll('#favs > .fav')].map(e => e.classList.contains('free') ? '+' : e.title)"
+
+        step("8. While a row is dragged, a free place among fewer than four favorites; over them it moves there")
+        x, y, w, h = row_rect(sidebar, "Gamma")
+        mouse(sidebar, "mouseMoved", x + w / 2, y + h / 2, 0)
+        mouse(sidebar, "mousePressed", x + w / 2, y + h / 2, 1)
+        mouse(sidebar, "mouseMoved", x + w / 2, y + h / 2 + 12, 1)
+        mouse(sidebar, "mouseMoved", x + w / 2, y + h / 2 + 20, 1)
+        assert sidebar.js(favs) == ["Beta", "+"], sidebar.js(favs)
+        tile = sidebar.rect("#favs > .fav:not(.free)")
+        for i in range(1, 9):
+            mouse(sidebar, "mouseMoved", x + w / 2 + (tile[0] + 10 - x - w / 2) * i / 8,
+                  y + h / 2 + (tile[1] + tile[3] / 2 - y - h / 2) * i / 8, 1)
+            time.sleep(0.02)
+        assert sidebar.js(favs) == ["+", "Beta"], sidebar.js(favs)
+        browser.screenshot(os.path.join(args.out, "drag-free-place.png"))
+        mouse(sidebar, "mouseReleased", tile[0] + 10, tile[1] + tile[3] / 2, 0)
+        sidebar.wait(f"JSON.stringify({favs}) == '[\"Gamma\",\"Beta\"]'", what="Gamma the first favorite")
+        assert sidebar.js("document.querySelectorAll('#favs .free').length") == 0
+
+        step("9. A favorite dragged in the grid: the others slide to their places to be")
+        gamma_tile, beta_tile = sidebar.js("[...document.querySelectorAll('#favs > .fav')].map(e => { "
+                                           "const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })")
+        x0, y0 = beta_tile[0] + beta_tile[2] / 2, beta_tile[1] + beta_tile[3] / 2
+        x1 = gamma_tile[0] + 10
+        mouse(sidebar, "mouseMoved", x0, y0, 0)
+        mouse(sidebar, "mousePressed", x0, y0, 1)
+        for i in range(1, 9):
+            mouse(sidebar, "mouseMoved", x0 + (x1 - x0) * i / 8, y0, 1)
+            time.sleep(0.02)
+        time.sleep(0.25)
+        moved = sidebar.js("document.querySelector('#favs > .fav').style.transform")
+        assert moved == f"translate({round(beta_tile[0] - gamma_tile[0])}px, 0px)", moved
+        mouse(sidebar, "mouseReleased", x1, y0, 0)
+        sidebar.wait(f"JSON.stringify({favs}) == '[\"Beta\",\"Gamma\"]'", what="Beta the first favorite")
+        sidebar.wait("![...document.querySelectorAll('#favs > .fav')].some(e => e.style.transform)",
+                     what="no tile left moved")
+
+        step("10. A favorite dragged down into the list is a tab there again")
+        divider = sidebar.rect("#arcla-divider")
+        g = sidebar.js("(() => { const r = document.querySelectorAll('#favs > .fav')[1].getBoundingClientRect(); "
+                       "return [r.x + r.width / 2, r.y + r.height / 2]; })()")
+        mouse(sidebar, "mouseMoved", g[0], g[1], 0)
+        mouse(sidebar, "mousePressed", g[0], g[1], 1)
+        for i in range(1, 13):
+            mouse(sidebar, "mouseMoved", g[0], g[1] + (divider[1] + 70 - g[1]) * i / 12, 1)
+            time.sleep(0.02)
+        mouse(sidebar, "mouseReleased", g[0], divider[1] + 70, 0)
+        sidebar.wait(f"JSON.stringify({favs}) == '[\"Beta\"]'", what="Gamma out of the favorites")
+        wait_rows(sidebar, ["folder:Work+", "  Alpha", "|", "Gamma"], "Gamma a row again")
+
+        step("11. A folder dragged by its name row carries its rows; above the divider, to another place")
+        divider = sidebar.rect("#arcla-divider")
+        drag(sidebar, "Gamma", divider[1] + 3)
+        wait_rows(sidebar, ["folder:Work+", "  Alpha", "Gamma", "|"], "Gamma pinned under the folder")
+        divider = sidebar.rect("#arcla-divider")
+        folder = sidebar.rect(".row.folder")
+        x0, y0 = folder[0] + folder[2] / 2, folder[1] + folder[3] / 2
+        mouse(sidebar, "mouseMoved", x0, y0, 0)
+        mouse(sidebar, "mousePressed", x0, y0, 1)
+        for i in range(1, 13):
+            mouse(sidebar, "mouseMoved", x0, y0 + (divider[1] + 3 - y0) * i / 12, 1)
+            time.sleep(0.02)
+        time.sleep(0.25)
+        carried = sidebar.js("[document.querySelector('.row.folder').style.transform, "
+                             "document.querySelector('.row[infolder]').style.transform, "
+                             "[...document.querySelectorAll('.row.tab')].find(e => "
+                             "e.querySelector('.title').textContent == 'Gamma').style.transform]")
+        assert carried[0] == carried[1] and carried[0].startswith("translateY("), carried
+        assert carried[2] == "translateY(-68px)", carried
+        browser.screenshot(os.path.join(args.out, "drag-folder.png"))
+        mouse(sidebar, "mouseReleased", x0, divider[1] + 3, 0)
+        wait_rows(sidebar, ["Gamma", "folder:Work+", "  Alpha", "|"], "Work under Gamma")
+        sidebar.wait("![...document.querySelectorAll('#rows > *')].some(e => e.style.transform)",
+                     what="no row left moved")
 
         browser.screenshot(os.path.join(args.out, "drag-window.png"))
         print(f"drag test passed; screenshots in {args.out}")

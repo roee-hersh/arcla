@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -66,8 +66,12 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - the bottom row's menu and extensions buttons (`menus.py`) open Chromium's own app menu and extensions menu
   at the button (where the Firefox build opens Firefox's); with no extensions, the Extensions page.
 
-- dragging a tab row (`drag.py`): it is lifted and follows the pointer while the other rows part live; let go
+- dragging (`drag.py`): a tab row is lifted and follows the pointer while the other rows part live; let go
   below the divider it is a loose tab there, above it a pinned row, on a folder (its name row or between its
-  rows) in the folder, which opens; over the favorites a favorite. Escape puts it back.
+  rows) in the folder, which opens; over the favorites it turns into its tile in the place nearest the pointer
+  (with fewer than four favorites a dashed free place shows while any row is dragged). With nothing pinned the
+  divider shows the quiet "Pin" slot. A favorite tile dragged in the grid makes the others slide to their places
+  to be (a tile changing rows moves at once); dragged down into the list it is a tab there again. A folder
+  dragged by its name row carries its rows, to another place above the divider. Escape puts everything back.
 
-Not yet: dragging favorite tiles and folders, the quiet "Pin" slot, a tab dragged onto the page. The colours are still the first space's (lavender, light) wherever they are drawn.
+Not yet: a tab dragged onto the page. The colours are still the first space's (lavender, light) wherever they are drawn.

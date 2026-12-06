@@ -568,7 +568,14 @@ void ArclaPageHandler::MoveTab(const std::string& tab_id,
                                const std::string& before) {
   TabStripModel* model = browser_->GetTabStripModel();
   int index = IndexOf(tab_id);
-  if (index < 0 || arcla::TabData::IsHolder(model->GetWebContentsAt(index))) {
+  if (index < 0) {
+    return;
+  }
+  if (arcla::TabData::IsHolder(model->GetWebContentsAt(index))) {
+    // A folder (given by its holder) moves as a whole, above the divider.
+    if (place == "pinned") {
+      MoveFolder(index, before.empty() ? -1 : IndexOf(before));
+    }
     return;
   }
   tabs::TabInterface* tab = model->GetTabAtIndex(index);
@@ -675,6 +682,43 @@ void ArclaPageHandler::MoveTab(const std::string& tab_id,
   to = std::clamp(to, model->IndexOfFirstNonPinnedTab(), model->count() - 1);
   if (to != index) {
     model->MoveWebContentsAt(index, to, /*select_after_move=*/false);
+  }
+  SendPinnedRows();
+}
+
+// Moves the folder whose holder is at `holder` to right before the tab at
+// `before` (a pinned row, or any tab of another folder: before that folder),
+// or right above the divider when `before` is -1.
+void ArclaPageHandler::MoveFolder(int holder, int before) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const std::optional<tab_groups::TabGroupId> group =
+      model->GetTabGroupForTab(holder);
+  if (!group) {
+    return;
+  }
+  const gfx::Range range = model->group_model()->GetTabGroup(*group)->ListTabs();
+  const int start = static_cast<int>(range.start());
+  const int length = static_cast<int>(range.length());
+  int to = FirstLooseIndex(model);
+  if (before >= 0 && !model->IsTabPinned(before)) {
+    if (const std::optional<tab_groups::TabGroupId> other =
+            model->GetTabGroupForTab(before)) {
+      if (*other == *group) {
+        return;
+      }
+      before = static_cast<int>(
+          model->group_model()->GetTabGroup(*other)->ListTabs().start());
+    }
+    if (before <= FirstLooseIndex(model)) {
+      to = before;
+    }
+  }
+  // Where its first tab is once the folder has left its place.
+  if (to > start) {
+    to -= length;
+  }
+  if (to != start) {
+    model->MoveGroupTo(*group, to);
   }
   SendPinnedRows();
 }

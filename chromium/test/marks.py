@@ -99,7 +99,12 @@ def main():
         loading = sidebar.js("""(() => {
           const e = [...document.querySelectorAll('.row.tab')].find(e => !e.querySelector('.spinner').hidden);
           const r = x => { const b = x.getBoundingClientRect(); return [b.x, b.y - e.getBoundingClientRect().y, b.width, b.height]; };
-          return {spinner: r(e.querySelector('.spinner')),
+          // Measured standing still (it turns, and a turned box is wider).
+          const spinner = e.querySelector('.spinner');
+          spinner.style.animation = 'none';
+          const box = r(spinner);
+          spinner.style.animation = '';
+          return {spinner: box,
                   icons: [...e.querySelectorAll('img.icon, span.icon:not(.spinner)')].map(x => x.hidden),
                   title: r(e.querySelector('.title'))[0]};
         })()""")

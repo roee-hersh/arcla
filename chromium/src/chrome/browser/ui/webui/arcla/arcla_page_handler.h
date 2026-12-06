@@ -69,6 +69,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                const std::string& place,
                const std::string& folder,
                const std::string& before) override;
+  void MoveFolder(int holder, int before);
   void RemoveFromFolder(const std::string& tab_id) override;
   void RenameFolder(const std::string& tab_id,
                     const std::string& name) override;

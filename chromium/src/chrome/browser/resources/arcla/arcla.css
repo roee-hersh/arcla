@@ -500,6 +500,7 @@ button {
  * right under it, then the tabs. */
 #arcla-divider {
   align-items: center;
+  position: relative;
   box-sizing: border-box;
   display: flex;
   flex: none;
@@ -720,4 +721,64 @@ button {
   #rows[dragging] > * {
     transition: none;
   }
+}
+
+/* A favorite dragged: lifted, following the pointer; the others slide. */
+#favs[dragging] > .fav {
+  transition: transform 140ms ease-out;
+}
+
+#favs[settling] > .fav,
+#favs > .fav[dragging] {
+  transition: none !important;
+}
+
+#favs > .fav[dragging] {
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--arcla-fg) 18%, transparent);
+  cursor: grabbing;
+  position: relative;
+  z-index: 5;
+}
+
+/* With nothing pinned yet: a quiet "Pin" slot on the divider line while a
+ * tab is dragged. */
+#rows[dragging] > #arcla-divider[nothingabove]:not([pinning])::after {
+  background: var(--arcla-bg1);
+  border: 1px dashed color-mix(in srgb, var(--arcla-fg) 28%, transparent);
+  border-radius: 6px;
+  color: var(--arcla-fg-70);
+  content: 'Pin';
+  font-size: 11px;
+  left: 50%;
+  line-height: 18px;
+  padding-inline: 10px;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #favs[dragging] > .fav {
+    transition: none;
+  }
+}
+
+/* The free place among the favorites while a tab is dragged. */
+#favs > .fav.free:not([filled]) {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--arcla-fg) 28%, transparent);
+  box-sizing: border-box;
+}
+
+#rows > .row[dragging][asfavorite] {
+  visibility: hidden;
+}
+
+/* A folder's rows, carried with its name row. */
+#rows > .row[carried] {
+  background: var(--arcla-active-bg);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--arcla-fg) 18%, transparent);
+  position: relative;
+  transition: none !important;
+  z-index: 3;
 }

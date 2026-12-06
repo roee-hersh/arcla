@@ -39,6 +39,10 @@ interface Drop {
 // A tab row being dragged in the list (docs/firefox-design.md, "Dragging a
 // tab"): the rows as they were when it began, and where it would land.
 interface RowDrag {
+  // A row of the list, or a favorite's tile.
+  kind: 'row'|'tile'|'folder';
+  // A folder's rows, carried with its name row.
+  members: HTMLElement[];
   row: HTMLElement;
   id: string;
   pointerId: number;
@@ -51,6 +55,9 @@ interface RowDrag {
   from: number;
   drop: Drop|null;
   slotTop: number;
+  startX: number;
+  tiles: HTMLElement[];
+  tileRects: DOMRect[];
 }
 
 function nodeId(node: Container): string {
@@ -88,6 +95,7 @@ class Sidebar implements TabStripObserver {
   // A drop is on its way to the browser: the rows stay where they were shown
   // until it has redrawn them in their new order.
   private dropping_ = 0;
+  private free_: HTMLElement|null = null;
   private swallowClick_ = false;
 
   constructor(rows: HTMLElement, top: Top) {
@@ -108,19 +116,21 @@ class Sidebar implements TabStripObserver {
     new ResizeObserver(() => this.fit_()).observe(this.rows_);
     this.rows_.addEventListener('scroll', () => this.fit_(), {passive: true});
     this.newTab_ = this.newTabRow_();
-    this.rows_.addEventListener('pointerdown', e => this.dragDown_(e));
-    this.rows_.addEventListener('pointermove', e => this.dragMove_(e));
-    this.rows_.addEventListener('pointerup', e => this.dragUp_(e));
-    this.rows_.addEventListener('pointercancel', () => this.dragCancel_());
-    this.rows_.addEventListener('lostpointercapture', () => this.dragCancel_());
-    // The click that ends a drag is not a click on the row.
-    this.rows_.addEventListener('click', e => {
-      if (this.swallowClick_) {
-        this.swallowClick_ = false;
-        e.stopPropagation();
-        e.preventDefault();
-      }
-    }, true);
+    for (const area of [this.rows_, this.favs_]) {
+      area.addEventListener('pointerdown', e => this.dragDown_(e));
+      area.addEventListener('pointermove', e => this.dragMove_(e));
+      area.addEventListener('pointerup', e => this.dragUp_(e));
+      area.addEventListener('pointercancel', () => this.dragCancel_());
+      area.addEventListener('lostpointercapture', () => this.dragCancel_());
+      // The click that ends a drag is not a click on the row or tile.
+      area.addEventListener('click', e => {
+        if (this.swallowClick_) {
+          this.swallowClick_ = false;
+          e.stopPropagation();
+          e.preventDefault();
+        }
+      }, true);
+    }
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && this.drag_?.started) {
         e.preventDefault();
@@ -134,14 +144,22 @@ class Sidebar implements TabStripObserver {
 
   private dragDown_(e: PointerEvent) {
     const target = e.target as HTMLElement;
-    const row = target.closest<HTMLElement>('.row.tab');
+    const tile = target.closest<HTMLElement>('#favs .fav');
+    const folder = target.closest<HTMLElement>('.row.folder');
+    const row = tile ?? folder ?? target.closest<HTMLElement>('.row.tab');
     if (e.button !== 0 || !row || target.closest('button, input') ||
-        this.drag_) {
+        this.drag_ ||
+        (folder && (!folder.dataset['holder'] || folder.hasAttribute('editing')))) {
       return;
     }
     this.drag_ = {
+      kind: tile ? 'tile' : folder ? 'folder' : 'row',
+      members: [],
+      startX: e.clientX,
+      tiles: [],
+      tileRects: [],
       row,
-      id: row.dataset['id']!,
+      id: folder ? folder.dataset['holder']! : row.dataset['id']!,
       pointerId: e.pointerId,
       startY: e.clientY,
       started: false,
@@ -166,20 +184,44 @@ class Sidebar implements TabStripObserver {
       return;
     }
     if (!drag.started) {
-      if (Math.abs(e.clientY - drag.startY) < 4) {
+      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 4) {
         return;
       }
       drag.started = true;
-      this.rows_.setPointerCapture(e.pointerId);
+      (drag.kind === 'tile' ? this.favs_ : this.rows_)
+          .setPointerCapture(e.pointerId);
       drag.items = [...this.rows_.children] as HTMLElement[];
       drag.tops = drag.items.map(item => this.listY_(item.getBoundingClientRect().top));
       drag.from = drag.items.indexOf(drag.row);
-      const next = drag.tops[drag.from + 1];
-      drag.pitch = next !== undefined ? next - drag.tops[drag.from]! :
-                                         drag.row.offsetHeight + 2;
-      drag.grab = this.listY_(drag.startY) - drag.tops[drag.from]!;
+      if (drag.kind === 'tile') {
+        // A row's height in the list, for the place it would take there.
+        const sample = this.rows_.querySelector<HTMLElement>('.row');
+        drag.pitch = sample ? sample.offsetHeight + 2 : 34;
+        drag.grab = drag.pitch / 2;
+        drag.tiles = [...this.favs_.children] as HTMLElement[];
+        drag.tileRects = drag.tiles.map(t => t.getBoundingClientRect());
+        this.favs_.toggleAttribute('dragging', true);
+      } else if (drag.kind === 'folder') {
+        // The folder's rows go with it: one block, as tall as all of them.
+        for (let i = drag.from + 1; i < drag.items.length &&
+             drag.items[i]!.hasAttribute('infolder'); ++i) {
+          drag.members.push(drag.items[i]!);
+          drag.items[i]!.toggleAttribute('carried', true);
+        }
+        const after = drag.tops[drag.from + 1 + drag.members.length];
+        drag.pitch = after !== undefined ? after - drag.tops[drag.from]! :
+            drag.row.offsetHeight + 2 +
+                drag.members.reduce((h, m) => h + m.offsetHeight + 2, 0);
+        drag.grab = this.listY_(drag.startY) - drag.tops[drag.from]!;
+      } else {
+        const next = drag.tops[drag.from + 1];
+        drag.pitch = next !== undefined ? next - drag.tops[drag.from]! :
+                                           drag.row.offsetHeight + 2;
+        drag.grab = this.listY_(drag.startY) - drag.tops[drag.from]!;
+        drag.row.dataset['wasInFolder'] =
+            String(drag.row.hasAttribute('infolder'));
+      }
       drag.row.toggleAttribute('dragging', true);
-      drag.row.dataset['wasInFolder'] = String(drag.row.hasAttribute('infolder'));
       this.rows_.toggleAttribute('dragging', true);
     }
     this.dragUpdate_(e.clientX, e.clientY);
@@ -189,11 +231,13 @@ class Sidebar implements TabStripObserver {
   // to show it.
   private dragUpdate_(clientX: number, clientY: number) {
     const drag = this.drag_!;
-    const others = drag.items.filter((_, i) => i !== drag.from);
+    const others = drag.items.filter(
+        (item, i) => i !== drag.from && !drag.members.includes(item));
     const origin = others.map(item => drag.items.indexOf(item));
     // Where each row is with the dragged one taken out.
+    const lifted = drag.from >= 0;
     const closedTop = (j: number) => drag.tops[origin[j]!]! -
-        (origin[j]! > drag.from ? drag.pitch : 0);
+        (lifted && origin[j]! > drag.from ? drag.pitch : 0);
     const slotTop = (k: number) => k < others.length ? closedTop(k) :
         (others.length ? closedTop(others.length - 1) + drag.pitch : 0);
     const want = this.listY_(clientY) - drag.grab;
@@ -205,33 +249,68 @@ class Sidebar implements TabStripObserver {
     this.favs_.removeAttribute('droptarget');
 
     let slot: number|null = null;
-    let drop: Drop;
-    if (clientY < this.rows_.getBoundingClientRect().top) {
-      // Over the favorites: a favorite, before the tile nearest the pointer.
-      const tiles = [...this.favs_.children] as HTMLElement[];
-      let before = '';
-      let best = Infinity;
-      tiles.forEach((tile, i) => {
-        if (tile.dataset['id'] === drag.id) {
-          return;
+    let drop: Drop = drag.drop ?? {place: 'loose', folder: '', before: ''};
+    // A folder stays in the list.
+    const overFavorites = drag.kind !== 'folder' &&
+        clientY < this.rows_.getBoundingClientRect().top;
+    if (drag.kind === 'tile') {
+      this.tileUpdate_(clientX, clientY, overFavorites);
+    }
+    if (overFavorites && drag.kind === 'tile') {
+      drop = drag.drop!;  // As tileUpdate_ has just set it.
+    } else if (overFavorites) {
+      // Over the favorites: the free place moves to the place nearest the
+      // pointer, and the favorites from there on move one place on.
+      const free = this.freeTile_(true);
+      // The tab from the list turns into its tile there.
+      if (!free.hasAttribute('filled')) {
+        free.toggleAttribute('filled', true);
+        const icon = drag.row.querySelector('.icon:not(.spinner)')
+                         ?.cloneNode(true) as HTMLElement | undefined;
+        if (icon) {
+          icon.hidden = false;
+          free.replaceChildren(icon);
         }
+      }
+      let at: Element|null = null;
+      let best = Infinity;
+      for (const tile of this.favs_.children) {
         const r = tile.getBoundingClientRect();
         const d = Math.hypot(clientX - (r.left + r.width / 2),
                              clientY - (r.top + r.height / 2));
         if (d < best) {
           best = d;
-          const after = clientX > r.left + r.width / 2;
-          const next = tiles[i + 1];
-          before = after ? (next ? next.dataset['id']! : '') : tile.dataset['id']!;
+          at = tile;
         }
-      });
-      drop = {place: 'favorite', folder: '', before: before ? handleOf(before) : ''};
-      this.favs_.toggleAttribute('droptarget', true);
-    } else {
+      }
+      if (at && at !== free) {
+        const index = [...this.favs_.children].indexOf(at);
+        const freeIndex = [...this.favs_.children].indexOf(free);
+        this.favs_.insertBefore(free, freeIndex < index ? at.nextSibling : at);
+      }
+      const next = free.nextElementSibling as HTMLElement | null;
+      drop = {
+        place: 'favorite',
+        folder: '',
+        before: next ? handleOf(next.dataset['id']!) : '',
+      };
+    } else if (drag.kind === 'row') {
+      // Away from the favorites the free place is after the last one; a new
+      // row of favorites (none yet, or the row full) is there only while the
+      // pointer is over them.
+      const count = this.favs_.querySelectorAll('.fav:not(.free)').length;
+      const free = this.freeTile_(count > 0 && count < 4);
+      if (free) {
+        free.removeAttribute('filled');
+        free.replaceChildren();
+        this.favs_.appendChild(free);
+      }
+    }
+    if (!overFavorites) {
       // A folder's name row under the middle of the dragged row: into it,
       // first.
       const middle = want + drag.pitch / 2;
-      const overFolder = others.findIndex((item, j) =>
+      const overFolder = drag.kind === 'folder' ? -1 : others.findIndex((item, j) =>
           item.classList.contains('folder') &&
           middle > closedTop(j) + 6 && middle < closedTop(j) + drag.pitch - 6);
       if (overFolder >= 0) {
@@ -243,6 +322,12 @@ class Sidebar implements TabStripObserver {
           if (divider >= 0 && k === divider + 1) {
             continue;
           }
+          // A folder goes above the divider, and not into another folder.
+          if (drag.kind === 'folder' &&
+              ((divider >= 0 && k > divider) ||
+               others[k]?.hasAttribute('infolder'))) {
+            continue;
+          }
           const d = Math.abs(want - slotTop(k));
           if (d < best) {
             best = d;
@@ -250,25 +335,121 @@ class Sidebar implements TabStripObserver {
           }
         }
       }
-      drop = this.dropAt_(others, slot!, divider, overFolder >= 0);
+      drop = drag.kind === 'folder' ?
+          this.folderDropAt_(others[slot!]) :
+          this.dropAt_(others, slot!, divider, overFolder >= 0);
     }
 
     // The rows part: those after the dragged one close up, those from the
     // slot on make room.
     others.forEach((item, j) => {
-      const shift = (origin[j]! > drag.from ? -drag.pitch : 0) +
+      const shift = (lifted && origin[j]! > drag.from ? -drag.pitch : 0) +
           (slot !== null && j >= slot ? drag.pitch : 0);
       item.style.transform = shift ? `translateY(${shift}px)` : '';
     });
     drag.slotTop = slot !== null ? slotTop(slot) : want;
     drag.drop = drop;
+    // Over the Pin slot the row is drawn in its place: the slot shows nothing.
+    this.divider_.toggleAttribute(
+        'pinning', drag.kind === 'row' && drop.place === 'pinned');
+    if (drag.kind === 'tile') {
+      // The tile follows the pointer.
+      drag.row.style.transform = `translate(${clientX - drag.startX}px, ${
+          clientY - drag.startY}px)`;
+      return;
+    }
+    if (drag.kind === 'folder') {
+      const shift = `translateY(${want - drag.tops[drag.from]!}px)`;
+      drag.row.style.transform = shift;
+      drag.members.forEach(m => m.style.transform = shift);
+      return;
+    }
     drag.row.toggleAttribute('infolder', drop.place === 'folder');
+    // Over the favorites it is drawn as its tile there instead.
+    drag.row.toggleAttribute('asfavorite', overFavorites);
     drag.row.style.transform =
         `translateY(${want - drag.tops[drag.from]!}px)`;
   }
 
+  // A favorite dragged: over the favorites the others slide to the places
+  // they will have if it is dropped at the place nearest the pointer; below
+  // them they go back to their places.
+  private tileUpdate_(clientX: number, clientY: number, over: boolean) {
+    const drag = this.drag_!;
+    const others = drag.tiles.filter(t => t !== drag.row);
+    if (!over) {
+      others.forEach(t => t.style.transform = '');
+      return;
+    }
+    let at = 0;
+    let best = Infinity;
+    drag.tileRects.forEach((r, i) => {
+      const d = Math.hypot(clientX - (r.left + r.width / 2),
+                           clientY - (r.top + r.height / 2));
+      if (d < best) {
+        best = d;
+        at = i;
+      }
+    });
+    const order = [...others];
+    order.splice(at, 0, drag.row);
+    order.forEach((t, m) => {
+      if (t === drag.row) {
+        return;
+      }
+      const to = drag.tileRects[m]!;
+      const was = drag.tileRects[drag.tiles.indexOf(t)]!;
+      const dx = to.left - was.left;
+      const dy = to.top - was.top;
+      // A tile that changes rows does not slide there (over the others).
+      t.style.transition = dy ? 'none' : '';
+      t.style.transform = dx || dy ? `translate(${dx}px, ${dy}px)` : '';
+    });
+    const next = order[at + 1];
+    drag.drop = {
+      place: 'favorite',
+      folder: '',
+      before: next ? handleOf(next.dataset['id']!) : '',
+    };
+  }
+
+  // The empty dashed tile that shows the free place among the favorites
+  // while a row is dragged: made if `want`, else taken away. Returns it, or
+  // null once taken away.
+  private freeTile_(want: true): HTMLElement;
+  private freeTile_(want: boolean): HTMLElement|null;
+  private freeTile_(want: boolean): HTMLElement|null {
+    if (!want) {
+      this.free_?.remove();
+      this.free_ = null;
+    } else if (!this.free_) {
+      this.free_ = document.createElement('div');
+      this.free_.className = 'fav free';
+      this.favs_.appendChild(this.free_);
+    }
+    this.favColumns_();
+    return this.free_;
+  }
+
+  // Up to four tiles to a row, filling it; the free place counts.
+  private favColumns_() {
+    const count = this.favs_.querySelectorAll('.fav').length;
+    this.favs_.hidden = !count;
+    this.favs_.style.setProperty(
+        '--arcla-fav-cols', String(Math.max(1, Math.min(4, count))));
+  }
+
   // What a drop in slot `k` of `others` (the rows without the dragged one)
   // gives.
+  // A folder dropped before `next`: above the divider, before that pinned
+  // row or folder (or right above the divider).
+  private folderDropAt_(next?: HTMLElement): Drop {
+    const before = next?.classList.contains('folder') ?
+        next.dataset['holder'] ?? '' :
+        next?.classList.contains('tab') ? handleOf(next.dataset['id']!) : '';
+    return {place: 'pinned', folder: '', before};
+  }
+
   private dropAt_(others: HTMLElement[], k: number, divider: number,
                   intoFolder: boolean): Drop {
     const prev = others[k - 1];
@@ -313,11 +494,13 @@ class Sidebar implements TabStripObserver {
     }
     this.swallowClick_ = true;
     // It settles into the open place, and the browser is told.
-    if (drag.drop.place !== 'favorite') {
-      drag.row.style.transform =
-          `translateY(${drag.slotTop - drag.tops[drag.from]!}px)`;
+    if (drag.kind !== 'tile' && drag.drop.place !== 'favorite') {
+      const settle = `translateY(${drag.slotTop - drag.tops[drag.from]!}px)`;
+      drag.row.style.transform = settle;
+      drag.members.forEach(m => m.style.transform = settle);
     }
-    this.rows_.releasePointerCapture(e.pointerId);
+    (drag.kind === 'tile' ? this.favs_ : this.rows_)
+        .releasePointerCapture(e.pointerId);
     const {place, folder, before} = drag.drop;
     this.top_.handler.moveTab(handleOf(drag.id), place, folder, before);
     const token = ++this.dropping_;
@@ -336,7 +519,11 @@ class Sidebar implements TabStripObserver {
     const drag = this.drag_;
     this.drag_ = null;
     if (drag.started) {
-      drag.row.toggleAttribute('infolder', drag.row.dataset['wasInFolder'] === 'true');
+      if (drag.kind === 'row') {
+        drag.row.toggleAttribute(
+            'infolder', drag.row.dataset['wasInFolder'] === 'true');
+        drag.row.removeAttribute('asfavorite');
+      }
       this.dragClear_();
     }
   }
@@ -350,9 +537,23 @@ class Sidebar implements TabStripObserver {
       (item as HTMLElement).style.transform = '';
       item.removeAttribute('dragging');
       item.removeAttribute('droptarget');
+      item.removeAttribute('asfavorite');
+      item.removeAttribute('carried');
     }
     this.favs_.removeAttribute('droptarget');
-    requestAnimationFrame(() => this.rows_.removeAttribute('settling'));
+    this.favs_.removeAttribute('dragging');
+    this.divider_.removeAttribute('pinning');
+    this.favs_.toggleAttribute('settling', true);
+    this.freeTile_(false);
+    for (const tile of this.favs_.children) {
+      (tile as HTMLElement).style.transform = '';
+      (tile as HTMLElement).style.transition = '';
+      tile.removeAttribute('dragging');
+    }
+    requestAnimationFrame(() => {
+      this.rows_.removeAttribute('settling');
+      this.favs_.removeAttribute('settling');
+    });
   }
 
   private async resync_() {
@@ -619,6 +820,7 @@ class Sidebar implements TabStripObserver {
     }
     // The divider and New Tab are always there, right above the first
     // unpinned row; Clear shows when there is something to clear.
+    this.divider_.toggleAttribute('nothingabove', above.length === 0);
     rows.push(this.divider_);
     rows.push(this.newTab_);
     this.unpinnedIds_ = below.map(tab => tab.id);
@@ -767,9 +969,6 @@ class Sidebar implements TabStripObserver {
   // row's width, two are halves...), 44 high, 8 apart; the site's icon, or its
   // letter, in the middle.
   private drawFavorites_(favorites: Tab[]) {
-    this.favs_.hidden = !favorites.length;
-    this.favs_.style.setProperty(
-        '--arcla-fav-cols', String(Math.max(1, Math.min(4, favorites.length))));
     const seen = new Set<string>();
     favorites.forEach((tab, index) => {
       let tile = this.tileById_.get(tab.id);
@@ -792,6 +991,10 @@ class Sidebar implements TabStripObserver {
         this.tileById_.delete(id);
       }
     }
+    if (this.free_) {
+      this.favs_.appendChild(this.free_);
+    }
+    this.favColumns_();
   }
 
   private tile_(id: string): HTMLElement {
