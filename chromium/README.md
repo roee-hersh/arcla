@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -31,7 +31,12 @@ scripts' steps (6 h 40 min, first build), and `out\Arcla\chrome.exe` starts and 
 - a first start opens the browser and nothing else: no sign-in screen, no "API keys" bar, no default-browser or
   pin-to-taskbar prompt.
 
-Still open in milestone 1: Chromium's bars over the page (infobars) sit above the card instead of in it; the native
+Chromium's bars over the page (infobars, `bars.py`) are in the card, at its top, as Firefox's notification bars are
+in the Firefox build: the card's rounded top corners and its shadow take them in, the page starts under them, the
+strip above them still moves the window, and a closed bar gives the page its room back at once (Chromium left an
+empty grey band when the bar's closing animation ended at once; `infobar_container.cc`).
+
+Still open in milestone 1: the native
 strip's controls still exist, unseen, under the sidebar; the installer's registry ids are still Chromium's
 (milestone 7); in languages other than English, strings with the browser's name fall back to English until the
 translations are rewritten by rule (milestone 7).

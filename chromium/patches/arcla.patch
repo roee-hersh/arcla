@@ -660,7 +660,7 @@ index 8bcc77c6b9..529cd150af 100644
                                         WindowTopY(), preferred_size.width(),
                                         height);
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 0dabb77645..0d1d6b04d5 100644
+index 0dabb77645..d2e3b511a6 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -3,6 +3,9 @@
@@ -779,7 +779,7 @@ index 0dabb77645..0d1d6b04d5 100644
    ui::Accelerator accelerator =
        ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
  
-@@ -4814,6 +4881,18 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4814,6 +4881,26 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
        }
        return HTCLIENT;
      } else {
@@ -791,6 +791,14 @@ index 0dabb77645..0d1d6b04d5 100644
 +        gfx::Point page_top;
 +        views::View::ConvertPointToTarget(multi_contents_view_, parent(),
 +                                          &page_top);
++        // The bars over the page are the card's top.
++        if (infobar_container_ && infobar_container_->GetVisible() &&
++            infobar_container_->height() > 0) {
++          gfx::Point bars_top;
++          views::View::ConvertPointToTarget(infobar_container_, parent(),
++                                            &bars_top);
++          page_top.set_y(std::min(page_top.y(), bars_top.y()));
++        }
 +        if (point.y() < page_top.y()) {
 +          return HTNOWHERE;
 +        }
@@ -798,7 +806,7 @@ index 0dabb77645..0d1d6b04d5 100644
        gfx::Point test_point2(point);
        if (ConvertedHitTest(parent(), top_container_, &test_point2) &&
            top_container_->IsPositionInWindowCaption(test_point2)) {
-@@ -5080,6 +5159,11 @@ void BrowserView::AddedToWidget() {
+@@ -5080,6 +5167,11 @@ void BrowserView::AddedToWidget() {
  
    views::ClientView::AddedToWidget();
  
@@ -810,7 +818,7 @@ index 0dabb77645..0d1d6b04d5 100644
  #if BUILDFLAG(IS_WIN)
    // Register for screen capture exclusion updates. This is specific to
    // Document PiP windows, which are fully-fledged BrowserViews.
-@@ -5283,6 +5367,10 @@ void BrowserView::AddedToWidget() {
+@@ -5283,6 +5375,10 @@ void BrowserView::AddedToWidget() {
  
  void BrowserView::RemovedFromWidget() {
    CHECK(GetFocusManager());
@@ -861,7 +869,7 @@ index 39f1b1c431..649875d5bf 100644
        vertical_tab_strip_background_blur_backdrop_ = nullptr;
  
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-index 87b2cca2a3..89cbb131ed 100644
+index 87b2cca2a3..2f82c36919 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 @@ -67,6 +67,11 @@
@@ -923,7 +931,30 @@ index 87b2cca2a3..89cbb131ed 100644
          bottom_corner > 0.0;
      if (bottom_corner_visible) {
        auto preferred =
-@@ -1286,11 +1305,22 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1217,7 +1236,21 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+           gfx::Rect(params.visual_client_area.x(),
+                     params.visual_client_area.y() + additional_offset,
+                     params.visual_client_area.width(), infobar_height);
+-      params.SetTop(params.visual_client_area.y() + infobar_height);
++      // Arcla: the bars are in the page's card, at its top, as Firefox's
++      // notification bars are in the Firefox build (the card's corners and
++      // shadow take them in: DoPostLayoutVisualAdjustments, themed_background).
++      if (is_fullscreen(layout_data_->window_state)) {
++        params.SetTop(params.visual_client_area.y() + infobar_height);
++      } else {
++        const int top =
++            std::max(params.visual_client_area.y(),
++                     browser_params.visual_client_area.y() + kArclaPageTopInset);
++        infobar_bounds = gfx::Rect(
++            params.visual_client_area.x(), top,
++            params.visual_client_area.width() - kArclaPageEdgeInset,
++            infobar_height);
++        params.SetTop(infobar_bounds.bottom());
++      }
+     }
+     layout.AddChild(views().infobar_container, infobar_bounds, infobar_visible);
+   }
+@@ -1286,11 +1319,22 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      content_right =
          std::min(content_right, browser_params.visual_client_area.right());
    }
@@ -950,23 +981,43 @@ index 87b2cca2a3..89cbb131ed 100644
  
    // Maybe expand and clip the web contents to avoid issues during animation.
    if (browser_animations::GetPanelAnimationType() ==
-@@ -1604,6 +1634,11 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+@@ -1604,6 +1648,25 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
      }
      views().multi_contents_view->SetBackgroundRadii(content_corners);
    }
-+  // Arcla: the page's corners are 10, except in full screen.
++  // Arcla: the page's corners are 10, except in full screen. With bars over
++  // the page, the bars have the card's top corners.
++  const bool arcla_card = !is_fullscreen(layout_data_->window_state);
++  const bool arcla_bars = arcla_card && delegate().IsInfobarVisible() &&
++                          IsParentedTo(views().infobar_container,
++                                       views().browser_view);
++  constexpr float r = kArclaPageCornerRadius;
 +  views().multi_contents_view->SetBackgroundRadii(
-+      is_fullscreen(layout_data_->window_state)
-+          ? gfx::RoundedCornersF()
-+          : gfx::RoundedCornersF(kArclaPageCornerRadius));
++      !arcla_card   ? gfx::RoundedCornersF()
++      : arcla_bars ? gfx::RoundedCornersF(0, 0, r, r)
++                   : gfx::RoundedCornersF(r));
++  if (arcla_bars && !views().infobar_container->layer()) {
++    views().infobar_container->SetPaintToLayer();
++    views().infobar_container->layer()->SetFillsBoundsOpaquely(false);
++  }
++  if (ui::Layer* bars = views().infobar_container->layer()) {
++    bars->SetRoundedCornerRadius(arcla_bars ? gfx::RoundedCornersF(r, r, 0, 0)
++                                            : gfx::RoundedCornersF());
++  }
  
    // Want to cut the vertical tabstrip and its decorations out of the top
    // container in transparency mode.
 diff --git a/chrome/browser/ui/views/frame/themed_background.cc b/chrome/browser/ui/views/frame/themed_background.cc
-index 169aee34fb..f9555e1b29 100644
+index 169aee34fb..e29b992be0 100644
 --- a/chrome/browser/ui/views/frame/themed_background.cc
 +++ b/chrome/browser/ui/views/frame/themed_background.cc
-@@ -15,7 +15,11 @@
+@@ -10,12 +10,17 @@
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/top_container_view.h"
++#include "chrome/browser/ui/views/infobars/infobar_container_view.h"
+ #include "chrome/browser/ui/views/tabs/tab_strip.h"
+ #include "chrome/grit/theme_resources.h"
  #include "ui/base/theme_provider.h"
  #include "ui/color/color_id.h"
  #include "ui/color/color_provider.h"
@@ -978,7 +1029,7 @@ index 169aee34fb..f9555e1b29 100644
  
  namespace {
  
-@@ -103,10 +107,43 @@ void ThemedBackground::PaintThemeAlignedImage(gfx::Canvas* canvas,
+@@ -103,10 +108,49 @@ void ThemedBackground::PaintThemeAlignedImage(gfx::Canvas* canvas,
                         SkTileMode::kRepeat, SkTileMode::kMirror);
  }
  
@@ -1010,11 +1061,17 @@ index 169aee34fb..f9555e1b29 100644
 +        const_cast<BrowserView*>(browser_view)->contents_container();
 +    if (page && page->GetVisible() && page->parent() &&
 +        !browser_view->IsFullscreen()) {
-+      PaintArclaPageShadow(
-+          canvas,
-+          gfx::RectF(views::View::ConvertRectToTarget(page->parent(), view,
-+                                                      page->bounds())),
-+          kArclaPageShadowRadius);
++      gfx::Rect card =
++          views::View::ConvertRectToTarget(page->parent(), view, page->bounds());
++      // The bars over the page are in the card, at its top.
++      const views::View* bars =
++          const_cast<BrowserView*>(browser_view)->infobar_container();
++      if (bars && bars->GetVisible() && bars->parent() &&
++          !bars->bounds().IsEmpty()) {
++        card.Union(views::View::ConvertRectToTarget(bars->parent(), view,
++                                                    bars->bounds()));
++      }
++      PaintArclaPageShadow(canvas, gfx::RectF(card), kArclaPageShadowRadius);
 +    }
 +    return;
 +  }
@@ -1361,6 +1418,22 @@ index a6d969df56..59f2756183 100644
          .active_setup_guid =
              L"{7D2B3E1D-D096-4594-9D8F-A6667F12E0AC}",  // Active Setup
                                                          // GUID.
+diff --git a/components/infobars/core/infobar_container.cc b/components/infobars/core/infobar_container.cc
+index 876df137b1..f6cc8e632c 100644
+--- a/components/infobars/core/infobar_container.cc
++++ b/components/infobars/core/infobar_container.cc
+@@ -78,6 +78,11 @@ void InfoBarContainer::RemoveInfoBar(InfoBar* infobar) {
+   CHECK(i != infobars_.end());
+   PlatformSpecificRemoveInfoBar(infobar);
+   infobars_.erase(i);
++  // Arcla: tell the window, which lays the page out again. A bar that closes
++  // with its animation tells it as the animation runs, but one whose
++  // animation ends at once (as it can on Windows) never did, and the page
++  // kept the bar's room, an empty grey band, until something else moved it.
++  OnInfoBarStateChanged(false);
+ }
+ 
+ bool InfoBarContainer::ShouldHideInFullscreen() const {
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
 index 0ec9775ff5..ec08713aaa 100644
 --- a/tools/gritsettings/resource_ids.spec
