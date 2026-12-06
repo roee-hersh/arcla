@@ -37,23 +37,33 @@ body {
   width: var(--box-width, 640px);
 }
 
-/* In the middle of a blank tab: plain white, a 2 px neutral line. */
+/* No drawn line round the box: it floats on a large, soft, dark shadow, as in
+ * Arc, with only a faint ring to edge it. The 2 px border stays, in the box's
+ * own colour, so everything inside keeps its place. */
+
+/* In the middle of a blank tab: plain white. */
 :root[mode='centered'] #box {
   background: #fff;
   background-clip: border-box;
-  border: 2px solid rgb(207 207 214);
+  border: 2px solid transparent;
   border-radius: 14px;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 0.06), 0 12px 32px rgb(0 0 0 / 0.12);
+  box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.07),
+      0 4px 12px rgb(0 0 0 / 0.10),
+      0 24px 72px rgb(0 0 0 / 0.38);
   color: rgb(29 29 31);
 }
 
-/* Over the pill: the sidebar's colour a shade lighter, a line in the text
- * colour. */
+/* Over the pill: the sidebar's colour a shade lighter. */
 :root[mode='anchored'] #box {
   background: rgb(237 231 250);
-  border: 2px solid rgb(198 192 212);
+  background-clip: border-box;
+  border: 2px solid transparent;
   border-radius: 10px;
-  box-shadow: 0 2px 6px rgb(43 34 63 / 0.08), 0 12px 28px rgb(43 34 63 / 0.16);
+  box-shadow:
+      0 0 0 1px rgb(43 34 63 / 0.10),
+      0 4px 12px rgb(0 0 0 / 0.10),
+      0 20px 60px rgb(0 0 0 / 0.34);
   color: var(--arcla-fg);
 }
 

@@ -27,8 +27,8 @@
 
 namespace {
 
-// Room round the box for its shadow (0 12px 32px at most).
-constexpr int kMargin = 48;
+// Room round the box for its shadow (24 down, 72 blur).
+constexpr int kMargin = 112;
 // The centred box: 640 wide (less on a narrow page), 160 under the page's top.
 constexpr int kCenteredWidth = 640;
 constexpr int kCenteredTop = 160;

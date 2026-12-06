@@ -99,6 +99,26 @@ def close(got, want, what, tolerance=1.0):
         f"{what}: drawn {got}, design {want}"
 
 
+def shade(browser, points):
+    """Each ((x, y), least, (rx, ry), what): the point is darker than the reference point (the same page or
+    sidebar, out of the shadow's reach) by at least that share: the box's shadow is there."""
+    end = time.time() + 3  # the shadow can be drawn a frame or two after the box
+    while True:
+        width, height, pixel = browser.pixels()
+        fx, fy = browser.frame()
+        bad = []
+        for (x, y), least, (rx, ry), what in points:
+            got, behind = pixel(fx + x, fy + y), pixel(fx + rx, fy + ry)
+            dark = 1 - sum(got) / sum(behind)
+            if dark < least:
+                bad.append(f"{what} at {(x, y)}: {got} against {behind}, {dark:.3f} darker, at least {least}")
+        if not bad:
+            return
+        if time.time() > end:
+            raise AssertionError("; ".join(bad))
+        time.sleep(0.1)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binary")
@@ -134,15 +154,16 @@ def main():
         sidebar.wait("!document.querySelector('.row.tab[selected]')", what="no row selected")
         assert sidebar.js(f"{titles}.length") == 3, sidebar.js(titles)
 
-        step("2. The box: 640 wide, 160 under the page's top, a 2 px grey line, white")
-        line, white = (207, 207, 214), (255, 255, 255)
+        step("2. The box: 640 wide, 160 under the page's top, white to its edge, on a large dark shadow")
+        white = (255, 255, 255)
         check_pixels(browser, [
-            ((524, 222), line, "the left line"), ((525, 222), line, "the left line's second pixel"),
-            ((526, 222), white, "inside the left line"), ((1163, 222), line, "the right line"),
-            ((800, 196), line, "the top line"), ((800, 197), line, "the top line's second pixel"),
-            ((800, 198), white, "under the top line"), ((800, 247), line, "the bottom line"),
-            ((800, 248), (None, line), "under the box (not the line: the box is 52 high)"),
+            ((524, 222), white, "the box's left edge (no drawn line)"), ((1163, 222), white, "its right edge"),
+            ((800, 196), white, "its top edge"), ((800, 247), white, "its bottom edge"),
         ])
+        shade(browser, [((800, 262), 0.10, (800, 700), "the shadow under the box"),
+                        ((800, 300), 0.04, (800, 700), "and far below it"),
+                        ((510, 222), 0.03, (800, 700), "the shadow beside it")])
+        browser.screenshot(os.path.join(args.out, "command-shadow.png"))
         box = bar.rect("#box")
         input_ = bar.rect("#input")
         assert box[2:] == [640, 52], box
@@ -199,10 +220,11 @@ def main():
         assert value == url("Alpine trip"), value
         assert bar.js("(() => { const i = document.querySelector('#input');"
                       " return i.selectionStart == 0 && i.selectionEnd == i.value.length; })()")
-        line = (198, 192, 212)
-        check_pixels(browser, [(xy, line, what) for xy, what in [
-            ((8, 56), "the left line"), ((9, 56), "its second pixel"), ((247, 56), "the right line"),
-            ((120, 38), "the top line"), ((120, 73), "the bottom line")]])
+        fill = (237, 231, 250)
+        check_pixels(browser, [(xy, fill, what) for xy, what in [
+            ((8, 56), "the box's left edge (no drawn line)"), ((247, 56), "its right edge"),
+            ((120, 38), "its top edge"), ((120, 73), "its bottom edge")]])
+        shade(browser, [((120, 90), 0.08, (120, 400), "the shadow under the box")])
         close([bar.rect("#input")[0] - bar.rect("#box")[0]], [12], "where the text starts (as in the pill, 20)")
         browser.screenshot(os.path.join(args.out, "command-anchored.png"))
 
