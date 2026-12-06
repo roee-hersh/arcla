@@ -12,7 +12,9 @@
 #include "content/public/browser/web_contents.h"
 #include "third_party/blink/public/mojom/page/draggable_region.mojom.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
+#include "third_party/skia/include/core/SkColor.h"
 #include "ui/gfx/geometry/point.h"
+#include "ui/views/controls/webview/web_contents_set_background_color.h"
 #include "ui/gfx/draggable_region.h"
 #include "url/gurl.h"
 
@@ -24,6 +26,10 @@ ArclaSidebarView::ArclaSidebarView(BrowserWindowInterface* browser)
   webui::SetBrowserWindowInterface(contents, browser);
   contents->SetDelegate(this);
   contents->SetSupportsDraggableRegions(true);
+  // The page has no background of its own: the window's shows through it, so
+  // the sidebar and the frame around the page are one picture.
+  views::WebContentsSetBackgroundColor::CreateForWebContentsWithColor(
+      contents, SK_ColorTRANSPARENT);
   LoadInitialURL(GURL(chrome::kChromeUIArclaURL));
 }
 

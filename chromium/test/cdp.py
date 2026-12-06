@@ -202,6 +202,10 @@ class Browser:
         """The handle of the browser's main window (Windows)."""
         return _find_window(self.pid)
 
+    def windows(self):
+        """Titles of all the browser's visible top-level windows."""
+        return _window_titles(self.pid)
+
     def window_size(self):
         """(width, height) of the window's client area, in physical pixels."""
         rect = ctypes.wintypes.RECT()
@@ -210,16 +214,43 @@ class Browser:
 
     def screenshot(self, path):
         """Saves the whole window as a PNG: the frame, Arcla's parts and the page. No focus needed."""
-        _print_window(self.window(), path)
+        width, height, data = _grab_window(self.window())
+        _write_png(path, width, height, data)
         return path
+
+    def pixels(self):
+        """The whole window as drawn: (width, height, pixel), where pixel(x, y) is (r, g, b).
+
+        x and y count from the window's own corner, which on Windows is a few pixels outside what
+        is seen: `frame()` says where the visible window starts.
+        """
+        width, height, data = _grab_window(self.window())
+
+        def pixel(x, y):
+            at = (y * width + x) * 4
+            return data[at + 2], data[at + 1], data[at]
+
+        return width, height, pixel
+
+    def frame(self):
+        """(left, top) of the client area inside the window rectangle `pixels` covers."""
+        user32 = ctypes.windll.user32
+        window, corner = ctypes.wintypes.RECT(), ctypes.wintypes.POINT(0, 0)
+        user32.GetWindowRect(self.window(), ctypes.byref(window))
+        user32.ClientToScreen(self.window(), ctypes.byref(corner))
+        return corner.x - window.left, corner.y - window.top
 
     def close(self):
         for page in self.pages:
             page.close()
 
 
-def launch(binary, args=(), size=(1440, 900), profile=None):
-    """Starts the browser on a throwaway profile. Returns (process, Browser, profile directory)."""
+def launch(binary, args=(), size=(1440, 900), profile=None, as_a_person=False):
+    """Starts the browser on a throwaway profile. Returns (process, Browser, profile directory).
+
+    as_a_person: without the switches that tell the browser it is under test, so it shows whatever
+    a person would see at a first start (welcome screens, bars over the page).
+    """
     profile = profile or tempfile.mkdtemp(prefix="arcla-cr-")
     port_file = os.path.join(profile, "DevToolsActivePort")
     if os.path.exists(port_file):
@@ -229,9 +260,15 @@ def launch(binary, args=(), size=(1440, 900), profile=None):
         f"--user-data-dir={profile}",
         "--remote-debugging-port=0",
         "--remote-allow-origins=*",
-        "--no-first-run",
-        "--test-type",  # no "unsupported command-line flag" bar over the page
-        "--no-default-browser-check",
+        *(
+            ()
+            if as_a_person
+            else (
+                "--no-first-run",
+                "--test-type",  # no "unsupported command-line flag" bar over the page
+                "--no-default-browser-check",
+            )
+        ),
         # Nothing of the browser's own goes to the network during a test.
         "--disable-background-networking",
         "--disable-component-update",
@@ -240,7 +277,13 @@ def launch(binary, args=(), size=(1440, 900), profile=None):
         "--no-pings",
         "--metrics-recording-only",
         "--disable-features=OptimizationHints,MediaRouter,Translate",
-        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost",
+        # No real site can be reached. As a person, by a proxy nobody listens on: the resolver
+        # switch would put the browser's "unsupported command-line flag" bar over the page.
+        (
+            "--proxy-server=http://127.0.0.1:9"
+            if as_a_person
+            else "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost"
+        ),
         f"--window-size={size[0]},{size[1]}",
         "--window-position=40,40",
         "--force-device-scale-factor=1",
@@ -316,7 +359,29 @@ def _find_window(pid):
     return found[0]
 
 
-def _print_window(hwnd, path):
+def _window_titles(pid):
+    user32 = ctypes.windll.user32
+    titles = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.wintypes.HWND, ctypes.wintypes.LPARAM)
+    def each(hwnd, _):
+        owner = ctypes.wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(hwnd):
+            name = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(hwnd, name, 64)
+            if name.value.startswith("Chrome_WidgetWin_1"):
+                title = ctypes.create_unicode_buffer(512)
+                user32.GetWindowTextW(hwnd, title, 512)
+                titles.append(title.value)
+        return True
+
+    user32.EnumWindows(each, 0)
+    return titles
+
+
+def _grab_window(hwnd):
+    """(width, height, BGRA bytes) of the window as the compositor drew it."""
     user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
     rect = ctypes.wintypes.RECT()
     user32.GetWindowRect(hwnd, ctypes.byref(rect))
@@ -343,9 +408,12 @@ def _print_window(hwnd, path):
     gdi32.DeleteDC(memory_dc)
     user32.ReleaseDC(hwnd, window_dc)
 
+    return width, height, pixels.raw
+
+
+def _write_png(path, width, height, data):
     raw = bytearray()
     stride = width * 4
-    data = pixels.raw
     for y in range(height):
         row = data[y * stride:(y + 1) * stride]
         raw.append(0)

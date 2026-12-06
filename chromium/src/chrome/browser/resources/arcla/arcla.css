@@ -8,8 +8,6 @@
  * comes over in milestone 2. */
 
 :root {
-  --arcla-bg-top: #CFC2F2;
-  --arcla-bg-bottom: #C4BCEB;
   --arcla-text: #2A2340;
   --arcla-quiet: #4E4669;
   color-scheme: light;
@@ -22,8 +20,10 @@ body {
   overflow: hidden;
 }
 
+/* No background: the window paints it (arcla_window_background.cc), behind
+ * this page and around the web page alike. */
 body {
-  background: linear-gradient(var(--arcla-bg-top), var(--arcla-bg-bottom));
+  background: none;
   color: var(--arcla-text);
   cursor: default;
   font: 13px system-ui;

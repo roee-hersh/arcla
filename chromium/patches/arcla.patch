@@ -1,3 +1,25 @@
+diff --git a/chrome/app/theme/chromium/BRANDING b/chrome/app/theme/chromium/BRANDING
+index f8363d5b29..1b5c7d7287 100644
+--- a/chrome/app/theme/chromium/BRANDING
++++ b/chrome/app/theme/chromium/BRANDING
+@@ -1,10 +1,10 @@
+-COMPANY_FULLNAME=The Chromium Authors
+-COMPANY_SHORTNAME=The Chromium Authors
+-PRODUCT_FULLNAME=Chromium
+-PRODUCT_SHORTNAME=Chromium
+-PRODUCT_INSTALLER_FULLNAME=Chromium Installer
+-PRODUCT_INSTALLER_SHORTNAME=Chromium Installer
+-COPYRIGHT=Copyright @LASTCHANGE_YEAR@ The Chromium Authors. All rights reserved.
++COMPANY_FULLNAME=The Arcla Authors
++COMPANY_SHORTNAME=The Arcla Authors
++PRODUCT_FULLNAME=Arcla
++PRODUCT_SHORTNAME=Arcla
++PRODUCT_INSTALLER_FULLNAME=Arcla Installer
++PRODUCT_INSTALLER_SHORTNAME=Arcla Installer
++COPYRIGHT=Copyright @LASTCHANGE_YEAR@ The Arcla Authors and The Chromium Authors. All rights reserved.
+ MAC_BUNDLE_ID=org.chromium.Chromium
+ MAC_CREATOR_CODE=Cr24
+ MAC_TEAM_ID=
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
 index 5386c5281d..a3de2659c3 100644
 --- a/chrome/browser/BUILD.gn
@@ -43,6 +65,51 @@ index 51c10fac38..e33aa9793d 100644
        "organizer_panel:resources",
        "password_manager:resources",
        "profile_internals:resources",
+diff --git a/chrome/browser/ui/startup/first_run_service.cc b/chrome/browser/ui/startup/first_run_service.cc
+index 0ab672afcd..4028d2fd83 100644
+--- a/chrome/browser/ui/startup/first_run_service.cc
++++ b/chrome/browser/ui/startup/first_run_service.cc
+@@ -310,6 +310,10 @@ FirstRunServiceFactory::BuildServiceInstanceForBrowserContext(
+ // Helpers ---------------------------------------------------------------------
+ 
+ bool ShouldOpenFirstRun(Profile* profile) {
+-  return IsFirstRunEligibleProcess() && IsFirstRunEligibleProfile(profile) &&
++  // Arcla: no "Sign in to Chromium" screen before the first window. Arcla has
++  // no Google account sign-in; its own welcome is part of the sidebar.
++  constexpr bool kArclaShowsSignInFirstRun = false;
++  return kArclaShowsSignInFirstRun && IsFirstRunEligibleProcess() &&
++         IsFirstRunEligibleProfile(profile) &&
+          !IsFirstRunMarkedFinishedInPrefs();
+ }
+diff --git a/chrome/browser/ui/startup/infobar_utils.cc b/chrome/browser/ui/startup/infobar_utils.cc
+index 94d977bdfc..bf259e3635 100644
+--- a/chrome/browser/ui/startup/infobar_utils.cc
++++ b/chrome/browser/ui/startup/infobar_utils.cc
+@@ -253,7 +253,10 @@ void AddInfoBarsIfNecessary(BrowserWindowInterface* browser,
+   infobars::ContentInfoBarManager* infobar_manager =
+       infobars::ContentInfoBarManager::FromWebContents(web_contents);
+ 
+-  if (!google_apis::HasAPIKeyConfigured()) {
++  // Arcla: built without Google API keys on purpose (no Google sign-in or
++  // sync), so no "Google API keys are missing" bar at every start.
++  constexpr bool kArclaWarnsAboutGoogleApiKeys = false;
++  if (kArclaWarnsAboutGoogleApiKeys && !google_apis::HasAPIKeyConfigured()) {
+     if (infobars::IsInfoBarMigrated(
+             infobars::InfoBarDelegate::GOOGLE_API_KEYS_INFOBAR_DELEGATE)) {
+       if (auto* manager =
+@@ -320,7 +323,11 @@ void AddInfoBarsIfNecessary(BrowserWindowInterface* browser,
+ #endif  // BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX)
+ 
+   // The default browser prompt should only be shown after the first run.
+-  if (is_first_run == chrome::startup::IsFirstRun::kNo) {
++  // Arcla: never at start-up. No "make default", "pin to taskbar" or "open
++  // PDFs here" bars over the page; those are choices in Settings.
++  constexpr bool kArclaPromptsAtStartup = false;
++  if (kArclaPromptsAtStartup &&
++      is_first_run == chrome::startup::IsFirstRun::kNo) {
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+     if (base::FeatureList::IsEnabled(features::kSeparateDefaultAndPinPrompt)) {
+       const int seed = features::kSeparateDefaultAndPinPromptRandSeed.Get();
 diff --git a/chrome/browser/ui/tabs/tab_strip_prefs.cc b/chrome/browser/ui/tabs/tab_strip_prefs.cc
 index 9a855747c2..199a11b869 100644
 --- a/chrome/browser/ui/tabs/tab_strip_prefs.cc
@@ -71,7 +138,7 @@ index 1cc98a4df8..29b5442fbf 100644
  // caption buttons.
  inline constexpr int kVerticalTabStripUncollapsedMinWidth = 126;
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 70eb3d5ac8..c9e817941d 100644
+index 70eb3d5ac8..8c8a4d8e64 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
 @@ -525,8 +525,14 @@ source_set("horizontal_tab_strip_region_view") {
@@ -105,8 +172,175 @@ index 70eb3d5ac8..c9e817941d 100644
      "//chrome/app:generated_resources",
      "//chrome/browser/ui:browser_actions",
      "//chrome/browser/ui:browser_element_identifiers",
+@@ -1229,7 +1242,11 @@ source_set("themed_background") {
+ }
+ 
+ source_set("themed_background_impl") {
+-  sources = [ "themed_background.cc" ]
++  sources = [
++    "arcla_window_background.cc",
++    "arcla_window_background.h",
++    "themed_background.cc",
++  ]
+   public_deps = [ ":themed_background" ]
+   deps = [
+     ":top_container_view",
+@@ -1788,6 +1805,7 @@ if (is_win) {
+       ":frame",
+       ":minimize_button_metrics_win",
+       ":safe_invoke",
++      ":themed_background",
+       "//chrome/app:chrome_dll_resources",
+       "//chrome/app:command_ids",
+       "//chrome/browser/themes",
+diff --git a/chrome/browser/ui/views/frame/browser_frame_view_win.cc b/chrome/browser/ui/views/frame/browser_frame_view_win.cc
+index 8bcc77c6b9..b58c62ee55 100644
+--- a/chrome/browser/ui/views/frame/browser_frame_view_win.cc
++++ b/chrome/browser/ui/views/frame/browser_frame_view_win.cc
+@@ -27,6 +27,7 @@
+ #include "chrome/browser/ui/views/frame/minimize_button_metrics_win.h"
+ #include "chrome/browser/ui/views/frame/safe_invoke/safe_invoke.h"
+ #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
++#include "chrome/browser/ui/views/frame/themed_background.h"
+ #include "chrome/browser/ui/views/tabs/new_tab_button.h"
+ #include "chrome/browser/ui/views/tabs/tab.h"
+ #include "chrome/browser/ui/views/tabs/tab_strip.h"
+@@ -464,6 +465,14 @@ bool BrowserFrameViewWin::IsMaximized() const {
+ 
+ void BrowserFrameViewWin::OnPaint(gfx::Canvas* canvas) {
+   TRACE_EVENT0("views.frame", "BrowserFrameViewWin::OnPaint");
++  // Arcla: a normal window has one background, edge to edge: above the page,
++  // beside it and under it. The views over the frame paint the same picture.
++  if (GetBrowserView()->browser()->GetType() ==
++      BrowserWindowInterface::Type::TYPE_NORMAL) {
++    ThemedBackground::PaintBackground(canvas, this, GetBrowserView(),
++                                      ThemedBackground::kFrameTheme);
++    return;
++  }
+   PaintTitlebar(canvas);
+ }
+ 
+diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
+index 0dabb77645..61a88b10cc 100644
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -3146,6 +3146,12 @@ bool BrowserView::IsToolbarVisible() const {
+   }
+ #endif
+ 
++  // Arcla: a normal window has no toolbar. Its address, buttons and menus are
++  // in the sidebar. The toolbar view stays, hidden, for what anchors to it.
++  if (browser_->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL) {
++    return false;
++  }
++
+   // It's possible to reach here before we've been notified of being added to a
+   // widget, so |toolbar_| is still null.  Return false in this case so callers
+   // don't assume they can access the toolbar yet.
+diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+index 87b2cca2a3..be9dd019a4 100644
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -67,6 +67,11 @@
+ 
+ namespace {
+ 
++// Arcla: the page's frame (docs/firefox-design.md, "Window").
++constexpr int kArclaPageTopInset = 36;
++constexpr int kArclaPageEdgeInset = 8;
++constexpr float kArclaPageCornerRadius = 10.0f;
++
+ // Minimum area next to caption buttons to use as a grab handle.
+ constexpr int kVerticalTabsGrabHandleSize = 40;
+ 
+@@ -324,6 +329,11 @@ BrowserViewTabbedLayoutImpl::CalculateSeparatorInfo() const {
+       break;
+   }
+ 
++  // Arcla: the page is a card on the window's background. No line above it.
++  info.multi_contents_separator = false;
++  info.top_container_separator = false;
++  info.adjust_for_missing_separator = false;
++
+   return info;
+ }
+ 
+@@ -1286,11 +1296,22 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+     content_right =
+         std::min(content_right, browser_params.visual_client_area.right());
+   }
++  // Arcla: the page is a card in the window: 36 from the top of the window
++  // (the strip above it moves the window and holds the window buttons), 8 from
++  // the right and bottom edges. Not in full screen.
++  gfx::Rect arcla_contents_bounds(content_left, params.visual_client_area.y(),
++                                  content_right - content_left,
++                                  params.visual_client_area.height());
++  if (!is_fullscreen(layout_data_->window_state)) {
++    const int top = std::max(arcla_contents_bounds.y(),
++                             browser_params.visual_client_area.y() +
++                                 kArclaPageTopInset);
++    arcla_contents_bounds.Inset(gfx::Insets::TLBR(
++        top - arcla_contents_bounds.y(), 0, kArclaPageEdgeInset,
++        kArclaPageEdgeInset));
++  }
+   auto& contents_layout =
+-      layout.AddChild(views().multi_contents_view,
+-                      gfx::Rect(content_left, params.visual_client_area.y(),
+-                                content_right - content_left,
+-                                params.visual_client_area.height()));
++      layout.AddChild(views().multi_contents_view, arcla_contents_bounds);
+ 
+   // Maybe expand and clip the web contents to avoid issues during animation.
+   if (browser_animations::GetPanelAnimationType() ==
+@@ -1604,6 +1625,11 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+     }
+     views().multi_contents_view->SetBackgroundRadii(content_corners);
+   }
++  // Arcla: the page's corners are 10, except in full screen.
++  views().multi_contents_view->SetBackgroundRadii(
++      is_fullscreen(layout_data_->window_state)
++          ? gfx::RoundedCornersF()
++          : gfx::RoundedCornersF(kArclaPageCornerRadius));
+ 
+   // Want to cut the vertical tabstrip and its decorations out of the top
+   // container in transparency mode.
+diff --git a/chrome/browser/ui/views/frame/themed_background.cc b/chrome/browser/ui/views/frame/themed_background.cc
+index 169aee34fb..d4bcde0fb3 100644
+--- a/chrome/browser/ui/views/frame/themed_background.cc
++++ b/chrome/browser/ui/views/frame/themed_background.cc
+@@ -15,7 +15,10 @@
+ #include "ui/base/theme_provider.h"
+ #include "ui/color/color_id.h"
+ #include "ui/color/color_provider.h"
++#include "chrome/browser/ui/browser.h"
++#include "chrome/browser/ui/views/frame/arcla_window_background.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/geometry/point.h"
+ 
+ namespace {
+ 
+@@ -107,6 +110,19 @@ void ThemedBackground::PaintBackground(gfx::Canvas* canvas,
+                                        const views::View* view,
+                                        const BrowserView* browser_view,
+                                        ThemeChoice theme_choice) {
++  // Arcla: a normal window has one background, the same picture behind the
++  // sidebar, around the page and in the strip above it. Placed by the browser
++  // view, so every view that paints a piece of it lines up.
++  // TODO(arcla): the colours come from the space on screen (milestone 3).
++  if (browser_view->browser()->GetType() ==
++      BrowserWindowInterface::Type::TYPE_NORMAL) {
++    gfx::Point origin;
++    views::View::ConvertPointToTarget(browser_view, view, &origin);
++    PaintArclaWindowBackground(canvas, origin, browser_view->size(),
++                               ArclaWindowLook::Default());
++    return;
++  }
++
+   bool painted =
+       PaintThemeCustomImage(canvas, view, browser_view, theme_choice);
+   if (!painted) {
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-index 6aab2644ff..4b75e1f168 100644
+index 6aab2644ff..389fc40b07 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 @@ -36,6 +36,7 @@
@@ -117,7 +351,7 @@ index 6aab2644ff..4b75e1f168 100644
  #include "chrome/browser/ui/views/frame/base_tab_strip_region_view.h"
  #include "chrome/browser/ui/views/frame/browser_view.h"
  #include "chrome/browser/ui/views/frame/custom_corners_background.h"
-@@ -223,6 +224,12 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
+@@ -223,6 +224,20 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
        kExpandOnHoverShadowElevation, kExpandOnHoverShadowAlpha));
    shadow_frame_->SetProperty(views::kViewIgnoredByLayoutKey, true);
  
@@ -126,11 +360,32 @@ index 6aab2644ff..4b75e1f168 100644
 +  arcla_sidebar_ = AddChildView(
 +      std::make_unique<ArclaSidebarView>(browser_view->browser()));
 +  arcla_sidebar_->SetProperty(views::kViewIgnoredByLayoutKey, true);
++  // Its own layer, above the native strip's, with the window's background on
++  // it: the page is see-through, and the native strip must not show under it.
++  arcla_sidebar_->SetPaintToLayer();
++  arcla_sidebar_->layer()->SetFillsBoundsOpaquely(false);
++  arcla_sidebar_->SetBackground(std::make_unique<CustomCornersBackground>(
++      *arcla_sidebar_, *browser_view,
++      /*primary_color=*/CustomCornersBackground::FrameTheme(),
++      /*corner_color=*/CustomCornersBackground::FrameTheme()));
 +
    if (base::FeatureList::IsEnabled(features::kTabGroupsFocusing)) {
      focus_swipe_controller_ =
          std::make_unique<VerticalTabStripFocusSwipeController>(this);
-@@ -514,6 +521,8 @@ void VerticalTabStripRegionView::Layout(PassKey) {
+@@ -314,6 +329,12 @@ bool VerticalTabStripRegionView::IsPositionInWindowCaption(
+     return false;
+   }
+ 
++  // Arcla: the sidebar page covers the strip and says which of its parts move
++  // the window (-webkit-app-region: drag).
++  if (arcla_sidebar_) {
++    return arcla_sidebar_->IsPositionInWindowCaption(point);
++  }
++
+   if (IsHitInView(top_button_container_, point)) {
+     gfx::Point point_in_child = point;
+     views::View::ConvertPointToTarget(this, top_button_container_,
+@@ -514,6 +535,8 @@ void VerticalTabStripRegionView::Layout(PassKey) {
                                          bounds().height()));
    resize_area_->SetVisible(ShouldShowResizeArea());
    shadow_frame_->SetBoundsRect(GetLocalBounds());
@@ -217,6 +472,42 @@ index 0ef7979f77..658eea6a73 100644
  inline constexpr char kChromeUIOrganizerPanelHost[] =
      "organizer-panel.top-chrome";
  inline constexpr char kChromeUIOrganizerPanelURL[] =
+diff --git a/chrome/install_static/chromium_install_modes.h b/chrome/install_static/chromium_install_modes.h
+index a6d969df56..59f2756183 100644
+--- a/chrome/install_static/chromium_install_modes.h
++++ b/chrome/install_static/chromium_install_modes.h
+@@ -21,7 +21,7 @@ inline constexpr wchar_t kCompanyPathName[] = L"";
+ 
+ // The brand-specific product name to be included as a component of the install
+ // and user data directory paths.
+-inline constexpr wchar_t kProductPathName[] = L"Chromium";
++inline constexpr wchar_t kProductPathName[] = L"Arcla Chromium";
+ 
+ // The brand-specific safe browsing client name.
+ inline constexpr char kSafeBrowsingName[] = "chromium";
+@@ -54,15 +54,15 @@ inline constexpr auto kInstallModes = std::to_array<InstallConstants>({
+         .logo_suffix = L"",  // No logo suffix for the primary install mode.
+         .app_guid =
+             L"",  // Empty app_guid since no integration with Google Update.
+-        .base_app_name = L"Chromium",              // A distinct base_app_name.
+-        .base_app_id = L"Chromium",                // A distinct base_app_id.
+-        .browser_prog_id_prefix = L"ChromiumHTM",  // Browser ProgID prefix.
++        .base_app_name = L"ArclaChromium",         // A distinct base_app_name.
++        .base_app_id = L"ArclaChromium",           // A distinct base_app_id.
++        .browser_prog_id_prefix = L"ArclaCrHTM",  // Browser ProgID prefix.
+         .browser_prog_id_description =
+-            L"Chromium HTML Document",  // Browser ProgID description.
+-        .direct_launch_url_scheme = "chromium",
+-        .pdf_prog_id_prefix = L"ChromiumPDF",  // PDF ProgID prefix.
++            L"Arcla HTML Document",  // Browser ProgID description.
++        .direct_launch_url_scheme = "arcla-chromium",
++        .pdf_prog_id_prefix = L"ArclaCrPDF",  // PDF ProgID prefix.
+         .pdf_prog_id_description =
+-            L"Chromium PDF Document",  // PDF ProgID description.
++            L"Arcla PDF Document",  // PDF ProgID description.
+         .active_setup_guid =
+             L"{7D2B3E1D-D096-4594-9D8F-A6667F12E0AC}",  // Active Setup
+                                                         // GUID.
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
 index 0ec9775ff5..9f820679b5 100644
 --- a/tools/gritsettings/resource_ids.spec

@@ -6,6 +6,7 @@ No real sites: the pages are data: URLs.
 """
 
 import argparse
+import math
 import os
 import sys
 import time
@@ -25,6 +26,47 @@ def titles(sidebar):
     return sidebar.js("[...document.querySelectorAll('.row.tab .title')].map(e => e.textContent)")
 
 
+def hsl(h, s, l):
+    s, l = s / 100, l / 100
+    a = s * min(l, 1 - l)
+
+    def channel(n):
+        k = (n + h / 30) % 12
+        return 255 * (l - a * max(-1, min(k - 3, 9 - k, 1)))
+
+    return channel(0), channel(8), channel(4)
+
+
+def mix(a, b, amount):
+    return tuple(x + (y - x) * amount for x, y in zip(a, b))
+
+
+def window_background(x, y, w, h, hue=258, saturation=72):
+    """The colour the Firefox build's window background has at (x, y) of a w by h window.
+
+    Its rule, from arcla.css, for a light space (bg1, bg2 and accent as arcla.js's applyTheme makes them):
+
+        radial-gradient(90% 60% at 0% 0%, color-mix(in srgb, bg1, white 35%), transparent),
+        radial-gradient(70% 70% at 100% 100%, color-mix(in srgb, bg2, accent 18%), transparent),
+        linear-gradient(155deg, bg1, bg2)
+    """
+    bg1 = hsl(hue, saturation * 0.9, 85)
+    bg2 = hsl(hue + 28, saturation * 0.9, 84)
+    accent = hsl(hue, max(saturation * 0.8, 8), 52)
+
+    angle = math.radians(155)
+    dx, dy = math.sin(angle), -math.cos(angle)
+    length = abs(w * dx) + abs(h * dy)
+    along = ((x - w / 2) * dx + (y - h / 2) * dy) / length + 0.5
+    colour = mix(bg1, bg2, min(1, max(0, along)))
+
+    far = math.hypot((x - w) / (0.7 * w), (y - h) / (0.7 * h))
+    colour = mix(mix(bg2, accent, 0.18), colour, min(1, far))
+    far = math.hypot(x / (0.9 * w), y / (0.6 * h))
+    colour = mix(mix(bg1, (255, 255, 255), 0.35), colour, min(1, far))
+    return tuple(round(c) for c in colour)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binary")
@@ -38,16 +80,18 @@ def main():
         sidebar = browser.page("chrome://arcla/")
         sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")
         sidebar.wait("document.querySelectorAll('.row.tab').length == 1", what="one tab row")
-        assert titles(sidebar) == ["First"], titles(sidebar)
+        # The row follows the tab: its title is the address until the page has one.
+        sidebar.wait("document.querySelector('.row.tab .title').textContent == 'First'", what="the tab's title")
 
-        step("2. It is 256 wide at the window's left edge, full height, in the space's colour")
+        step("2. It is 256 wide at the window's left edge, full height")
         width, height = sidebar.js("[innerWidth, innerHeight]")
         client = browser.window_size()
         # The strip is 256; its last few pixels are the edge that resizes it.
         assert 244 <= width <= 256, width
         assert height >= client[1] - 2, (height, client)
+        # The page has no background of its own: the window's shows through (step 8 looks at it).
         background = sidebar.js("getComputedStyle(document.body).backgroundImage")
-        assert "207, 194, 242" in background, background  # #CFC2F2 at the top
+        assert background == "none", background
 
         step("3. Rows are to the design: 32 high, 8 from the sides, icon 16, selected row white at 70%")
         x, y, w, h = sidebar.rect(".row.tab")
@@ -85,9 +129,27 @@ def main():
         page = browser.page(page_url("First"))
         page_width = page.js("innerWidth")
         assert page_width <= client[0] - 244, (page_width, client)
+        # A card: 36 under the window's top (the strip with the window's buttons), 8 from its right and bottom.
+        page_size = page.js("[innerWidth, innerHeight]")
+        assert page_size == [client[0] - 256 - 8, client[1] - 36 - 8], (page_size, client)
 
         time.sleep(0.5)
         shot = browser.screenshot(os.path.join(args.out, "smoke-window.png"))
+
+        step("8. One background behind the sidebar and around the page, in the space's colours")
+        _, _, pixel = browser.pixels()
+        left, top = browser.frame()
+        w, h = client
+        spots = {
+            "the sidebar, under the rows": (128, h - 60),
+            "the sidebar's bottom left corner": (6, h - 6),
+            "the strip above the page": (256 + 200, 18),
+            "right of the page": (w - 4, h // 2),
+            "under the page": (256 + (w - 256) // 2, h - 4),
+        }
+        for name, (x, y) in spots.items():
+            want, got = window_background(x + 0.5, y + 0.5, w, h), pixel(left + x, top + y)
+            assert all(abs(a - b) <= 3 for a, b in zip(want, got)), (name, (x, y), want, got)
         print(f"smoke test passed; screenshot in {shot}")
     finally:
         cdp.quit(proc, browser, profile)

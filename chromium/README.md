@@ -8,11 +8,29 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `args.gn` | build settings |
 | `scripts/fetch.ps1` | fetch depot_tools and the pinned source into `C:\cr` |
 | `scripts/build.ps1` | hooks, `gn gen`, build |
-| `patches/` | changes to Chromium's own files (none yet) |
-| `src/` | Arcla's new files, copied into the tree (none yet) |
-| `test/` | interface tests (none yet) |
+| `patches/arcla.patch` | changes to Chromium's own files |
+| `src/` | Arcla's new files, copied into the tree |
+| `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
+| `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
+| `test/` | interface tests: `smoke.py`, `startup.py` (driver: `cdp.py`) |
 
 ## Status
 
 **Milestone 0, done 2026-12-06:** an unchanged Chromium 159.0.8154.59 fetched and built on Windows with these
 scripts' steps (6 h 40 min, first build), and `out\Arcla\chrome.exe` starts and loads a page headless.
+
+**Milestone 1, in progress (2026-12-06):** the window is Arcla's. Done and tested (`smoke.py`, `startup.py`):
+
+- the sidebar page (`chrome://arcla/`) docked left, 256 wide, listing the tabs live: open, close, switch, New Tab;
+- no Chromium tab strip or toolbar; the page is a card, 36 from the top, 8 from the right and bottom, corners 10;
+- one window background behind everything, the Firefox build's three gradients, checked pixel by pixel;
+- the window moves when dragged by the sidebar's top row;
+- named Arcla, with Arcla's icon; its data is in `%LOCALAPPDATA%\Arcla Chromium`, apart from Chromium's and from
+  the released Arcla's;
+- a first start opens the browser and nothing else: no sign-in screen, no "API keys" bar, no default-browser or
+  pin-to-taskbar prompt.
+
+Still open in milestone 1: Chromium's bars over the page (infobars) sit above the card instead of in it; the native
+strip's controls still exist, unseen, under the sidebar; the installer's registry ids are still Chromium's
+(milestone 7); in languages other than English, strings with the browser's name fall back to English until the
+translations are rewritten by rule (milestone 7).
