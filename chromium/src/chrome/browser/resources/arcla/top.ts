@@ -72,6 +72,20 @@ export class Top {
     };
     hidden.addEventListener('change', label);
     label();
+    // The bottom row's menu and extensions buttons open Chromium's own app
+    // menu and extensions menu there (the Firefox build: Firefox's).
+    const at = (button: Element) => {
+      const r = button.getBoundingClientRect();
+      return [Math.round(r.x), Math.round(r.y), Math.round(r.width),
+              Math.round(r.height)] as const;
+    };
+    const menuButton = document.querySelector('#arcla-menu-btn');
+    menuButton?.addEventListener(
+        'click', () => this.handler.showAppMenu(...at(menuButton)));
+    const extensionsButton = document.querySelector('#arcla-extensions-btn');
+    extensionsButton?.addEventListener(
+        'click',
+        () => this.handler.showExtensionsMenu(...at(extensionsButton)));
     // The address is edited in the command bar, opened over the pill.
     this.pill_.addEventListener('click', () => this.handler.editAddress());
     this.pill_.addEventListener('keydown', e => {

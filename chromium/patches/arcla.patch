@@ -367,6 +367,63 @@ index 1cc98a4df8..29b5442fbf 100644
  // TODO(crbug.com/465833741): Replace constant with derived value based on
  // caption buttons.
  inline constexpr int kVerticalTabStripUncollapsedMinWidth = 126;
+diff --git a/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc b/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc
+index 8fc27552d9..eef29e28c6 100644
+--- a/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc
++++ b/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc
+@@ -167,7 +167,7 @@ void ExtensionsToolbarButton::ToggleExtensionsMenu() {
+       base::RecordAction(base::UserMetricsAction(
+           "Extensions.Toolbar.MenuOpenedWhenExtensionsAreRequestingAccess"));
+     }
+-    extensions_menu_coordinator_->Show(views::BubbleAnchor(this),
++    extensions_menu_coordinator_->Show(views::BubbleAnchor(arcla_anchor_ ? arcla_anchor_.get() : this),
+                                        extensions_toolbar_);
+     menu = extensions_menu_coordinator_->GetExtensionsMenuWidget();
+   } else {
+@@ -175,13 +175,19 @@ void ExtensionsToolbarButton::ToggleExtensionsMenu() {
+     // extensions_features::kExtensionsMenuAccessControl menu, therefore we can
+     // use Browser for the other menu until the feature is rolled out.
+     menu = ExtensionsMenuView::ShowBubble(
+-        views::BubbleAnchor(this), browser_,
++        views::BubbleAnchor(arcla_anchor_ ? arcla_anchor_.get() : this), browser_,
+         extensions_toolbar_->GetToolbarViewModel(), extensions_toolbar_);
+   }
+   extensions_menu_widget_ = menu->GetWeakPtr();
+   extension_menu_observation_.Observe(menu);
+ }
+ 
++void ExtensionsToolbarButton::ArclaToggleExtensionsMenuAt(views::View* anchor) {
++  arcla_anchor_ = anchor;
++  ToggleExtensionsMenu();
++  arcla_anchor_ = nullptr;
++}
++
+ bool ExtensionsToolbarButton::GetExtensionsMenuShowing() const {
+   return pressed_lock_.get();
+ }
+diff --git a/chrome/browser/ui/views/extensions/extensions_toolbar_button.h b/chrome/browser/ui/views/extensions/extensions_toolbar_button.h
+index 917c20fd14..58652fdda2 100644
+--- a/chrome/browser/ui/views/extensions/extensions_toolbar_button.h
++++ b/chrome/browser/ui/views/extensions/extensions_toolbar_button.h
+@@ -38,6 +38,9 @@ class ExtensionsToolbarButton : public ToolbarChipButton,
+   // Toggle the Extensions menu. If the ExtensionsToolbarDesktop is in
+   // kAutoHide mode and hidden this will cause it to show.
+   void ToggleExtensionsMenu();
++  // Arcla: the same, the menu under `anchor` (the extensions button in the
++  // sidebar) instead of this button.
++  void ArclaToggleExtensionsMenuAt(views::View* anchor);
+ 
+   bool GetExtensionsMenuShowing() const;
+ 
+@@ -64,6 +67,8 @@ class ExtensionsToolbarButton : public ToolbarChipButton,
+ 
+   const raw_ptr<BrowserWindowInterface> browser_;
+   raw_ptr<views::MenuButtonController> menu_button_controller_;
++  // Arcla: where the menu opens, when not under this button.
++  raw_ptr<views::View> arcla_anchor_ = nullptr;
+   const raw_ptr<ExtensionsToolbarDesktop> extensions_toolbar_;
+   // This can be nullptr before `kExtensionsMenuAccessControl` feature is fully
+   // rolled out.
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
 index 70eb3d5ac8..52d3c34130 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
@@ -783,7 +840,7 @@ index 169aee34fb..d4bcde0fb3 100644
        PaintThemeCustomImage(canvas, view, browser_view, theme_choice);
    if (!painted) {
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-index 6aab2644ff..3033bf5c8f 100644
+index 6aab2644ff..d22b9cf9c0 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 @@ -36,6 +36,7 @@
@@ -855,10 +912,20 @@ index 6aab2644ff..3033bf5c8f 100644
  
    // Ensure that we update the drop arrow position so that it does not render in
    // the collapsed state when expand on hover is active.
-@@ -522,10 +556,15 @@ void VerticalTabStripRegionView::Layout(PassKey) {
+@@ -522,10 +556,25 @@ void VerticalTabStripRegionView::Layout(PassKey) {
    }
  }
  
++views::View* VerticalTabStripRegionView::ArclaAnchorAt(const gfx::Rect& rect) {
++  if (!arcla_anchor_) {
++    arcla_anchor_ = AddChildView(std::make_unique<views::View>());
++    arcla_anchor_->SetCanProcessEventsWithinSubtree(false);
++    arcla_anchor_->SetProperty(views::kViewIgnoredByLayoutKey, true);
++  }
++  arcla_anchor_->SetBoundsRect(rect);
++  return arcla_anchor_;
++}
++
 +void VerticalTabStripRegionView::ArclaToggleHidden() {
 +  state_controller_->RequestCollapse(!arcla_hidden());
 +  InvalidateLayout();
@@ -872,7 +939,7 @@ index 6aab2644ff..3033bf5c8f 100644
                           : tabs::kVerticalTabStripUncollapsedMinWidth);
    return min_size;
  }
-@@ -539,11 +578,11 @@ gfx::Size VerticalTabStripRegionView::CalculatePreferredSize(
+@@ -539,11 +588,11 @@ gfx::Size VerticalTabStripRegionView::CalculatePreferredSize(
        controller->GetCurrentMotion(TabStripAnimations::kVerticalTabStrip);
    const int expand_amount =
        std::max(0, target_collapse_state_.uncollapsed_width -
@@ -887,7 +954,7 @@ index 6aab2644ff..3033bf5c8f 100644
                        ? std::floor<double>
                        : std::ceil<double>)(expand_amount * expand_percent));
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
-index 6abb5907ca..42f80a1b90 100644
+index 6abb5907ca..551eaa70b3 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
 @@ -38,6 +38,7 @@ class BrowserView;
@@ -898,12 +965,13 @@ index 6abb5907ca..42f80a1b90 100644
  class ShadowFrameView;
  
  namespace tabs {
-@@ -234,6 +235,17 @@ class VerticalTabStripRegionView final
+@@ -234,6 +235,22 @@ class VerticalTabStripRegionView final
    raw_ptr<views::View> gemini_button_ = nullptr;
    raw_ptr<views::ResizeArea> resize_area_ = nullptr;
    raw_ptr<ShadowFrameView> shadow_frame_ = nullptr;
 +  // Arcla: the sidebar page, drawn over everything else in this view.
 +  raw_ptr<ArclaSidebarView> arcla_sidebar_ = nullptr;
++  raw_ptr<views::View> arcla_anchor_ = nullptr;
 +
 + public:
 +  // Arcla: the sidebar is hidden (Chromium's "collapsed"): the strip is the
@@ -911,6 +979,10 @@ index 6abb5907ca..42f80a1b90 100644
 +  // the window's top left.
 +  bool arcla_hidden() const { return target_collapse_state_.collapsed; }
 +  void ArclaToggleHidden();
++  // Arcla: a view with no look of its own over a part of the sidebar page (a
++  // button there, `rect` in this view), for Chromium's menus and bubbles to
++  // open at.
++  views::View* ArclaAnchorAt(const gfx::Rect& rect);
 +
 + private:
    int resize_area_width_;

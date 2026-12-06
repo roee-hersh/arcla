@@ -24,6 +24,8 @@
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
 
+class AppMenu;
+class AppMenuModel;
 class BrowserWindowInterface;
 
 namespace views {
@@ -53,6 +55,11 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void SetPinnedRow(const std::string& tab_id, bool pinned) override;
   void SetFavorite(const std::string& tab_id, bool favorite) override;
   void SetTabMuted(const std::string& tab_id, bool muted) override;
+  void ShowAppMenu(int32_t x, int32_t y, int32_t width, int32_t height) override;
+  void ShowExtensionsMenu(int32_t x,
+                          int32_t y,
+                          int32_t width,
+                          int32_t height) override;
   void EditAddress() override;
   void ToggleSidebar() override;
   void ShowTabMenu(const std::string& tab_id, int32_t x, int32_t y) override;
@@ -114,6 +121,10 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // The tab's menu while it is open, and the tab it is for.
   std::unique_ptr<ui::SimpleMenuModel> menu_model_;
   std::unique_ptr<views::MenuRunner> menu_runner_;
+  // Chromium's app menu, opened from the bottom row (the menu after its
+  // model: it holds a pointer to it).
+  std::unique_ptr<AppMenuModel> app_menu_model_;
+  std::unique_ptr<AppMenu> app_menu_;
   tabs::TabHandle menu_tab_;
   base::WeakPtrFactory<ArclaPageHandler> weak_factory_{this};
 };

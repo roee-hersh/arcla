@@ -112,6 +112,10 @@ interface PageHandler {
   EditAddress();
   // The sidebar button: hides the sidebar, or shows it again.
   ToggleSidebar();
+  // The bottom row's buttons, at (x, y, width, height) of the sidebar:
+  // Chromium's app menu and its extensions menu, opened there.
+  ShowAppMenu(int32 x, int32 y, int32 width, int32 height);
+  ShowExtensionsMenu(int32 x, int32 y, int32 width, int32 height);
 };
 
 // The sidebar page.

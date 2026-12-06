@@ -35,7 +35,13 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ssl/chrome_security_state_util.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "base/functional/callback_helpers.h"
 #include "chrome/browser/ui/tabs/tab_muted_utils.h"
+#include "chrome/browser/ui/toolbar/app_menu_model.h"
+#include "chrome/browser/ui/toolbar/toolbar_actions_model.h"
+#include "chrome/browser/ui/views/extensions/extensions_toolbar_button.h"
+#include "chrome/browser/ui/views/toolbar/app_menu.h"
+#include "chrome/browser/ui/views/toolbar/toolbar_view.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/arcla_command_bar.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
@@ -241,6 +247,54 @@ void ArclaPageHandler::SetTabMuted(const std::string& tab_id, bool muted) {
   // The tab list hears of sound starting and stopping, not of muting: tell it
   // the tab changed, so the row's speaker follows.
   model->NotifyTabChanged(model->GetTabAtIndex(index), TabChangeType::kAll);
+}
+
+void ArclaPageHandler::ShowAppMenu(int32_t x,
+                                   int32_t y,
+                                   int32_t width,
+                                   int32_t height) {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  if (!view || !view->arcla_sidebar_region() || !view->toolbar()) {
+    return;
+  }
+  if (app_menu_ && app_menu_->IsShowing()) {
+    app_menu_->CloseMenu();
+    return;
+  }
+  gfx::Rect anchor(x, y, width, height);
+  views::View::ConvertRectToScreen(view->arcla_sidebar_region(), &anchor);
+  // The old menu goes before its model (it points at it).
+  app_menu_.reset();
+  app_menu_model_ = std::make_unique<AppMenuModel>(view->toolbar(), browser_);
+  app_menu_model_->Init();
+  app_menu_ = std::make_unique<AppMenu>(browser_, app_menu_model_.get(),
+                                        /*run_types=*/0, base::DoNothing());
+  app_menu_->RunMenu(view->GetWidget(), anchor,
+                     ui::mojom::MenuSourceType::kMouse);
+}
+
+void ArclaPageHandler::ShowExtensionsMenu(int32_t x,
+                                          int32_t y,
+                                          int32_t width,
+                                          int32_t height) {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  if (!view || !view->arcla_sidebar_region() || !view->toolbar()) {
+    return;
+  }
+  ExtensionsToolbarButton* button = view->toolbar()->GetExtensionsButton();
+  ToolbarActionsModel* actions =
+      ToolbarActionsModel::Get(browser_->GetProfile());
+  if (!button || !actions || actions->action_ids().empty()) {
+    // Nothing to list (Chromium's menu cannot open empty): the Extensions
+    // page, where they are added.
+    NavigateParams params(browser_, GURL(chrome::kChromeUIExtensionsURL),
+                          ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
+    params.disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
+    Navigate(&params);
+    return;
+  }
+  button->ArclaToggleExtensionsMenuAt(view->arcla_sidebar_region()->ArclaAnchorAt(
+      gfx::Rect(x, y, width, height)));
 }
 
 void ArclaPageHandler::SetFavorite(const std::string& tab_id, bool favorite) {

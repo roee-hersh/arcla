@@ -62,7 +62,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   back (Shift+Tab forward); the tabs walked past do not count as used, and a folder's holder is never gone to;
 - loading and sound on rows (`marks.py`): a spinner in the icon's place while a page loads; a tab playing sound
   has Firefox's speaker right after its icon (where the Firefox build has it), and a click on it mutes or
-  unmutes the tab without going to it.
+  unmutes the tab without going to it;
+- the bottom row's menu and extensions buttons (`menus.py`) open Chromium's own app menu and extensions menu
+  at the button (where the Firefox build opens Firefox's); with no extensions, the Extensions page.
 
-Not yet: drag and drop, the menus behind the bottom row's
-buttons. The colours are still the first space's (lavender, light) wherever they are drawn.
+Not yet: drag and drop. The colours are still the first space's (lavender, light) wherever they are drawn.
