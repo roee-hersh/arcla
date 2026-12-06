@@ -1,0 +1,11 @@
+# Build settings for Arcla on Chromium. scripts/build.ps1 copies this to out/Arcla/args.gn.
+is_debug = false
+is_component_build = false
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+target_cpu = "x64"
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+enable_widevine = true
+chrome_pgo_phase = 0
