@@ -46,6 +46,13 @@ SIGNING = [
     ("Contents/MacOS/pingsender", "utility.xml"),
     ("Contents/MacOS/nmhproxy", "utility.xml"),
     ("Contents/Frameworks/ChannelPrefs.framework", "utility.xml"),
+    # Firefox's updater: the app that installs an update, its framework, and the copy macOS would
+    # run with administrator rights (which needs a Developer ID, so it is never used by Arcla).
+    ("Contents/MacOS/updater.app/Contents/Frameworks/UpdateSettings.framework", "utility.xml"),
+    ("Contents/MacOS/updater.app", "utility.xml"),
+    ("Contents/Library/LaunchServices/org.mozilla.updater", "utility.xml"),
+    # Firefox's helper for installing from a mounted .dmg, built with the updater.
+    ("Contents/Library/LaunchServices/org.mozilla.dmgInstallHelper", "utility.xml"),
     ("Contents/MacOS/XUL", None),
     ("Contents/MacOS/*.dylib", None),
     ("Contents/Resources/gmp-clearkey/*/*.dylib", None),
@@ -494,10 +501,11 @@ def sign(app, firefox, rcodesign):
                 continue
             name = rel(path, app)
             wanted = wanted_entitlements(app, path)
-            # A nested app or framework is named as a whole, a loose file by its own path.
+            # A nested app or framework is named as a whole, a loose file by its own path; a
+            # framework inside a nested app by itself (the longest name that holds the file).
             scope = name
             for pattern, _ in SIGNING:
-                if name.startswith(pattern + "/"):
+                if name.startswith(pattern + "/") and (scope == name or len(pattern) > len(scope)):
                     scope = pattern
             if scope in scoped:
                 continue
