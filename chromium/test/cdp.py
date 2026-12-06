@@ -242,6 +242,18 @@ class Browser:
         for message, keys in ((WM_MOUSEMOVE, 0), (WM_LBUTTONDOWN, MK_LBUTTON), (WM_LBUTTONUP, 0)):
             user32.SendMessageW(self.window(), message, keys, at)
 
+    def window_key_up(self, vk):
+        """A key let go of, sent to the window as a message: the browser's own window code sees it before
+        the page does, as a person's would. Moves no real keyboard."""
+        user32 = ctypes.windll.user32
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.SendMessageW.argtypes = [
+            ctypes.wintypes.HWND, ctypes.c_uint, ctypes.wintypes.WPARAM, ctypes.wintypes.LPARAM,
+        ]
+        WM_KEYUP = 0x0101
+        scan = user32.MapVirtualKeyW(vk, 0)
+        user32.SendMessageW(self.window(), WM_KEYUP, vk, 0xC0000001 | (scan << 16))
+
     def windows(self):
         """Titles of all the browser's visible top-level windows."""
         return _window_titles(self.pid)

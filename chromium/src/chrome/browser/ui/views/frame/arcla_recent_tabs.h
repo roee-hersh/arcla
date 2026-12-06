@@ -1,0 +1,64 @@
+// Copyright 2026 The Arcla Authors
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+#ifndef CHROME_BROWSER_UI_VIEWS_FRAME_ARCLA_RECENT_TABS_H_
+#define CHROME_BROWSER_UI_VIEWS_FRAME_ARCLA_RECENT_TABS_H_
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <vector>
+
+#include "base/memory/raw_ptr.h"
+#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+#include "components/tabs/public/tab_interface.h"
+#include "ui/events/event_handler.h"
+
+class TabStripModel;
+
+// Ctrl+Tab in Arcla (docs/firefox-status.md, "Ctrl+Tab in the order tabs were
+// used"): the tab used last, and with Ctrl still held each further Tab goes
+// one further back (Shift+Tab one forward); letting go of Ctrl makes the tab
+// on screen the one used last. The tabs in between count as not used. Tabs
+// the sidebar does not show (a folder's holder) are never gone to.
+class ArclaRecentTabs : public TabStripModelObserver, public ui::EventHandler {
+ public:
+  explicit ArclaRecentTabs(TabStripModel* model);
+  ArclaRecentTabs(const ArclaRecentTabs&) = delete;
+  ArclaRecentTabs& operator=(const ArclaRecentTabs&) = delete;
+  ~ArclaRecentTabs() override;
+
+  // A key going down or up anywhere in the window. True when it was Ctrl+Tab
+  // and is used up here.
+  bool HandleKey(bool down, int key_code, bool ctrl, bool shift, bool alt);
+
+  // ui::EventHandler, before the window's own parts see a key: letting go
+  // of Ctrl ends the walk even when the page under it ignores the key (a page
+  // takes no keys after one the browser used, until the next key is pressed).
+  void OnKeyEvent(ui::KeyEvent* event) override;
+
+  // TabStripModelObserver:
+  void OnTabStripModelChanged(TabStripModel* tab_strip_model,
+                              const TabStripModelChange& change,
+                              const TabStripSelectionChange& selection) override;
+  void OnTabStripModelDestroyed(TabStripModel* model) override;
+
+ private:
+  void Step(bool back);
+  void End();
+  void NoteUsed(tabs::TabInterface* tab);
+
+  raw_ptr<TabStripModel> model_;
+  // When each tab was last used, counted up.
+  std::map<tabs::TabHandle, uint64_t> used_;
+  uint64_t clock_ = 0;
+  // While Ctrl is held: the tabs as they were ordered when it began, and
+  // where in them the tab on screen is.
+  std::vector<tabs::TabHandle> cycle_;
+  std::optional<size_t> at_;
+  bool stepping_ = false;
+};
+
+#endif  // CHROME_BROWSER_UI_VIEWS_FRAME_ARCLA_RECENT_TABS_H_

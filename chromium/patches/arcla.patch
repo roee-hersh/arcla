@@ -368,10 +368,10 @@ index 1cc98a4df8..29b5442fbf 100644
  // caption buttons.
  inline constexpr int kVerticalTabStripUncollapsedMinWidth = 126;
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 70eb3d5ac8..184e6a98e7 100644
+index 70eb3d5ac8..52d3c34130 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -525,8 +525,16 @@ source_set("horizontal_tab_strip_region_view") {
+@@ -525,8 +525,18 @@ source_set("horizontal_tab_strip_region_view") {
  }
  
  source_set("vertical_tab_strip_region_view") {
@@ -379,18 +379,20 @@ index 70eb3d5ac8..184e6a98e7 100644
 -  sources = [ "vertical_tab_strip_region_view.cc" ]
 +  public = [
 +    "arcla_command_bar.h",
++    "arcla_recent_tabs.h",
 +    "arcla_sidebar_view.h",
 +    "vertical_tab_strip_region_view.h",
 +  ]
 +  sources = [
 +    "arcla_command_bar.cc",
++    "arcla_recent_tabs.cc",
 +    "arcla_sidebar_view.cc",
 +    "vertical_tab_strip_region_view.cc",
 +  ]
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -552,6 +560,14 @@ source_set("vertical_tab_strip_region_view") {
+@@ -552,6 +562,15 @@ source_set("vertical_tab_strip_region_view") {
      ":frame_separator",
      ":safe_invoke",
      ":shadow",
@@ -402,10 +404,11 @@ index 70eb3d5ac8..184e6a98e7 100644
 +    "//third_party/blink/public/common",
 +    "//ui/views/controls/webview",
 +    "//components/url_formatter",
++    "//chrome/browser/arcla:tab_data",
      "//chrome/app:generated_resources",
      "//chrome/browser/ui:browser_actions",
      "//chrome/browser/ui:browser_element_identifiers",
-@@ -1229,7 +1245,11 @@ source_set("themed_background") {
+@@ -1229,7 +1248,11 @@ source_set("themed_background") {
  }
  
  source_set("themed_background_impl") {
@@ -418,7 +421,7 @@ index 70eb3d5ac8..184e6a98e7 100644
    public_deps = [ ":themed_background" ]
    deps = [
      ":top_container_view",
-@@ -1731,6 +1751,7 @@ if (is_win) {
+@@ -1731,6 +1754,7 @@ if (is_win) {
      deps = [
        ":browser_frame_view_win",
        ":browser_view_layout_params",
@@ -426,7 +429,7 @@ index 70eb3d5ac8..184e6a98e7 100644
        ":top_container_view",
        "//chrome/app/theme:theme_resources",
        "//chrome/browser/themes",
-@@ -1788,6 +1809,7 @@ if (is_win) {
+@@ -1788,6 +1812,7 @@ if (is_win) {
        ":frame",
        ":minimize_button_metrics_win",
        ":safe_invoke",
@@ -490,18 +493,30 @@ index 8bcc77c6b9..529cd150af 100644
                                         WindowTopY(), preferred_size.width(),
                                         height);
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 0dabb77645..47be50a988 100644
+index 0dabb77645..a29720c9e5 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -3,6 +3,7 @@
+@@ -3,6 +3,8 @@
  // found in the LICENSE file.
  
  #include "chrome/browser/ui/views/frame/browser_view.h"
 +#include "chrome/browser/ui/views/frame/arcla_command_bar.h"
++#include "chrome/browser/ui/views/frame/arcla_recent_tabs.h"
  
  #include <stdint.h>
  
-@@ -1165,6 +1166,7 @@ BrowserView::~BrowserView() {
+@@ -944,6 +946,10 @@ BrowserView::BrowserView(BrowserWindowInterface* browser)
+   SetProperty(views::kElementIdentifierKey, kBrowserViewElementId);
+ 
+   browser_->GetTabStripModel()->AddObserver(this);
++  if (browser_->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL) {
++    arcla_recent_tabs_ =
++        std::make_unique<ArclaRecentTabs>(browser_->GetTabStripModel());
++  }
+ 
+   main_background_region_ =
+       AddChildView(std::make_unique<MainBackgroundRegionView>(*this));
+@@ -1165,6 +1171,7 @@ BrowserView::~BrowserView() {
    window_scrim_view_ = nullptr;
    side_panel_content_transition_scrim_view_ = nullptr;
    vertical_tab_strip_region_view_ = nullptr;
@@ -509,7 +524,7 @@ index 0dabb77645..47be50a988 100644
    vertical_tab_strip_background_blur_backdrop_ = nullptr;
    vertical_tab_strip_top_corner_ = nullptr;
    vertical_tab_strip_bottom_corner_ = nullptr;
-@@ -1334,6 +1336,16 @@ TabStrip* BrowserView::horizontal_tab_strip_for_testing() {
+@@ -1334,6 +1341,16 @@ TabStrip* BrowserView::horizontal_tab_strip_for_testing() {
    return nullptr;
  }
  
@@ -526,7 +541,7 @@ index 0dabb77645..47be50a988 100644
  views::View* BrowserView::contents_container() {
    return multi_contents_view_;
  }
-@@ -2418,6 +2430,13 @@ PinnedToolbarActions* BrowserView::GetPinnedToolbarActions() {
+@@ -2418,6 +2435,13 @@ PinnedToolbarActions* BrowserView::GetPinnedToolbarActions() {
  }
  
  void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
@@ -540,7 +555,7 @@ index 0dabb77645..47be50a988 100644
    // On Windows, changing focus to the location bar causes the browser window to
    // become active. This can steal focus if the user has another window open
    // already. On Chrome OS, changing focus makes a view believe it has a focus
-@@ -3146,6 +3165,12 @@ bool BrowserView::IsToolbarVisible() const {
+@@ -3146,6 +3170,12 @@ bool BrowserView::IsToolbarVisible() const {
    }
  #endif
  
@@ -553,7 +568,24 @@ index 0dabb77645..47be50a988 100644
    // It's possible to reach here before we've been notified of being added to a
    // widget, so |toolbar_| is still null.  Return false in this case so callers
    // don't assume they can access the toolbar yet.
-@@ -4814,6 +4839,18 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -3303,6 +3333,16 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
+     return content::KeyboardEventProcessingResult::NOT_HANDLED;
+   }
+ 
++  if (arcla_recent_tabs_ &&
++      arcla_recent_tabs_->HandleKey(
++          event.GetType() == blink::WebInputEvent::Type::kRawKeyDown,
++          event.windows_key_code,
++          event.GetModifiers() & blink::WebInputEvent::kControlKey,
++          event.GetModifiers() & blink::WebInputEvent::kShiftKey,
++          event.GetModifiers() & blink::WebInputEvent::kAltKey)) {
++    return content::KeyboardEventProcessingResult::HANDLED;
++  }
++
+   ui::Accelerator accelerator =
+       ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
+ 
+@@ -4814,6 +4854,18 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
        }
        return HTCLIENT;
      } else {
@@ -572,20 +604,44 @@ index 0dabb77645..47be50a988 100644
        gfx::Point test_point2(point);
        if (ConvertedHitTest(parent(), top_container_, &test_point2) &&
            top_container_->IsPositionInWindowCaption(test_point2)) {
+@@ -5080,6 +5132,11 @@ void BrowserView::AddedToWidget() {
+ 
+   views::ClientView::AddedToWidget();
+ 
++  if (arcla_recent_tabs_) {
++    GetWidget()->GetNativeWindow()->AddPreTargetHandler(
++        arcla_recent_tabs_.get());
++  }
++
+ #if BUILDFLAG(IS_WIN)
+   // Register for screen capture exclusion updates. This is specific to
+   // Document PiP windows, which are fully-fledged BrowserViews.
+@@ -5283,6 +5340,10 @@ void BrowserView::AddedToWidget() {
+ 
+ void BrowserView::RemovedFromWidget() {
+   CHECK(GetFocusManager());
++  if (arcla_recent_tabs_ && GetWidget()->GetNativeWindow()) {
++    GetWidget()->GetNativeWindow()->RemovePreTargetHandler(
++        arcla_recent_tabs_.get());
++  }
+ #if BUILDFLAG(IS_WIN)
+   pip_exclusion_observer_.reset();
+ #endif
 diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
-index 39f1b1c431..356f359c09 100644
+index 39f1b1c431..649875d5bf 100644
 --- a/chrome/browser/ui/views/frame/browser_view.h
 +++ b/chrome/browser/ui/views/frame/browser_view.h
-@@ -133,6 +133,8 @@ class WebView;
+@@ -133,6 +133,9 @@ class WebView;
  //  A ClientView subclass that provides the contents of a browser window,
  //  including the TabStrip, toolbars, download shelves, the content area etc.
  //
 +class ArclaCommandBar;
++class ArclaRecentTabs;
 +
  class BrowserView : public BrowserWindow,
                      public TabStripModelObserver,
                      public ui::AcceleratorProvider,
-@@ -279,6 +281,14 @@ class BrowserView : public BrowserWindow,
+@@ -279,6 +282,14 @@ class BrowserView : public BrowserWindow,
    // browsers even if it is not the active TabStrip. Prefer to use
    // VerticalTabsBrowserTestMixin or VerticalTabsInteractiveTestMixin to be
    // automatically placed into VerticalTabs mode.
@@ -600,11 +656,13 @@ index 39f1b1c431..356f359c09 100644
    VerticalTabStripRegionView* vertical_tab_strip_region_view_for_testing()
        const {
      return vertical_tab_strip_region_view_.get();
-@@ -1234,6 +1244,7 @@ class BrowserView : public BrowserWindow,
+@@ -1234,6 +1245,9 @@ class BrowserView : public BrowserWindow,
  
    // The view responsible for housing the contents of the vertical tab strip.
    raw_ptr<VerticalTabStripRegionView> vertical_tab_strip_region_view_ = nullptr;
 +  raw_ptr<ArclaCommandBar> arcla_command_bar_ = nullptr;
++  // Ctrl+Tab in the order tabs were used.
++  std::unique_ptr<ArclaRecentTabs> arcla_recent_tabs_;
    raw_ptr<VerticalTabStripBackgroundBlurBackdrop>
        vertical_tab_strip_background_blur_backdrop_ = nullptr;
  
