@@ -35,6 +35,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ssl/chrome_security_state_util.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/tabs/tab_muted_utils.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/arcla_command_bar.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
@@ -227,6 +228,19 @@ void ArclaPageHandler::SetPinnedRow(const std::string& tab_id, bool pinned) {
     model->MoveWebContentsAt(index, to, /*select_after_move=*/false);
   }
   SendPinnedRows();
+}
+
+void ArclaPageHandler::SetTabMuted(const std::string& tab_id, bool muted) {
+  const int index = IndexOf(tab_id);
+  if (index < 0) {
+    return;
+  }
+  TabStripModel* model = browser_->GetTabStripModel();
+  SetTabAudioMuted(model->GetWebContentsAt(index), muted,
+                   TabMutedReason::kAudioIndicator, std::string());
+  // The tab list hears of sound starting and stopping, not of muting: tell it
+  // the tab changed, so the row's speaker follows.
+  model->NotifyTabChanged(model->GetTabAtIndex(index), TabChangeType::kAll);
 }
 
 void ArclaPageHandler::SetFavorite(const std::string& tab_id, bool favorite) {

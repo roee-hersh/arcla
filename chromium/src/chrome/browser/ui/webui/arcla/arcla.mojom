@@ -94,6 +94,8 @@ interface PageHandler {
   SetPinnedRow(string tab_id, bool pinned);
   // A favorite is one of the browser's own pinned tabs, shown as a tile.
   SetFavorite(string tab_id, bool favorite);
+  // The sound button on a row: mutes or unmutes the tab.
+  SetTabMuted(string tab_id, bool muted);
 
   // Folders are the browser's tab groups, above the divider. A folder is
   // named by any tab in it (the page uses its holder).

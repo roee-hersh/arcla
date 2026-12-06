@@ -59,7 +59,10 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - hiding the sidebar (`hide.py`): the sidebar button or Ctrl+S leaves only the button, the page takes the
   window's width, the command bar opens in the middle of the page; a new window always has its sidebar;
 - Ctrl+Tab in the order tabs were used (`recent.py`): the tab used last, and with Ctrl held each Tab one further
-  back (Shift+Tab forward); the tabs walked past do not count as used, and a folder's holder is never gone to.
+  back (Shift+Tab forward); the tabs walked past do not count as used, and a folder's holder is never gone to;
+- loading and sound on rows (`marks.py`): a spinner in the icon's place while a page loads; a tab playing sound
+  has Firefox's speaker right after its icon (where the Firefox build has it), and a click on it mutes or
+  unmutes the tab without going to it.
 
 Not yet: drag and drop, the menus behind the bottom row's
 buttons. The colours are still the first space's (lavender, light) wherever they are drawn.

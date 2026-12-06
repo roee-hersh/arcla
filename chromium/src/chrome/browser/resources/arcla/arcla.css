@@ -393,6 +393,63 @@ button {
   text-align: center;
 }
 
+/* A page loading: a turning ring in the icon's place. */
+.row .icon.spinner {
+  animation: arcla-spin 0.9s linear infinite;
+  border: 2px solid color-mix(in srgb, var(--arcla-fg) 20%, transparent);
+  border-radius: 50%;
+  border-top-color: var(--arcla-fg-70);
+  box-sizing: border-box;
+  height: 14px;
+  margin: 1px 9px 1px 1px;
+  width: 14px;
+}
+
+@keyframes arcla-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Sound: Firefox's speaker, 20 wide right after the icon (the title 2
+ * further on); muted, the speaker struck through. */
+.row .sound {
+  --icon: url(icons/tab-audio-playing-small.svg);
+  align-items: center;
+  appearance: none;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: var(--arcla-fg);
+  display: flex;
+  flex: none;
+  height: 20px;
+  justify-content: center;
+  margin-inline-end: 2px;
+  padding: 0;
+  width: 20px;
+}
+
+.row .sound[hidden] {
+  display: none;
+}
+
+.row .sound[muted] {
+  --icon: url(icons/tab-audio-muted-small.svg);
+}
+
+.row .sound::before {
+  background: currentColor;
+  content: '';
+  height: 12px;
+  mask: var(--icon) center / contain no-repeat;
+  width: 12px;
+}
+
+.row .sound:hover {
+  background: color-mix(in srgb, var(--arcla-fg) 10%, transparent);
+}
+
 /* Titles read from the left edge whatever their language, and fade out at
  * the right when they do not fit. */
 .row .title {

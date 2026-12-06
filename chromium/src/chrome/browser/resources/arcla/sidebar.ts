@@ -17,6 +17,7 @@ import type {TabStripServiceRemote} from '/tab_strip_api/tab_strip_api.mojom-web
 import type {Container, Tab} from '/tab_strip_api/tab_strip_api_data_model.mojom-webui.js';
 import type {OnCollectionCreatedEvent, OnDataChangedEvent, OnNodeMovedEvent, OnNodesClosedEvent, OnTabsCreatedEvent} from '/tab_strip_api/tab_strip_api_events.mojom-webui.js';
 import type {Position} from '/tab_strip_api/tab_strip_api_types.mojom-webui.js';
+import {TabAlertState, TabNetworkState} from '/tab_strip_api/tabs.mojom-webui.js';
 import {TabStripObservation} from '/tab_strip_api/tab_strip_observation.js';
 import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
 
@@ -594,6 +595,22 @@ class Sidebar implements TabStripObserver {
     stand.className = 'icon';
     stand.hidden = true;
     row.appendChild(stand);
+    // While the page loads, a spinner in the icon's place.
+    const spinner = document.createElement('span');
+    spinner.className = 'icon spinner';
+    spinner.hidden = true;
+    row.appendChild(spinner);
+
+    // A tab playing sound (or muted) has a speaker after its icon; a click
+    // mutes or unmutes it.
+    const sound = document.createElement('button');
+    sound.className = 'sound';
+    sound.hidden = true;
+    sound.addEventListener('click', e => {
+      e.stopPropagation();
+      this.top_.handler.setTabMuted(handleOf(id), !sound.hasAttribute('muted'));
+    });
+    row.appendChild(sound);
 
     const title = document.createElement('span');
     title.className = 'title';
@@ -625,11 +642,30 @@ class Sidebar implements TabStripObserver {
     row.toggleAttribute('selected', tab.isActive);
     row.toggleAttribute('pinned', pinned);
 
+    this.fillMarks_(row, tab);
     this.fillIcon_(row, tab);
     const text = tab.title || tab.url;
     const title = row.querySelector<HTMLElement>('.title')!;
     if (title.textContent !== text) {
       title.textContent = text;
+    }
+  }
+
+  // Loading and sound, as the Firefox build's rows show them.
+  private fillMarks_(row: HTMLElement, tab: Tab) {
+    const loading = tab.networkState === TabNetworkState.kWaiting ||
+        tab.networkState === TabNetworkState.kLoading;
+    row.toggleAttribute('busy', loading);
+    row.querySelector<HTMLElement>('.spinner')!.hidden = !loading;
+    const muted = tab.alertStates.includes(TabAlertState.kAudioMuting);
+    const playing = tab.alertStates.includes(TabAlertState.kAudioPlaying);
+    const sound = row.querySelector<HTMLElement>('.sound')!;
+    sound.hidden = !muted && !playing;
+    sound.toggleAttribute('muted', muted);
+    const label = muted ? 'Unmute tab' : 'Mute tab';
+    if (sound.title !== label) {
+      sound.title = label;
+      sound.setAttribute('aria-label', label);
     }
   }
 
@@ -667,8 +703,10 @@ class Sidebar implements TabStripObserver {
         stand.style.setProperty('--icon', 'url(icons/defaultFavicon.svg)');
       }
     }
-    icon.hidden = !favicon;
-    stand.hidden = !!favicon;
+    // The spinner stands in for both while the page loads.
+    const loading = row.hasAttribute('busy');
+    icon.hidden = !favicon || loading;
+    stand.hidden = !!favicon || loading;
   }
 
   private dividerRow_(): HTMLElement {
