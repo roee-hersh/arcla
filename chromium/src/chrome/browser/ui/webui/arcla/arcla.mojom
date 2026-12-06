@@ -29,6 +29,52 @@ struct PageState {
 interface PageHandlerFactory {
   CreatePageHandler(pending_remote<Page> page,
                     pending_receiver<PageHandler> handler);
+  // For the command bar's page (chrome://arcla/command.html).
+  CreateCommandHandler(pending_remote<CommandPage> page,
+                       pending_receiver<CommandHandler> handler);
+};
+
+// A piece of a suggestion's title; `bold` where it matches what was typed.
+struct TextPiece {
+  string text;
+  bool bold;
+};
+
+// One row of the command bar's list.
+struct Suggestion {
+  array<TextPiece> title;
+  // Beside the title, after a dot: "Search with Google", "Switch to Tab", or
+  // the page's address.
+  string detail;
+  bool detail_is_url;
+  // "search", "page" or "tab": which icon the row gets.
+  string kind;
+  url.mojom.Url url;
+  // The page's own icon, when the browser has one (chrome://favicon2/...).
+  url.mojom.Url icon;
+};
+
+// Browser side of the command bar.
+interface CommandHandler {
+  // What is typed now; suggestions come back in SuggestionsChanged.
+  Query(string text);
+  // Goes to suggestion `index` of the last list for `text` (-1: to the text
+  // itself, as an address or a search), in the tab on screen or a new one.
+  Choose(string text, int32 index, bool in_new_tab);
+  // Escape, a click outside the box, or the bar losing focus.
+  Dismiss(bool refocus_page);
+  // How tall the box is now, list included, so the bar can be sized to it.
+  SetBoxHeight(int32 height);
+};
+
+// The command bar's page.
+interface CommandPage {
+  // The bar opens: in the middle of the page (`centered`) or over the
+  // address pill, holding `text`, all of it selected.
+  Open(bool centered, string text);
+  // Where the box is drawn in the page (its left and top) and how wide.
+  Place(int32 x, int32 y, int32 width);
+  SuggestionsChanged(string input, array<Suggestion> list);
 };
 
 // Browser side.
@@ -60,6 +106,8 @@ interface PageHandler {
   ShowFolderMenu(string tab_id, int32 x, int32 y);
   // The tab's menu, at (x, y) of the sidebar.
   ShowTabMenu(string tab_id, int32 x, int32 y);
+  // The pill was clicked: the command bar opens over it with the address.
+  EditAddress();
 };
 
 // The sidebar page.

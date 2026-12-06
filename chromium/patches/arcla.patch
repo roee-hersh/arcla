@@ -67,6 +67,26 @@ index 51c10fac38..e33aa9793d 100644
        "organizer_panel:resources",
        "password_manager:resources",
        "profile_internals:resources",
+diff --git a/chrome/browser/search/search.cc b/chrome/browser/search/search.cc
+index 92f67ab422..0c33f53512 100644
+--- a/chrome/browser/search/search.cc
++++ b/chrome/browser/search/search.cc
+@@ -174,6 +174,15 @@ struct NewTabURLDetails {
+       return NewTabURLDetails(GURL(), NEW_TAB_URL_INCOGNITO);
+     }
+ 
++#if !BUILDFLAG(IS_ANDROID)
++    // Arcla: a new tab is blank, as in the Firefox build; the command bar
++    // opens over it.
++    if (!profile->IsOffTheRecord()) {
++      return NewTabURLDetails(GURL(chrome::kChromeUIArclaBlankURL),
++                              NEW_TAB_URL_VALID);
++    }
++#endif
++
+     const bool default_is_google = DefaultSearchProviderIsGoogle(profile);
+ 
+ #if BUILDFLAG(IS_ANDROID)
 diff --git a/chrome/browser/sessions/BUILD.gn b/chrome/browser/sessions/BUILD.gn
 index 632a2c262b..efda2e70d4 100644
 --- a/chrome/browser/sessions/BUILD.gn
@@ -334,27 +354,29 @@ index 1cc98a4df8..29b5442fbf 100644
  // caption buttons.
  inline constexpr int kVerticalTabStripUncollapsedMinWidth = 126;
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 70eb3d5ac8..29ea3a02b9 100644
+index 70eb3d5ac8..184e6a98e7 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -525,8 +525,14 @@ source_set("horizontal_tab_strip_region_view") {
+@@ -525,8 +525,16 @@ source_set("horizontal_tab_strip_region_view") {
  }
  
  source_set("vertical_tab_strip_region_view") {
 -  public = [ "vertical_tab_strip_region_view.h" ]
 -  sources = [ "vertical_tab_strip_region_view.cc" ]
 +  public = [
++    "arcla_command_bar.h",
 +    "arcla_sidebar_view.h",
 +    "vertical_tab_strip_region_view.h",
 +  ]
 +  sources = [
++    "arcla_command_bar.cc",
 +    "arcla_sidebar_view.cc",
 +    "vertical_tab_strip_region_view.cc",
 +  ]
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -552,6 +558,13 @@ source_set("vertical_tab_strip_region_view") {
+@@ -552,6 +560,14 @@ source_set("vertical_tab_strip_region_view") {
      ":frame_separator",
      ":safe_invoke",
      ":shadow",
@@ -365,10 +387,11 @@ index 70eb3d5ac8..29ea3a02b9 100644
 +    "//skia",
 +    "//third_party/blink/public/common",
 +    "//ui/views/controls/webview",
++    "//components/url_formatter",
      "//chrome/app:generated_resources",
      "//chrome/browser/ui:browser_actions",
      "//chrome/browser/ui:browser_element_identifiers",
-@@ -1229,7 +1242,11 @@ source_set("themed_background") {
+@@ -1229,7 +1245,11 @@ source_set("themed_background") {
  }
  
  source_set("themed_background_impl") {
@@ -381,7 +404,7 @@ index 70eb3d5ac8..29ea3a02b9 100644
    public_deps = [ ":themed_background" ]
    deps = [
      ":top_container_view",
-@@ -1731,6 +1748,7 @@ if (is_win) {
+@@ -1731,6 +1751,7 @@ if (is_win) {
      deps = [
        ":browser_frame_view_win",
        ":browser_view_layout_params",
@@ -389,7 +412,7 @@ index 70eb3d5ac8..29ea3a02b9 100644
        ":top_container_view",
        "//chrome/app/theme:theme_resources",
        "//chrome/browser/themes",
-@@ -1788,6 +1806,7 @@ if (is_win) {
+@@ -1788,6 +1809,7 @@ if (is_win) {
        ":frame",
        ":minimize_button_metrics_win",
        ":safe_invoke",
@@ -453,10 +476,57 @@ index 8bcc77c6b9..529cd150af 100644
                                         WindowTopY(), preferred_size.width(),
                                         height);
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 0dabb77645..f20dc455f2 100644
+index 0dabb77645..47be50a988 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -3146,6 +3146,12 @@ bool BrowserView::IsToolbarVisible() const {
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/frame/arcla_command_bar.h"
+ 
+ #include <stdint.h>
+ 
+@@ -1165,6 +1166,7 @@ BrowserView::~BrowserView() {
+   window_scrim_view_ = nullptr;
+   side_panel_content_transition_scrim_view_ = nullptr;
+   vertical_tab_strip_region_view_ = nullptr;
++  arcla_command_bar_ = nullptr;
+   vertical_tab_strip_background_blur_backdrop_ = nullptr;
+   vertical_tab_strip_top_corner_ = nullptr;
+   vertical_tab_strip_bottom_corner_ = nullptr;
+@@ -1334,6 +1336,16 @@ TabStrip* BrowserView::horizontal_tab_strip_for_testing() {
+   return nullptr;
+ }
+ 
++ArclaCommandBar* BrowserView::arcla_command_bar() {
++  if (!arcla_command_bar_ &&
++      browser_->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL &&
++      vertical_tab_strip_region_view_ && GetWidget()) {
++    arcla_command_bar_ =
++        AddChildView(std::make_unique<ArclaCommandBar>(this));
++  }
++  return arcla_command_bar_;
++}
++
+ views::View* BrowserView::contents_container() {
+   return multi_contents_view_;
+ }
+@@ -2418,6 +2430,13 @@ PinnedToolbarActions* BrowserView::GetPinnedToolbarActions() {
+ }
+ 
+ void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
++  // Arcla: a normal window has no address bar of its own. Its command bar
++  // opens instead: for Ctrl+T (a new tab asks for the address bar), Ctrl+L
++  // and a click on the address pill.
++  if (ArclaCommandBar* bar = arcla_command_bar()) {
++    bar->ShowForActiveTab();
++    return;
++  }
+   // On Windows, changing focus to the location bar causes the browser window to
+   // become active. This can steal focus if the user has another window open
+   // already. On Chrome OS, changing focus makes a view believe it has a focus
+@@ -3146,6 +3165,12 @@ bool BrowserView::IsToolbarVisible() const {
    }
  #endif
  
@@ -469,7 +539,7 @@ index 0dabb77645..f20dc455f2 100644
    // It's possible to reach here before we've been notified of being added to a
    // widget, so |toolbar_| is still null.  Return false in this case so callers
    // don't assume they can access the toolbar yet.
-@@ -4814,6 +4820,18 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4814,6 +4839,18 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
        }
        return HTCLIENT;
      } else {
@@ -489,10 +559,19 @@ index 0dabb77645..f20dc455f2 100644
        if (ConvertedHitTest(parent(), top_container_, &test_point2) &&
            top_container_->IsPositionInWindowCaption(test_point2)) {
 diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
-index 39f1b1c431..bf3ccdd0c8 100644
+index 39f1b1c431..356f359c09 100644
 --- a/chrome/browser/ui/views/frame/browser_view.h
 +++ b/chrome/browser/ui/views/frame/browser_view.h
-@@ -279,6 +279,11 @@ class BrowserView : public BrowserWindow,
+@@ -133,6 +133,8 @@ class WebView;
+ //  A ClientView subclass that provides the contents of a browser window,
+ //  including the TabStrip, toolbars, download shelves, the content area etc.
+ //
++class ArclaCommandBar;
++
+ class BrowserView : public BrowserWindow,
+                     public TabStripModelObserver,
+                     public ui::AcceleratorProvider,
+@@ -279,6 +281,14 @@ class BrowserView : public BrowserWindow,
    // browsers even if it is not the active TabStrip. Prefer to use
    // VerticalTabsBrowserTestMixin or VerticalTabsInteractiveTestMixin to be
    // automatically placed into VerticalTabs mode.
@@ -501,9 +580,20 @@ index 39f1b1c431..bf3ccdd0c8 100644
 +  VerticalTabStripRegionView* arcla_sidebar_region() {
 +    return vertical_tab_strip_region_view_.get();
 +  }
++  // Arcla: the command bar (Ctrl+T, Ctrl+L, the address pill), made on first
++  // use. Null for windows other than normal ones.
++  ArclaCommandBar* arcla_command_bar();
    VerticalTabStripRegionView* vertical_tab_strip_region_view_for_testing()
        const {
      return vertical_tab_strip_region_view_.get();
+@@ -1234,6 +1244,7 @@ class BrowserView : public BrowserWindow,
+ 
+   // The view responsible for housing the contents of the vertical tab strip.
+   raw_ptr<VerticalTabStripRegionView> vertical_tab_strip_region_view_ = nullptr;
++  raw_ptr<ArclaCommandBar> arcla_command_bar_ = nullptr;
+   raw_ptr<VerticalTabStripBackgroundBlurBackdrop>
+       vertical_tab_strip_background_blur_backdrop_ = nullptr;
+ 
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 index 87b2cca2a3..be9dd019a4 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
@@ -819,15 +909,19 @@ index 631fbe8903..66ad724fa2 100644
          "$root_gen_dir/chrome/password_manager_resources.pak",
          "$root_gen_dir/chrome/profile_internals_resources.pak",
 diff --git a/chrome/common/webui_url_constants.h b/chrome/common/webui_url_constants.h
-index 0ef7979f77..658eea6a73 100644
+index 0ef7979f77..95a11dedfb 100644
 --- a/chrome/common/webui_url_constants.h
 +++ b/chrome/common/webui_url_constants.h
-@@ -254,6 +254,8 @@ inline constexpr char kChromeUIOmniboxPopupURL[] =
+@@ -254,6 +254,12 @@ inline constexpr char kChromeUIOmniboxPopupURL[] =
      "chrome://omnibox-popup.top-chrome/";
  inline constexpr char kChromeUIOmniboxPopupAimURL[] =
      "chrome://omnibox-popup.top-chrome/omnibox_popup_aim.html";
 +inline constexpr char kChromeUIArclaHost[] = "arcla";
 +inline constexpr char kChromeUIArclaURL[] = "chrome://arcla/";
++// Arcla: the command bar's page, and what a new tab shows (a blank page).
++inline constexpr char kChromeUIArclaCommandURL[] =
++    "chrome://arcla/command.html";
++inline constexpr char kChromeUIArclaBlankURL[] = "chrome://arcla/blank.html";
  inline constexpr char kChromeUIOrganizerPanelHost[] =
      "organizer-panel.top-chrome";
  inline constexpr char kChromeUIOrganizerPanelURL[] =

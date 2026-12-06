@@ -137,14 +137,21 @@ class Page:
         return result["result"].get("value")
 
     def wait(self, expression, what=None, timeout=TIMEOUT):
-        """Waits until the expression is truthy and returns its value."""
+        """Waits until the expression is truthy and returns its value. An expression that throws (what
+        it reads is not drawn yet) counts as not yet; its last error is in the failure."""
         end = time.time() + timeout
+        error = None
         while True:
-            value = self.js(expression)
+            try:
+                value = self.js(expression)
+                error = None
+            except RuntimeError as e:
+                value, error = None, e
             if value:
                 return value
             if time.time() > end:
-                raise AssertionError(f"timed out waiting for: {what or expression}")
+                raise AssertionError(f"timed out waiting for: {what or expression}" +
+                                     (f" (last: {error})" if error else ""))
             time.sleep(0.05)
 
     def rect(self, selector):
@@ -178,14 +185,19 @@ class Browser:
             return json.load(r)
 
     def page(self, url_prefix, timeout=TIMEOUT):
-        """Attaches to the first target whose URL starts with url_prefix, waiting for it to exist."""
+        """Attaches to the target whose URL is url_prefix, or else the first whose URL starts with it,
+        waiting for one to exist. (The sidebar is chrome://arcla/ exactly; the command bar and blank
+        tabs are under it.)"""
         end = time.time() + timeout
         while True:
-            for info in self.targets():
-                if info.get("url", "").startswith(url_prefix) and "webSocketDebuggerUrl" in info:
-                    page = Page(info)
-                    self.pages.append(page)
-                    return page
+            targets = [t for t in self.targets() if "webSocketDebuggerUrl" in t]
+            found = [t for t in targets if t.get("url", "") == url_prefix] or [
+                t for t in targets if t.get("url", "").startswith(url_prefix)
+            ]
+            if found:
+                page = Page(found[0])
+                self.pages.append(page)
+                return page
             if time.time() > end:
                 urls = [t.get("url") for t in self.targets()]
                 raise AssertionError(f"no page at {url_prefix}; there are: {urls}")

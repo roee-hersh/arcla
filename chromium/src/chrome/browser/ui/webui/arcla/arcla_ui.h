@@ -18,6 +18,7 @@
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "ui/webui/mojo_web_ui_controller.h"
 
+class ArclaCommandHandler;
 class ArclaPageHandler;
 class ArclaUI;
 
@@ -49,9 +50,13 @@ class ArclaUI : public ui::MojoWebUIController,
   void CreatePageHandler(
       mojo::PendingRemote<arcla::mojom::Page> page,
       mojo::PendingReceiver<arcla::mojom::PageHandler> handler) override;
+  void CreateCommandHandler(
+      mojo::PendingRemote<arcla::mojom::CommandPage> page,
+      mojo::PendingReceiver<arcla::mojom::CommandHandler> handler) override;
 
   mojo::Receiver<arcla::mojom::PageHandlerFactory> factory_receiver_{this};
   std::unique_ptr<ArclaPageHandler> page_handler_;
+  std::unique_ptr<ArclaCommandHandler> command_handler_;
 
   WEB_UI_CONTROLLER_TYPE_DECL();
 };

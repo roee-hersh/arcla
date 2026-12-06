@@ -1,0 +1,21 @@
+<!doctype html>
+<html dir="ltr" lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Command bar</title>
+  <link rel="stylesheet" href="command.css">
+</head>
+<body>
+  <div id="box" role="combobox" aria-expanded="false" aria-haspopup="listbox">
+    <div id="row">
+      <span id="glass"></span>
+      <input id="input" type="text" spellcheck="false" autocomplete="off"
+          placeholder="Search or enter address" aria-label="Search or enter address"
+          aria-controls="results">
+      <button id="go" tabindex="-1" title="Go" aria-label="Go" hidden></button>
+    </div>
+    <div id="results" role="listbox"></div>
+  </div>
+  <script type="module" src="command.js"></script>
+</body>
+</html>

@@ -1,0 +1,237 @@
+/* Copyright 2026 The Arcla Authors
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/* The command bar (docs/firefox-design.md, "Command bar (new tab)" and
+ * "Editing an address"), to the Firefox build 0.1.6's numbers. The page is
+ * see-through; the browser puts it over the window with room for the box's
+ * shadow and says where the box is (--box-x, --box-y, --box-width). */
+
+:root {
+  /* The lavender space, as the sidebar (arcla.css). */
+  --arcla-fg: rgb(43 34 63);
+  --arcla-muted: rgb(78 69 104);
+  color-scheme: light;
+}
+
+html,
+body {
+  background: transparent;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  cursor: default;
+  font-family: system-ui;
+  user-select: none;
+}
+
+#box {
+  box-sizing: border-box;
+  left: var(--box-x, 48px);
+  position: absolute;
+  top: var(--box-y, 48px);
+  width: var(--box-width, 640px);
+}
+
+/* In the middle of a blank tab: plain white, a 2 px neutral line. */
+:root[mode='centered'] #box {
+  background: #fff;
+  background-clip: border-box;
+  border: 2px solid rgb(207 207 214);
+  border-radius: 14px;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.06), 0 12px 32px rgb(0 0 0 / 0.12);
+  color: rgb(29 29 31);
+}
+
+/* Over the pill: the sidebar's colour a shade lighter, a line in the text
+ * colour. */
+:root[mode='anchored'] #box {
+  background: rgb(237 231 250);
+  border: 2px solid rgb(198 192 212);
+  border-radius: 10px;
+  box-shadow: 0 2px 6px rgb(43 34 63 / 0.08), 0 12px 28px rgb(43 34 63 / 0.16);
+  color: var(--arcla-fg);
+}
+
+#row {
+  align-items: center;
+  display: flex;
+}
+
+/* The outer box's height is the row's and the 2 px line's: 52 centred, 36
+ * over the pill. */
+:root[mode='centered'] #row {
+  height: 48px;
+  padding-inline: 14px 18px;
+}
+
+:root[mode='anchored'] #row {
+  height: 32px;
+  padding-inline: 10px 9px;
+}
+
+#glass {
+  background-color: currentColor;
+  flex: none;
+  height: 18px;
+  margin-inline-end: 12px;
+  mask: url(icons/search-glass.svg) center / 18px 18px no-repeat;
+  opacity: 0.55;
+  width: 18px;
+}
+
+:root[mode='anchored'] #glass {
+  display: none;
+}
+
+#input {
+  background: none;
+  border: 0;
+  color: inherit;
+  flex: 1;
+  font: inherit;
+  min-width: 0;
+  outline: none;
+  padding: 0;
+}
+
+:root[mode='centered'] #input {
+  font-size: 17px;
+}
+
+:root[mode='anchored'] #input {
+  font-size: 13px;
+}
+
+#input::placeholder {
+  color: inherit;
+  opacity: 0.55;
+}
+
+#go {
+  background-color: currentColor;
+  border: 0;
+  flex: none;
+  height: 16px;
+  margin-inline-start: 8px;
+  mask: url(icons/forward.svg) center / 16px 16px no-repeat;
+  padding: 0;
+  width: 16px;
+}
+
+#go[hidden] {
+  display: none;
+}
+
+#results:empty {
+  display: none;
+}
+
+/* The list starts 6 under the row (with its line: 8 inside the box) and the
+ * box ends 5 under its last row (3 and the line). */
+#results {
+  padding-bottom: 3px;
+  padding-top: 8px;
+}
+
+:root[mode='centered'] #results {
+  padding-inline: 7px;
+}
+
+:root[mode='anchored'] #results {
+  padding-inline: 3px;
+}
+
+.result {
+  padding-block: 3px;
+}
+
+.result .inner {
+  align-items: baseline;
+  box-sizing: border-box;
+  display: flex;
+  padding: 6px 4px;
+  white-space: nowrap;
+}
+
+:root[mode='centered'] .result .inner {
+  border-radius: 9px;
+  font-size: 17px;
+  height: 35.8px;
+  line-height: 23.8px;
+}
+
+:root[mode='anchored'] .result .inner {
+  border-radius: 7px;
+  font-size: 13px;
+  height: 32px;
+  line-height: 18.2px;
+}
+
+:root[mode='centered'] .result[selected] .inner {
+  background: rgb(237 237 241);
+}
+
+:root[mode='anchored'] .result[selected] .inner {
+  background: rgb(43 34 63 / 0.09);
+}
+
+.result .icon {
+  align-self: center;
+  flex: none;
+  height: 16px;
+  margin-inline: 6px 14px;
+  width: 16px;
+}
+
+.result .icon.mask {
+  background-color: currentColor;
+  mask: url(icons/search-glass.svg) center / 16px 16px no-repeat;
+}
+
+.result .title {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.result .title b {
+  font-weight: 600;
+}
+
+.result .sep {
+  flex: none;
+  font-size: 14.45px;
+  margin-inline: 0.72em;
+}
+
+:root[mode='anchored'] .result .sep {
+  font-size: 11.05px;
+}
+
+.result .detail {
+  flex: 0 1000 auto;
+  font-size: 14.45px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[mode='anchored'] .result .detail {
+  font-size: 11.05px;
+}
+
+.result .detail:not(.after-sep) {
+  margin-inline-start: 8px;
+}
+
+:root[mode='centered'] .result .detail.url {
+  color: rgb(118 78 221);
+}
+
+:root[mode='anchored'] .result .detail.url {
+  color: rgb(80 69 104);
+}

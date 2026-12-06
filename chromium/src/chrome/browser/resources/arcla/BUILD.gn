@@ -11,6 +11,9 @@ build_webui("build") {
   static_files = [
     "arcla.css",
     "arcla.html",
+    "blank.html",
+    "command.css",
+    "command.html",
     "icons/arrow-down-12.svg",
     "icons/arrow-left.svg",
     "icons/back.svg",
@@ -39,6 +42,7 @@ build_webui("build") {
   ]
 
   ts_files = [
+    "command.ts",
     "sidebar.ts",
     "top.ts",
   ]

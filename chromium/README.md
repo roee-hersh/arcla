@@ -49,7 +49,11 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - folders (the browser's tab groups) above the divider: the folder button makes an empty one with its name being
   typed, a click opens or closes it (the tab on screen stays in sight), rows in it are 16 further in, it stays
   when its last tab leaves (each folder keeps a hidden blank "holder" tab, as in the Firefox build), and its menu
-  has Rename Folder, Ungroup Tabs, Delete Folder (`folders.py`, restart included).
+  has Rename Folder, Ungroup Tabs, Delete Folder (`folders.py`, restart included);
+- the command bar (`command.py`): a new tab is blank (`chrome://arcla/blank.html`), and Ctrl+T, Ctrl+L, the New
+  Tab row and a click on the pill open Arcla's own bar, a WebUI page over the window, in the middle of a blank
+  tab (640 wide, 160 under the page's top) or exactly over the pill; its rows come from Chromium's own
+  suggestions (history, open tabs as "Switch to Tab", the search engine), drawn to the Firefox build's numbers.
 
-Not yet: the command bar, drag and drop, the menus behind the bottom row's
+Not yet: blank tabs closing when you leave them, drag and drop, the menus behind the bottom row's
 buttons, hiding the sidebar. The colours are still the first space's (lavender, light) wherever they are drawn.

@@ -1,0 +1,200 @@
+// Copyright 2026 The Arcla Authors
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+#include "chrome/browser/ui/views/frame/arcla_command_bar.h"
+
+#include <algorithm>
+#include <utility>
+
+#include "base/strings/escape.h"
+#include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
+#include "chrome/browser/ui/webui/webui_embedding_context.h"
+#include "chrome/common/webui_url_constants.h"
+#include "components/url_formatter/url_formatter.h"
+#include "content/public/browser/web_contents.h"
+#include "third_party/skia/include/core/SkColor.h"
+#include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/compositor/layer.h"
+#include "ui/views/controls/webview/web_contents_set_background_color.h"
+#include "url/gurl.h"
+#include "url/url_constants.h"
+
+namespace {
+
+// Room round the box for its shadow (0 12px 32px at most).
+constexpr int kMargin = 48;
+// The centred box: 640 wide (less on a narrow page), 160 under the page's top.
+constexpr int kCenteredWidth = 640;
+constexpr int kCenteredTop = 160;
+// Before the page says how tall the box is: the input row and its border.
+constexpr int kInitialHeight = 56;
+// The address pill in the sidebar: 8 in, 38 down, 36 high.
+constexpr int kPillInset = 8;
+constexpr int kPillTop = 38;
+constexpr int kPillHeight = 36;
+
+// A tab with no page in it yet.
+bool IsBlank(const GURL& url) {
+  return url.is_empty() || url == GURL(url::kAboutBlankURL) ||
+         url == GURL(chrome::kChromeUINewTabURL) ||
+         url == GURL(chrome::kChromeUIArclaBlankURL);
+}
+
+}  // namespace
+
+ArclaCommandBar::ArclaCommandBar(BrowserView* browser_view)
+    : views::WebView(browser_view->browser()->GetProfile()),
+      browser_view_(browser_view) {
+  content::WebContents* contents = GetWebContents();
+  webui::SetBrowserWindowInterface(contents, browser_view->browser());
+  contents->SetDelegate(this);
+  // The page draws the box; round it, the window shows through.
+  views::WebContentsSetBackgroundColor::CreateForWebContentsWithColor(
+      contents, SK_ColorTRANSPARENT);
+  SetPaintToLayer();
+  layer()->SetFillsBoundsOpaquely(false);
+  SetProperty(views::kViewIgnoredByLayoutKey, true);
+  SetVisible(false);
+  LoadInitialURL(GURL(chrome::kChromeUIArclaCommandURL));
+  // Loaded, but not on screen until it is opened.
+  contents->WasHidden();
+}
+
+ArclaCommandBar::~ArclaCommandBar() {
+  if (client_) {
+    std::exchange(client_, nullptr)->BarDestroying();
+  }
+}
+
+void ArclaCommandBar::ShowForActiveTab() {
+  content::WebContents* page = browser_view_->GetActiveWebContents();
+  const GURL url = page ? page->GetVisibleURL() : GURL();
+  VerticalTabStripRegionView* sidebar = browser_view_->arcla_sidebar_region();
+  const bool sidebar_shown = sidebar && sidebar->GetVisible() &&
+                             sidebar->width() > 0;
+  if (IsBlank(url) || !sidebar_shown) {
+    Show(/*centered=*/true, IsBlank(url) ? std::string() :
+                                           url.possibly_invalid_spec());
+    return;
+  }
+  // The whole address, as a person would type it.
+  const std::u16string text = url_formatter::FormatUrl(
+      url, url_formatter::kFormatUrlOmitUsernamePassword,
+      base::UnescapeRule::SPACES, nullptr, nullptr, nullptr);
+  Show(/*centered=*/false, base::UTF16ToUTF8(text));
+}
+
+void ArclaCommandBar::Show(bool centered, const std::string& text) {
+  centered_ = centered;
+  box_height_ = kInitialHeight;
+  if (!observations_.IsObservingSource(parent())) {
+    // The page and the sidebar move or resize with the window.
+    observations_.AddObservation(parent());
+    if (browser_view_->contents_container()) {
+      observations_.AddObservation(browser_view_->contents_container());
+    }
+    if (browser_view_->arcla_sidebar_region()) {
+      observations_.AddObservation(browser_view_->arcla_sidebar_region());
+    }
+  }
+  // On top of everything else in the window.
+  parent()->ReorderChildView(this, parent()->children().size());
+  SetVisible(true);
+  GetWebContents()->WasShown();
+  Reposition();
+  RequestFocus();
+  if (client_) {
+    client_->Open(centered, text);
+  } else {
+    pending_ = std::make_pair(centered, text);
+  }
+}
+
+void ArclaCommandBar::Hide(bool refocus_page) {
+  if (!GetVisible()) {
+    return;
+  }
+  const bool had_focus = HasFocus();
+  SetVisible(false);
+  GetWebContents()->WasHidden();
+  if (refocus_page || had_focus) {
+    if (content::WebContents* page = browser_view_->GetActiveWebContents()) {
+      page->Focus();
+    }
+  }
+}
+
+void ArclaCommandBar::SetBoxHeight(int height) {
+  box_height_ = std::max(height, 0);
+  Reposition();
+}
+
+void ArclaCommandBar::SetClient(Client* client) {
+  client_ = client;
+  if (client_ && pending_) {
+    auto [centered, text] = *std::exchange(pending_, std::nullopt);
+    client_->Open(centered, text);
+    Reposition();
+  }
+}
+
+void ArclaCommandBar::OnViewBoundsChanged(views::View* observed_view) {
+  if (GetVisible()) {
+    Reposition();
+  }
+}
+
+void ArclaCommandBar::OnViewIsDeleting(views::View* observed_view) {
+  observations_.RemoveObservation(observed_view);
+}
+
+bool ArclaCommandBar::HandleContextMenu(
+    content::RenderFrameHost& render_frame_host,
+    const content::ContextMenuParams& params) {
+  // No Back / Reload / Inspect menu; the text box keeps its own (cut, copy,
+  // paste) only through the keyboard.
+  return true;
+}
+
+gfx::Rect ArclaCommandBar::BoxBounds() const {
+  if (centered_) {
+    gfx::Rect page = parent()->GetLocalBounds();
+    if (views::View* contents = browser_view_->contents_container()) {
+      page = contents->bounds();
+      if (contents->parent() != parent()) {
+        page = views::View::ConvertRectToTarget(contents->parent(), parent(),
+                                                page);
+      }
+    }
+    const int width = std::max(0, std::min(kCenteredWidth, page.width() - 48));
+    return gfx::Rect(page.x() + (page.width() - width) / 2,
+                     page.y() + kCenteredTop, width, box_height_);
+  }
+  views::View* sidebar = browser_view_->arcla_sidebar_region();
+  const gfx::Rect region =
+      views::View::ConvertRectToTarget(sidebar, parent(),
+                                       sidebar->GetLocalBounds());
+  return gfx::Rect(region.x() + kPillInset, region.y() + kPillTop,
+                   std::max(0, region.width() - 2 * kPillInset),
+                   std::max(box_height_, kPillHeight));
+}
+
+void ArclaCommandBar::Reposition() {
+  const gfx::Rect box = BoxBounds();
+  gfx::Rect bounds = box;
+  bounds.Outset(kMargin);
+  bounds.Intersect(parent()->GetLocalBounds());
+  SetBoundsRect(bounds);
+  if (client_) {
+    client_->Place(box.x() - bounds.x(), box.y() - bounds.y(), box.width());
+  }
+}
+
+BEGIN_METADATA(ArclaCommandBar)
+END_METADATA

@@ -52,6 +52,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void ResizeSidebar(int32_t amount, bool done) override;
   void SetPinnedRow(const std::string& tab_id, bool pinned) override;
   void SetFavorite(const std::string& tab_id, bool favorite) override;
+  void EditAddress() override;
   void ShowTabMenu(const std::string& tab_id, int32_t x, int32_t y) override;
   void NewFolder() override;
   void MoveToNewFolder(const std::string& tab_id) override;

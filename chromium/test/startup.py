@@ -32,7 +32,7 @@ def main():
         step("1. A first start opens one window: the browser, with the page asked for")
         sidebar = browser.page("chrome://arcla/")
         sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")
-        sidebar.wait("document.querySelector('.row.tab .title').textContent == 'Hello'", what="the tab's title")
+        sidebar.wait("document.querySelector('.row.tab .title')?.textContent == 'Hello'", what="the tab's title")
         time.sleep(3)  # a welcome window or a bar over the page would have come by now
         windows = browser.windows()
         assert len(windows) == 1, windows

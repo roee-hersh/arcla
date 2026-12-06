@@ -20,7 +20,7 @@ import type {Position} from '/tab_strip_api/tab_strip_api_types.mojom-webui.js';
 import {TabStripObservation} from '/tab_strip_api/tab_strip_observation.js';
 import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
 
-import {Top} from './top.js';
+import {BLANK, Top} from './top.js';
 
 // A tab's id in the tab service is "number:type"; the page handler knows tabs
 // by the number (the browser's handle of the tab).
@@ -637,7 +637,8 @@ class Sidebar implements TabStripObserver {
     const text = tab.title || tab.url;
     const icon = row.querySelector<HTMLImageElement>('img.icon')!;
     const stand = row.querySelector<HTMLElement>('span.icon')!;
-    const favicon = tab.favicon.dataUrl;
+    // A blank tab has a globe, not a letter for "New Tab".
+    const favicon = BLANK.has(tab.url) ? '' : tab.favicon.dataUrl;
     if (favicon) {
       if (icon.getAttribute('src') !== favicon) {
         icon.src = favicon;
@@ -648,7 +649,7 @@ class Sidebar implements TabStripObserver {
       // tile whose colour comes from the title; a globe when there is none.
       const letter =
           (text.trim().match(/[\p{L}\p{N}]/u)?.[0] || '').toLocaleUpperCase();
-      if (letter && tab.title) {
+      if (letter && tab.title && !BLANK.has(tab.url)) {
         let hash = 0;
         for (const ch of text.trim()) {
           hash = (hash * 31 + ch.codePointAt(0)!) >>> 0;
@@ -710,7 +711,11 @@ class Sidebar implements TabStripObserver {
     title.className = 'title';
     title.textContent = 'New Tab';
     row.appendChild(title);
-    row.addEventListener('click', () => this.service_.createTabAt(null, null));
+    // The new tab is blank; the command bar opens over it, as for Ctrl+T.
+    row.addEventListener('click', async () => {
+      await this.service_.createTabAt(null, null);
+      this.top_.handler.editAddress();
+    });
     return row;
   }
 }

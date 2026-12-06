@@ -11,7 +11,13 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_api/tab_strip_service_feature.h"
+#include "chrome/browser/ui/views/frame/arcla_command_bar.h"
+#include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/webui/arcla/arcla_command_handler.h"
 #include "chrome/browser/ui/webui/arcla/arcla_page_handler.h"
+#include "chrome/browser/ui/webui/favicon_source.h"
+#include "components/favicon_base/favicon_url_parser.h"
+#include "services/network/public/mojom/content_security_policy.mojom.h"
 #include "chrome/browser/ui/webui/theme_source.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
 #include "chrome/common/webui_url_constants.h"
@@ -28,12 +34,20 @@ ArclaUI::ArclaUI(content::WebUI* web_ui)
     : ui::MojoWebUIController(web_ui, /*enable_chrome_send=*/false) {
   Profile* profile = Profile::FromWebUI(web_ui);
   content::URLDataSource::Add(profile, std::make_unique<ThemeSource>(profile));
+  // The command bar's rows show the icons the browser keeps for pages.
+  content::URLDataSource::Add(
+      profile, std::make_unique<FaviconSource>(
+                   profile, chrome::FaviconUrlFormat::kFavicon2));
 
   content::WebUIDataSource* source = content::WebUIDataSource::CreateAndAdd(
       profile, chrome::kChromeUIArclaHost);
   webui::SetupWebUIDataSource(source, kArclaResources, IDR_ARCLA_ARCLA_HTML);
   // The shared tabs_api bindings, served from /tab_strip_api/.
   source->AddResourcePaths(kTabStripApiResources);
+  source->OverrideContentSecurityPolicy(
+      network::mojom::CSPDirectiveName::ImgSrc,
+      "img-src chrome://resources chrome://theme chrome://favicon2 'self' "
+      "data:;");
 }
 
 ArclaUI::~ArclaUI() = default;
@@ -69,6 +83,24 @@ void ArclaUI::CreatePageHandler(
   }
   page_handler_ = std::make_unique<ArclaPageHandler>(
       std::move(handler), std::move(page), browser);
+}
+
+void ArclaUI::CreateCommandHandler(
+    mojo::PendingRemote<arcla::mojom::CommandPage> page,
+    mojo::PendingReceiver<arcla::mojom::CommandHandler> handler) {
+  // Only the command bar of a window: the page opened in a tab has none.
+  BrowserWindowInterface* browser =
+      webui::GetBrowserWindowInterface(web_ui()->GetWebContents());
+  BrowserView* view =
+      browser ? BrowserView::GetBrowserViewForBrowser(browser) : nullptr;
+  if (!view || !view->arcla_command_bar() ||
+      view->arcla_command_bar()->GetWebContents() !=
+          web_ui()->GetWebContents()) {
+    return;
+  }
+  command_handler_.reset();
+  command_handler_ = std::make_unique<ArclaCommandHandler>(
+      std::move(handler), std::move(page), browser, view->arcla_command_bar());
 }
 
 WEB_UI_CONTROLLER_TYPE_IMPL(ArclaUI)

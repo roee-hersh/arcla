@@ -1,0 +1,225 @@
+"""The command bar in the Chromium build (docs/firefox-design.md, "Command bar (new tab)" and "Editing an
+address"), against the Firefox build 0.1.6's numbers.
+
+    py -3 command.py C:/cr/chromium/src/out/Arcla/chrome.exe --out DIR
+
+Ctrl+T opens a blank tab with the bar in the middle of the page; Ctrl+L and a click on the address pill open
+it over the pill with the address. What is typed lists searches and pages, open tabs as "Switch to Tab".
+
+No real sites: the pages come from a server on this computer (127.0.0.1); every other name fails to resolve.
+"""
+
+import argparse
+import http.server
+import json
+import os
+import sys
+import threading
+import time
+
+import cdp
+
+INSIDE = (1440, 900)
+OUTSIDE = (INSIDE[0] + 16, INSIDE[1] + 8)
+
+TITLES = ["Alpha notes", "Alpine trip", "Album list"]
+
+
+def step(text):
+    print(f"step {text}", flush=True)
+
+
+class Pages(http.server.BaseHTTPRequestHandler):
+    """/<name>.html is a page titled <name> (dashes for spaces)."""
+
+    def do_GET(self):
+        name = self.path.strip("/").removesuffix(".html").replace("-", " ")
+        body = f"<!doctype html><title>{name}</title><h1>{name}</h1>".encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def key(page, name, code, vk, ctrl=False, alt=False, text=None):
+    """A key pressed and released in a page, as the keyboard would send it (the browser's own shortcuts
+    included). Moves no real keyboard."""
+    modifiers = (2 if ctrl else 0) | (1 if alt else 0)
+    # With the key's native code the browser sees it too (its shortcuts: Ctrl+T, Ctrl+L).
+    down = dict(type="rawKeyDown", key=name, code=code, windowsVirtualKeyCode=vk, nativeVirtualKeyCode=vk,
+                modifiers=modifiers)
+    page.send("Input.dispatchKeyEvent", **down)
+    if text:
+        page.send("Input.dispatchKeyEvent", type="char", text=text, key=name, modifiers=modifiers)
+    page.send("Input.dispatchKeyEvent", type="keyUp", key=name, code=code, windowsVirtualKeyCode=vk,
+              nativeVirtualKeyCode=vk, modifiers=modifiers)
+
+
+def type_in(bar, text):
+    bar.js(f"(() => {{ const i = document.querySelector('#input'); i.value = {json.dumps(text)};"
+           " i.dispatchEvent(new Event('input')); })()")
+
+
+SHOWN = "document.visibilityState == 'visible'"
+HIDDEN = "document.visibilityState == 'hidden'"
+
+# The rows as drawn: [kind, title, detail].
+ROWS = """[...document.querySelectorAll('.result')].map(r => [r.dataset.kind, r.querySelector('.title').textContent,
+    r.querySelector('.detail')?.textContent ?? ''])"""
+
+
+def close(got, want, what, tolerance=1.0):
+    assert len(got) == len(want) and all(abs(a - b) <= tolerance for a, b in zip(got, want)), \
+        f"{what}: drawn {got}, design {want}"
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("binary")
+    parser.add_argument("--out", default="out")
+    args = parser.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    url = lambda title: f"{base}/{title.replace(' ', '-')}.html"
+
+    proc, browser, profile = cdp.launch(args.binary, args=[url(TITLES[0])], size=OUTSIDE)
+    try:
+        sidebar = browser.page("chrome://arcla/")
+        sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")
+        for title in TITLES[1:]:
+            browser.new_tab(url(title))
+        titles = "[...document.querySelectorAll('.row.tab .title')].map(e => e.textContent)"
+        sidebar.wait(f"{titles}.length == 3", what="three rows")
+        bar = browser.page("chrome://arcla/command.html")
+        bar.wait("document.readyState == 'complete'", what="the command bar's page")
+        assert bar.js(HIDDEN), "the bar is not shown until asked for"
+        page = browser.page(url("Album list"))
+
+        step("1. Ctrl+T: a blank tab, and the bar in the middle of the page with nothing in it")
+        key(page, "t", "KeyT", 84, ctrl=True)
+        bar.wait(SHOWN, what="the bar shown")
+        assert bar.js("document.documentElement.getAttribute('mode')") == "centered"
+        assert bar.js("document.activeElement.id") == "input"
+        assert bar.js("document.querySelector('#input').value") == ""
+        sidebar.wait(f"{titles}.length == 4 && document.querySelector('.row.tab[selected] .title')"
+                     ".textContent == 'New Tab'", what="the new tab, selected")
+        icon = "document.querySelector('.row.tab[selected] .icon:not([hidden])')"
+        assert sidebar.js(f"{icon}.classList.contains('mask')"), "a blank tab has a globe, not a letter"
+
+        step("2. The box: 640 wide, 160 under the page's top, a 2 px grey line, white")
+        time.sleep(0.5)
+        width, height, pixel = browser.pixels()
+        fx, fy = browser.frame()
+        at = lambda x, y: pixel(fx + x, fy + y)
+        line, white = (207, 207, 214), (255, 255, 255)
+        near = lambda a, b: all(abs(p - q) <= 3 for p, q in zip(a, b))
+        for (x, y), want, what in [
+            ((524, 222), line, "the left line"), ((525, 222), line, "the left line's second pixel"),
+            ((526, 222), white, "inside the left line"), ((1163, 222), line, "the right line"),
+            ((800, 196), line, "the top line"), ((800, 197), line, "the top line's second pixel"),
+            ((800, 198), white, "under the top line"), ((800, 247), line, "the bottom line"),
+            ((800, 248), None, "under the box"),
+        ]:
+            got = at(x, y)
+            if want is None:
+                assert not near(got, line), f"{what} at ({x}, {y}): {got}, the box is taller than 52"
+            else:
+                assert near(got, want), f"{what} at ({x}, {y}): {got}, design {want}"
+        box = bar.rect("#box")
+        input_ = bar.rect("#input")
+        assert box[2:] == [640, 52], box
+        close([input_[0] - box[0]], [46], "where the text starts (16 in, an 18 glass, 12 more)")
+        assert bar.js("getComputedStyle(document.querySelector('#input')).fontSize") == "17px"
+        browser.screenshot(os.path.join(args.out, "command-centred-empty.png"))
+
+        step("3. Typed text lists a search first, then the open tabs that match as Switch to Tab")
+        type_in(bar, "al")
+        bar.wait(f"(() => {{ const r = {ROWS}; return r.length >= 4 && r[0][0] == 'search'; }})()",
+                 what="a search and three tabs")
+        rows = bar.js(ROWS)
+        assert rows[0] == ["search", "al", "Search with Google"], rows[0]
+        tabs = sorted(r[1] for r in rows if r[0] == "tab")
+        assert tabs == sorted(TITLES), rows
+        assert all(r[2] == "Switch to Tab" for r in rows if r[0] == "tab"), rows
+        assert bar.js("document.querySelector('.result[data-kind=tab] .title b').textContent") == "Al"
+
+        step("4. Rows: 41.8 apart, 9 in from the box, icon 10 and title 40 into the row, the first selected")
+        box = bar.rect("#box")
+        first = bar.rect(".result")
+        close([first[0] - box[0], first[1] - box[1], first[2], first[3]], [9, 58, 622, 41.8], "the first row")
+        second = bar.js("(() => { const r = document.querySelectorAll('.result')[1].getBoundingClientRect();"
+                        " return [r.x, r.y]; })()")
+        close([second[1] - first[1]], [41.8], "the second row's place")
+        close([bar.rect(".result .icon")[0] - first[0]], [10], "the icon")
+        close([bar.rect(".result .title")[0] - first[0]], [40], "the title")
+        assert bar.js("document.querySelector('.result').hasAttribute('selected')")
+        inner = bar.js("getComputedStyle(document.querySelector('.result[selected] .inner')).backgroundColor")
+        assert inner == "rgb(237, 237, 241)", inner
+        last = bar.js("(() => { const r = [...document.querySelectorAll('.result')].pop()"
+                      ".getBoundingClientRect(); return r.bottom; })()")
+        close([box[1] + box[3] - last], [5], "the box's end under its last row")
+        time.sleep(0.5)
+        browser.screenshot(os.path.join(args.out, "command-centred.png"))
+
+        step("5. Down and Enter on a tab: that tab is on screen, the bar is closed, the blank tab gone")
+        index = bar.js(f"{ROWS}.findIndex(r => r[1] == 'Alpine trip')")
+        for _ in range(index):
+            key(bar, "ArrowDown", "ArrowDown", 40)
+        key(bar, "Enter", "Enter", 13)
+        bar.wait(HIDDEN, what="the bar closed")
+        sidebar.wait("document.querySelector('.row.tab[selected] .title').textContent == 'Alpine trip'",
+                     what="Alpine trip on screen")
+        sidebar.wait(f"JSON.stringify({titles}) == {json.dumps(json.dumps(TITLES[::-1], separators=(',', ':')))}",
+                     what="the three tabs, and no blank one")
+
+        step("6. Ctrl+L on a page: the bar over the pill, the whole address in it, selected")
+        page = browser.page(url("Alpine trip"))
+        key(page, "l", "KeyL", 76, ctrl=True)
+        bar.wait(SHOWN, what="the bar shown")
+        assert bar.js("document.documentElement.getAttribute('mode')") == "anchored"
+        value = bar.js("document.querySelector('#input').value")
+        assert value == url("Alpine trip"), value
+        assert bar.js("(() => { const i = document.querySelector('#input');"
+                      " return i.selectionStart == 0 && i.selectionEnd == i.value.length; })()")
+        time.sleep(0.5)
+        width, height, pixel = browser.pixels()
+        line = (198, 192, 212)
+        for (x, y), what in [((8, 56), "the left line"), ((9, 56), "its second pixel"), ((247, 56), "the right line"),
+                             ((120, 38), "the top line"), ((120, 73), "the bottom line")]:
+            got = at(x, y)
+            assert near(got, line), f"{what} at ({x}, {y}): {got}, design {line}"
+        close([bar.rect("#input")[0] - bar.rect("#box")[0]], [12], "where the text starts (as in the pill, 20)")
+        browser.screenshot(os.path.join(args.out, "command-anchored.png"))
+
+        step("7. Escape closes it and the page has the keyboard again")
+        key(bar, "Escape", "Escape", 27)
+        bar.wait(HIDDEN, what="the bar closed")
+        page.wait("document.hasFocus()", what="the page focused")
+
+        step("8. The pill opens it too; an address typed and Enter goes there in the same tab")
+        sidebar.click("#pill")
+        bar.wait(SHOWN, what="the bar shown")
+        assert bar.js("document.documentElement.getAttribute('mode')") == "anchored"
+        type_in(bar, url("Delta"))
+        key(bar, "Enter", "Enter", 13)
+        bar.wait(HIDDEN, what="the bar closed")
+        sidebar.wait("document.querySelector('.row.tab[selected] .title').textContent == 'Delta'",
+                     what="Delta in the tab that was on screen")
+        assert sidebar.js(f"{titles}.length") == 3, sidebar.js(titles)
+
+        print(f"command test passed; screenshots in {args.out}")
+    finally:
+        cdp.quit(proc, browser, profile)
+        server.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

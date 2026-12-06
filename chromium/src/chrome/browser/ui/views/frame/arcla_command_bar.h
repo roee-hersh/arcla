@@ -1,0 +1,83 @@
+// Copyright 2026 The Arcla Authors
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+#ifndef CHROME_BROWSER_UI_VIEWS_FRAME_ARCLA_COMMAND_BAR_H_
+#define CHROME_BROWSER_UI_VIEWS_FRAME_ARCLA_COMMAND_BAR_H_
+
+#include <optional>
+#include <string>
+
+#include "base/memory/raw_ptr.h"
+#include "base/scoped_multi_source_observation.h"
+#include "ui/base/metadata/metadata_header_macros.h"
+#include "ui/gfx/geometry/rect.h"
+#include "ui/views/controls/webview/webview.h"
+#include "ui/views/view_observer.h"
+
+class BrowserView;
+
+// Arcla's command bar (docs/firefox-design.md, "Command bar (new tab)" and
+// "Editing an address"): chrome://arcla/command.html in a see-through
+// WebView over the window. Ctrl+T, Ctrl+L and a click on the address pill
+// open it; it is in the middle of the page for a blank tab (or with the
+// sidebar hidden), and exactly over the pill otherwise.
+//
+// The view is the box with room round it for its shadow; the page draws the
+// box at the place it is told.
+class ArclaCommandBar : public views::WebView, public views::ViewObserver {
+  METADATA_HEADER(ArclaCommandBar, views::WebView)
+
+ public:
+  // The page's side, in the browser (ArclaCommandHandler).
+  class Client {
+   public:
+    virtual void Open(bool centered, const std::string& text) = 0;
+    // Where the box is, in the page's own pixels, and how wide.
+    virtual void Place(int x, int y, int width) = 0;
+    // The bar is going (its window is closing).
+    virtual void BarDestroying() = 0;
+
+   protected:
+    virtual ~Client() = default;
+  };
+
+  explicit ArclaCommandBar(BrowserView* browser_view);
+  ArclaCommandBar(const ArclaCommandBar&) = delete;
+  ArclaCommandBar& operator=(const ArclaCommandBar&) = delete;
+  ~ArclaCommandBar() override;
+
+  // Opens the bar for the tab on screen: centred for a blank tab, over the
+  // pill with the tab's address otherwise.
+  void ShowForActiveTab();
+  void Show(bool centered, const std::string& text);
+  // Closes it; `refocus_page` gives the keyboard back to the page.
+  void Hide(bool refocus_page);
+  void SetBoxHeight(int height);
+  void SetClient(Client* client);
+  bool centered() const { return centered_; }
+
+  // views::ViewObserver:
+  void OnViewBoundsChanged(views::View* observed_view) override;
+  void OnViewIsDeleting(views::View* observed_view) override;
+
+  // views::WebView:
+  bool HandleContextMenu(content::RenderFrameHost& render_frame_host,
+                         const content::ContextMenuParams& params) override;
+
+ private:
+  void Reposition();
+  gfx::Rect BoxBounds() const;
+
+  const raw_ptr<BrowserView> browser_view_;
+  raw_ptr<Client> client_ = nullptr;
+  bool centered_ = true;
+  int box_height_ = 0;
+  // Open() waiting for the page to be ready.
+  std::optional<std::pair<bool, std::string>> pending_;
+  base::ScopedMultiSourceObservation<views::View, views::ViewObserver>
+      observations_{this};
+};
+
+#endif  // CHROME_BROWSER_UI_VIEWS_FRAME_ARCLA_COMMAND_BAR_H_

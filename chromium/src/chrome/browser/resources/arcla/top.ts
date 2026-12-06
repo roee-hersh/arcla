@@ -11,8 +11,9 @@ import {PageCallbackRouter, PageHandlerFactory, PageHandlerRemote} from './arcla
 import type {PageState} from './arcla.mojom-webui.js';
 
 // A new tab with no page in it. Its pill holds a quiet prompt.
-const BLANK = new Set([
+export const BLANK = new Set([
   'about:blank',
+  'chrome://arcla/blank.html',
   'chrome://newtab/',
   'chrome://new-tab-page/',
   'chrome://new-tab-page-third-party/',
@@ -52,6 +53,14 @@ export class Top {
     this.back_.addEventListener('click', () => this.handler.goBack());
     this.forward_.addEventListener('click', () => this.handler.goForward());
     this.reload_.addEventListener('click', () => this.handler.reloadOrStop());
+    // The address is edited in the command bar, opened over the pill.
+    this.pill_.addEventListener('click', () => this.handler.editAddress());
+    this.pill_.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this.handler.editAddress();
+      }
+    });
     this.watchEdge_();
     // The pill follows the sidebar's width.
     new ResizeObserver(() => this.draw_()).observe(this.pill_);

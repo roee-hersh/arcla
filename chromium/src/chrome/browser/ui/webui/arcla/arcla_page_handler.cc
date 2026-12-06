@@ -36,6 +36,7 @@
 #include "chrome/browser/ssl/chrome_security_state_util.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/views/frame/arcla_command_bar.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
 #include "components/omnibox/browser/autocomplete_classifier.h"
@@ -64,6 +65,10 @@ ArclaPageHandler::ArclaPageHandler(
   browser_->GetTabStripModel()->AddObserver(this);
   Follow();
   SendPinnedRows();
+  // The command bar's page loads now, so it opens at once the first time.
+  if (BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_)) {
+    view->arcla_command_bar();
+  }
 }
 
 ArclaPageHandler::~ArclaPageHandler() {
@@ -110,6 +115,14 @@ void ArclaPageHandler::Open(const std::string& text, bool in_new_tab) {
   browser_->OpenGURL(match.destination_url,
                      in_new_tab ? ui::mojom::WindowOpenDisposition::kNewForegroundTab
                                 : ui::mojom::WindowOpenDisposition::kCurrentTab);
+}
+
+void ArclaPageHandler::EditAddress() {
+  if (BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_)) {
+    if (ArclaCommandBar* bar = view->arcla_command_bar()) {
+      bar->ShowForActiveTab();
+    }
+  }
 }
 
 void ArclaPageHandler::ResizeSidebar(int32_t amount, bool done) {
