@@ -22,6 +22,12 @@ import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
 
 import {Top} from './top.js';
 
+// A tab's id in the tab service is "number:type"; the page handler knows tabs
+// by the number (the browser's handle of the tab).
+function handleOf(id: string): string {
+  return id.split(':')[0]!;
+}
+
 function nodeId(node: Container): string {
   const d = node.data;
   return (d.tab || d.tabStrip || d.pinnedTabs || d.unpinnedTabs ||
@@ -44,9 +50,19 @@ class Sidebar implements TabStripObserver {
   private unpinnedIds_: string[] = [];
   private firstPinnedId_: string|null = null;
   private shown_: Element|null = null;
+  private readonly top_: Top;
+  private readonly favs_ = document.querySelector<HTMLElement>('#favs')!;
+  private tileById_ = new Map<string, HTMLElement>();
+  // The window's pinned rows, as the browser keeps them.
+  private pinnedRows_ = new Set<string>();
 
-  constructor(rows: HTMLElement) {
+  constructor(rows: HTMLElement, top: Top) {
     this.rows_ = rows;
+    this.top_ = top;
+    top.onPinnedRows = ids => {
+      this.pinnedRows_ = new Set(ids);
+      this.queueDraw_();
+    };
     this.divider_ = this.dividerRow_();
     new ResizeObserver(() => this.fit_()).observe(this.rows_);
     this.rows_.addEventListener('scroll', () => this.fit_(), {passive: true});
@@ -235,10 +251,17 @@ class Sidebar implements TabStripObserver {
   }
 
   private draw_() {
-    const pinned: Tab[] = [];
-    const unpinned: Tab[] = [];
-    this.tabs_(this.root_, true, pinned);
-    this.tabs_(this.root_, false, unpinned);
+    // The browser's pinned tabs are the favorites; of the others, the pinned
+    // rows go above the divider. The window keeps them first, so the order on
+    // screen is the tab order.
+    const favorites: Tab[] = [];
+    const others: Tab[] = [];
+    this.tabs_(this.root_, true, favorites);
+    this.tabs_(this.root_, false, others);
+    const isPinned = (tab: Tab) => this.pinnedRows_.has(handleOf(tab.id));
+    const pinned = others.filter(isPinned);
+    const unpinned = others.filter(tab => !isPinned(tab));
+    this.drawFavorites_(favorites);
 
     // Rows are kept and changed in place: a row that is redrawn from nothing
     // while the mouse is down on it never gets its click.
@@ -263,8 +286,8 @@ class Sidebar implements TabStripObserver {
     this.firstPinnedId_ = pinned.length ? pinned[0]!.id : null;
     document.querySelector('#sidebar')!.toggleAttribute(
         'arcla-has-tabs', unpinned.length > 0);
-    // Newest first, as in Arc: a new tab is the first row under New Tab.
-    for (const tab of unpinned.reverse()) {
+    // A new tab is the first row under New Tab: the browser puts it there.
+    for (const tab of unpinned) {
       add(tab, false);
     }
     for (const id of [...this.rowById_.keys()]) {
@@ -290,6 +313,75 @@ class Sidebar implements TabStripObserver {
     }
     this.shown_ = selected;
     document.documentElement.toggleAttribute('arcla-ready', true);
+  }
+
+  // Favorites: up to four tiles to a row, filling it (as in Arc: one is the
+  // row's width, two are halves...), 44 high, 8 apart; the site's icon, or its
+  // letter, in the middle.
+  private drawFavorites_(favorites: Tab[]) {
+    this.favs_.hidden = !favorites.length;
+    this.favs_.style.setProperty(
+        '--arcla-fav-cols', String(Math.max(1, Math.min(4, favorites.length))));
+    const seen = new Set<string>();
+    favorites.forEach((tab, index) => {
+      let tile = this.tileById_.get(tab.id);
+      if (!tile) {
+        tile = this.tile_(tab.id);
+        this.tileById_.set(tab.id, tile);
+      }
+      seen.add(tab.id);
+      tile.title = tab.title || tab.url;
+      tile.setAttribute('aria-label', tile.title);
+      tile.toggleAttribute('selected', tab.isActive);
+      this.fillIcon_(tile, tab);
+      if (this.favs_.children[index] !== tile) {
+        this.favs_.insertBefore(tile, this.favs_.children[index] ?? null);
+      }
+    });
+    for (const [id, tile] of this.tileById_) {
+      if (!seen.has(id)) {
+        tile.remove();
+        this.tileById_.delete(id);
+      }
+    }
+  }
+
+  private tile_(id: string): HTMLElement {
+    const tile = document.createElement('div');
+    tile.className = 'fav';
+    tile.dataset['id'] = id;
+    tile.setAttribute('role', 'tab');
+    const icon = document.createElement('img');
+    icon.className = 'icon';
+    icon.alt = '';
+    icon.draggable = false;
+    tile.appendChild(icon);
+    const stand = document.createElement('span');
+    stand.className = 'icon';
+    stand.hidden = true;
+    tile.appendChild(stand);
+    tile.addEventListener('click', () => this.service_.activateTab(id));
+    this.menuOn_(tile, id);
+    return tile;
+  }
+
+  // Right click: the tab's menu (the browser's own, with Arcla's items).
+  private menuOn_(element: HTMLElement, id: string) {
+    element.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      this.top_.handler.showTabMenu(
+          handleOf(id), Math.round(e.clientX), Math.round(e.clientY));
+    });
+  }
+
+  // What the browser can be asked to do with a tab: for the menu's items and
+  // for tests.
+  setPinnedRow(id: string, pinned: boolean) {
+    this.top_.handler.setPinnedRow(handleOf(id), pinned);
+  }
+
+  setFavorite(id: string, favorite: boolean) {
+    this.top_.handler.setFavorite(handleOf(id), favorite);
   }
 
   // What depends on sizes: titles that do not fit fade out, and a list longer
@@ -339,6 +431,7 @@ class Sidebar implements TabStripObserver {
     row.appendChild(close);
 
     row.addEventListener('click', () => this.service_.activateTab(id));
+    this.menuOn_(row, id);
     row.addEventListener('auxclick', e => {
       if (e.button === 1) {
         this.service_.closeNodes([id]);
@@ -353,6 +446,16 @@ class Sidebar implements TabStripObserver {
     row.toggleAttribute('selected', tab.isActive);
     row.toggleAttribute('pinned', pinned);
 
+    this.fillIcon_(row, tab);
+    const text = tab.title || tab.url;
+    const title = row.querySelector<HTMLElement>('.title')!;
+    if (title.textContent !== text) {
+      title.textContent = text;
+    }
+  }
+
+  // The site's icon; without one, a letter tile (or a globe) in its place.
+  private fillIcon_(row: HTMLElement, tab: Tab) {
     const text = tab.title || tab.url;
     const icon = row.querySelector<HTMLImageElement>('img.icon')!;
     const stand = row.querySelector<HTMLElement>('span.icon')!;
@@ -386,11 +489,6 @@ class Sidebar implements TabStripObserver {
     }
     icon.hidden = !favicon;
     stand.hidden = !!favicon;
-
-    const title = row.querySelector<HTMLElement>('.title')!;
-    if (title.textContent !== text) {
-      title.textContent = text;
-    }
   }
 
   private dividerRow_(): HTMLElement {
@@ -447,5 +545,7 @@ dot.appendChild(Object.assign(document.createElement('span'), {className: 'dot'}
 document.querySelector('#arcla-space-dots')!.appendChild(dot);
 
 const rows = document.querySelector<HTMLElement>('#rows')!;
-new Sidebar(rows);
-new Top();
+const top = new Top();
+const sidebar = new Sidebar(rows, top);
+// For tests and the developer tools.
+Object.assign(window, {arcla: {sidebar, top}});

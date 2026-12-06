@@ -1,0 +1,17 @@
+# Copyright 2026 The Arcla Authors
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+# What Arcla keeps per tab. A leaf: the tab strip, the session service and
+# the sidebar all read it.
+source_set("tab_data") {
+  sources = [
+    "tab_data.cc",
+    "tab_data.h",
+  ]
+  public_deps = [
+    "//base",
+    "//content/public/browser",
+  ]
+}

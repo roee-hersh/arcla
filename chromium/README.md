@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -42,7 +42,10 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - the space's name row, the divider with Clear, the New Tab row, tab rows with a letter tile for pages without an
   icon of their own, the bottom row (menu, extensions, archive, the space's dot, new space);
 - the window's own buttons at 40 x 28, 4 from the top, 8 from the right, drawn in the space's text colour;
-- the sidebar's edge resizes it.
+- the sidebar's edge resizes it;
+- favorites (the browser's pinned tabs) as tiles, pinned rows above the divider, both kept through a restart and
+  when a closed tab is reopened (`pins.py`); a new tab, from anywhere, is the first row under New Tab; the tab's
+  menu (right click) with Add to Favorites, Pin, Reload, Close Tab.
 
-Not yet: favorites, pinned rows, folders, the command bar, drag and drop, the menus behind the bottom row's
+Not yet: folders, the command bar, drag and drop, the menus behind the bottom row's
 buttons, hiding the sidebar. The colours are still the first space's (lavender, light) wherever they are drawn.

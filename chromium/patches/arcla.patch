@@ -67,6 +67,126 @@ index 51c10fac38..e33aa9793d 100644
        "organizer_panel:resources",
        "password_manager:resources",
        "profile_internals:resources",
+diff --git a/chrome/browser/sessions/BUILD.gn b/chrome/browser/sessions/BUILD.gn
+index 632a2c262b..efda2e70d4 100644
+--- a/chrome/browser/sessions/BUILD.gn
++++ b/chrome/browser/sessions/BUILD.gn
+@@ -140,6 +140,7 @@ source_set("impl") {
+ 
+     deps += [
+       "//chrome/browser:after_startup_task_utils",
++      "//chrome/browser/arcla:tab_data",
+       "//chrome/browser/content_settings:content_settings_factory",
+       "//chrome/browser/devtools",
+       "//chrome/browser/extensions",
+diff --git a/chrome/browser/sessions/session_service.cc b/chrome/browser/sessions/session_service.cc
+index 7948634953..810c900595 100644
+--- a/chrome/browser/sessions/session_service.cc
++++ b/chrome/browser/sessions/session_service.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/sessions/session_service.h"
+ 
++#include "chrome/browser/arcla/tab_data.h"
++
+ #include <stddef.h>
+ 
+ #include <memory>
+@@ -681,6 +683,13 @@ void SessionService::BuildCommandsForTab(
+     command_storage_manager()->AppendRebuildCommand(
+         sessions::CreateSplitTabCommand(session_id, std::move(split)));
+   }
++
++  // Arcla's values for the tab (its space, whether it is a pinned row): the
++  // file is rewritten from what is open, and they would be lost otherwise.
++  for (const auto& [key, value] : arcla::TabData::All(tab)) {
++    command_storage_manager()->AppendRebuildCommand(
++        sessions::CreateAddTabExtraDataCommand(session_id, key, value));
++  }
+ }
+ 
+ void SessionService::ScheduleResetCommands() {
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index 8efc130eb6..42197f7437 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -487,6 +487,7 @@ if (!is_android) {
+     sources = [ "browser_tabrestore.cc" ]
+     public_deps = [ ":browser_tabrestore" ]
+     deps = [
++      "//chrome/browser/arcla:tab_data",
+       ":browser_window_header",
+       ":tab_ui_helper",
+       "//base",
+@@ -547,6 +548,7 @@ if (!is_android) {
+     sources = [ "browser_live_tab_context.cc" ]
+     public_deps = [ ":browser_live_tab_context" ]
+     deps = [
++      "//chrome/browser/arcla:tab_data",
+       ":browser_commands",
+       ":browser_init_state",
+       ":browser_tab_strip",
+diff --git a/chrome/browser/ui/browser_live_tab_context.cc b/chrome/browser/ui/browser_live_tab_context.cc
+index cfca5cf128..5701e64867 100644
+--- a/chrome/browser/ui/browser_live_tab_context.cc
++++ b/chrome/browser/ui/browser_live_tab_context.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/browser_live_tab_context.h"
+ 
++#include "chrome/browser/arcla/tab_data.h"
++
+ #include <algorithm>
+ #include <memory>
+ #include <numeric>
+@@ -201,6 +203,9 @@ std::map<std::string, std::string> BrowserLiveTabContext::GetExtraDataForTab(
+   tabs::TabInterface* const tab = tab_strip_model_->GetTabAtIndex(index);
+ 
+   glic::PopulateGlicExtraData(tab, &extra_data);
++  for (const auto& [key, value] : arcla::TabData::All(tab->GetContents())) {
++    extra_data[key] = value;
++  }
+   if (auto* contextual_tasks_controller =
+           contextual_tasks::ContextualTasksPanelController::From(
+               &browser_.get())) {
+diff --git a/chrome/browser/ui/browser_tabrestore.cc b/chrome/browser/ui/browser_tabrestore.cc
+index f2a9542aea..49c00b6ab4 100644
+--- a/chrome/browser/ui/browser_tabrestore.cc
++++ b/chrome/browser/ui/browser_tabrestore.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/browser_tabrestore.h"
+ 
++#include "chrome/browser/arcla/tab_data.h"
++
+ #include <map>
+ #include <memory>
+ #include <utility>
+@@ -84,6 +86,7 @@ std::unique_ptr<WebContents> CreateRestoredTab(
+                                extension_app_id);
+ 
+   glic::RestoreGlicStateFromExtraData(web_contents.get(), extra_data);
++  arcla::TabData::RestoreFromExtraData(web_contents.get(), extra_data);
+   contextual_tasks::ContextualTasksTabRestoreData::RestoreFromExtraData(
+       web_contents.get(), extra_data);
+   send_tab_to_self::SendTabToSelfActivationTracker::RestoreFromExtraData(
+diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
+index 3dd21b8a25..0ec6414b94 100644
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -1117,9 +1117,9 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
+                                      user_initiated);
+   } else if (singleton_index == -1) {
+     if (tab_to_insert) {
+-      if (source_browser != params->browser) {
+-        params->tabstrip_index = params->browser->GetTabStripModel()->count();
+-      }
++      // Arcla: a tab from another window or another program goes where every
++      // new tab goes, the first row under the sidebar's divider
++      // (TabStripModel::AddTab), not at the end.
+ 
+       // If some non-default value is set for the index, we should tell the
+       // TabStripModel to respect it.
 diff --git a/chrome/browser/ui/startup/first_run_service.cc b/chrome/browser/ui/startup/first_run_service.cc
 index 0ab672afcd..4028d2fd83 100644
 --- a/chrome/browser/ui/startup/first_run_service.cc
@@ -112,6 +232,18 @@ index 94d977bdfc..bf259e3635 100644
  #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
      if (base::FeatureList::IsEnabled(features::kSeparateDefaultAndPinPrompt)) {
        const int seed = features::kSeparateDefaultAndPinPromptRandSeed.Get();
+diff --git a/chrome/browser/ui/tabs/BUILD.gn b/chrome/browser/ui/tabs/BUILD.gn
+index ef685bab09..6854ddbe7f 100644
+--- a/chrome/browser/ui/tabs/BUILD.gn
++++ b/chrome/browser/ui/tabs/BUILD.gn
+@@ -385,6 +385,7 @@ if (!is_android) {
+ 
+     deps = [
+       ":tab_group",
++      "//chrome/browser/arcla:tab_data",
+       ":tab_model",
+       ":tab_strip",
+       ":tab_strip_model_observer",
 diff --git a/chrome/browser/ui/tabs/tab_strip_api/tab_strip_model_impl/converters/tab_converters.cc b/chrome/browser/ui/tabs/tab_strip_api/tab_strip_model_impl/converters/tab_converters.cc
 index e4f3a0d20b..e0bcadb87b 100644
 --- a/chrome/browser/ui/tabs/tab_strip_api/tab_strip_model_impl/converters/tab_converters.cc
@@ -129,6 +261,51 @@ index e4f3a0d20b..e0bcadb87b 100644
    if (!favicon_driver->FaviconIsValid() ||
        tab_ui_helper->ShouldThemifyFavicon()) {
      return tabs::ThemeFaviconForTab(rasterized, color_provider);
+diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/tab_strip_model.cc
+index 071f220548..5b1036d737 100644
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ 
++#include "chrome/browser/arcla/tab_data.h"
++
+ #include <algorithm>
+ #include <cstddef>
+ #include <cstdint>
+@@ -1824,6 +1826,8 @@ void TabStripModel::AddTab(std::unique_ptr<tabs::TabModel> tab,
+ 
+   ReentrancyCheck reentrancy_check(&reentrancy_guard_);
+ 
++  const bool arcla_group_given = group.has_value();
++
+   // If the newly-opened tab is part of the same task as the parent tab, we want
+   // to inherit the parent's opener attribute, so that if this tab is then
+   // closed we'll jump back to the parent tab.
+@@ -1853,6 +1857,22 @@ void TabStripModel::AddTab(std::unique_ptr<tabs::TabModel> tab,
+     }
+   }
+ 
++  // Arcla: a new tab is the first row under the sidebar's divider, after the
++  // favorites, the pinned rows and the folders, wherever it was opened from
++  // (a link from a folder's row too), unless it was given a place of its own.
++  if (!(add_types & (ADD_FORCE_INDEX | ADD_PINNED))) {
++    int first_loose = IndexOfFirstNonPinnedTab();
++    while (first_loose < count() &&
++           (arcla::TabData::IsPinnedRow(GetWebContentsAt(first_loose)) ||
++            GetTabGroupForTab(first_loose).has_value())) {
++      ++first_loose;
++    }
++    index = first_loose;
++    if (!arcla_group_given) {
++      group = std::nullopt;
++    }
++  }
++
+   // Prevent the tab from being inserted at an index that would make the group
+   // non-contiguous. Most commonly, the new-tab button always attempts to insert
+   // at the end of the tab strip. Extensions can insert at an arbitrary index,
 diff --git a/chrome/browser/ui/tabs/tab_strip_prefs.cc b/chrome/browser/ui/tabs/tab_strip_prefs.cc
 index 9a855747c2..199a11b869 100644
 --- a/chrome/browser/ui/tabs/tab_strip_prefs.cc

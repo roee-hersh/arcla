@@ -91,6 +91,7 @@ button {
 .top-btn::before,
 .arcla-icon-btn::before,
 .row .icon.mask,
+#favs .icon.mask,
 .row .close::before {
   background: currentColor;
   content: '';
@@ -189,10 +190,46 @@ button {
   color: var(--arcla-muted);
 }
 
-/* Favorites: 10 under the pill. (Tiles: milestone 2, next step.) */
+/* Favorites: up to four tiles to a row, filling it (54 x 44 with four), 8
+ * apart, corners 10, white at 22% (36% under the pointer); 10 under the pill.
+ * The tab on screen has the selected row's look. */
 #favs {
+  display: grid;
   flex: none;
+  gap: 8px;
+  grid-auto-rows: 44px;
+  grid-template-columns: repeat(var(--arcla-fav-cols, 4), minmax(0, 1fr));
   margin: 10px 8px 0;
+}
+
+#favs .fav {
+  align-items: center;
+  background: var(--arcla-glass);
+  border-radius: 10px;
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+#favs .fav:hover {
+  background: var(--arcla-glass-hover);
+}
+
+#favs .fav[selected] {
+  background: var(--arcla-active-bg);
+  box-shadow: 0 1px 2px var(--arcla-fg-12),
+      0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 6%, transparent);
+}
+
+#favs .fav .icon {
+  height: 20px;
+  width: 20px;
+}
+
+#favs .fav .icon.letter {
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 20px;
 }
 
 #favs[hidden] {
@@ -340,13 +377,15 @@ button {
   width: 16px;
 }
 
-.row .icon.mask {
+.row .icon.mask,
+#favs .icon.mask {
   color: var(--arcla-fg-70);
 }
 
 /* A page without an icon of its own: the first letter of its title on a
  * coloured tile. */
-.row .icon.letter {
+.row .icon.letter,
+#favs .icon.letter {
   background: hsl(var(--arcla-letter-hue) 60% 40%);
   border-radius: 4px;
   color: #fff;

@@ -19,7 +19,9 @@ const BLANK = new Set([
 ]);
 
 export class Top {
-  private readonly handler_ = new PageHandlerRemote();
+  readonly handler = new PageHandlerRemote();
+  // The window's pinned rows changed (the sidebar draws them).
+  onPinnedRows: (ids: string[]) => void = () => {};
   private readonly router_ = new PageCallbackRouter();
   private readonly back_ = document.querySelector<HTMLButtonElement>('#back')!;
   private readonly forward_ =
@@ -35,14 +37,16 @@ export class Top {
   constructor() {
     PageHandlerFactory.getRemote().createPageHandler(
         this.router_.$.bindNewPipeAndPassRemote(),
-        this.handler_.$.bindNewPipeAndPassReceiver());
+        this.handler.$.bindNewPipeAndPassReceiver());
     this.router_.pageStateChanged.addListener((state: PageState) => {
       this.state_ = state;
       this.draw_();
     });
-    this.back_.addEventListener('click', () => this.handler_.goBack());
-    this.forward_.addEventListener('click', () => this.handler_.goForward());
-    this.reload_.addEventListener('click', () => this.handler_.reloadOrStop());
+    this.router_.pinnedRowsChanged.addListener(
+        (ids: string[]) => this.onPinnedRows(ids));
+    this.back_.addEventListener('click', () => this.handler.goBack());
+    this.forward_.addEventListener('click', () => this.handler.goForward());
+    this.reload_.addEventListener('click', () => this.handler.reloadOrStop());
     this.watchEdge_();
     // The pill follows the sidebar's width.
     new ResizeObserver(() => this.draw_()).observe(this.pill_);
@@ -63,12 +67,12 @@ export class Top {
     });
     edge.addEventListener('pointermove', e => {
       if (from !== null) {
-        this.handler_.resizeSidebar(Math.round(e.screenX - from), false);
+        this.handler.resizeSidebar(Math.round(e.screenX - from), false);
       }
     });
     const end = (e: PointerEvent) => {
       if (from !== null) {
-        this.handler_.resizeSidebar(Math.round(e.screenX - from), true);
+        this.handler.resizeSidebar(Math.round(e.screenX - from), true);
         from = null;
       }
     };

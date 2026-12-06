@@ -43,10 +43,19 @@ interface PageHandler {
   // The sidebar's edge is being dragged: `amount` pixels wider (or narrower,
   // negative) than when the drag began; `done` when the button is let go.
   ResizeSidebar(int32 amount, bool done);
+  // A pinned row stays above the divider (and is saved with the session).
+  // Tab ids are the tab service's.
+  SetPinnedRow(string tab_id, bool pinned);
+  // A favorite is one of the browser's own pinned tabs, shown as a tile.
+  SetFavorite(string tab_id, bool favorite);
+  // The tab's menu, at (x, y) of the sidebar.
+  ShowTabMenu(string tab_id, int32 x, int32 y);
 };
 
 // The sidebar page.
 interface Page {
   // Sent once at the start and whenever anything in it changes.
   PageStateChanged(PageState state);
+  // The window's pinned rows, in order.
+  PinnedRowsChanged(array<string> tab_ids);
 };

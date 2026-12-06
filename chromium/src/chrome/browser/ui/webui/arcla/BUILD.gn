@@ -32,7 +32,9 @@ source_set("arcla") {
   ]
 
   deps = [
+    "//chrome/browser/arcla:tab_data",
     "//chrome/browser/autocomplete",
+    "//chrome/browser/sessions",
     "//chrome/browser/profiles:profile",
     "//chrome/browser/ssl",
     "//chrome/browser/resources/arcla:resources",
@@ -47,9 +49,13 @@ source_set("arcla") {
     "//components/browser_apis/tab_strip/resources",
     "//components/omnibox/browser",
     "//components/security_state/core",
+    "//components/sessions",
+    "//components/tabs:public",
     "//components/url_formatter",
     "//third_party/metrics_proto",
     "//ui/base/mojom",
+    "//ui/menus",
+    "//ui/views",
     "//url",
   ]
 }

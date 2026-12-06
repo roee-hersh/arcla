@@ -1,0 +1,60 @@
+// Copyright 2026 The Arcla Authors
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+#ifndef CHROME_BROWSER_ARCLA_TAB_DATA_H_
+#define CHROME_BROWSER_ARCLA_TAB_DATA_H_
+
+#include <map>
+#include <string>
+#include <string_view>
+
+#include "content/public/browser/web_contents_user_data.h"
+
+namespace arcla {
+
+// The values Arcla keeps on a tab, as the Firefox build keeps them in the
+// session ("arcla-pinned", "arcla-space"): they are saved with the session
+// under these keys and come back with a restored or reopened tab.
+inline constexpr char kPinnedKey[] = "arcla.pinned";
+inline constexpr char kSpaceKey[] = "arcla.space";
+
+class TabData : public content::WebContentsUserData<TabData> {
+ public:
+  TabData(const TabData&) = delete;
+  TabData& operator=(const TabData&) = delete;
+  ~TabData() override;
+
+  // The value under `key`; empty when there is none.
+  static std::string Get(content::WebContents* contents, std::string_view key);
+  // Sets it for this run. Saving it is the caller's (the session service is
+  // not known here); an empty value removes it.
+  static void Set(content::WebContents* contents,
+                  std::string_view key,
+                  std::string_view value);
+
+  // A pinned row: a tab above the sidebar's divider. (A favorite is one of
+  // Chromium's own pinned tabs, and is not this.)
+  static bool IsPinnedRow(content::WebContents* contents);
+
+  // Every value of the tab, for the session.
+  static const std::map<std::string, std::string>& All(
+      content::WebContents* contents);
+  // Takes Arcla's values out of a restored tab's saved ones.
+  static void RestoreFromExtraData(
+      content::WebContents* contents,
+      const std::map<std::string, std::string>& extra_data);
+
+ private:
+  friend class content::WebContentsUserData<TabData>;
+  explicit TabData(content::WebContents* contents);
+
+  std::map<std::string, std::string> values_;
+
+  WEB_CONTENTS_USER_DATA_KEY_DECL();
+};
+
+}  // namespace arcla
+
+#endif  // CHROME_BROWSER_ARCLA_TAB_DATA_H_

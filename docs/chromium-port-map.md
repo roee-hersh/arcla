@@ -157,7 +157,8 @@ Set by script: `--arcla-bg1`, `--arcla-bg2`, `--arcla-fg`, `--arcla-muted`, `--a
   `BrowserLiveTabContext::GetExtraDataForTab` (`chrome/browser/ui/browser_live_tab_context.cc`); they come back
   through the same `AddRestoredTab`.
 
-**Which tab is which**: a tab's id in `tabs_api` is the decimal `tabs::TabHandle::raw_value()`
+**Which tab is which**: a tab's id as the sidebar page gets it is `"<number>:<type>"`, e.g. `"3:2"`; the number is
+the decimal `tabs::TabHandle::raw_value()`
 (`components/browser_apis/tab_strip/types/node_id.h`, target `//components/browser_apis/tab_strip/types`):
 `tabs_api::NodeId(Type::kContent, id).ToTabHandle()->Get()` is the `TabInterface*`. Handles are for this run only:
 never saved.
