@@ -168,6 +168,24 @@ interface PageHandler {
   // window stays in its space.
   MoveTabToSpace(string tab_id, string space_id);
 
+  // Split view (docs/firefox-design.md, "Split view"): `other` joins the
+  // tab `onto` in a split, in that tab's place; `onto` is on the left,
+  // `other` on the right and on screen.
+  MakeSplit(string onto, string other);
+  // The split the tab is in comes apart; both tabs stay where it was.
+  SeparateSplit(string tab_id);
+  // The tab, dragged from the sidebar, is over the page at (screen_x,
+  // screen_y): the split it would make with the page on screen is shown, the
+  // tab in the half under the pointer. False when none is offered there (not
+  // over the page, or that page cannot be in a split).
+  DragOverPage(string tab_id, int32 screen_x, int32 screen_y)
+      => (bool offered);
+  // Let go there: the split is made, in the place of the other tab's row,
+  // the dragged tab in that half and on screen.
+  DropOnPage(string tab_id, int32 screen_x, int32 screen_y);
+  // The drag left the page, or ended: nothing shown over it.
+  EndDragOverPage();
+
   // The Archive. Clear: these tabs (below the line) go to it at once.
   ClearTabs(array<string> tab_ids);
   // Opens the archived tab again, with its history: the first tab below the

@@ -60,11 +60,13 @@ ArclaWindowLook ArclaWindowLook::Of(float h, float s, bool dark) {
   if (dark) {
     return {.bg1 = Hsl(h, s * 0.42f, 19).toSkColor(),
             .bg2 = Hsl(h + 26, s * 0.46f, 13).toSkColor(),
-            .fg = Hsl(h, 35, 96).toSkColor()};
+            .fg = Hsl(h, 35, 96).toSkColor(),
+            .accent = Hsl(h, std::max(s * 0.8f, 8.0f), 56).toSkColor()};
   }
   return {.bg1 = Hsl(h, s * 0.9f, 85).toSkColor(),
           .bg2 = Hsl(h + 28, s * 0.9f, 84).toSkColor(),
-          .fg = Hsl(h, 29, 19).toSkColor()};
+          .fg = Hsl(h, 29, 19).toSkColor(),
+          .accent = Hsl(h, std::max(s * 0.8f, 8.0f), 52).toSkColor()};
 }
 
 // static

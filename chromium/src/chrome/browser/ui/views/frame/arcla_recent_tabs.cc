@@ -42,29 +42,42 @@ bool ArclaRecentTabs::HandleKey(bool down,
   return false;
 }
 
+std::vector<tabs::TabInterface*> ArclaRecentTabs::InOrder() {
+  std::vector<tabs::TabInterface*> tabs;
+  const std::string space = arcla::ActiveSpace(window_id_);
+  for (int i = 0; i < model_->count(); ++i) {
+    content::WebContents* contents = model_->GetWebContentsAt(i);
+    if (!arcla::TabData::IsHolder(contents) &&
+        (space.empty() || model_->IsTabPinned(i) ||
+         arcla::TabData::Get(contents, arcla::kSpaceKey) == space)) {
+      tabs.push_back(model_->GetTabAtIndex(i));
+    }
+  }
+  auto key = [this](tabs::TabInterface* tab) {
+    auto it = used_.find(tab->GetHandle());
+    return std::make_tuple(it == used_.end() ? 0 : it->second,
+                           tab->GetContents()->GetLastActiveTimeTicks());
+  };
+  std::stable_sort(tabs.begin(), tabs.end(),
+                   [&](tabs::TabInterface* a, tabs::TabInterface* b) {
+                     return key(a) > key(b);
+                   });
+  return tabs;
+}
+
+tabs::TabInterface* ArclaRecentTabs::UsedLast(tabs::TabInterface* except) {
+  for (tabs::TabInterface* tab : InOrder()) {
+    if (tab != except) {
+      return tab;
+    }
+  }
+  return nullptr;
+}
+
 void ArclaRecentTabs::Step(bool back) {
   if (!at_) {
-    // The order now: used last first; tabs never used here (put back from
-    // the last session) after them, the one shown last first.
-    std::vector<tabs::TabInterface*> tabs;
-    const std::string space = arcla::ActiveSpace(window_id_);
-    for (int i = 0; i < model_->count(); ++i) {
-      content::WebContents* contents = model_->GetWebContentsAt(i);
-      if (!arcla::TabData::IsHolder(contents) &&
-          (space.empty() || model_->IsTabPinned(i) ||
-           arcla::TabData::Get(contents, arcla::kSpaceKey) == space)) {
-        tabs.push_back(model_->GetTabAtIndex(i));
-      }
-    }
-    auto key = [this](tabs::TabInterface* tab) {
-      auto it = used_.find(tab->GetHandle());
-      return std::make_tuple(it == used_.end() ? 0 : it->second,
-                             tab->GetContents()->GetLastActiveTimeTicks());
-    };
-    std::stable_sort(tabs.begin(), tabs.end(),
-                     [&](tabs::TabInterface* a, tabs::TabInterface* b) {
-                       return key(a) > key(b);
-                     });
+    // The order now (InOrder).
+    std::vector<tabs::TabInterface*> tabs = InOrder();
     // The tab on screen is first, whatever the counts say.
     tabs::TabInterface* active = model_->GetActiveTab();
     auto it = std::find(tabs.begin(), tabs.end(), active);

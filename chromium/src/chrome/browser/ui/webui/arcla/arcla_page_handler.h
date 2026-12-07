@@ -17,6 +17,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/power_monitor/power_observer.h"
 #include "base/timer/timer.h"
+#include "components/split_tabs/split_tab_visual_data.h"
 #include "chrome/browser/arcla/archive.h"
 #include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
@@ -90,6 +91,16 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void DeleteSpace(const std::string& space_id) override;
   void MoveTabToSpace(const std::string& tab_id,
                       const std::string& space_id) override;
+  void MakeSplit(const std::string& onto, const std::string& other) override;
+  void SeparateSplit(const std::string& tab_id) override;
+  void DragOverPage(const std::string& tab_id,
+                    int32_t screen_x,
+                    int32_t screen_y,
+                    DragOverPageCallback callback) override;
+  void DropOnPage(const std::string& tab_id,
+                  int32_t screen_x,
+                  int32_t screen_y) override;
+  void EndDragOverPage() override;
   void ClearTabs(const std::vector<std::string>& tab_ids) override;
   void OpenArchived(const std::string& id) override;
   void RemoveArchived(const std::string& id) override;
@@ -177,6 +188,40 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void SendArchive();
   // Where a tab goes to be the first below the line in `space`.
   int TopIndex(const std::string& space, int skip);
+
+  // A split taken apart while one of its tabs moves (pinned, into a folder,
+  // to another space...), then put back together where that tab went: the
+  // other tab takes its state and its side.
+  // A tab dragged over the page: the tab it would make a split with (the
+  // page on screen, or for the tab on screen itself the space's tab used
+  // before it) and the half under the pointer (0 left, 1 right), or nothing.
+  struct PageDrop {
+    raw_ptr<tabs::TabInterface> dragged;
+    raw_ptr<tabs::TabInterface> partner;
+    int side;
+  };
+  std::optional<PageDrop> PageDropAt(const std::string& tab_id,
+                                     int32_t screen_x,
+                                     int32_t screen_y);
+  struct HeldSplit {
+    tabs::TabHandle moved;
+    tabs::TabHandle other;
+    bool moved_left = true;
+    split_tabs::SplitTabVisualData visual;
+  };
+  std::optional<HeldSplit> HoldSplit(const std::string& tab_id);
+  void Rejoin(const HeldSplit& held);
+  // The tab's own moves, one tab at a time (the mojom calls above hold its
+  // split round them).
+  void SetPinnedRowOne(const std::string& tab_id, bool pinned);
+  void MoveToNewFolderOne(const std::string& tab_id);
+  void MoveTabOne(const std::string& tab_id,
+                  const std::string& place,
+                  const std::string& folder,
+                  const std::string& before);
+  void RemoveFromFolderOne(const std::string& tab_id);
+  void MoveTabToSpaceOne(const std::string& tab_id,
+                         const std::string& space_id);
 
   // The tab's menu while it is open, and the tab it is for.
   std::unique_ptr<ui::SimpleMenuModel> menu_model_;

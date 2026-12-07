@@ -38,6 +38,8 @@ struct ArclaWindowLook {
   SkColor bg2;
   // Text and icons.
   SkColor fg;
+  // The space's accent: the outline of the page in use in a split view.
+  SkColor accent;
 };
 
 // Paints Arcla's window background, as the Firefox build's design rule does

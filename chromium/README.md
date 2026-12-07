@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -112,4 +112,19 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   text), a blank new tab, and what pages see. The colours come from one place for the pages (`look.ts`, the
   Firefox build's applyTheme) and its twin for the window (`arcla_window_background.cc`).
 
-Not yet: a tab dragged onto the page.
+- split view (`split.py`): a tab dragged and held over the middle of another tab's row makes a split view with
+  it, as in the Firefox build. After a moment (its height still within 3 px for 100 ms) the row is lit in the
+  space's accent and the dragged tab shrinks into its right half; 300 ms later a drop makes it. A drag that only
+  passes over rows makes none: a row moves aside only once the pointer is past its middle part. The tab held
+  over is on the left, the dragged one on the right and on screen, and the split takes the first one's place
+  (above or below the line, in its folder). The split is one row, 240 x 32 in white at 22%, its two tabs 28
+  high and 2 apart, the one on screen white at 70%. Its two pages are apart on the window's colour (8), each
+  with the card's corners and its own edge, without the card's shadow; the one in use has a 2 px outline in the
+  space's accent, and Chromium's small label with the site's name is on the other only. A tab dragged out of
+  the sidebar over the page offers the half under the pointer (filled in the accent at 20%, each half naming
+  its tab; its row stays in the list, fainter): dropped, it makes a split with the page that was on screen (or,
+  for that tab itself, the space's tab used before it), in that half, in the other tab's place. Either half
+  drags the whole row: above the line both are pinned, Pin, Move to New Folder, Remove from Folder and Move to
+  Space take both. The tab's menu has Add Split View (with the tab on screen) and Separate Split View;
+  separating or closing one half leaves the tabs in place. Favorites, a third tab and a tab already in a split
+  are refused. A split is kept through a restart.

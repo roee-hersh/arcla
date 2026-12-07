@@ -36,6 +36,10 @@ class ArclaRecentTabs : public TabStripModelObserver, public ui::EventHandler {
   // and is used up here.
   bool HandleKey(bool down, int key_code, bool ctrl, bool shift, bool alt);
 
+  // The space's tab used last other than `except` (favorites count, a
+  // folder's holder does not), or null.
+  tabs::TabInterface* UsedLast(tabs::TabInterface* except);
+
   // ui::EventHandler, before the window's own parts see a key: letting go
   // of Ctrl ends the walk even when the page under it ignores the key (a page
   // takes no keys after one the browser used, until the next key is pressed).
@@ -48,6 +52,9 @@ class ArclaRecentTabs : public TabStripModelObserver, public ui::EventHandler {
   void OnTabStripModelDestroyed(TabStripModel* model) override;
 
  private:
+  // The space's tabs, used last first; tabs never used here (put back from
+  // the last session) after them, the one shown last first.
+  std::vector<tabs::TabInterface*> InOrder();
   void Step(bool back);
   void End();
   void NoteUsed(tabs::TabInterface* tab);

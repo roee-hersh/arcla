@@ -518,10 +518,10 @@ index 917c20fd14..58652fdda2 100644
    // This can be nullptr before `kExtensionsMenuAccessControl` feature is fully
    // rolled out.
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 70eb3d5ac8..32423ec804 100644
+index 70eb3d5ac8..a578addb36 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -525,8 +525,18 @@ source_set("horizontal_tab_strip_region_view") {
+@@ -525,8 +525,20 @@ source_set("horizontal_tab_strip_region_view") {
  }
  
  source_set("vertical_tab_strip_region_view") {
@@ -531,18 +531,20 @@ index 70eb3d5ac8..32423ec804 100644
 +    "arcla_command_bar.h",
 +    "arcla_recent_tabs.h",
 +    "arcla_sidebar_view.h",
++    "arcla_split_drop_view.h",
 +    "vertical_tab_strip_region_view.h",
 +  ]
 +  sources = [
 +    "arcla_command_bar.cc",
 +    "arcla_recent_tabs.cc",
 +    "arcla_sidebar_view.cc",
++    "arcla_split_drop_view.cc",
 +    "vertical_tab_strip_region_view.cc",
 +  ]
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -552,6 +562,16 @@ source_set("vertical_tab_strip_region_view") {
+@@ -552,6 +564,16 @@ source_set("vertical_tab_strip_region_view") {
      ":frame_separator",
      ":safe_invoke",
      ":shadow",
@@ -559,7 +561,7 @@ index 70eb3d5ac8..32423ec804 100644
      "//chrome/app:generated_resources",
      "//chrome/browser/ui:browser_actions",
      "//chrome/browser/ui:browser_element_identifiers",
-@@ -753,6 +773,7 @@ source_set("browser_view") {
+@@ -753,6 +775,7 @@ source_set("browser_view") {
    sources = [ "browser_view.cc" ]
    public_deps = [ ":browser_view_header" ]
    deps = [
@@ -567,7 +569,7 @@ index 70eb3d5ac8..32423ec804 100644
      ":app_menu_button",
      ":browser_frame_view",
      ":browser_native_widget",
-@@ -1229,11 +1250,19 @@ source_set("themed_background") {
+@@ -1229,11 +1252,19 @@ source_set("themed_background") {
  }
  
  source_set("themed_background_impl") {
@@ -588,7 +590,7 @@ index 70eb3d5ac8..32423ec804 100644
      "//chrome/app/theme:theme_resources",
      "//chrome/browser/themes",
      "//chrome/browser/ui/color:color_headers",
-@@ -1731,6 +1760,7 @@ if (is_win) {
+@@ -1731,6 +1762,7 @@ if (is_win) {
      deps = [
        ":browser_frame_view_win",
        ":browser_view_layout_params",
@@ -596,7 +598,7 @@ index 70eb3d5ac8..32423ec804 100644
        ":top_container_view",
        "//chrome/app/theme:theme_resources",
        "//chrome/browser/themes",
-@@ -1788,6 +1818,7 @@ if (is_win) {
+@@ -1788,6 +1820,7 @@ if (is_win) {
        ":frame",
        ":minimize_button_metrics_win",
        ":safe_invoke",
@@ -830,7 +832,7 @@ index 0dabb77645..d2e3b511a6 100644
    pip_exclusion_observer_.reset();
  #endif
 diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
-index 39f1b1c431..649875d5bf 100644
+index 39f1b1c431..06020e6778 100644
 --- a/chrome/browser/ui/views/frame/browser_view.h
 +++ b/chrome/browser/ui/views/frame/browser_view.h
 @@ -133,6 +133,9 @@ class WebView;
@@ -858,15 +860,115 @@ index 39f1b1c431..649875d5bf 100644
    VerticalTabStripRegionView* vertical_tab_strip_region_view_for_testing()
        const {
      return vertical_tab_strip_region_view_.get();
-@@ -1234,6 +1245,9 @@ class BrowserView : public BrowserWindow,
+@@ -1234,6 +1245,15 @@ class BrowserView : public BrowserWindow,
  
    // The view responsible for housing the contents of the vertical tab strip.
    raw_ptr<VerticalTabStripRegionView> vertical_tab_strip_region_view_ = nullptr;
 +  raw_ptr<ArclaCommandBar> arcla_command_bar_ = nullptr;
 +  // Ctrl+Tab in the order tabs were used.
 +  std::unique_ptr<ArclaRecentTabs> arcla_recent_tabs_;
++
++ public:
++  // Arcla: the window's tabs in the order they were used (Ctrl+Tab).
++  ArclaRecentTabs* arcla_recent_tabs() { return arcla_recent_tabs_.get(); }
++
++ private:
    raw_ptr<VerticalTabStripBackgroundBlurBackdrop>
        vertical_tab_strip_background_blur_backdrop_ = nullptr;
+ 
+diff --git a/chrome/browser/ui/views/frame/contents_container_outline.cc b/chrome/browser/ui/views/frame/contents_container_outline.cc
+index d4cf5067cc..e4626087e5 100644
+--- a/chrome/browser/ui/views/frame/contents_container_outline.cc
++++ b/chrome/browser/ui/views/frame/contents_container_outline.cc
+@@ -5,6 +5,11 @@
+ #include "chrome/browser/ui/views/frame/contents_container_outline.h"
+ 
+ #include "base/i18n/rtl.h"
++#include "chrome/browser/ui/browser.h"
++#include "chrome/browser/ui/views/frame/arcla_window_background.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "ui/gfx/color_utils.h"
++#include "ui/views/widget/widget.h"
+ #include "third_party/skia/include/core/SkMatrix.h"
+ #include "third_party/skia/include/core/SkPath.h"
+ #include "third_party/skia/include/core/SkPathBuilder.h"
+@@ -125,6 +130,36 @@ void ContentsContainerOutline::UpdateState(bool is_active,
+ }
+ 
+ void ContentsContainerOutline::OnPaint(gfx::Canvas* canvas) {
++  // Arcla (the Firefox build's split view): the page in use (or the one a tab
++  // is held over) has a 2 px outline in the space's accent, just outside its
++  // edge; the other its edge only, a 0.5 px ring in the space's text colour at
++  // 14%, as the card has.
++  if (GetWidget()) {
++    BrowserView* browser_view = BrowserView::GetBrowserViewForNativeWindow(
++        GetWidget()->GetNativeWindow());
++    const ArclaWindowLook look = ArclaWindowLook::For(
++        browser_view ? browser_view->browser() : nullptr, GetWidget());
++    const bool lit = is_active_ || is_highlighted_;
++    const float width = lit ? kArclaEdge : 0.5f;
++    cc::PaintFlags arcla_flags;
++    arcla_flags.setStrokeWidth(width);
++    arcla_flags.setColor(lit ? look.accent
++                             : SkColorSetA(look.fg, 0.14f * 255));
++    arcla_flags.setStyle(cc::PaintFlags::kStroke_Style);
++    arcla_flags.setAntiAlias(true);
++    gfx::RectF bounds(GetLocalBounds());
++    // The page's edge is kArclaEdge in; the outline is outside it.
++    const float inset = lit ? width / 2.0f : kArclaEdge - width / 2.0f;
++    bounds.Inset(inset);
++    gfx::SizeF mini_toolbar_size;
++    if (mini_toolbar_ && mini_toolbar_->GetVisible()) {
++      mini_toolbar_size = gfx::SizeF(mini_toolbar_->size());
++    }
++    canvas->DrawPath(GetPath(bounds, kCornerRadius - inset, kCornerRadius,
++                             mini_toolbar_size),
++                     arcla_flags);
++    return;
++  }
+   // Draw the bordering stroke.
+   cc::PaintFlags flags;
+   flags.setStrokeWidth(GetThickness(is_highlighted_));
+diff --git a/chrome/browser/ui/views/frame/contents_container_outline.h b/chrome/browser/ui/views/frame/contents_container_outline.h
+index 3dd6c5cf30..d0b6de0123 100644
+--- a/chrome/browser/ui/views/frame/contents_container_outline.h
++++ b/chrome/browser/ui/views/frame/contents_container_outline.h
+@@ -20,7 +20,9 @@ class ContentsContainerOutline : public views::View,
+   METADATA_HEADER(ContentsContainerOutline, views::View)
+ 
+  public:
+-  static constexpr int kCornerRadius = 8;
++  // Arcla: the outline goes round the page (corners 10) at kArclaEdge.
++  static constexpr int kArclaEdge = 2;
++  static constexpr int kCornerRadius = 10 + kArclaEdge;
+   static constexpr int kThickness = 1;
+   static constexpr int kHighlightThickness = 3;
+ 
+diff --git a/chrome/browser/ui/views/frame/contents_container_view.cc b/chrome/browser/ui/views/frame/contents_container_view.cc
+index a478082322..03a3ff4229 100644
+--- a/chrome/browser/ui/views/frame/contents_container_view.cc
++++ b/chrome/browser/ui/views/frame/contents_container_view.cc
+@@ -54,7 +54,7 @@
+ #endif
+ 
+ namespace {
+-constexpr int kSplitViewContentPadding = 4;
++[[maybe_unused]] constexpr int kSplitViewContentPadding = 4;  // Arcla: unused
+ constexpr int kNewTabFooterSeparatorHeight = 1;
+ constexpr int kNewTabFooterHeight = 56;
+ }  // namespace
+@@ -212,8 +212,10 @@ void ContentsContainerView::UpdateBorderAndOverlay(bool is_in_split,
+     }
+   } else {
+     if (split_changed) {
+-      SetBorder(views::CreateEmptyBorder(gfx::Insets(
+-          kSplitViewContentPadding + ContentsContainerOutline::kThickness)));
++      // Arcla: room for the outline of the page in use (2), outside the page
++      // as in the Firefox build.
++      SetBorder(views::CreateEmptyBorder(
++          gfx::Insets(ContentsContainerOutline::kArclaEdge)));
+       UpdateBorderRoundedCorners();
+     }
  
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 index 87b2cca2a3..2f82c36919 100644
@@ -1007,13 +1109,151 @@ index 87b2cca2a3..2f82c36919 100644
  
    // Want to cut the vertical tabstrip and its decorations out of the top
    // container in transparency mode.
+diff --git a/chrome/browser/ui/views/frame/multi_contents_view.cc b/chrome/browser/ui/views/frame/multi_contents_view.cc
+index a756f076ff..f1b0f32a96 100644
+--- a/chrome/browser/ui/views/frame/multi_contents_view.cc
++++ b/chrome/browser/ui/views/frame/multi_contents_view.cc
+@@ -25,6 +25,7 @@
+ #include "chrome/browser/ui/views/frame/custom_floating_corner.h"
+ #include "chrome/browser/ui/views/frame/multi_contents_background_view.h"
+ #include "chrome/browser/ui/views/frame/multi_contents_drop_target_view.h"
++#include "chrome/browser/ui/views/frame/arcla_split_drop_view.h"
+ #include "chrome/browser/ui/views/frame/multi_contents_resize_area.h"
+ #include "chrome/browser/ui/views/frame/multi_contents_view_delegate.h"
+ #include "chrome/browser/ui/views/frame/multi_contents_view_drop_target_controller.h"
+@@ -135,6 +136,10 @@ MultiContentsView::MultiContentsView(
+   lens_overlay_view->SetLayoutManager(std::make_unique<views::FillLayout>());
+   lens_overlay_view_ = AddChildView(std::move(lens_overlay_view));
+ 
++  // Arcla: over the pages.
++  arcla_split_drop_view_ =
++      AddChildView(std::make_unique<ArclaSplitDropView>());
++
+   for (auto& contents_container_view : contents_container_views_) {
+     auto& view_map = container_focusable_map_[contents_container_view];
+ 
+@@ -192,6 +197,7 @@ MultiContentsView::~MultiContentsView() {
+   }
+   drop_target_view_ = nullptr;
+   lens_overlay_view_ = nullptr;
++  arcla_split_drop_view_ = nullptr;
+   resize_area_ = nullptr;
+   contents_separators_.Reset();
+   background_view_ = nullptr;
+@@ -507,8 +513,8 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
+ 
+   gfx::Rect available_space = gfx::Rect(width, height);
+ 
+-  const bool show_background =
+-      drop_target_view_->GetVisible() || IsInSplitView();
++  // Arcla: no card behind a split: the window's colour shows between its pages.
++  const bool show_background = drop_target_view_->GetVisible();
+   layouts.child_layouts.emplace_back(background_view_.get(), show_background,
+                                      available_space);
+ 
+@@ -553,6 +559,9 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
+   layouts.child_layouts.emplace_back(lens_overlay_view_.get(),
+                                      lens_overlay_view_->GetVisible(),
+                                      gfx::Rect(width, height));
++  layouts.child_layouts.emplace_back(arcla_split_drop_view_.get(),
++                                     arcla_split_drop_view_->GetVisible(),
++                                     gfx::Rect(width, height));
+ 
+   layouts.host_size = gfx::Size(width, height);
+   return layouts;
+@@ -741,9 +750,8 @@ MultiContentsView::ViewSizes MultiContentsView::GetViewSizes(
+   if (IsInSplitView()) {
+     CHECK(contents_container_views_[0]->GetVisible() &&
+           contents_container_views_[1]->GetVisible());
+-    sizes.resize = GetSplitLayout() == split_tabs::SplitTabLayout::kSideBySide
+-                       ? resize_area_->GetPreferredSize().width()
+-                       : resize_area_->GetPreferredSize().height();
++    // Arcla: narrower than Chromium's, the pages 8 apart.
++    sizes.resize = kArclaSplitResizeWidth;
+     sizes.start = std::round(visual_data_.split_ratio() *
+                              (available_size - sizes.resize));
+     sizes.end = available_size - sizes.start - sizes.resize;
+@@ -796,6 +804,9 @@ int MultiContentsView::GetMinViewSize(gfx::Rect available_space) const {
+ 
+ void MultiContentsView::UpdateContentsBorderAndOverlay() {
+   const bool is_in_split = IsInSplitView();
++  // Arcla: the window's background has the card's shadow only without a
++  // split (ThemedBackground).
++  browser_view_->SchedulePaint();
+   for (auto& contents_container_view : contents_container_views_) {
+     const bool is_active =
+         contents_container_view->contents_view() == GetActiveContentsView();
+diff --git a/chrome/browser/ui/views/frame/multi_contents_view.h b/chrome/browser/ui/views/frame/multi_contents_view.h
+index e39f000c2a..64df109bee 100644
+--- a/chrome/browser/ui/views/frame/multi_contents_view.h
++++ b/chrome/browser/ui/views/frame/multi_contents_view.h
+@@ -30,6 +30,7 @@ class CustomFloatingCorner;
+ class MultiContentsBackgroundView;
+ class MultiContentsDropTargetView;
+ class MultiContentsResizeArea;
++class ArclaSplitDropView;
+ class MultiContentsViewDelegate;
+ class MultiContentsViewDropTargetController;
+ class MultiContentsViewMiniToolbar;
+@@ -64,8 +65,14 @@ class MultiContentsView
+     int end = 0;
+   };
+ 
+-  static constexpr int kSplitViewContentInset = 8;
+-  static constexpr float kSplitViewContentCornerRadius = 6;
++  // Arcla: the two pages of a split fill the card's place, each with the
++  // card's corners (10), apart on the window's colour (the Firefox build's
++  // split view, docs/firefox-design.md).
++  static constexpr int kSplitViewContentInset = 0;
++  static constexpr float kSplitViewContentCornerRadius = 10;
++  // Arcla: the window's colour between the two pages, with their edges (each
++  // container's border, ContentsContainerView) 8.
++  static constexpr int kArclaSplitResizeWidth = 4;
+   static constexpr gfx::RoundedCornersF kSplitViewContentRoundedCorners{
+       kSplitViewContentCornerRadius};
+ 
+@@ -96,6 +103,9 @@ class MultiContentsView
+   // Returns true if more than one WebContents is displayed.
+   bool IsInSplitView() const;
+ 
++  // Arcla: the split a tab dragged from the sidebar would make over the page.
++  ArclaSplitDropView* arcla_split_drop_view() { return arcla_split_drop_view_; }
++
+   // Show the split view without set any WebContents and update the size and
+   // layout of contents views based on `visual_data`, this is used to prepare
+   // the layout and prevent a re-layout of WebContents.
+@@ -304,6 +314,8 @@ class MultiContentsView
+   // same bounds as the contents_web_view_, but also be above the
+   // contents_web_view_.
+   raw_ptr<views::View> lens_overlay_view_ = nullptr;
++  // Arcla: a tab dragged from the sidebar over the page.
++  raw_ptr<ArclaSplitDropView> arcla_split_drop_view_ = nullptr;
+ 
+   // The handle responsible for resizing the two contents views as relative to
+   // each other.
+diff --git a/chrome/browser/ui/views/frame/multi_contents_view_mini_toolbar.cc b/chrome/browser/ui/views/frame/multi_contents_view_mini_toolbar.cc
+index 48a702d094..b2a402c200 100644
+--- a/chrome/browser/ui/views/frame/multi_contents_view_mini_toolbar.cc
++++ b/chrome/browser/ui/views/frame/multi_contents_view_mini_toolbar.cc
+@@ -158,7 +158,8 @@ void MultiContentsViewMiniToolbar::UpdateState(bool is_active,
+       ->SetInteriorMargin(is_active ? kActiveInteriorMargins
+                                     : kInactiveInteriorMargins);
+ 
+-  SetVisible(!is_highlighted);
++  // Arcla: only on the page not in use, as the Firefox build's label.
++  SetVisible(!is_highlighted && !is_active);
+ 
+   favicon_->SetVisible(!is_active);
+   domain_label_->SetVisible(!is_active);
 diff --git a/chrome/browser/ui/views/frame/themed_background.cc b/chrome/browser/ui/views/frame/themed_background.cc
-index 169aee34fb..e29b992be0 100644
+index 169aee34fb..a7b17d37dd 100644
 --- a/chrome/browser/ui/views/frame/themed_background.cc
 +++ b/chrome/browser/ui/views/frame/themed_background.cc
-@@ -10,12 +10,17 @@
+@@ -9,13 +9,19 @@
+ #include "chrome/browser/themes/theme_properties.h"
  #include "chrome/browser/ui/color/chrome_color_id.h"
  #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/frame/multi_contents_view.h"
  #include "chrome/browser/ui/views/frame/top_container_view.h"
 +#include "chrome/browser/ui/views/infobars/infobar_container_view.h"
  #include "chrome/browser/ui/views/tabs/tab_strip.h"
@@ -1029,7 +1269,7 @@ index 169aee34fb..e29b992be0 100644
  
  namespace {
  
-@@ -103,10 +108,49 @@ void ThemedBackground::PaintThemeAlignedImage(gfx::Canvas* canvas,
+@@ -103,10 +109,54 @@ void ThemedBackground::PaintThemeAlignedImage(gfx::Canvas* canvas,
                         SkTileMode::kRepeat, SkTileMode::kMirror);
  }
  
@@ -1056,11 +1296,16 @@ index 169aee34fb..e29b992be0 100644
 +                                   const_cast<BrowserWindowInterface*>(
 +                                       browser_view->browser()),
 +                                   view->GetWidget()));
-+    // The page is a card on it, with a soft shadow (not in full screen).
++    // The page is a card on it, with a soft shadow (not in full screen). Two
++    // pages side by side are two pages, each with its own edge (drawn by
++    // ContentsContainerOutline), and no shadow, as in the Firefox build.
 +    const views::View* page =
 +        const_cast<BrowserView*>(browser_view)->contents_container();
++    MultiContentsView* pages =
++        const_cast<BrowserView*>(browser_view)->multi_contents_view();
 +    if (page && page->GetVisible() && page->parent() &&
-+        !browser_view->IsFullscreen()) {
++        !browser_view->IsFullscreen() &&
++        !(pages && pages->IsInSplitView())) {
 +      gfx::Rect card =
 +          views::View::ConvertRectToTarget(page->parent(), view, page->bounds());
 +      // The bars over the page are in the card, at its top.

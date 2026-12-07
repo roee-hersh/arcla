@@ -61,7 +61,44 @@ interface RowDrag {
   startX: number;
   tiles: HTMLElement[];
   tileRects: DOMRect[];
+  // The slot last shown, kept while the pointer rests on a row's middle.
+  slot: number|null;
+  // Held over the middle of a tab's row: a split view with it, in the making
+  // (docs/firefox-design.md, "Split view").
+  split: SplitHold|null;
+  // Out over the page (a single tab): the browser shows the split it would
+  // make there. The pointer's place on the screen, for the browser.
+  overPage: boolean;
+  screenX: number;
+  screenY: number;
 }
+
+interface SplitHold {
+  target: HTMLElement;
+  // Where the target row is shown, in the list's coordinates.
+  top: number;
+  // The pointer's heights over the last moments, to average out a hand.
+  samples: Array<{t: number, y: number}>;
+  // Where the average settled and since when (3 px for lighting it, 8 px for
+  // making it ready).
+  stillY: number;
+  stillSince: number;
+  readyY: number;
+  readySince: number;
+  lit: boolean;
+  ready: boolean;
+  frame: number;
+}
+
+// The split's timing and distances, the Firefox build's
+// (docs/firefox-design.md, "Making one by dragging").
+const kSplitEdge = 4;
+const kSplitAverageMs = 80;
+const kSplitStillPx = 3;
+const kSplitLightMs = 100;
+const kSplitReadyPx = 8;
+const kSplitReadyMs = 300;
+const kSplitOffPx = 6;
 
 function nodeId(node: Container): string {
   const d = node.data;
@@ -105,6 +142,9 @@ class Sidebar implements TabStripObserver {
   // tab is in sight).
   private activeTab_ = '';
   private folderById_ = new Map<string, HTMLElement>();
+  // A split view's row (docs/firefox-design.md, "Split view"): one row that
+  // holds its two tabs' rows, by the split's id.
+  private splitById_ = new Map<string, HTMLElement>();
   // A folder whose name is to be typed, once it is drawn.
   private editHolder_: string|null = null;
   private drag_: RowDrag|null = null;
@@ -169,7 +209,9 @@ class Sidebar implements TabStripObserver {
     const target = e.target as HTMLElement;
     const tile = target.closest<HTMLElement>('#favs .fav');
     const folder = target.closest<HTMLElement>('.row.folder');
-    const row = tile ?? folder ?? target.closest<HTMLElement>('.row.tab');
+    // Either half of a split drags the whole split.
+    const row = tile ?? folder ?? target.closest<HTMLElement>('.row.split') ??
+        target.closest<HTMLElement>('.row.tab');
     if (e.button !== 0 || !row || target.closest('button, input') ||
         this.drag_ ||
         (folder && (!folder.dataset['holder'] || folder.hasAttribute('editing')))) {
@@ -193,6 +235,11 @@ class Sidebar implements TabStripObserver {
       from: -1,
       drop: null,
       slotTop: 0,
+      slot: null,
+      split: null,
+      overPage: false,
+      screenX: e.screenX,
+      screenY: e.screenY,
     };
   }
 
@@ -247,6 +294,8 @@ class Sidebar implements TabStripObserver {
       drag.row.toggleAttribute('dragging', true);
       this.rows_.toggleAttribute('dragging', true);
     }
+    drag.screenX = e.screenX;
+    drag.screenY = e.screenY;
     this.dragUpdate_(e.clientX, e.clientY);
   }
 
@@ -254,6 +303,17 @@ class Sidebar implements TabStripObserver {
   // to show it.
   private dragUpdate_(clientX: number, clientY: number) {
     const drag = this.drag_!;
+    // A tab taken out over the page (docs/firefox-design.md, "Split view",
+    // "On the page"): its row stays in the list, fainter, and the browser
+    // shows the split it would make with the page there.
+    if (drag.kind === 'row' && drag.row.classList.contains('tab') &&
+        clientX >= document.documentElement.clientWidth) {
+      this.pageOver_();
+      return;
+    }
+    if (drag.overPage) {
+      this.pageLeave_();
+    }
     const others = drag.items.filter(
         (item, i) => i !== drag.from && !drag.members.includes(item));
     const origin = others.map(item => drag.items.indexOf(item));
@@ -357,6 +417,23 @@ class Sidebar implements TabStripObserver {
             slot = k;
           }
         }
+        // A row moves aside only once the pointer is past its middle part
+        // (docs/firefox-design.md, "Split view"): over it, the place shown
+        // stays, and held there a tab makes a split with it.
+        const was = drag.slot;
+        if (drag.kind === 'row' && was !== null && slot !== null &&
+            Math.abs(slot - was) === 1) {
+          const j = slot > was ? was : was - 1;
+          const item = others[j];
+          const y = this.listY_(clientY);
+          const top = closedTop(j) + (j >= was ? drag.pitch : 0);
+          if (item && (item.classList.contains('tab') ||
+                       item.classList.contains('split')) &&
+              (slot > was ? y < top + item.offsetHeight - kSplitEdge :
+                            y > top + kSplitEdge)) {
+            slot = was;
+          }
+        }
       }
       drop = drag.kind === 'folder' ?
           this.folderDropAt_(others[slot!]) :
@@ -371,7 +448,13 @@ class Sidebar implements TabStripObserver {
       item.style.transform = shift ? `translateY(${shift}px)` : '';
     });
     drag.slotTop = slot !== null ? slotTop(slot) : want;
+    drag.slot = slot;
     drag.drop = drop;
+    // Over the middle of the row next to the place shown, held still, a
+    // single tab makes a split view with that row.
+    this.splitHold_(
+        !overFavorites ? this.splitTarget_(others, closedTop, clientY) : null,
+        clientY);
     // Over the Pin slot the row is drawn in its place: the slot shows nothing.
     this.divider_.toggleAttribute(
         'pinning', drag.kind === 'row' && drop.place === 'pinned');
@@ -387,11 +470,180 @@ class Sidebar implements TabStripObserver {
       drag.members.forEach(m => m.style.transform = shift);
       return;
     }
+    if (drag.split?.lit) {
+      this.splitLook_();
+      return;
+    }
     drag.row.toggleAttribute('infolder', drop.place === 'folder');
     // Over the favorites it is drawn as its tile there instead.
     drag.row.toggleAttribute('asfavorite', overFavorites);
     drag.row.style.transform =
         `translateY(${want - drag.tops[drag.from]!}px)`;
+  }
+
+  // The tab's row the pointer is over the middle of, if a split can be made
+  // with it: a single tab (not a split, a favorite or a folder), next to the
+  // place shown, so that a drag travelling past rows makes none. Once held,
+  // the pointer may be up to kSplitOffPx off it.
+  private splitTarget_(others: HTMLElement[], closedTop: (j: number) => number,
+                       clientY: number): {target: HTMLElement, top: number}|
+      null {
+    const drag = this.drag_!;
+    if (drag.kind !== 'row' || !drag.row.classList.contains('tab') ||
+        drag.slot === null) {
+      return null;
+    }
+    const y = this.listY_(clientY);
+    const shownTop = (j: number) => closedTop(j) +
+        (drag.slot !== null && j >= drag.slot ? drag.pitch : 0);
+    for (let j = 0; j < others.length; ++j) {
+      const item = others[j]!;
+      if (!item.classList.contains('tab')) {
+        continue;
+      }
+      const top = shownTop(j);
+      const height = item.offsetHeight;
+      const holding = drag.split?.target === item;
+      const edge = holding ? -kSplitOffPx : kSplitEdge;
+      if (y <= top + edge || y >= top + height - edge) {
+        continue;
+      }
+      const next = j === drag.slot - 1 || j === drag.slot;
+      if (holding || next) {
+        return {target: item, top};
+      }
+    }
+    return null;
+  }
+
+  // Keeps the hold over `held` (or ends it): its time runs in animation
+  // frames, since a still pointer sends no events.
+  private splitHold_(held: {target: HTMLElement, top: number}|null,
+                     clientY: number) {
+    const drag = this.drag_!;
+    if (!held) {
+      this.splitEnd_();
+      return;
+    }
+    const now = performance.now();
+    if (drag.split?.target !== held.target) {
+      this.splitEnd_();
+      drag.split = {
+        target: held.target,
+        top: held.top,
+        samples: [],
+        stillY: clientY,
+        stillSince: now,
+        readyY: clientY,
+        readySince: now,
+        lit: false,
+        ready: false,
+        frame: 0,
+      };
+    }
+    drag.split.samples.push({t: now, y: clientY});
+    if (!drag.split.frame) {
+      this.splitTick_();
+    }
+  }
+
+  private splitTick_() {
+    const hold = this.drag_?.split;
+    if (!hold) {
+      return;
+    }
+    const now = performance.now();
+    hold.samples = hold.samples.filter(
+        (s, i, all) => now - s.t <= kSplitAverageMs || i === all.length - 1);
+    const y = hold.samples.reduce((sum, s) => sum + s.y, 0) /
+        hold.samples.length;
+    if (Math.abs(y - hold.stillY) > kSplitStillPx) {
+      hold.stillY = y;
+      hold.stillSince = now;
+    }
+    if (Math.abs(y - hold.readyY) > kSplitReadyPx) {
+      hold.readyY = y;
+      hold.readySince = now;
+    }
+    const lit = hold.lit || now - hold.stillSince >= kSplitLightMs;
+    const ready = lit && now - hold.readySince >= kSplitReadyMs;
+    if (lit !== hold.lit || ready !== hold.ready) {
+      hold.lit = lit;
+      hold.ready = ready;
+      this.splitLook_();
+    }
+    hold.frame = ready ? 0 : requestAnimationFrame(() => {
+      hold.frame = 0;
+      this.splitTick_();
+    });
+  }
+
+  // Lit: the row held over is the split's box, and the dragged row its right
+  // half, 2 in from the box's edges. Ready: a drop makes it.
+  private splitLook_() {
+    const drag = this.drag_!;
+    const hold = drag.split!;
+    const target = hold.target;
+    target.toggleAttribute('splitting', hold.lit);
+    drag.row.toggleAttribute('halved', hold.lit);
+    drag.row.toggleAttribute('splitready', hold.ready);
+    if (!hold.lit) {
+      return;
+    }
+    const half = (target.offsetWidth - 6) / 2;
+    const x = target.offsetLeft - drag.row.offsetLeft + 4 + half;
+    drag.row.style.width = `${half}px`;
+    drag.row.style.transform = `translate(${x}px, ${
+        hold.top + 2 - drag.tops[drag.from]!}px)`;
+  }
+
+  private pageOver_() {
+    const drag = this.drag_!;
+    this.splitEnd_();
+    if (!drag.overPage) {
+      drag.overPage = true;
+      drag.row.toggleAttribute('overpage', true);
+      for (const item of drag.items) {
+        item.style.transform = '';
+      }
+      drag.row.toggleAttribute(
+          'infolder', drag.row.dataset['wasInFolder'] === 'true');
+      drag.row.removeAttribute('asfavorite');
+      this.divider_.removeAttribute('pinning');
+      for (const folder of this.folderById_.values()) {
+        folder.removeAttribute('droptarget');
+      }
+    }
+    this.top_.handler
+        .dragOverPage(handleOf(drag.id), Math.round(drag.screenX),
+                      Math.round(drag.screenY))
+        .then(({offered}) => {
+          if (this.drag_ === drag && drag.overPage) {
+            drag.row.toggleAttribute('pageoffered', offered);
+          }
+        });
+  }
+
+  private pageLeave_() {
+    const drag = this.drag_!;
+    drag.overPage = false;
+    drag.row.removeAttribute('overpage');
+    drag.row.removeAttribute('pageoffered');
+    this.top_.handler.endDragOverPage();
+  }
+
+  private splitEnd_() {
+    const drag = this.drag_;
+    const hold = drag?.split;
+    if (!drag || !hold) {
+      return;
+    }
+    cancelAnimationFrame(hold.frame);
+    hold.target.removeAttribute('splitting');
+    drag.row.removeAttribute('halved');
+    drag.row.removeAttribute('splitready');
+    drag.row.style.width = '';
+    drag.split = null;
   }
 
   // A favorite dragged: over the favorites the others slide to the places
@@ -469,7 +721,7 @@ class Sidebar implements TabStripObserver {
   private folderDropAt_(next?: HTMLElement): Drop {
     const before = next?.classList.contains('folder') ?
         next.dataset['holder'] ?? '' :
-        next?.classList.contains('tab') ? handleOf(next.dataset['id']!) : '';
+        (next?.classList.contains('tab') || next?.classList.contains('split')) ? handleOf(next.dataset['id']!) : '';
     return {place: 'pinned', folder: '', before};
   }
 
@@ -477,7 +729,9 @@ class Sidebar implements TabStripObserver {
                   intoFolder: boolean): Drop {
     const prev = others[k - 1];
     const next = others[k];
-    const isTab = (e?: HTMLElement) => !!e?.classList.contains('tab');
+    // (A split's row goes by its left tab.)
+    const isTab = (e?: HTMLElement) =>
+        !!e?.classList.contains('tab') || !!e?.classList.contains('split');
     const isFolder = (e?: HTMLElement) => !!e?.classList.contains('folder');
     const folderOf = (j: number) => {
       for (let i = j; i >= 0; --i) {
@@ -511,6 +765,34 @@ class Sidebar implements TabStripObserver {
     if (!drag || e.pointerId !== drag.pointerId) {
       return;
     }
+    if (drag.started && drag.overPage) {
+      // Let go over the page: the browser makes the split if it offered one.
+      this.swallowClick_ = true;
+      this.rows_.releasePointerCapture(e.pointerId);
+      this.top_.handler.dropOnPage(handleOf(drag.id), Math.round(e.screenX),
+                                   Math.round(e.screenY));
+      this.drag_ = null;
+      this.dragClear_();
+      return;
+    }
+    if (drag.started && drag.split?.ready) {
+      // The split is made where it was shown: the tab held over on the left,
+      // the dragged one on the right, on screen.
+      this.swallowClick_ = true;
+      cancelAnimationFrame(drag.split.frame);
+      this.rows_.releasePointerCapture(e.pointerId);
+      this.top_.handler.makeSplit(handleOf(drag.split.target.dataset['id']!),
+                                  handleOf(drag.id));
+      const token = ++this.dropping_;
+      setTimeout(() => {
+        if (this.dropping_ === token) {
+          this.dragClear_();
+        }
+      }, 1000);
+      this.drag_ = null;
+      return;
+    }
+    this.splitEnd_();
     this.drag_ = null;
     if (!drag.started || !drag.drop) {
       return;
@@ -539,6 +821,10 @@ class Sidebar implements TabStripObserver {
     if (!this.drag_) {
       return;
     }
+    this.splitEnd_();
+    if (this.drag_.overPage) {
+      this.top_.handler.endDragOverPage();
+    }
     const drag = this.drag_;
     this.drag_ = null;
     if (drag.started) {
@@ -556,12 +842,20 @@ class Sidebar implements TabStripObserver {
     this.dropping_ = 0;
     this.rows_.toggleAttribute('settling', true);
     this.rows_.removeAttribute('dragging');
-    for (const item of this.rows_.children) {
+    // (With the rows in a split's box: a split just made holds the rows that
+    // were dragged and held over.)
+    for (const item of this.rows_.querySelectorAll('#rows > *, .row.split > *')) {
       (item as HTMLElement).style.transform = '';
       item.removeAttribute('dragging');
       item.removeAttribute('droptarget');
       item.removeAttribute('asfavorite');
       item.removeAttribute('carried');
+      item.removeAttribute('splitting');
+      item.removeAttribute('halved');
+      item.removeAttribute('splitready');
+      item.removeAttribute('overpage');
+      item.removeAttribute('pageoffered');
+      (item as HTMLElement).style.width = '';
     }
     this.favs_.removeAttribute('droptarget');
     this.favs_.removeAttribute('dragging');
@@ -822,10 +1116,27 @@ class Sidebar implements TabStripObserver {
       }
     }
 
+    // The splits: which split each tab is in.
+    const splitOf = new Map<string, string>();
+    const findSplits = (node: Container|null) => {
+      for (const child of node?.children ?? []) {
+        if (child.data.splitTab) {
+          for (const half of child.children) {
+            if (half.data.tab) {
+              splitOf.set(half.data.tab.id, child.data.splitTab.id);
+            }
+          }
+        }
+        findSplits(child);
+      }
+    };
+    findSplits(this.root_);
+
     // Rows are kept and changed in place: a row that is redrawn from nothing
     // while the mouse is down on it never gets its click.
     const seen = new Set<string>();
     const rows: HTMLElement[] = [];
+    const halves = new Map<HTMLElement, number>();
     const add = (tab: Tab, isPinned: boolean, inFolder = false) => {
       let row = this.rowById_.get(tab.id);
       if (!row) {
@@ -833,9 +1144,38 @@ class Sidebar implements TabStripObserver {
         this.rowById_.set(tab.id, row);
       }
       this.fill_(row, tab, isPinned);
-      row.toggleAttribute('infolder', inFolder);
       seen.add(tab.id);
-      rows.push(row);
+      const split = splitOf.get(tab.id);
+      row.toggleAttribute('half', !!split);
+      if (!split) {
+        row.toggleAttribute('infolder', inFolder);
+        rows.push(row);
+        return;
+      }
+      // A half: in its split's row, which is the row in the list (and goes
+      // by its left tab's id there).
+      row.toggleAttribute('infolder', false);
+      let box = this.splitById_.get(split);
+      if (!box) {
+        box = document.createElement('div');
+        box.className = 'row split';
+        box.dataset['split'] = split;
+        this.splitById_.set(split, box);
+      }
+      seen.add(split);
+      const place = halves.get(box) ?? 0;
+      if (place === 0) {
+        box.dataset['id'] = tab.id;
+        box.toggleAttribute('infolder', inFolder);
+        box.toggleAttribute('pinned', isPinned);
+        rows.push(box);
+      }
+      if (box.children[place] !== row) {
+        box.insertBefore(row, box.children[place] ?? null);
+      }
+      halves.set(box, place + 1);
+      box.toggleAttribute('selected', [...box.children].some(
+          half => half.hasAttribute('selected')));
     };
     let firstPinned: string|null = null;
     for (const item of above) {
@@ -883,6 +1223,11 @@ class Sidebar implements TabStripObserver {
         this.folderById_.delete(id);
       }
     }
+    for (const id of [...this.splitById_.keys()]) {
+      if (!seen.has(id)) {
+        this.splitById_.delete(id);
+      }
+    }
 
     // Put the rows in order, touching only those out of place.
     rows.forEach((row, index) => {
@@ -893,6 +1238,12 @@ class Sidebar implements TabStripObserver {
     while (this.rows_.children.length > rows.length) {
       this.rows_.lastElementChild!.remove();
     }
+    // A split's row holds its two halves and nothing else.
+    for (const [box, count] of halves) {
+      while (box.children.length > count) {
+        box.lastElementChild!.remove();
+      }
+    }
     if (this.dropping_ && !this.drag_) {
       this.dragClear_();
     }
@@ -901,7 +1252,8 @@ class Sidebar implements TabStripObserver {
     }
     this.fit_();
     // The row on screen is kept in sight.
-    const selected = this.rows_.querySelector('.row.tab[selected]');
+    const selected = this.rows_.querySelector('.row.tab[selected]')
+                         ?.closest('#rows > *') ?? null;
     if (selected && selected !== this.shown_) {
       selected.scrollIntoView({block: 'nearest'});
     }

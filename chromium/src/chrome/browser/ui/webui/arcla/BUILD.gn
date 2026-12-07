@@ -40,6 +40,8 @@ source_set("arcla") {
     "//chrome/browser/arcla:tab_data",
     "//chrome/browser/ui:browser_tabrestore",
     "//components/sessions",
+    "//components/split_tabs",
+    "//components/tabs:public",
     "//chrome/browser/autocomplete",
     "//chrome/browser/sessions",
     "//chrome/browser/profiles:profile",

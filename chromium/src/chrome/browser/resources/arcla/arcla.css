@@ -1181,3 +1181,71 @@ button {
 #arcla-editor button {
   cursor: default;
 }
+
+/* A split view (docs/firefox/19-split-view.png): one row like any other,
+ * 240 x 32, in the sidebar's glass, corners 8; its two tabs 2 in from its
+ * edges and 2 apart, 28 high, corners 6; the one on screen white at 70%. */
+.row.split {
+  background: var(--arcla-glass);
+  border-radius: 8px;
+  display: grid;
+  gap: 2px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  padding: 2px;
+}
+
+.row.split[infolder] {
+  margin-inline-start: 24px;
+}
+
+.row.split > .row.tab {
+  border-radius: 6px;
+  height: 28px;
+  margin: 0;
+  min-width: 0;
+  padding-inline: 8px 4px;
+}
+
+.row.split > .row.tab[selected] {
+  background: color-mix(in srgb, white 70%, transparent);
+}
+
+.row.split > .row.tab .close {
+  margin-inline-start: 2px;
+}
+
+/* Making a split by dragging (docs/firefox-design.md, "Split view"): the row
+ * held over becomes the split's box, softly in the accent, its name in the left
+ * half; the dragged tab shrinks into the right half. */
+#rows > .row.tab[splitting] {
+  background: color-mix(in srgb, var(--arcla-accent) 12%, transparent);
+  padding-inline-end: calc(50% + 2px);
+  transition: background 140ms ease-out, transform 140ms ease-out;
+}
+
+#rows > .row.tab[dragging][halved] {
+  border-radius: 6px;
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 8%, transparent);
+  height: 28px;
+  /* (it keeps its place in the list: 34 high with its margins) */
+  margin-block: 1px 5px;
+  min-width: 0;
+  padding-inline: 8px 4px;
+  transition: transform 120ms ease-out, width 120ms ease-out, height 120ms ease-out !important;
+}
+
+#rows > .row.tab[dragging][halved][splitready] {
+  background: color-mix(in srgb, white 70%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #rows > .row.tab[dragging][halved] {
+    transition: none !important;
+  }
+}
+
+/* Out over the page: the tab's row stays in the list, fainter. */
+#rows > .row.tab[dragging][overpage] {
+  box-shadow: none;
+  opacity: 0.45;
+}

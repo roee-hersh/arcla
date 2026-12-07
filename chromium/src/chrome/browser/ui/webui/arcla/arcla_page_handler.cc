@@ -30,6 +30,8 @@
 #include "base/pickle.h"
 #include "base/power_monitor/power_monitor.h"
 #include "chrome/browser/ui/browser_tabrestore.h"
+#include "chrome/browser/ui/tabs/split_tab_metrics.h"
+#include "components/tabs/public/split_tab_data.h"
 #include "components/sessions/content/content_serialized_navigation_builder.h"
 #include "components/sessions/core/serialized_navigation_entry.h"
 #include "components/sessions/core/serialized_user_agent_override.h"
@@ -57,7 +59,11 @@
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/arcla_command_bar.h"
+#include "chrome/browser/ui/views/frame/arcla_recent_tabs.h"
+#include "chrome/browser/ui/views/frame/arcla_split_drop_view.h"
+#include "chrome/browser/ui/views/frame/arcla_window_background.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/frame/multi_contents_view.h"
 #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
 #include "components/omnibox/browser/autocomplete_classifier.h"
 #include "components/omnibox/browser/autocomplete_match.h"
@@ -291,7 +297,7 @@ void ArclaPageHandler::MarkValue(int index,
   }
 }
 
-void ArclaPageHandler::SetPinnedRow(const std::string& tab_id, bool pinned) {
+void ArclaPageHandler::SetPinnedRowOne(const std::string& tab_id, bool pinned) {
   TabStripModel* model = browser_->GetTabStripModel();
   const int index = IndexOf(tab_id);
   if (index < 0 || model->IsTabPinned(index) ||
@@ -401,6 +407,8 @@ enum MenuCommand {
   kRenameFolder,
   kUngroupFolder,
   kDeleteFolder,
+  kAddSplit,
+  kSeparateSplit,
   // "Move to Space": one command per space listed, from here on.
   kMoveToSpace = 1000,
 };
@@ -449,8 +457,20 @@ void ArclaPageHandler::ShowTabMenu(const std::string& tab_id,
   const bool favorite = model->IsTabPinned(index);
   const bool in_folder = model->GetTabGroupForTab(index).has_value();
   menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
-  menu_model_->AddItem(kFavorite, favorite ? u"Remove from Favorites"
-                                           : u"Add to Favorites");
+  // Split view: not for a favorite; "Add Split View" on another tab puts the
+  // tab on screen with it, in its place.
+  const bool in_split = model->GetSplitForTab(index).has_value();
+  const int active = model->active_index();
+  const bool can_add_split =
+      !favorite && !in_split && active >= 0 && active != index &&
+      !model->IsTabPinned(active) &&
+      !model->GetSplitForTab(active).has_value() &&
+      !arcla::TabData::IsHolder(model->GetWebContentsAt(active));
+  if (!favorite && !in_split) {
+    menu_model_->AddItem(kFavorite, u"Add to Favorites");
+  } else if (favorite) {
+    menu_model_->AddItem(kFavorite, u"Remove from Favorites");
+  }
   if (!favorite && !in_folder) {
     menu_model_->AddItem(
         kPin, arcla::TabData::IsPinnedRow(model->GetWebContentsAt(index))
@@ -477,6 +497,12 @@ void ArclaPageHandler::ShowTabMenu(const std::string& tab_id,
   if (!favorite && !menu_spaces_.empty()) {
     menu_model_->AddSubMenu(kMoveToSpace - 1, u"Move to Space",
                             space_menu_model_.get());
+  }
+  if (can_add_split) {
+    menu_model_->AddItem(kAddSplit, u"Add Split View");
+  }
+  if (in_split) {
+    menu_model_->AddItem(kSeparateSplit, u"Separate Split View");
   }
   menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
   menu_model_->AddItem(kReload, u"Reload");
@@ -543,6 +569,14 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
       break;
     case kRemoveFromFolder:
       RemoveFromFolder(id);
+      break;
+    case kAddSplit:
+      if (tabs::TabInterface* on_screen = model->GetActiveTab()) {
+        MakeSplit(id, IdOf(on_screen));
+      }
+      break;
+    case kSeparateSplit:
+      SeparateSplit(id);
       break;
     case kReload:
       tab->GetContents()->GetController().Reload(content::ReloadType::NORMAL,
@@ -639,7 +673,7 @@ void ArclaPageHandler::NewFolder() {
   }
 }
 
-void ArclaPageHandler::MoveToNewFolder(const std::string& tab_id) {
+void ArclaPageHandler::MoveToNewFolderOne(const std::string& tab_id) {
   TabStripModel* model = browser_->GetTabStripModel();
   int index = IndexOf(tab_id);
   if (index < 0 || model->IsTabPinned(index) ||
@@ -658,7 +692,7 @@ void ArclaPageHandler::MoveToNewFolder(const std::string& tab_id) {
   MakeFolder({std::min(holder, index), std::max(holder, index)});
 }
 
-void ArclaPageHandler::MoveTab(const std::string& tab_id,
+void ArclaPageHandler::MoveTabOne(const std::string& tab_id,
                                const std::string& place,
                                const std::string& folder,
                                const std::string& before) {
@@ -819,7 +853,7 @@ void ArclaPageHandler::MoveFolder(int holder, int before) {
   SendPinnedRows();
 }
 
-void ArclaPageHandler::RemoveFromFolder(const std::string& tab_id) {
+void ArclaPageHandler::RemoveFromFolderOne(const std::string& tab_id) {
   TabStripModel* model = browser_->GetTabStripModel();
   const int index = IndexOf(tab_id);
   if (index < 0 || !model->GetTabGroupForTab(index).has_value() ||
@@ -1266,7 +1300,7 @@ void ArclaPageHandler::DeleteSpace(const std::string& space_id) {
   }
 }
 
-void ArclaPageHandler::MoveTabToSpace(const std::string& tab_id,
+void ArclaPageHandler::MoveTabToSpaceOne(const std::string& tab_id,
                                       const std::string& space_id) {
   // As the Firefox build's moveToSpace: the tab leaves its folder and the
   // pinned rows and is the first tab under the other space's divider; the
@@ -1298,6 +1332,261 @@ void ArclaPageHandler::MoveTabToSpace(const std::string& tab_id,
     SwitchSpace(here);
   } else {
     SendPinnedRows();
+  }
+}
+
+// The mojom calls that move a tab: a tab in a split takes the split with it.
+void ArclaPageHandler::SetPinnedRow(const std::string& tab_id, bool pinned) {
+  const std::optional<HeldSplit> held = HoldSplit(tab_id);
+  SetPinnedRowOne(tab_id, pinned);
+  if (held) {
+    Rejoin(*held);
+  }
+}
+
+void ArclaPageHandler::MoveToNewFolder(const std::string& tab_id) {
+  const std::optional<HeldSplit> held = HoldSplit(tab_id);
+  MoveToNewFolderOne(tab_id);
+  if (held) {
+    Rejoin(*held);
+  }
+}
+
+void ArclaPageHandler::MoveTab(const std::string& tab_id,
+                               const std::string& place,
+                               const std::string& folder,
+                               const std::string& before) {
+  // A favorite is never in a split: a split dragged to the favorites stays.
+  if (place == "favorite" && IndexOf(tab_id) >= 0 &&
+      browser_->GetTabStripModel()->GetSplitForTab(IndexOf(tab_id))) {
+    return;
+  }
+  const std::optional<HeldSplit> held = HoldSplit(tab_id);
+  // "Before" the split's other tab is before the split.
+  std::string at = before;
+  if (held && at == IdOf(held->other.Get())) {
+    at.clear();
+  }
+  MoveTabOne(tab_id, place, folder, at);
+  if (held) {
+    Rejoin(*held);
+  }
+}
+
+void ArclaPageHandler::RemoveFromFolder(const std::string& tab_id) {
+  const std::optional<HeldSplit> held = HoldSplit(tab_id);
+  RemoveFromFolderOne(tab_id);
+  if (held) {
+    Rejoin(*held);
+  }
+}
+
+void ArclaPageHandler::MoveTabToSpace(const std::string& tab_id,
+                                      const std::string& space_id) {
+  const std::optional<HeldSplit> held = HoldSplit(tab_id);
+  MoveTabToSpaceOne(tab_id, space_id);
+  if (held) {
+    Rejoin(*held);
+  }
+}
+
+std::optional<ArclaPageHandler::HeldSplit> ArclaPageHandler::HoldSplit(
+    const std::string& tab_id) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int index = IndexOf(tab_id);
+  const std::optional<split_tabs::SplitTabId> split =
+      index < 0 ? std::nullopt : model->GetSplitForTab(index);
+  if (!split) {
+    return std::nullopt;
+  }
+  split_tabs::SplitTabData* data = model->GetSplitData(*split);
+  const std::vector<tabs::TabInterface*> tabs = data->ListTabs();
+  if (tabs.size() != 2u) {
+    return std::nullopt;
+  }
+  tabs::TabInterface* moved = model->GetTabAtIndex(index);
+  HeldSplit held;
+  held.moved = moved->GetHandle();
+  held.moved_left = tabs[0] == moved;
+  held.other = (held.moved_left ? tabs[1] : tabs[0])->GetHandle();
+  held.visual = *data->visual_data();
+  model->RemoveSplit(*split);
+  return held;
+}
+
+void ArclaPageHandler::Rejoin(const HeldSplit& held) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  tabs::TabInterface* moved = held.moved.Get();
+  tabs::TabInterface* other = held.other.Get();
+  if (!moved || !other || model->GetIndexOfTab(moved) < 0 ||
+      model->GetIndexOfTab(other) < 0) {
+    return;
+  }
+  const auto index = [&](tabs::TabInterface* tab) {
+    return model->GetIndexOfTab(tab);
+  };
+  // The other tab takes the moved one's state: favorite or not, pinned row
+  // or not, its folder, its space.
+  if (model->IsTabPinned(index(moved)) != model->IsTabPinned(index(other))) {
+    model->SetTabPinned(index(other), model->IsTabPinned(index(moved)));
+  }
+  content::WebContents* contents = moved->GetContents();
+  MarkPinnedRow(index(other), arcla::TabData::IsPinnedRow(contents));
+  MarkValue(index(other), arcla::kSpaceKey, SpaceOf(contents));
+  const std::optional<tab_groups::TabGroupId> group =
+      model->GetTabGroupForTab(index(moved));
+  if (model->GetTabGroupForTab(index(other)) != group) {
+    if (model->GetTabGroupForTab(index(other)).has_value()) {
+      model->RemoveFromGroup({index(other)});
+    }
+    if (group) {
+      model->AddToExistingGroup({index(other)}, *group, /*add_to_end=*/true);
+    }
+  }
+  // Then its side of the moved tab.
+  const int m = index(moved);
+  const int o = index(other);
+  int to = held.moved_left ? m + 1 : m;
+  if (o < m) {
+    --to;
+  }
+  if (to != o) {
+    model->MoveWebContentsAt(o, to, /*select_after_move=*/false, group);
+  }
+  const int a = std::min(index(moved), index(other));
+  model->AddToNewSplit({a, a + 1}, held.visual,
+                       split_tabs::SplitTabCreatedSource::kTabContextMenu);
+  SendPinnedRows();
+}
+
+void ArclaPageHandler::MakeSplit(const std::string& onto,
+                                 const std::string& other) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int a = IndexOf(onto);
+  const int b = IndexOf(other);
+  // Two tabs, neither a favorite, a folder's holder, or in a split already.
+  for (int i : {a, b}) {
+    if (i < 0 || model->IsTabPinned(i) ||
+        arcla::TabData::IsHolder(model->GetWebContentsAt(i)) ||
+        model->GetSplitForTab(i).has_value()) {
+      return;
+    }
+  }
+  if (a == b) {
+    return;
+  }
+  HeldSplit held;
+  held.moved = model->GetTabAtIndex(a)->GetHandle();
+  held.other = model->GetTabAtIndex(b)->GetHandle();
+  held.moved_left = true;
+  held.visual =
+      split_tabs::SplitTabVisualData(split_tabs::SplitTabLayout::kSideBySide);
+  Rejoin(held);
+  if (tabs::TabInterface* tab = held.other.Get()) {
+    model->ActivateTabAt(model->GetIndexOfTab(tab));
+  }
+}
+
+void ArclaPageHandler::SeparateSplit(const std::string& tab_id) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int index = IndexOf(tab_id);
+  if (index < 0) {
+    return;
+  }
+  if (const std::optional<split_tabs::SplitTabId> split =
+          model->GetSplitForTab(index)) {
+    model->RemoveSplit(*split);
+  }
+  SendPinnedRows();
+}
+
+std::optional<ArclaPageHandler::PageDrop> ArclaPageHandler::PageDropAt(
+    const std::string& tab_id,
+    int32_t screen_x,
+    int32_t screen_y) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  const int index = IndexOf(tab_id);
+  if (!view || !view->multi_contents_view() || index < 0) {
+    return std::nullopt;
+  }
+  // Over the page (not in full screen).
+  MultiContentsView* pages = view->multi_contents_view();
+  gfx::Point point(screen_x, screen_y);
+  views::View::ConvertPointFromScreen(pages, &point);
+  if (view->IsFullscreen() || !pages->GetLocalBounds().Contains(point)) {
+    return std::nullopt;
+  }
+  tabs::TabInterface* dragged = model->GetTabAtIndex(index);
+  tabs::TabInterface* partner = model->GetActiveTab();
+  if (partner == dragged) {
+    partner = view->arcla_recent_tabs()
+                  ? view->arcla_recent_tabs()->UsedLast(dragged)
+                  : nullptr;
+  }
+  // Nothing for a favorite, half of a split or a folder's holder, either way.
+  for (tabs::TabInterface* tab : {dragged, partner}) {
+    const int i = tab ? model->GetIndexOfTab(tab) : TabStripModel::kNoTab;
+    if (i == TabStripModel::kNoTab || model->IsTabPinned(i) ||
+        arcla::TabData::IsHolder(tab->GetContents()) ||
+        model->GetSplitForTab(i).has_value()) {
+      return std::nullopt;
+    }
+  }
+  if (partner == dragged) {
+    return std::nullopt;
+  }
+  return PageDrop{dragged, partner, point.x() < pages->width() / 2 ? 0 : 1};
+}
+
+void ArclaPageHandler::DragOverPage(const std::string& tab_id,
+                                    int32_t screen_x,
+                                    int32_t screen_y,
+                                    DragOverPageCallback callback) {
+  const std::optional<PageDrop> drop = PageDropAt(tab_id, screen_x, screen_y);
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  ArclaSplitDropView* shown =
+      view && view->multi_contents_view()
+          ? view->multi_contents_view()->arcla_split_drop_view()
+          : nullptr;
+  if (!drop || !shown) {
+    EndDragOverPage();
+    std::move(callback).Run(false);
+    return;
+  }
+  const ArclaWindowLook look =
+      ArclaWindowLook::For(browser_, view->GetWidget());
+  shown->Show(drop->side, drop->dragged->GetContents()->GetTitle(),
+              drop->partner->GetContents()->GetTitle(), look.accent, look.fg);
+  std::move(callback).Run(true);
+}
+
+void ArclaPageHandler::DropOnPage(const std::string& tab_id,
+                                  int32_t screen_x,
+                                  int32_t screen_y) {
+  const std::optional<PageDrop> drop = PageDropAt(tab_id, screen_x, screen_y);
+  EndDragOverPage();
+  if (!drop) {
+    return;
+  }
+  // In the place of the other tab's row, as a drop on that row.
+  HeldSplit held;
+  held.moved = drop->partner->GetHandle();
+  held.other = drop->dragged->GetHandle();
+  held.moved_left = drop->side == 1;
+  held.visual =
+      split_tabs::SplitTabVisualData(split_tabs::SplitTabLayout::kSideBySide);
+  Rejoin(held);
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (tabs::TabInterface* tab = held.other.Get()) {
+    model->ActivateTabAt(model->GetIndexOfTab(tab));
+  }
+}
+
+void ArclaPageHandler::EndDragOverPage() {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  if (view && view->multi_contents_view()) {
+    view->multi_contents_view()->arcla_split_drop_view()->Hide();
   }
 }
 
