@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -128,3 +128,19 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   Space take both. The tab's menu has Add Split View (with the tab on screen) and Separate Split View;
   separating or closing one half leaves the tabs in place. Favorites, a third tab and a tab already in a split
   are refused. A split is kept through a restart.
+
+- Peek (`peek.py`): Shift+click on a link opens it floating over the page, as in the Firefox build: a card 56 in
+  from the page's sides and 28 from its top and bottom, corners 12, with a soft shadow, over the page dimmed
+  (black at 32%, 50% in a dark space; 150 ms), fading in over 180 ms. Its bar (36 high) is in the space's
+  colours: the site's icon, the host (12 px) and the rest of the address quietly, then Open in Split View, Open
+  as Tab and Close (28 x 28, white at 62% under the pointer, 12% in a dark space). The tab it came from stays
+  selected, with a dashed outline in the space's accent, and no row is added; the pill shows the Peek's site, and
+  Back, Forward, Reload and Ctrl+L act on it. From a favorite, a pinned row or a tab in a folder, a plain click
+  on a link to another site opens in Peek too (a link to the same site opens in place), and so does a link such
+  a tab sends to a new tab or window; the sidebar's menu (a right-click where there is no row) has "Links in
+  pinned tabs and favorites": Open in Peek or Open in a new tab. Inside Peek, links open in it and Shift+click
+  opens another Peek in its place. Esc, a click on the dimmed page, Close, Ctrl+W or another tab close it
+  (140 ms). Open as Tab (or Ctrl+Enter) makes its page a tab right under the one it came from (a favorite's: the
+  first below the line), the same page with its history, nothing reloaded; Open in Split View makes a split with
+  that tab, the Peek on the right. No split button over a favorite. A Peek open when the window closes or the
+  browser quits comes back as a tab.

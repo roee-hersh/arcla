@@ -192,6 +192,11 @@ interface PageHandler {
   // line in the space on screen, selected. It leaves the Archive.
   OpenArchived(string id);
   RemoveArchived(string id);
+
+  // The sidebar's own menu, from a right-click where there is no row, at
+  // (x, y) of the sidebar: New Tab, New Folder, New Space, Archived Tabs,
+  // and where links from pinned tabs and favorites open.
+  ShowSidebarMenu(int32 x, int32 y);
 };
 
 // The sidebar page.
@@ -209,4 +214,10 @@ interface Page {
   EditFolderName(string holder_id);
   // The Archive, newest first. Sent at the start and whenever it changes.
   ArchiveChanged(array<ArchivedTab> tabs);
+  // Peek (docs/firefox-design.md, "Peek"): the tab a Peek is open over, to
+  // be outlined; empty when none is open.
+  PeekChanged(string over_tab_id);
+  // An item of the sidebar's menu that the page does itself: "newTab" or
+  // "archive".
+  SidebarMenuChose(string what);
 };

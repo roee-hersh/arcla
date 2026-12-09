@@ -59,6 +59,10 @@
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/arcla_command_bar.h"
+#include "chrome/browser/ui/views/frame/arcla_peek_view.h"
+#include "chrome/browser/sessions/session_service.h"
+#include "chrome/browser/sessions/session_service_factory.h"
+#include "third_party/abseil-cpp/absl/cleanup/cleanup.h"
 #include "chrome/browser/ui/views/frame/arcla_recent_tabs.h"
 #include "chrome/browser/ui/views/frame/arcla_split_drop_view.h"
 #include "chrome/browser/ui/views/frame/arcla_window_background.h"
@@ -120,6 +124,12 @@ ArclaPageHandler::ArclaPageHandler(
                        base::BindRepeating(&ArclaPageHandler::OnKey,
                                            base::Unretained(this)));
   AdoptTabs();
+  if (ArclaPeekView* peek = ArclaPeekView::For(browser_)) {
+    peek_changed_ = peek->AddChangedCallback(base::BindRepeating(
+        &ArclaPageHandler::OnPeekChanged, base::Unretained(this)));
+    peek->SetKeeper(base::BindRepeating(&ArclaPageHandler::AdoptPeek,
+                                        weak_factory_.GetWeakPtr()));
+  }
   Follow();
   SendPinnedRows();
   SendSpaces();
@@ -194,6 +204,14 @@ void ArclaPageHandler::Open(const std::string& text, bool in_new_tab) {
                  metrics::OmniboxEventProto::INVALID_SPEC, &match,
                  /*alternate_nav_url=*/nullptr);
   if (!match.destination_url.is_valid()) {
+    return;
+  }
+  // With a Peek open, its page goes there.
+  ArclaPeekView* peek = ArclaPeekView::For(browser_);
+  if (!in_new_tab && peek && peek->IsOpen()) {
+    peek->contents()->GetController().LoadURL(
+        match.destination_url, content::Referrer(), match.transition,
+        std::string());
     return;
   }
   browser_->OpenGURL(match.destination_url,
@@ -409,6 +427,14 @@ enum MenuCommand {
   kDeleteFolder,
   kAddSplit,
   kSeparateSplit,
+  // The sidebar's own menu.
+  kSidebarNewTab = 2000,
+  kSidebarNewFolder,
+  kSidebarNewSpace,
+  kSidebarArchive,
+  kSidebarLinks,
+  kLinksInPeek,
+  kLinksInTab,
   // "Move to Space": one command per space listed, from here on.
   kMoveToSpace = 1000,
 };
@@ -542,7 +568,56 @@ void ArclaPageHandler::RunMenu(int32_t x, int32_t y) {
                           ui::mojom::MenuSourceType::kMouse);
 }
 
+void ArclaPageHandler::ShowSidebarMenu(int32_t x, int32_t y) {
+  menu_tab_ = tabs::TabHandle();
+  menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
+  menu_model_->AddItem(kSidebarNewTab, u"New Tab");
+  menu_model_->AddItem(kSidebarNewFolder, u"New Folder");
+  menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+  menu_model_->AddItem(kSidebarNewSpace, u"New Space");
+  if (archive_) {
+    menu_model_->AddItem(kSidebarArchive, u"Archived Tabs");
+  }
+  menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+  links_menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
+  links_menu_model_->AddRadioItem(kLinksInPeek, u"Open in Peek", 1);
+  links_menu_model_->AddRadioItem(kLinksInTab, u"Open in a new tab", 1);
+  menu_model_->AddSubMenu(kSidebarLinks, u"Links in pinned tabs and favorites",
+                          links_menu_model_.get());
+  RunMenu(x, y);
+}
+
+bool ArclaPageHandler::IsCommandIdChecked(int command_id) const {
+  if (command_id != kLinksInPeek && command_id != kLinksInTab) {
+    return false;
+  }
+  const bool peek = browser_->GetProfile()->GetPrefs()->GetBoolean(
+      arcla::kPeekPinnedLinksPref);
+  return (command_id == kLinksInPeek) == peek;
+}
+
 void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
+  switch (command_id) {
+    case kSidebarNewTab:
+      page_->SidebarMenuChose("newTab");
+      return;
+    case kSidebarNewFolder:
+      NewFolder();
+      return;
+    case kSidebarNewSpace:
+      AddSpace();
+      return;
+    case kSidebarArchive:
+      page_->SidebarMenuChose("archive");
+      return;
+    case kLinksInPeek:
+    case kLinksInTab:
+      browser_->GetProfile()->GetPrefs()->SetBoolean(
+          arcla::kPeekPinnedLinksPref, command_id == kLinksInPeek);
+      return;
+    default:
+      break;
+  }
   tabs::TabInterface* tab = menu_tab_.Get();
   TabStripModel* model = browser_->GetTabStripModel();
   const int index = tab ? model->GetIndexOfTab(tab) : -1;
@@ -1856,8 +1931,81 @@ void ArclaPageHandler::DidChangeVisibleSecurityState() {
 }
 
 void ArclaPageHandler::Follow() {
-  Observe(browser_->GetTabStripModel()->GetActiveWebContents());
+  ArclaPeekView* peek = ArclaPeekView::For(browser_);
+  Observe(peek && peek->IsOpen()
+              ? peek->contents()
+              : browser_->GetTabStripModel()->GetActiveWebContents());
   Send();
+}
+
+void ArclaPageHandler::OnPeekChanged() {
+  Follow();
+  ArclaPeekView* peek = ArclaPeekView::For(browser_);
+  tabs::TabInterface* over = peek && peek->IsOpen() ? peek->over() : nullptr;
+  page_->PeekChanged(over ? IdOf(over) : std::string());
+}
+
+void ArclaPageHandler::AdoptPeek(std::unique_ptr<content::WebContents> contents,
+                                 tabs::TabInterface* over,
+                                 bool split) {
+  // The page was not a tab while its history was made: the session is given
+  // all of it once it is one.
+  content::WebContents* adopted = contents.get();
+  absl::Cleanup saved = [this, adopted] {
+    TabStripModel* strip = browser_->GetTabStripModel();
+    const int at = strip->GetIndexOfWebContents(adopted);
+    SessionService* session =
+        SessionServiceFactory::GetForProfile(browser_->GetProfile());
+    if (session && at != TabStripModel::kNoTab) {
+      session->TabRestored(adopted, strip->IsTabPinned(at));
+    }
+  };
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int at = over ? model->GetIndexOfTab(over) : TabStripModel::kNoTab;
+  const std::string space = Active();
+  // A favorite's (or with the tab gone): the first tab below the line.
+  if (at == TabStripModel::kNoTab || model->IsTabPinned(at)) {
+    const int index = TopIndex(space, -1);
+    model->InsertWebContentsAt(index, std::move(contents),
+                               AddTabTypes::ADD_ACTIVE);
+    MarkValue(index, arcla::kSpaceKey, space);
+    SendPinnedRows();
+    return;
+  }
+  // Right under the tab it was over (after its split, if it is in one), in
+  // its folder, pinned or not as it is.
+  content::WebContents* over_contents = over->GetContents();
+  const std::optional<split_tabs::SplitTabId> over_split = over->GetSplit();
+  int index = at + 1;
+  while (over_split && index < model->count() &&
+         model->GetTabAtIndex(index)->GetSplit() == over_split) {
+    ++index;
+  }
+  content::WebContents* raw = contents.get();
+  model->InsertWebContentsAt(index, std::move(contents),
+                             split ? AddTabTypes::ADD_NONE
+                                   : AddTabTypes::ADD_ACTIVE,
+                             model->GetTabGroupForTab(at));
+  MarkPinnedRow(index, arcla::TabData::IsPinnedRow(over_contents));
+  MarkValue(index, arcla::kSpaceKey, SpaceOf(over_contents));
+  const int kept = model->GetIndexOfWebContents(raw);
+  if (split && !over_split && kept != TabStripModel::kNoTab) {
+    // The tab it was over on the left, the Peek's page on the right.
+    HeldSplit held;
+    held.moved = over->GetHandle();
+    held.other = model->GetTabAtIndex(kept)->GetHandle();
+    held.moved_left = true;
+    Rejoin(held);
+    const int now = model->GetIndexOfWebContents(raw);
+    if (now != TabStripModel::kNoTab) {
+      model->ActivateTabAt(now);
+    }
+    return;
+  }
+  if (split && kept != TabStripModel::kNoTab) {
+    model->ActivateTabAt(kept);
+  }
+  SendPinnedRows();
 }
 
 void ArclaPageHandler::Send() {

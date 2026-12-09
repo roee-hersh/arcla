@@ -29,7 +29,10 @@
 #include "components/omnibox/browser/autocomplete_result.h"
 #include "components/search_engines/template_url.h"
 #include "components/search_engines/template_url_service.h"
+#include "chrome/browser/ui/views/frame/arcla_peek_view.h"  // nogncheck
 #include "components/url_formatter/url_formatter.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/common/referrer.h"
 #include "third_party/metrics_proto/omnibox_event.pb.h"
 #include "ui/base/mojom/window_open_disposition.mojom.h"
 #include "url/gurl.h"
@@ -198,6 +201,14 @@ void ArclaCommandHandler::Choose(const std::string& text,
     bar_->Hide(/*refocus_page=*/true);
   }
   if (!match.destination_url.is_valid()) {
+    return;
+  }
+  // With a Peek open, its page goes there (Ctrl+L edits its address).
+  ArclaPeekView* peek = ArclaPeekView::For(browser_);
+  if (!in_new_tab && peek && peek->IsOpen()) {
+    peek->contents()->GetController().LoadURL(
+        match.destination_url, content::Referrer(), match.transition,
+        std::string());
     return;
   }
   NavigateParams params(browser_, match.destination_url, match.transition);

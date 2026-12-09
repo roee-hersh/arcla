@@ -55,6 +55,59 @@ index 9f35623994..2d4098d83f 100644
    if (webui_browser::IsWebUIBrowserEnabled()) {
      registry.ForWebUI<WebUIBrowserUI>()
          .Add<webui_browser::mojom::PageHandlerFactory>()
+diff --git a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
+index ff67d9b69d..35fe11ad4b 100644
+--- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
++++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
+@@ -128,6 +128,7 @@
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+ #include "chrome/browser/ui/web_applications/app_browser_controller.h"
++#include "chrome/browser/ui/views/frame/arcla_peek_throttle.h"  // nogncheck
+ #endif  // !BUILDFLAG(IS_ANDROID)
+ 
+ #if BUILDFLAG(ENABLE_DEVTOOLS_FRONTEND)
+@@ -321,6 +322,10 @@ void CreateAndAddChromeThrottlesForNavigation(
+   }
+ 
+   DSEPrewarmNavigationThrottle::MaybeCreateAndAdd(registry);
++#if !BUILDFLAG(IS_ANDROID)
++  // Arcla: Peek, for links in favorites and pinned rows to other sites.
++  ArclaPeekThrottle::MaybeCreateAndAdd(registry);
++#endif
+   if (!features::IsDsePreload2Enabled()) {
+     SearchPrefetchNavigationThrottle::MaybeCreateAndAdd(registry);
+   }
+diff --git a/chrome/browser/lifetime/browser_close_manager.cc b/chrome/browser/lifetime/browser_close_manager.cc
+index 860dfa1e08..276b442d22 100644
+--- a/chrome/browser/lifetime/browser_close_manager.cc
++++ b/chrome/browser/lifetime/browser_close_manager.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/lifetime/browser_close_manager.h"
+ 
++#include "chrome/browser/ui/views/frame/arcla_peek_view.h"  // nogncheck
++
+ #include <algorithm>
+ #include <iterator>
+ #include <ranges>
+@@ -199,6 +201,16 @@ void BrowserCloseManager::OnReportDownloadsCancellable(bool proceed) {
+ }
+ 
+ void BrowserCloseManager::CloseBrowsers() {
++  // Arcla: a Peek open at quit is kept as a tab first, so that the session
++  // (saved for the last time just below) brings it back.
++  ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
++      [](BrowserWindowInterface* browser_window) {
++        ArclaPeekView* peek = ArclaPeekView::For(browser_window);
++        if (peek && peek->IsOpen()) {
++          peek->Keep(/*split=*/false);
++        }
++        return true;
++      });
+ #if BUILDFLAG(ENABLE_SESSION_SERVICE)
+   // Before we close the browsers shutdown all session services. That way an
+   // exit can restore all browsers open before exiting.
 diff --git a/chrome/browser/prefs/BUILD.gn b/chrome/browser/prefs/BUILD.gn
 index fd4a1c2e20..c243291dda 100644
 --- a/chrome/browser/prefs/BUILD.gn
@@ -278,6 +331,58 @@ index f2a9542aea..49c00b6ab4 100644
    contextual_tasks::ContextualTasksTabRestoreData::RestoreFromExtraData(
        web_contents.get(), extra_data);
    send_tab_to_self::SendTabToSelfActivationTracker::RestoreFromExtraData(
+diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+index f36f7bd328..de7d4cf996 100644
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -111,6 +111,8 @@
+ #include "ui/base/page_transition_types.h"
+ #include "url/origin.h"
+ 
++#include "chrome/browser/ui/views/frame/arcla_peek_view.h"  // nogncheck
++
+ #if defined(USE_AURA)
+ #include "chrome/browser/ui/overscroll_pref_manager.h"
+ #endif  // defined(USE_AURA)
+@@ -618,6 +620,17 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
+ 
+   tabs::TabInterface* const source_tab =
+       source ? tabs::TabInterface::MaybeGetFromContents(source) : nullptr;
++
++  // Arcla: Shift+click on a link, or from a favorite or a pinned row a link to
++  // another site sent to a new tab, opens in Peek over the tab.
++  if (source_tab && params.is_renderer_initiated &&
++      ArclaPeekView::Wants(&browser_.get(), source, params.url,
++                           params.disposition, /*keeps_opener=*/false)) {
++    if (ArclaPeekView* peek = ArclaPeekView::For(&browser_.get())) {
++      return peek->Open(params.url, source_tab, params.referrer);
++    }
++  }
++
+   const bool is_already_split =
+       params.disposition == ui::mojom::WindowOpenDisposition::kNewSplitView &&
+       source_tab && source_tab->IsSplit();
+@@ -762,6 +775,20 @@ content::WebContents* BrowserWebContentsDelegate::AddNewContents(
+   }
+ #endif
+ 
++  // Arcla: a window a page opens on a click, and keeps hold of, from a
++  // favorite or a pinned row (or by Shift+click): in Peek over its tab.
++  if (user_gesture && source &&
++      tabs::TabInterface::MaybeGetFromContents(source) &&
++      ArclaPeekView::Wants(&browser_.get(), source, target_url, disposition,
++                           /*keeps_opener=*/true)) {
++    if (ArclaPeekView* peek = ArclaPeekView::For(&browser_.get())) {
++      content::WebContents* raw = new_contents.get();
++      peek->Adopt(std::move(new_contents),
++                  tabs::TabInterface::MaybeGetFromContents(source));
++      return raw;
++    }
++  }
++
+   if (disposition == ui::mojom::WindowOpenDisposition::kNewSplitView &&
+       !user_gesture) {
+     disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
 diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
 index 3dd21b8a25..0ec6414b94 100644
 --- a/chrome/browser/ui/navigator/browser_navigator.cc
@@ -518,10 +623,10 @@ index 917c20fd14..58652fdda2 100644
    // This can be nullptr before `kExtensionsMenuAccessControl` feature is fully
    // rolled out.
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 70eb3d5ac8..a578addb36 100644
+index 70eb3d5ac8..09e68f718d 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -525,8 +525,20 @@ source_set("horizontal_tab_strip_region_view") {
+@@ -525,8 +525,24 @@ source_set("horizontal_tab_strip_region_view") {
  }
  
  source_set("vertical_tab_strip_region_view") {
@@ -531,6 +636,8 @@ index 70eb3d5ac8..a578addb36 100644
 +    "arcla_command_bar.h",
 +    "arcla_recent_tabs.h",
 +    "arcla_sidebar_view.h",
++    "arcla_peek_throttle.h",
++    "arcla_peek_view.h",
 +    "arcla_split_drop_view.h",
 +    "vertical_tab_strip_region_view.h",
 +  ]
@@ -538,13 +645,15 @@ index 70eb3d5ac8..a578addb36 100644
 +    "arcla_command_bar.cc",
 +    "arcla_recent_tabs.cc",
 +    "arcla_sidebar_view.cc",
++    "arcla_peek_throttle.cc",
++    "arcla_peek_view.cc",
 +    "arcla_split_drop_view.cc",
 +    "vertical_tab_strip_region_view.cc",
 +  ]
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -552,6 +564,16 @@ source_set("vertical_tab_strip_region_view") {
+@@ -552,6 +568,16 @@ source_set("vertical_tab_strip_region_view") {
      ":frame_separator",
      ":safe_invoke",
      ":shadow",
@@ -561,7 +670,7 @@ index 70eb3d5ac8..a578addb36 100644
      "//chrome/app:generated_resources",
      "//chrome/browser/ui:browser_actions",
      "//chrome/browser/ui:browser_element_identifiers",
-@@ -753,6 +775,7 @@ source_set("browser_view") {
+@@ -753,6 +779,7 @@ source_set("browser_view") {
    sources = [ "browser_view.cc" ]
    public_deps = [ ":browser_view_header" ]
    deps = [
@@ -569,7 +678,7 @@ index 70eb3d5ac8..a578addb36 100644
      ":app_menu_button",
      ":browser_frame_view",
      ":browser_native_widget",
-@@ -1229,11 +1252,19 @@ source_set("themed_background") {
+@@ -1229,11 +1256,19 @@ source_set("themed_background") {
  }
  
  source_set("themed_background_impl") {
@@ -590,7 +699,7 @@ index 70eb3d5ac8..a578addb36 100644
      "//chrome/app/theme:theme_resources",
      "//chrome/browser/themes",
      "//chrome/browser/ui/color:color_headers",
-@@ -1731,6 +1762,7 @@ if (is_win) {
+@@ -1731,6 +1766,7 @@ if (is_win) {
      deps = [
        ":browser_frame_view_win",
        ":browser_view_layout_params",
@@ -598,7 +707,7 @@ index 70eb3d5ac8..a578addb36 100644
        ":top_container_view",
        "//chrome/app/theme:theme_resources",
        "//chrome/browser/themes",
-@@ -1788,6 +1820,7 @@ if (is_win) {
+@@ -1788,6 +1824,7 @@ if (is_win) {
        ":frame",
        ":minimize_button_metrics_win",
        ":safe_invoke",
@@ -662,20 +771,22 @@ index 8bcc77c6b9..529cd150af 100644
                                         WindowTopY(), preferred_size.width(),
                                         height);
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 0dabb77645..d2e3b511a6 100644
+index 0dabb77645..598211e049 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -3,6 +3,9 @@
- // found in the LICENSE file.
+@@ -4,6 +4,11 @@
  
  #include "chrome/browser/ui/views/frame/browser_view.h"
+ 
++#include "chrome/browser/ui/views/frame/arcla_peek_view.h"
 +#include "chrome/browser/arcla/spaces.h"
 +#include "chrome/browser/ui/views/frame/arcla_command_bar.h"
 +#include "chrome/browser/ui/views/frame/arcla_recent_tabs.h"
- 
++
  #include <stdint.h>
  
-@@ -944,6 +947,11 @@ BrowserView::BrowserView(BrowserWindowInterface* browser)
+ #include <algorithm>
+@@ -944,6 +949,11 @@ BrowserView::BrowserView(BrowserWindowInterface* browser)
    SetProperty(views::kElementIdentifierKey, kBrowserViewElementId);
  
    browser_->GetTabStripModel()->AddObserver(this);
@@ -687,7 +798,7 @@ index 0dabb77645..d2e3b511a6 100644
  
    main_background_region_ =
        AddChildView(std::make_unique<MainBackgroundRegionView>(*this));
-@@ -1165,6 +1173,7 @@ BrowserView::~BrowserView() {
+@@ -1165,6 +1175,7 @@ BrowserView::~BrowserView() {
    window_scrim_view_ = nullptr;
    side_panel_content_transition_scrim_view_ = nullptr;
    vertical_tab_strip_region_view_ = nullptr;
@@ -695,7 +806,7 @@ index 0dabb77645..d2e3b511a6 100644
    vertical_tab_strip_background_blur_backdrop_ = nullptr;
    vertical_tab_strip_top_corner_ = nullptr;
    vertical_tab_strip_bottom_corner_ = nullptr;
-@@ -1334,6 +1343,16 @@ TabStrip* BrowserView::horizontal_tab_strip_for_testing() {
+@@ -1334,6 +1345,16 @@ TabStrip* BrowserView::horizontal_tab_strip_for_testing() {
    return nullptr;
  }
  
@@ -712,7 +823,7 @@ index 0dabb77645..d2e3b511a6 100644
  views::View* BrowserView::contents_container() {
    return multi_contents_view_;
  }
-@@ -2418,6 +2437,13 @@ PinnedToolbarActions* BrowserView::GetPinnedToolbarActions() {
+@@ -2418,6 +2439,13 @@ PinnedToolbarActions* BrowserView::GetPinnedToolbarActions() {
  }
  
  void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
@@ -726,7 +837,7 @@ index 0dabb77645..d2e3b511a6 100644
    // On Windows, changing focus to the location bar causes the browser window to
    // become active. This can steal focus if the user has another window open
    // already. On Chrome OS, changing focus makes a view believe it has a focus
-@@ -3146,6 +3172,12 @@ bool BrowserView::IsToolbarVisible() const {
+@@ -3146,6 +3174,12 @@ bool BrowserView::IsToolbarVisible() const {
    }
  #endif
  
@@ -739,7 +850,7 @@ index 0dabb77645..d2e3b511a6 100644
    // It's possible to reach here before we've been notified of being added to a
    // widget, so |toolbar_| is still null.  Return false in this case so callers
    // don't assume they can access the toolbar yet.
-@@ -3303,6 +3335,41 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
+@@ -3303,6 +3337,41 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
      return content::KeyboardEventProcessingResult::NOT_HANDLED;
    }
  
@@ -781,7 +892,21 @@ index 0dabb77645..d2e3b511a6 100644
    ui::Accelerator accelerator =
        ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
  
-@@ -4814,6 +4881,26 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4670,6 +4739,13 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
+     return views::CloseRequestResult::kCannotClose;
+   }
+ 
++  // Arcla: a Peek open when the window closes is kept as a tab, so that it
++  // comes back with the session.
++  if (multi_contents_view_ && multi_contents_view_->arcla_peek_view() &&
++      multi_contents_view_->arcla_peek_view()->IsOpen()) {
++    multi_contents_view_->arcla_peek_view()->Keep(/*split=*/false);
++  }
++
+   // Give beforeunload handlers, the user, or policy the chance to cancel the
+   // close before we hide the window below.
+   if (!UnloadController::From(browser_)->HandleBeforeClose()) {
+@@ -4814,6 +4890,26 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
        }
        return HTCLIENT;
      } else {
@@ -808,7 +933,7 @@ index 0dabb77645..d2e3b511a6 100644
        gfx::Point test_point2(point);
        if (ConvertedHitTest(parent(), top_container_, &test_point2) &&
            top_container_->IsPositionInWindowCaption(test_point2)) {
-@@ -5080,6 +5167,11 @@ void BrowserView::AddedToWidget() {
+@@ -5080,6 +5176,11 @@ void BrowserView::AddedToWidget() {
  
    views::ClientView::AddedToWidget();
  
@@ -820,7 +945,7 @@ index 0dabb77645..d2e3b511a6 100644
  #if BUILDFLAG(IS_WIN)
    // Register for screen capture exclusion updates. This is specific to
    // Document PiP windows, which are fully-fledged BrowserViews.
-@@ -5283,6 +5375,10 @@ void BrowserView::AddedToWidget() {
+@@ -5283,6 +5384,10 @@ void BrowserView::AddedToWidget() {
  
  void BrowserView::RemovedFromWidget() {
    CHECK(GetFocusManager());
@@ -831,6 +956,21 @@ index 0dabb77645..d2e3b511a6 100644
  #if BUILDFLAG(IS_WIN)
    pip_exclusion_observer_.reset();
  #endif
+@@ -5369,6 +5474,14 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
+ 
+   UpdateAcceleratorMetrics(accelerator, command_id);
+ 
++  // Arcla: Ctrl+W closes a Peek, not the tab under it.
++  if (command_id == IDC_CLOSE_TAB && multi_contents_view_ &&
++      multi_contents_view_->arcla_peek_view() &&
++      multi_contents_view_->arcla_peek_view()->IsOpen()) {
++    multi_contents_view_->arcla_peek_view()->Close(true);
++    return true;
++  }
++
+   if (command_id == IDC_CLEAR_BROWSING_DATA) {
+     views::ElementTrackerViews::GetInstance()->NotifyCustomEvent(
+         browsing_data_important_sites_util::
 diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
 index 39f1b1c431..06020e6778 100644
 --- a/chrome/browser/ui/views/frame/browser_view.h
@@ -1110,37 +1250,41 @@ index 87b2cca2a3..2f82c36919 100644
    // Want to cut the vertical tabstrip and its decorations out of the top
    // container in transparency mode.
 diff --git a/chrome/browser/ui/views/frame/multi_contents_view.cc b/chrome/browser/ui/views/frame/multi_contents_view.cc
-index a756f076ff..f1b0f32a96 100644
+index a756f076ff..becf11899b 100644
 --- a/chrome/browser/ui/views/frame/multi_contents_view.cc
 +++ b/chrome/browser/ui/views/frame/multi_contents_view.cc
-@@ -25,6 +25,7 @@
+@@ -25,6 +25,8 @@
  #include "chrome/browser/ui/views/frame/custom_floating_corner.h"
  #include "chrome/browser/ui/views/frame/multi_contents_background_view.h"
  #include "chrome/browser/ui/views/frame/multi_contents_drop_target_view.h"
++#include "chrome/browser/ui/views/frame/arcla_peek_view.h"
 +#include "chrome/browser/ui/views/frame/arcla_split_drop_view.h"
  #include "chrome/browser/ui/views/frame/multi_contents_resize_area.h"
  #include "chrome/browser/ui/views/frame/multi_contents_view_delegate.h"
  #include "chrome/browser/ui/views/frame/multi_contents_view_drop_target_controller.h"
-@@ -135,6 +136,10 @@ MultiContentsView::MultiContentsView(
+@@ -135,6 +137,12 @@ MultiContentsView::MultiContentsView(
    lens_overlay_view->SetLayoutManager(std::make_unique<views::FillLayout>());
    lens_overlay_view_ = AddChildView(std::move(lens_overlay_view));
  
 +  // Arcla: over the pages.
 +  arcla_split_drop_view_ =
 +      AddChildView(std::make_unique<ArclaSplitDropView>());
++  arcla_peek_view_ =
++      AddChildView(std::make_unique<ArclaPeekView>(browser_view_));
 +
    for (auto& contents_container_view : contents_container_views_) {
      auto& view_map = container_focusable_map_[contents_container_view];
  
-@@ -192,6 +197,7 @@ MultiContentsView::~MultiContentsView() {
+@@ -192,6 +200,8 @@ MultiContentsView::~MultiContentsView() {
    }
    drop_target_view_ = nullptr;
    lens_overlay_view_ = nullptr;
 +  arcla_split_drop_view_ = nullptr;
++  arcla_peek_view_ = nullptr;
    resize_area_ = nullptr;
    contents_separators_.Reset();
    background_view_ = nullptr;
-@@ -507,8 +513,8 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
+@@ -507,8 +517,8 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
  
    gfx::Rect available_space = gfx::Rect(width, height);
  
@@ -1151,17 +1295,20 @@ index a756f076ff..f1b0f32a96 100644
    layouts.child_layouts.emplace_back(background_view_.get(), show_background,
                                       available_space);
  
-@@ -553,6 +559,9 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
+@@ -553,6 +563,12 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
    layouts.child_layouts.emplace_back(lens_overlay_view_.get(),
                                       lens_overlay_view_->GetVisible(),
                                       gfx::Rect(width, height));
 +  layouts.child_layouts.emplace_back(arcla_split_drop_view_.get(),
 +                                     arcla_split_drop_view_->GetVisible(),
 +                                     gfx::Rect(width, height));
++  layouts.child_layouts.emplace_back(arcla_peek_view_.get(),
++                                     arcla_peek_view_->GetVisible(),
++                                     gfx::Rect(width, height));
  
    layouts.host_size = gfx::Size(width, height);
    return layouts;
-@@ -741,9 +750,8 @@ MultiContentsView::ViewSizes MultiContentsView::GetViewSizes(
+@@ -741,9 +757,8 @@ MultiContentsView::ViewSizes MultiContentsView::GetViewSizes(
    if (IsInSplitView()) {
      CHECK(contents_container_views_[0]->GetVisible() &&
            contents_container_views_[1]->GetVisible());
@@ -1173,7 +1320,7 @@ index a756f076ff..f1b0f32a96 100644
      sizes.start = std::round(visual_data_.split_ratio() *
                               (available_size - sizes.resize));
      sizes.end = available_size - sizes.start - sizes.resize;
-@@ -796,6 +804,9 @@ int MultiContentsView::GetMinViewSize(gfx::Rect available_space) const {
+@@ -796,6 +811,9 @@ int MultiContentsView::GetMinViewSize(gfx::Rect available_space) const {
  
  void MultiContentsView::UpdateContentsBorderAndOverlay() {
    const bool is_in_split = IsInSplitView();
@@ -1184,18 +1331,19 @@ index a756f076ff..f1b0f32a96 100644
      const bool is_active =
          contents_container_view->contents_view() == GetActiveContentsView();
 diff --git a/chrome/browser/ui/views/frame/multi_contents_view.h b/chrome/browser/ui/views/frame/multi_contents_view.h
-index e39f000c2a..64df109bee 100644
+index e39f000c2a..9568211ba5 100644
 --- a/chrome/browser/ui/views/frame/multi_contents_view.h
 +++ b/chrome/browser/ui/views/frame/multi_contents_view.h
-@@ -30,6 +30,7 @@ class CustomFloatingCorner;
+@@ -30,6 +30,8 @@ class CustomFloatingCorner;
  class MultiContentsBackgroundView;
  class MultiContentsDropTargetView;
  class MultiContentsResizeArea;
++class ArclaPeekView;
 +class ArclaSplitDropView;
  class MultiContentsViewDelegate;
  class MultiContentsViewDropTargetController;
  class MultiContentsViewMiniToolbar;
-@@ -64,8 +65,14 @@ class MultiContentsView
+@@ -64,8 +66,14 @@ class MultiContentsView
      int end = 0;
    };
  
@@ -1212,22 +1360,26 @@ index e39f000c2a..64df109bee 100644
    static constexpr gfx::RoundedCornersF kSplitViewContentRoundedCorners{
        kSplitViewContentCornerRadius};
  
-@@ -96,6 +103,9 @@ class MultiContentsView
+@@ -96,6 +104,11 @@ class MultiContentsView
    // Returns true if more than one WebContents is displayed.
    bool IsInSplitView() const;
  
 +  // Arcla: the split a tab dragged from the sidebar would make over the page.
 +  ArclaSplitDropView* arcla_split_drop_view() { return arcla_split_drop_view_; }
++  // Arcla: Peek, over the pages.
++  ArclaPeekView* arcla_peek_view() { return arcla_peek_view_; }
 +
    // Show the split view without set any WebContents and update the size and
    // layout of contents views based on `visual_data`, this is used to prepare
    // the layout and prevent a re-layout of WebContents.
-@@ -304,6 +314,8 @@ class MultiContentsView
+@@ -304,6 +317,10 @@ class MultiContentsView
    // same bounds as the contents_web_view_, but also be above the
    // contents_web_view_.
    raw_ptr<views::View> lens_overlay_view_ = nullptr;
 +  // Arcla: a tab dragged from the sidebar over the page.
 +  raw_ptr<ArclaSplitDropView> arcla_split_drop_view_ = nullptr;
++  // Arcla: a link opened in Peek, over the pages.
++  raw_ptr<ArclaPeekView> arcla_peek_view_ = nullptr;
  
    // The handle responsible for resizing the two contents views as relative to
    // each other.

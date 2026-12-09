@@ -67,6 +67,7 @@ const Colour& ColourOf(std::string_view id) {
 void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterListPref(kSpacesPref);
   registry->RegisterStringPref(kActiveSpacePref, std::string());
+  registry->RegisterBooleanPref(kPeekPinnedLinksPref, true);
 }
 
 std::vector<Space> LoadSpaces(PrefService* prefs) {

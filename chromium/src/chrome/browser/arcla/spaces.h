@@ -24,6 +24,11 @@ namespace arcla {
 inline constexpr char kSpacesPref[] = "arcla.spaces";
 // Where a new window starts.
 inline constexpr char kActiveSpacePref[] = "arcla.active_space";
+// Where a link to another site opens from a favorite or a pinned row: in
+// Peek (true, the default) or in a new tab (the sidebar's right-click menu,
+// "Links in pinned tabs and favorites"; the Firefox build's
+// arcla.peek.pinnedLinks).
+inline constexpr char kPeekPinnedLinksPref[] = "arcla.peek.pinnedLinks";
 
 struct Space {
   std::string id;

@@ -226,6 +226,15 @@ button {
       0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 6%, transparent);
 }
 
+/* Peek: the tab it is open over stays lit, with a dashed outline in the
+ * space's accent (docs/firefox/20-peek.png). */
+#favs .fav[peekover],
+.row.tab[peekover] {
+  background: var(--arcla-active-bg);
+  outline: 1.5px dashed var(--arcla-accent);
+  outline-offset: -1.5px;
+}
+
 #favs .fav .icon {
   height: 20px;
   width: 20px;

@@ -16,6 +16,8 @@
 #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
 #include "chrome/common/webui_url_constants.h"
+#include "chrome/browser/ui/views/frame/arcla_peek_view.h"
+#include "chrome/browser/ui/views/frame/multi_contents_view.h"
 #include "components/url_formatter/url_formatter.h"
 #include "content/public/browser/web_contents.h"
 #include "third_party/skia/include/core/SkColor.h"
@@ -74,6 +76,13 @@ ArclaCommandBar::~ArclaCommandBar() {
 
 void ArclaCommandBar::ShowForActiveTab() {
   content::WebContents* page = browser_view_->GetActiveWebContents();
+  // With a Peek open, its address.
+  ArclaPeekView* peek = browser_view_->multi_contents_view()
+                            ? browser_view_->multi_contents_view()->arcla_peek_view()
+                            : nullptr;
+  if (peek && peek->IsOpen()) {
+    page = peek->contents();
+  }
   // Asked again while open for this tab (a blank tab asks once more when it
   // has loaded): what is typed stays.
   if (GetVisible() && page && page == opened_for_.get()) {

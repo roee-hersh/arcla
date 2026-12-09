@@ -119,6 +119,8 @@ class Sidebar implements TabStripObserver {
   private rowById_ = new Map<string, HTMLElement>();
   private divider_: HTMLElement;
   private newTab_: HTMLElement;
+  // The tab a Peek is open over: outlined, dashed.
+  private peekOver_ = '';
   private unpinnedIds_: string[] = [];
   private firstPinnedId_: string|null = null;
   private shown_: Element|null = null;
@@ -169,6 +171,28 @@ class Sidebar implements TabStripObserver {
       this.archive_.spacesChanged();
       this.queueDraw_();
     };
+    top.onPeek = over => {
+      this.peekOver_ = over;
+      this.queueDraw_();
+    };
+    top.onSidebarMenu = what => {
+      if (what === 'newTab') {
+        this.openNewTab_();
+      } else if (what === 'archive') {
+        this.archive_.toggle(true);
+      }
+    };
+    // The sidebar's own menu, where there is no row or tile.
+    document.addEventListener('contextmenu', e => {
+      const target = e.target as Element;
+      if (e.defaultPrevented || target.closest('input, textarea')) {
+        return;
+      }
+      e.preventDefault();
+      if (!target.closest('.row.tab, .row.split, .fav, button, #pill')) {
+        top.handler.showSidebarMenu(e.clientX, e.clientY);
+      }
+    });
     top.onEditFolder = holder => {
       this.editHolder_ = holder;
       this.queueDraw_();
@@ -1374,6 +1398,7 @@ class Sidebar implements TabStripObserver {
       tile.title = tab.title || tab.url;
       tile.setAttribute('aria-label', tile.title);
       tile.toggleAttribute('selected', tab.isActive);
+      tile.toggleAttribute('peekover', handleOf(tab.id) === this.peekOver_);
       this.fillIcon_(tile, tab);
       if (this.favs_.children[index] !== tile) {
         this.favs_.insertBefore(tile, this.favs_.children[index] ?? null);
@@ -1513,6 +1538,7 @@ class Sidebar implements TabStripObserver {
   private fill_(row: HTMLElement, tab: Tab, pinned: boolean) {
     row.setAttribute('aria-selected', String(tab.isActive));
     row.toggleAttribute('selected', tab.isActive);
+    row.toggleAttribute('peekover', handleOf(tab.id) === this.peekOver_);
     row.toggleAttribute('pinned', pinned);
 
     this.fillMarks_(row, tab);
@@ -1624,12 +1650,14 @@ class Sidebar implements TabStripObserver {
     title.className = 'title';
     title.textContent = 'New Tab';
     row.appendChild(title);
-    // The new tab is blank; the command bar opens over it, as for Ctrl+T.
-    row.addEventListener('click', async () => {
-      await this.service_.createTabAt(null, null);
-      this.top_.handler.editAddress();
-    });
+    row.addEventListener('click', () => this.openNewTab_());
     return row;
+  }
+
+  // The new tab is blank; the command bar opens over it, as for Ctrl+T.
+  private async openNewTab_() {
+    await this.service_.createTabAt(null, null);
+    this.top_.handler.editAddress();
   }
 }
 

@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "base/callback_list.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/power_monitor/power_observer.h"
@@ -112,6 +113,8 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
 
   // ui::SimpleMenuModel::Delegate, for the tab's menu:
   void ExecuteCommand(int command_id, int event_flags) override;
+  bool IsCommandIdChecked(int command_id) const override;
+  void ShowSidebarMenu(int32_t x, int32_t y) override;
 
   // TabStripModelObserver:
   void OnTabStripModelChanged(
@@ -131,6 +134,14 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
  private:
   // Starts following the tab on screen and tells the page about it.
   void Follow();
+  // Peek: opened, closed or its page changed. Its page is followed while it
+  // is open (the pill, Back and Forward act on it).
+  void OnPeekChanged();
+  // A kept Peek's page: a tab right under the one it was over (a favorite's:
+  // the first below the line), or a split with it.
+  void AdoptPeek(std::unique_ptr<content::WebContents> contents,
+                 tabs::TabInterface* over,
+                 bool split);
   void Send();
   void SendPinnedRows();
   void RunMenu(int32_t x, int32_t y);
@@ -242,6 +253,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   raw_ptr<arcla::Archive> archive_;
   base::OneShotTimer archive_soon_;
   base::RepeatingTimer archive_every_;
+  base::CallbackListSubscription peek_changed_;
+  // The sidebar's menu and its "Links in pinned tabs and favorites".
+  std::unique_ptr<ui::SimpleMenuModel> links_menu_model_;
   base::WeakPtrFactory<ArclaPageHandler> weak_factory_{this};
 };
 

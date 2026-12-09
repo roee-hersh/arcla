@@ -39,6 +39,10 @@ export class Top {
   onEditFolder: (holder: string) => void = () => {};
   // The Archive, newest first (never sent for a private window).
   onArchive: (tabs: ArchivedTab[]) => void = () => {};
+  // The tab a Peek is open over ('' for none).
+  onPeek: (over: string) => void = () => {};
+  // An item of the sidebar's menu for the page to do: 'newTab', 'archive'.
+  onSidebarMenu: (what: string) => void = () => {};
   private readonly router_ = new PageCallbackRouter();
   private readonly back_ = document.querySelector<HTMLButtonElement>('#back')!;
   private readonly forward_ =
@@ -72,6 +76,10 @@ export class Top {
         (holder: string) => this.onEditFolder(holder));
     this.router_.archiveChanged.addListener(
         (tabs: ArchivedTab[]) => this.onArchive(tabs));
+    this.router_.peekChanged.addListener(
+        (over: string) => this.onPeek(over));
+    this.router_.sidebarMenuChose.addListener(
+        (what: string) => this.onSidebarMenu(what));
     this.back_.addEventListener('click', () => this.handler.goBack());
     this.forward_.addEventListener('click', () => this.handler.goForward());
     this.reload_.addEventListener('click', () => this.handler.reloadOrStop());
