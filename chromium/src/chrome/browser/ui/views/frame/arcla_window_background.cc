@@ -61,12 +61,14 @@ ArclaWindowLook ArclaWindowLook::Of(float h, float s, bool dark) {
     return {.bg1 = Hsl(h, s * 0.42f, 19).toSkColor(),
             .bg2 = Hsl(h + 26, s * 0.46f, 13).toSkColor(),
             .fg = Hsl(h, 35, 96).toSkColor(),
-            .accent = Hsl(h, std::max(s * 0.8f, 8.0f), 56).toSkColor()};
+            .accent = Hsl(h, std::max(s * 0.8f, 8.0f), 56).toSkColor(),
+            .dark = true};
   }
   return {.bg1 = Hsl(h, s * 0.9f, 85).toSkColor(),
           .bg2 = Hsl(h + 28, s * 0.9f, 84).toSkColor(),
           .fg = Hsl(h, 29, 19).toSkColor(),
-          .accent = Hsl(h, std::max(s * 0.8f, 8.0f), 52).toSkColor()};
+          .accent = Hsl(h, std::max(s * 0.8f, 8.0f), 52).toSkColor(),
+          .dark = false};
 }
 
 // static
@@ -153,4 +155,35 @@ void PaintArclaPageShadow(gfx::Canvas* canvas,
   line.setStrokeWidth(1.0f);
   line.setColor(SkColorSetA(SK_ColorBLACK, 18));
   canvas->sk_canvas()->drawRRect(ring, line);
+}
+
+void PaintArclaAiShadow(gfx::Canvas* canvas,
+                        const gfx::RectF& card,
+                        float radius,
+                        const ArclaWindowLook& look) {
+  if (card.IsEmpty()) {
+    return;
+  }
+  const SkRRect shape = SkRRect::MakeRectXY(
+      SkRect::MakeXYWH(card.x(), card.y(), card.width(), card.height()),
+      radius, radius);
+  gfx::ScopedCanvas scoped(canvas);
+  canvas->sk_canvas()->clipRRect(shape, SkClipOp::kDifference,
+                                 /*do_anti_alias=*/true);
+  gfx::ShadowValues shadows;
+  if (look.dark) {
+    shadows.emplace_back(gfx::Vector2d(0, 14), 34,
+                         SkColorSetA(SK_ColorBLACK, 140));
+  } else {
+    // mix(accent, black, 0.65).
+    const SkColor shade =
+        color_utils::AlphaBlend(SK_ColorBLACK, look.accent, 0.65f);
+    shadows.emplace_back(gfx::Vector2d(0, 1), 2, SkColorSetA(shade, 26));
+    shadows.emplace_back(gfx::Vector2d(0, 14), 34, SkColorSetA(shade, 51));
+  }
+  cc::PaintFlags shadow;
+  shadow.setAntiAlias(true);
+  shadow.setColor(SK_ColorBLACK);
+  shadow.setLooper(gfx::CreateShadowDrawLooper(shadows));
+  canvas->sk_canvas()->drawRRect(shape, shadow);
 }

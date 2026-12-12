@@ -11,7 +11,9 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_api/tab_strip_service_feature.h"
+#include "chrome/browser/ui/views/frame/arcla_ai_panel.h"
 #include "chrome/browser/ui/views/frame/arcla_command_bar.h"
+#include "chrome/browser/ui/webui/arcla/arcla_ai_handler.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/webui/arcla/arcla_command_handler.h"
 #include "chrome/browser/ui/webui/arcla/arcla_page_handler.h"
@@ -101,6 +103,23 @@ void ArclaUI::CreateCommandHandler(
   command_handler_.reset();
   command_handler_ = std::make_unique<ArclaCommandHandler>(
       std::move(handler), std::move(page), browser, view->arcla_command_bar());
+}
+
+void ArclaUI::CreateAiHandler(
+    mojo::PendingRemote<arcla::mojom::AiPage> page,
+    mojo::PendingReceiver<arcla::mojom::AiHandler> handler) {
+  // Only the AI panel of a window: the page opened in a tab has none.
+  BrowserWindowInterface* browser =
+      webui::GetBrowserWindowInterface(web_ui()->GetWebContents());
+  BrowserView* view =
+      browser ? BrowserView::GetBrowserViewForBrowser(browser) : nullptr;
+  ArclaAiPanel* panel = view ? view->arcla_ai_panel_if_made() : nullptr;
+  if (!panel || panel->ui_contents() != web_ui()->GetWebContents()) {
+    return;
+  }
+  ai_handler_.reset();
+  ai_handler_ = std::make_unique<ArclaAiHandler>(std::move(handler),
+                                                 std::move(page), panel);
 }
 
 WEB_UI_CONTROLLER_TYPE_IMPL(ArclaUI)

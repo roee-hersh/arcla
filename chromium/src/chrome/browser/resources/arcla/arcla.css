@@ -167,6 +167,22 @@ button {
   --icon: url(icons/sidebar-expanded.svg);
 }
 
+/* The AI panel's button, before the sidebar button (after it with the
+ * sidebar hidden): in the accent while this space's panel is open. */
+#ai-button {
+  --icon: url(icons/sparkle.svg);
+  margin-inline-end: 2px;
+}
+
+#ai-button[checked] {
+  background: var(--arcla-fg-08);
+  color: var(--arcla-accent);
+}
+
+#ai-button[hidden] {
+  display: none !important;
+}
+
 /* Address pill: 240 x 36 at y 38, corners 10. The site's name, 12 in. */
 #pill {
   align-items: center;
@@ -929,9 +945,14 @@ button {
  * is left there, at [8, 4]; the strip round it moves the window. */
 @media (max-width: 100px) {
   #sidebar > :not(#toprow),
-  #toprow > :not(#sidebar-button),
+  #toprow > :not(#sidebar-button, #ai-button),
   #edge {
     display: none !important;
+  }
+
+  #ai-button {
+    margin-inline: 2px 0;
+    order: 1;
   }
 }
 

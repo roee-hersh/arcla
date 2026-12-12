@@ -40,6 +40,7 @@ struct ArclaWindowLook {
   SkColor fg;
   // The space's accent: the outline of the page in use in a split view.
   SkColor accent;
+  bool dark = false;
 };
 
 // Paints Arcla's window background, as the Firefox build's design rule does
@@ -62,5 +63,14 @@ void PaintArclaWindowBackground(gfx::Canvas* canvas,
 void PaintArclaPageShadow(gfx::Canvas* canvas,
                           const gfx::RectF& card,
                           float radius);
+
+// Paints the AI panel's shadow, outside `card` (its corners `radius`) only,
+// as aiColors in arcla.js makes it: dark spaces 0 14px 34px black at 55%;
+// light ones 0 1px 2px at 10% and 0 14px 34px at 20% of a very dark shade of
+// the space's accent.
+void PaintArclaAiShadow(gfx::Canvas* canvas,
+                        const gfx::RectF& card,
+                        float radius,
+                        const ArclaWindowLook& look);
 
 #endif  // CHROME_BROWSER_UI_VIEWS_FRAME_ARCLA_WINDOW_BACKGROUND_H_

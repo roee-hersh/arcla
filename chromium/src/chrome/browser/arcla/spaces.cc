@@ -6,6 +6,7 @@
 #include "chrome/browser/arcla/spaces.h"
 
 #include <map>
+#include <utility>
 
 #include "base/no_destructor.h"
 #include "base/rand_util.h"
@@ -24,6 +25,11 @@ namespace {
 std::map<int, std::string>& ActiveSpaces() {
   static base::NoDestructor<std::map<int, std::string>> spaces;
   return *spaces;
+}
+
+base::RepeatingCallbackList<void(int)>& ActiveSpaceCallbacks() {
+  static base::NoDestructor<base::RepeatingCallbackList<void(int)>> list;
+  return *list;
 }
 
 // At most `letters` characters (not bytes) of `text`.
@@ -90,6 +96,8 @@ std::vector<Space> LoadSpaces(PrefService* prefs) {
     space.mode = mode && (*mode == "light" || *mode == "dark") ? *mode : "auto";
     const std::optional<int> hours = dict->FindInt("archiveAfter");
     space.archive_after = hours && IsArchiveHours(*hours) ? *hours : 12;
+    const std::string* ai = dict->FindString("ai");
+    space.ai = ai ? Clip(*ai, 16) : "";
     spaces.push_back(std::move(space));
   }
   if (spaces.empty()) {
@@ -98,7 +106,8 @@ std::vector<Space> LoadSpaces(PrefService* prefs) {
                       .icon = "",
                       .color = "lavender",
                       .mode = "auto",
-                      .archive_after = 12});
+                      .archive_after = 12,
+                      .ai = ""});
     SaveSpaces(prefs, spaces);
   }
   return spaces;
@@ -113,7 +122,8 @@ void SaveSpaces(PrefService* prefs, const std::vector<Space>& spaces) {
                     .Set("icon", space.icon)
                     .Set("color", space.color)
                     .Set("mode", space.mode)
-                    .Set("archiveAfter", space.archive_after));
+                    .Set("archiveAfter", space.archive_after)
+                    .Set("ai", space.ai));
   }
   prefs->SetList(kSpacesPref, std::move(list));
 }
@@ -140,7 +150,17 @@ std::string ActiveSpace(int window_id) {
 }
 
 void SetActiveSpace(int window_id, std::string_view space_id) {
-  ActiveSpaces()[window_id] = std::string(space_id);
+  std::string& now = ActiveSpaces()[window_id];
+  if (now == space_id) {
+    return;
+  }
+  now = std::string(space_id);
+  ActiveSpaceCallbacks().Notify(window_id);
+}
+
+base::CallbackListSubscription AddActiveSpaceCallback(
+    base::RepeatingCallback<void(int)> callback) {
+  return ActiveSpaceCallbacks().Add(std::move(callback));
 }
 
 void ForgetWindow(int window_id) {

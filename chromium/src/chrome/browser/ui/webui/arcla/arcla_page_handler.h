@@ -72,6 +72,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                           int32_t height) override;
   void EditAddress() override;
   void ToggleSidebar() override;
+  void ToggleAi() override;
   void ShowTabMenu(const std::string& tab_id, int32_t x, int32_t y) override;
   void NewFolder() override;
   void MoveToNewFolder(const std::string& tab_id) override;
@@ -137,6 +138,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // Peek: opened, closed or its page changed. Its page is followed while it
   // is open (the pill, Back and Forward act on it).
   void OnPeekChanged();
+  void SendAi();
   // A kept Peek's page: a tab right under the one it was over (a favorite's:
   // the first below the line), or a split with it.
   void AdoptPeek(std::unique_ptr<content::WebContents> contents,
@@ -254,6 +256,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   base::OneShotTimer archive_soon_;
   base::RepeatingTimer archive_every_;
   base::CallbackListSubscription peek_changed_;
+  base::CallbackListSubscription ai_changed_;
   // The sidebar's menu and its "Links in pinned tabs and favorites".
   std::unique_ptr<ui::SimpleMenuModel> links_menu_model_;
   base::WeakPtrFactory<ArclaPageHandler> weak_factory_{this};

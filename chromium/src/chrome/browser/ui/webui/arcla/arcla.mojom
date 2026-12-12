@@ -63,6 +63,69 @@ interface PageHandlerFactory {
   // For the command bar's page (chrome://arcla/command.html).
   CreateCommandHandler(pending_remote<CommandPage> page,
                        pending_receiver<CommandHandler> handler);
+  // For the AI panel's page (chrome://arcla/ai.html).
+  CreateAiHandler(pending_remote<AiPage> page,
+                  pending_receiver<AiHandler> handler);
+};
+
+// A provider the AI panel can chat with (docs/firefox-design.md, "AI
+// panel").
+struct AiProvider {
+  string id;
+  string name;
+  // Where its chat is, as the first-run list shows it.
+  string host;
+};
+
+// What the AI panel's header and start show, for the space on screen.
+struct AiState {
+  // The space's provider; empty before one is chosen (the list of them
+  // shows).
+  string provider;
+  string provider_name;
+  string space_name;
+  // The space's colour (as in Space).
+  string color;
+  // No question yet in this chat: Arcla's start shows.
+  bool welcome;
+  // The page on screen is a web page, and its title.
+  bool can_ask;
+  string title;
+  // Text is selected in it.
+  bool has_selection;
+  // The chat's address while it is not the provider's own chat page (its
+  // sign-in, another site's); empty otherwise. `where_secure`: https.
+  string where;
+  bool where_secure;
+  array<AiProvider> providers;
+};
+
+// Browser side of the AI panel's page.
+interface AiHandler {
+  // The space's provider: an id, or "none" (no AI in this space).
+  Choose(string provider);
+  // Asks the provider. `kind`: "summarize" (the page on screen), "page"
+  // (`question` about it), "selection" (`question` about the text selected
+  // in it) or "question" (`question` alone).
+  Ask(string kind, string question);
+  NewChat();
+  // The conversation in a tab of its own.
+  OpenInTab();
+  Close();
+  // The provider chip's menu, at (x, y) of the page.
+  ShowProviderMenu(int32 x, int32 y);
+  // How tall the header is, the address strip included.
+  SetHeadHeight(int32 height);
+  // Asks for StateChanged again (the box got the keyboard: is text selected
+  // now?).
+  Refresh();
+};
+
+// The AI panel's page.
+interface AiPage {
+  StateChanged(AiState state);
+  // The keyboard goes to the question box.
+  FocusInput();
 };
 
 // A piece of a suggestion's title; `bold` where it matches what was typed.
@@ -149,6 +212,8 @@ interface PageHandler {
   EditAddress();
   // The sidebar button: hides the sidebar, or shows it again.
   ToggleSidebar();
+  // The AI button: opens this space's AI panel, or closes it.
+  ToggleAi();
   // The bottom row's buttons, at (x, y, width, height) of the sidebar:
   // Chromium's app menu and its extensions menu, opened there.
   ShowAppMenu(int32 x, int32 y, int32 width, int32 height);
@@ -220,4 +285,7 @@ interface Page {
   // An item of the sidebar's menu that the page does itself: "newTab" or
   // "archive".
   SidebarMenuChose(string what);
+  // The AI panel of the space on screen: `available` (not a private window),
+  // `open`, and `off` ("No AI in this space": no button).
+  AiChanged(bool available, bool open, bool off);
 };

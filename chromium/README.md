@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -144,3 +144,19 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   first below the line), the same page with its history, nothing reloaded; Open in Split View makes a split with
   that tab, the Peek on the right. No split button over a favorite. A Peek open when the window closes or the
   browser quits comes back as a tab.
+- AI panel (`ai.py`): a card at the right of the page, as in the Firefox build: 400 wide (320 to 640, by
+  dragging the gap at its left, kept), corners 16, 8 from the page and the window's edges, with the Firefox
+  build's shadow and, in dark spaces, its edge line. Arcla's header has the provider chip (its menu: the five
+  providers and "No AI in this space"), New chat, Open in a tab and Close. The first time in a space it lists
+  the providers (Claude, ChatGPT, Gemini, Copilot, Le Chat); then Arcla's start shows over the provider's page
+  while it loads: the sparkle tile, "Ask about" and the page's title, the three suggestions, the box with the
+  "This page" and "Selection" chips, in the space's accent. A question goes to the provider as in the Firefox
+  build: typed into the page's box and sent (Claude, ChatGPT), in a request header (Gemini) or in `?q=`
+  (Copilot, Le Chat), with the page's title, address and text trimmed to what the provider takes. On the
+  provider's sign-in page, or another site's, its address shows under the header. Each space has its own
+  provider, chat and open or closed, kept with the profile and the window's session. The sparkle button is in
+  the sidebar's top row (after the sidebar button when the sidebar is hidden); Ctrl+Alt+X does the same. No
+  panel in private windows or full screen. Differences: the providers' marks are their first letters (the
+  Firefox build shows Firefox's own pictures of the brands); the width is dragged by the 8 px gap beside the
+  card, not the card's first 6 px. Not yet: the page's right-click items, the popup over selected text, the
+  command bar's "ask …", the AI choice in the space's menu. Only stand-in provider pages have been tried.

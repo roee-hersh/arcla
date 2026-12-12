@@ -40,3 +40,16 @@ source_set("spaces") {
     "//components/prefs",
   ]
 }
+
+# The AI panel's providers, and what is handed to them.
+source_set("ai") {
+  sources = [
+    "ai.cc",
+    "ai.h",
+  ]
+  public_deps = [
+    "//base",
+    "//url",
+  ]
+  deps = [ "//components/prefs" ]
+}

@@ -58,6 +58,7 @@
 #include "chrome/browser/ui/views/toolbar/app_menu.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/views/frame/arcla_ai_panel.h"
 #include "chrome/browser/ui/views/frame/arcla_command_bar.h"
 #include "chrome/browser/ui/views/frame/arcla_peek_view.h"
 #include "chrome/browser/sessions/session_service.h"
@@ -124,6 +125,11 @@ ArclaPageHandler::ArclaPageHandler(
                        base::BindRepeating(&ArclaPageHandler::OnKey,
                                            base::Unretained(this)));
   AdoptTabs();
+  if (ArclaAiPanel* ai = ArclaAiPanel::For(browser_)) {
+    ai_changed_ = ai->AddChangedCallback(base::BindRepeating(
+        &ArclaPageHandler::SendAi, base::Unretained(this)));
+  }
+  SendAi();
   if (ArclaPeekView* peek = ArclaPeekView::For(browser_)) {
     peek_changed_ = peek->AddChangedCallback(base::BindRepeating(
         &ArclaPageHandler::OnPeekChanged, base::Unretained(this)));
@@ -224,6 +230,17 @@ void ArclaPageHandler::ToggleSidebar() {
   if (view && view->arcla_sidebar_region()) {
     view->arcla_sidebar_region()->ArclaToggleHidden();
   }
+}
+
+void ArclaPageHandler::ToggleAi() {
+  if (ArclaAiPanel* panel = ArclaAiPanel::For(browser_)) {
+    panel->Toggle();
+  }
+}
+
+void ArclaPageHandler::SendAi() {
+  ArclaAiPanel* panel = ArclaAiPanel::For(browser_);
+  page_->AiChanged(!!panel, panel && panel->IsOpen(), panel && panel->IsOff());
 }
 
 void ArclaPageHandler::EditAddress() {

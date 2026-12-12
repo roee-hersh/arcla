@@ -83,6 +83,15 @@ export class Top {
     this.back_.addEventListener('click', () => this.handler.goBack());
     this.forward_.addEventListener('click', () => this.handler.goForward());
     this.reload_.addEventListener('click', () => this.handler.reloadOrStop());
+    // The AI panel's button: not in private windows, nor in a space set to
+    // "No AI in this space".
+    const aiButton = document.querySelector<HTMLElement>('#ai-button')!;
+    aiButton.addEventListener('click', () => this.handler.toggleAi());
+    this.router_.aiChanged.addListener(
+        (available: boolean, open: boolean, off: boolean) => {
+          aiButton.hidden = !available || off;
+          aiButton.toggleAttribute('checked', open);
+        });
     const sidebarButton = document.querySelector('#sidebar-button')!;
     sidebarButton.addEventListener('click', () => this.handler.toggleSidebar());
     // Hidden, the browser leaves this page only the button's corner.

@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "base/callback_list.h"
 #include "base/functional/callback.h"
 
 class PrefRegistrySimple;
@@ -42,6 +43,9 @@ struct Space {
   // Tabs below the line unused this long go to the Archive (hours: one of
   // kArchiveHours; 12, as in Arc, for a new space).
   int archive_after = 12;
+  // The AI panel's provider here (arcla/ai.h): its id, "none" (no AI in
+  // this space) or empty (not chosen yet).
+  std::string ai;
 };
 inline constexpr int kArchiveHours[] = {12, 24, 168, 720};
 bool IsArchiveHours(int hours);
@@ -74,6 +78,9 @@ std::string NewSpaceId();
 std::string ActiveSpace(int window_id);
 void SetActiveSpace(int window_id, std::string_view space_id);
 void ForgetWindow(int window_id);
+// Runs `callback` with a window's id when its space on screen changes.
+base::CallbackListSubscription AddActiveSpaceCallback(
+    base::RepeatingCallback<void(int)> callback);
 
 // Arcla's keys that act on spaces and rows (SHORTCUTS in arcla.js). The
 // browser's command table sends them here; the window's sidebar, which knows

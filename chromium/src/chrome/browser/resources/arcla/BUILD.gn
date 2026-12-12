@@ -9,6 +9,8 @@ build_webui("build") {
   grd_prefix = "arcla"
 
   static_files = [
+    "ai.css",
+    "ai.html",
     "arcla.css",
     "arcla.html",
     "blank.html",
@@ -34,6 +36,7 @@ build_webui("build") {
     "icons/reload.svg",
     "icons/search-glass.svg",
     "icons/security.svg",
+    "icons/sparkle.svg",
     "icons/settings.svg",
     "icons/sidebar-expanded.svg",
     "icons/tab-audio-muted-small.svg",
@@ -42,6 +45,7 @@ build_webui("build") {
   ]
 
   ts_files = [
+    "ai.ts",
     "command.ts",
     "look.ts",
     "sidebar.ts",
