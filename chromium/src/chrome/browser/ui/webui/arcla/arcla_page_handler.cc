@@ -37,6 +37,8 @@
 #include "components/sessions/core/serialized_user_agent_override.h"
 #include "content/public/browser/navigation_entry.h"
 #include "chrome/browser/arcla/ai.h"
+#include "chrome/browser/ui/webui/arcla/arcla_mini_player.h"
+#include "base/strings/escape.h"
 #include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/arcla/tab_data.h"
 #include "components/prefs/pref_service.h"
@@ -131,6 +133,10 @@ ArclaPageHandler::ArclaPageHandler(
         &ArclaPageHandler::SendAi, base::Unretained(this)));
   }
   SendAi();
+  mini_player_ = std::make_unique<ArclaMiniPlayer>(
+      browser_, base::BindRepeating(&ArclaPageHandler::SendMiniPlayer,
+                                    base::Unretained(this)));
+  SendMiniPlayer();
   if (ArclaPeekView* peek = ArclaPeekView::For(browser_)) {
     peek_changed_ = peek->AddChangedCallback(base::BindRepeating(
         &ArclaPageHandler::OnPeekChanged, base::Unretained(this)));
@@ -361,6 +367,9 @@ void ArclaPageHandler::SetTabMuted(const std::string& tab_id, bool muted) {
   // The tab list hears of sound starting and stopping, not of muting: tell it
   // the tab changed, so the row's speaker follows.
   model->NotifyTabChanged(model->GetTabAtIndex(index), TabChangeType::kAll);
+  if (mini_player_) {
+    mini_player_->MutedChanged();
+  }
 }
 
 void ArclaPageHandler::ShowAppMenu(int32_t x,
@@ -2045,4 +2054,60 @@ void ArclaPageHandler::Send() {
                         level == security_state::DANGEROUS;
   }
   page_->PageStateChanged(std::move(state));
+}
+
+void ArclaPageHandler::SendMiniPlayer() {
+  const std::optional<ArclaMiniPlayer::State> state =
+      mini_player_ ? mini_player_->GetState() : std::nullopt;
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int index =
+      state ? model->GetIndexOfWebContents(state->contents) : -1;
+  if (index < 0) {
+    page_->MiniPlayerChanged(nullptr);
+    return;
+  }
+  content::WebContents* contents = state->contents;
+  auto player = arcla::mojom::MiniPlayer::New();
+  player->tab_id = IdOf(model->GetTabAtIndex(index));
+  player->title = base::UTF16ToUTF8(
+      state->title.empty() ? contents->GetTitle() : state->title);
+  const GURL url = contents->GetVisibleURL();
+  std::string site(url.host());
+  if (site.starts_with("www.")) {
+    site = site.substr(4);
+  }
+  player->sub = base::UTF16ToUTF8(state->artist);
+  if (!site.empty()) {
+    player->sub += (player->sub.empty() ? "" : " \u00B7 ") + site;
+  }
+  player->playing = state->playing;
+  player->has_previous = state->has_previous;
+  player->has_next = state->has_next;
+  player->muted = contents->IsAudioMuted();
+  player->art = state->art;
+  // The tab's icon as the browser keeps it, without asking any server.
+  player->icon =
+      GURL("chrome://favicon2/?size=16&scaleFactor=2x&pageUrl=" +
+           base::EscapeQueryParamValue(url.spec(), /*use_plus=*/false) +
+           "&allowGoogleServerFallback=0");
+  page_->MiniPlayerChanged(std::move(player));
+}
+
+void ArclaPageHandler::MiniPlayerAct(const std::string& what) {
+  const std::optional<ArclaMiniPlayer::State> state =
+      mini_player_ ? mini_player_->GetState() : std::nullopt;
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int index =
+      state ? model->GetIndexOfWebContents(state->contents) : -1;
+  if (index < 0) {
+    return;
+  }
+  if (what == "mute") {
+    SetTabMuted(IdOf(model->GetTabAtIndex(index)),
+                !state->contents->IsAudioMuted());
+  } else if (what == "go") {
+    model->ActivateTabAt(index);
+  } else {
+    mini_player_->Act(what);
+  }
 }

@@ -8,7 +8,7 @@
 // to bottom"; the Firefox build's updatePill and fitSite).
 
 import {PageCallbackRouter, PageHandlerFactory, PageHandlerRemote} from './arcla.mojom-webui.js';
-import type {ArchivedTab, PageState, Space} from './arcla.mojom-webui.js';
+import type {ArchivedTab, MiniPlayer, PageState, Space} from './arcla.mojom-webui.js';
 
 // A new tab with no page in it. Its pill holds a quiet prompt.
 export const BLANK = new Set([
@@ -39,6 +39,8 @@ export class Top {
   onEditFolder: (holder: string) => void = () => {};
   // The Archive, newest first (never sent for a private window).
   onArchive: (tabs: ArchivedTab[]) => void = () => {};
+  // The mini player's card (null: none).
+  onMiniPlayer: (player: MiniPlayer|null) => void = () => {};
   // The tab a Peek is open over ('' for none).
   onPeek: (over: string) => void = () => {};
   // An item of the sidebar's menu for the page to do: 'newTab', 'archive'.
@@ -70,6 +72,8 @@ export class Top {
                 pinned, holders,
                 spaces instanceof Map ? spaces :
                                         new Map(Object.entries(spaces))));
+    this.router_.miniPlayerChanged.addListener(
+        (player: MiniPlayer|null) => this.onMiniPlayer(player));
     this.router_.spacesChanged.addListener(
         (spaces: Space[], activeId: string) => this.onSpaces(spaces, activeId));
     this.router_.editFolderName.addListener(

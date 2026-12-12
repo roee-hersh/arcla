@@ -50,6 +50,7 @@ build_webui("build") {
     "ai.ts",
     "command.ts",
     "look.ts",
+    "mini.ts",
     "sel.ts",
     "sidebar.ts",
     "archive.ts",

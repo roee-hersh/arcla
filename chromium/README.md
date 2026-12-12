@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -166,3 +166,15 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   a key in the page closes it). The space's menu has the "AI panel" choice (Choose when first opened, the
   five providers, None). Differences: the popup's Explain mark is Arcla's sparkle, and a click in the 32 px
   round the popup closes it without reaching the page. Only stand-in provider pages have been tried.
+
+- Mini player (`miniplayer.py`): a tab that plays sound and is not on screen (not the tab selected, not
+  the other half of its split) gets the Firefox build's card right above the bottom row: the page's picture
+  (else the tab's icon), its title, artist and site, previous / play or pause / next (previous and next only
+  when the page has them) and mute; a click on it goes to the tab, in its space. Of two tabs the one that
+  began last; it stays while paused and goes when the media ends or the tab is on screen again; it waits
+  400 ms after a tab is left. The buttons go through Chromium's media session for the tab, as media keys do;
+  nothing runs in the page. Differences: the picture is loaded by Chromium's own loader for media pictures
+  (as its media controls do), not Arcla's cookie-less fetch with a 1 MB limit; Chromium drops a muted tab's
+  media from its session, so a tab muted from the card keeps its card as it was until it is unmuted; Arcla
+  does not move a video to Picture-in-Picture when its tab is left (a tab with a Picture-in-Picture video
+  has no card, which no test covers).

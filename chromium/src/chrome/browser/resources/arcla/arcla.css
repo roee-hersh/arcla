@@ -583,6 +583,143 @@ button {
 
 /* Bottom row, 32 high, 8 from the bottom: menu, extensions and Archive left,
  * spaces centred, new space right. */
+/* ---------- Mini player (docs/firefox-design.md, "Mini player") ----------
+ * Right above the bottom row; the tab list gets shorter by its height. */
+#arcla-miniplayer {
+  background: var(--arcla-glass-hover);
+  border-radius: var(--arcla-radius);
+  color: var(--arcla-fg);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 8px 8px;
+  padding: 8px;
+}
+
+#arcla-miniplayer[hidden] {
+  display: none;
+}
+
+#arcla-miniplayer:hover {
+  background: color-mix(in srgb, var(--arcla-glass-hover), var(--arcla-fg) 6%);
+}
+
+#arcla-miniplayer .info {
+  align-items: center;
+  appearance: none;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  cursor: default;
+  display: flex;
+  font: inherit;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  text-align: start;
+}
+
+#arcla-miniplayer .art {
+  background: var(--arcla-fg-08);
+  border-radius: 6px;
+  box-sizing: border-box;
+  flex: none;
+  height: 32px;
+  object-fit: contain;
+  padding: 8px;
+  width: 32px;
+}
+
+#arcla-miniplayer .art[artwork] {
+  object-fit: cover;
+  padding: 0;
+}
+
+#arcla-miniplayer .text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+#arcla-miniplayer .title,
+#arcla-miniplayer .sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#arcla-miniplayer .title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#arcla-miniplayer .sub {
+  color: var(--arcla-fg-70);
+  font-size: 11px;
+}
+
+#arcla-miniplayer .controls {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+}
+
+.arcla-mini-btn {
+  align-items: center;
+  appearance: none;
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  cursor: default;
+  display: flex;
+  height: 28px;
+  justify-content: center;
+  padding: 0;
+  width: 28px;
+}
+
+.arcla-mini-btn[hidden] {
+  display: none;
+}
+
+.arcla-mini-btn:hover {
+  background: var(--arcla-fg-08);
+}
+
+.arcla-mini-btn::before {
+  background: var(--arcla-fg);
+  content: '';
+  height: 16px;
+  mask: var(--arcla-mini-icon) center / 16px no-repeat;
+  width: 16px;
+}
+
+.arcla-mini-btn.prev {
+  --arcla-mini-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='3' width='1.8' height='10' rx='.6'/%3E%3Cpath d='M13 3.6v8.8a.6.6 0 0 1-.9.5L5.6 8.5a.6.6 0 0 1 0-1l6.5-4.4a.6.6 0 0 1 .9.5z'/%3E%3C/svg%3E");
+}
+
+.arcla-mini-btn.next {
+  --arcla-mini-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='11.2' y='3' width='1.8' height='10' rx='.6'/%3E%3Cpath d='M3 3.6v8.8a.6.6 0 0 0 .9.5l6.5-4.4a.6.6 0 0 0 0-1L3.9 3.1a.6.6 0 0 0-.9.5z'/%3E%3C/svg%3E");
+}
+
+.arcla-mini-btn.play {
+  --arcla-mini-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 2.8v10.4a.7.7 0 0 0 1 .6l8.3-5.2a.7.7 0 0 0 0-1.2L5.5 2.2a.7.7 0 0 0-1 .6z'/%3E%3C/svg%3E");
+}
+
+.arcla-mini-btn.play[playing] {
+  --arcla-mini-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3.5' y='2.5' width='3.2' height='11' rx='.8'/%3E%3Crect x='9.3' y='2.5' width='3.2' height='11' rx='.8'/%3E%3C/svg%3E");
+}
+
+.arcla-mini-btn.mute {
+  --arcla-mini-icon: url(icons/tab-audio-playing-small.svg);
+}
+
+.arcla-mini-btn.mute[muted] {
+  --arcla-mini-icon: url(icons/tab-audio-muted-small.svg);
+}
+
 #arcla-bottom {
   align-items: center;
   box-sizing: border-box;

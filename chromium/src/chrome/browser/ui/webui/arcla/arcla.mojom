@@ -202,8 +202,28 @@ interface CommandPage {
   SuggestionsChanged(string input, array<Suggestion> list);
 };
 
+// The mini player's card (docs/firefox-design.md, "Mini player"): a tab that
+// plays sound and is not on screen.
+struct MiniPlayer {
+  string tab_id;
+  string title;
+  // The artist, then the site.
+  string sub;
+  bool playing;
+  bool has_previous;
+  bool has_next;
+  bool muted;
+  // The page's picture (a data: address), or empty: the tab's icon shows.
+  string art;
+  url.mojom.Url icon;
+};
+
 // Browser side.
 interface PageHandler {
+  // A button of the mini player: "play", "pause", "previous", "next" (as a
+  // media key would ask), "mute" (the tab's own), or "go" (to the tab).
+  MiniPlayerAct(string what);
+
   GoBack();
   GoForward();
   // Loads the page again; while it is loading, stops it instead.
@@ -296,6 +316,8 @@ interface PageHandler {
 
 // The sidebar page.
 interface Page {
+  // The mini player's card; none when no tab plays off screen.
+  MiniPlayerChanged(MiniPlayer? player);
   // Sent once at the start and whenever anything in it changes.
   PageStateChanged(PageState state);
   // The window's pinned rows and folder holders (ids are tab handles), and

@@ -19,6 +19,8 @@ source_set("arcla") {
     "arcla_ai_handler.h",
     "arcla_command_handler.cc",
     "arcla_command_handler.h",
+    "arcla_mini_player.cc",
+    "arcla_mini_player.h",
     "arcla_page_handler.cc",
     "arcla_sel_handler.cc",
     "arcla_sel_handler.h",

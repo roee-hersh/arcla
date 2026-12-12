@@ -23,6 +23,7 @@ import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
 
 import {Archive} from './archive.js';
 import {followLook} from './look.js';
+import {Mini} from './mini.js';
 import {Spaces} from './spaces.js';
 import {BLANK, NEW_TAB, Top} from './top.js';
 
@@ -166,6 +167,7 @@ class Sidebar implements TabStripObserver {
       this.queueDraw_();
     };
     this.spaces_ = new Spaces(top);
+    new Mini(top);
     this.archive_ = new Archive(top, this.spaces_);
     this.spaces_.onChange = () => {
       this.archive_.spacesChanged();

@@ -42,6 +42,8 @@ class MenuRunner;
 
 // The browser's end of the sidebar page, for one window: follows the tab on
 // screen and tells the page its address and state; carries out the buttons.
+class ArclaMiniPlayer;
+
 class ArclaPageHandler : public arcla::mojom::PageHandler,
                          public TabStripModelObserver,
                          public content::WebContentsObserver,
@@ -65,6 +67,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void SetPinnedRow(const std::string& tab_id, bool pinned) override;
   void SetFavorite(const std::string& tab_id, bool favorite) override;
   void SetTabMuted(const std::string& tab_id, bool muted) override;
+  void MiniPlayerAct(const std::string& what) override;
   void ShowAppMenu(int32_t x, int32_t y, int32_t width, int32_t height) override;
   void ShowExtensionsMenu(int32_t x,
                           int32_t y,
@@ -139,6 +142,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // is open (the pill, Back and Forward act on it).
   void OnPeekChanged();
   void SendAi();
+  void SendMiniPlayer();
   // A kept Peek's page: a tab right under the one it was over (a favorite's:
   // the first below the line), or a split with it.
   void AdoptPeek(std::unique_ptr<content::WebContents> contents,
@@ -257,6 +261,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   base::RepeatingTimer archive_every_;
   base::CallbackListSubscription peek_changed_;
   base::CallbackListSubscription ai_changed_;
+  std::unique_ptr<ArclaMiniPlayer> mini_player_;
   // The sidebar's menu and its "Links in pinned tabs and favorites".
   std::unique_ptr<ui::SimpleMenuModel> links_menu_model_;
   base::WeakPtrFactory<ArclaPageHandler> weak_factory_{this};
