@@ -40,6 +40,9 @@ struct Space {
   // Tabs below the line unused this long go to the Archive: 12, 24, 168 or
   // 720 hours.
   int32 archive_after;
+  // The AI panel's provider: "claude", "chatgpt", "gemini", "copilot",
+  // "lechat"; "none" (no AI in this space); "" (chosen when first opened).
+  string ai;
 };
 
 // A tab in the Archive (docs/firefox-design.md, "Auto-archive").
@@ -66,6 +69,33 @@ interface PageHandlerFactory {
   // For the AI panel's page (chrome://arcla/ai.html).
   CreateAiHandler(pending_remote<AiPage> page,
                   pending_receiver<AiHandler> handler);
+  // For the popup over selected text (chrome://arcla/sel.html).
+  CreateSelHandler(pending_remote<SelPage> page,
+                   pending_receiver<SelHandler> handler);
+};
+
+// Browser side of the popup over selected text.
+interface SelHandler {
+  // Asks the space's provider to explain the selected text.
+  Explain();
+  // Gives it the selected text, to be asked about.
+  Ask();
+  // The selected text to the clipboard.
+  Copy();
+  // "Don't show this popup".
+  DontShow();
+  // A click round the box.
+  Dismiss();
+  // How big the box is now, so the popup can be placed.
+  SetBoxSize(int32 width, int32 height);
+};
+
+// The popup's page.
+interface SelPage {
+  // The popup shows, as it first is, in the colour of the window's space.
+  Open(string color);
+  // Where the box is drawn in the page (its left and top).
+  Place(int32 x, int32 y);
 };
 
 // A provider the AI panel can chat with (docs/firefox-design.md, "AI

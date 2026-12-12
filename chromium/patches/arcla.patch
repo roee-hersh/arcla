@@ -796,10 +796,10 @@ index 917c20fd14..58652fdda2 100644
    // This can be nullptr before `kExtensionsMenuAccessControl` feature is fully
    // rolled out.
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 70eb3d5ac8..41d9a56e88 100644
+index 70eb3d5ac8..10df7487c8 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -525,8 +525,26 @@ source_set("horizontal_tab_strip_region_view") {
+@@ -525,8 +525,28 @@ source_set("horizontal_tab_strip_region_view") {
  }
  
  source_set("vertical_tab_strip_region_view") {
@@ -807,6 +807,7 @@ index 70eb3d5ac8..41d9a56e88 100644
 -  sources = [ "vertical_tab_strip_region_view.cc" ]
 +  public = [
 +    "arcla_ai_panel.h",
++    "arcla_ai_selection.h",
 +    "arcla_command_bar.h",
 +    "arcla_recent_tabs.h",
 +    "arcla_sidebar_view.h",
@@ -817,6 +818,7 @@ index 70eb3d5ac8..41d9a56e88 100644
 +  ]
 +  sources = [
 +    "arcla_ai_panel.cc",
++    "arcla_ai_selection.cc",
 +    "arcla_command_bar.cc",
 +    "arcla_recent_tabs.cc",
 +    "arcla_sidebar_view.cc",
@@ -828,7 +830,7 @@ index 70eb3d5ac8..41d9a56e88 100644
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -552,6 +570,17 @@ source_set("vertical_tab_strip_region_view") {
+@@ -552,6 +572,17 @@ source_set("vertical_tab_strip_region_view") {
      ":frame_separator",
      ":safe_invoke",
      ":shadow",
@@ -846,7 +848,7 @@ index 70eb3d5ac8..41d9a56e88 100644
      "//chrome/app:generated_resources",
      "//chrome/browser/ui:browser_actions",
      "//chrome/browser/ui:browser_element_identifiers",
-@@ -753,6 +782,8 @@ source_set("browser_view") {
+@@ -753,6 +784,8 @@ source_set("browser_view") {
    sources = [ "browser_view.cc" ]
    public_deps = [ ":browser_view_header" ]
    deps = [
@@ -855,7 +857,7 @@ index 70eb3d5ac8..41d9a56e88 100644
      ":app_menu_button",
      ":browser_frame_view",
      ":browser_native_widget",
-@@ -1229,11 +1260,20 @@ source_set("themed_background") {
+@@ -1229,11 +1262,20 @@ source_set("themed_background") {
  }
  
  source_set("themed_background_impl") {
@@ -877,7 +879,7 @@ index 70eb3d5ac8..41d9a56e88 100644
      "//chrome/app/theme:theme_resources",
      "//chrome/browser/themes",
      "//chrome/browser/ui/color:color_headers",
-@@ -1731,6 +1771,7 @@ if (is_win) {
+@@ -1731,6 +1773,7 @@ if (is_win) {
      deps = [
        ":browser_frame_view_win",
        ":browser_view_layout_params",
@@ -885,7 +887,7 @@ index 70eb3d5ac8..41d9a56e88 100644
        ":top_container_view",
        "//chrome/app/theme:theme_resources",
        "//chrome/browser/themes",
-@@ -1788,6 +1829,7 @@ if (is_win) {
+@@ -1788,6 +1831,7 @@ if (is_win) {
        ":frame",
        ":minimize_button_metrics_win",
        ":safe_invoke",
@@ -949,23 +951,24 @@ index 8bcc77c6b9..529cd150af 100644
                                         WindowTopY(), preferred_size.width(),
                                         height);
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 0dabb77645..142083cba5 100644
+index 0dabb77645..ebc3e8bcae 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -4,6 +4,12 @@
+@@ -4,6 +4,13 @@
  
  #include "chrome/browser/ui/views/frame/browser_view.h"
  
 +#include "chrome/browser/ui/views/frame/arcla_peek_view.h"
 +#include "chrome/browser/arcla/spaces.h"
 +#include "chrome/browser/ui/views/frame/arcla_ai_panel.h"
++#include "chrome/browser/ui/views/frame/arcla_ai_selection.h"
 +#include "chrome/browser/ui/views/frame/arcla_command_bar.h"
 +#include "chrome/browser/ui/views/frame/arcla_recent_tabs.h"
 +
  #include <stdint.h>
  
  #include <algorithm>
-@@ -944,6 +950,11 @@ BrowserView::BrowserView(BrowserWindowInterface* browser)
+@@ -944,6 +951,11 @@ BrowserView::BrowserView(BrowserWindowInterface* browser)
    SetProperty(views::kElementIdentifierKey, kBrowserViewElementId);
  
    browser_->GetTabStripModel()->AddObserver(this);
@@ -977,16 +980,17 @@ index 0dabb77645..142083cba5 100644
  
    main_background_region_ =
        AddChildView(std::make_unique<MainBackgroundRegionView>(*this));
-@@ -1165,6 +1176,8 @@ BrowserView::~BrowserView() {
+@@ -1165,6 +1177,9 @@ BrowserView::~BrowserView() {
    window_scrim_view_ = nullptr;
    side_panel_content_transition_scrim_view_ = nullptr;
    vertical_tab_strip_region_view_ = nullptr;
 +  arcla_command_bar_ = nullptr;
++  arcla_ai_selection_ = nullptr;
 +  arcla_ai_panel_ = nullptr;
    vertical_tab_strip_background_blur_backdrop_ = nullptr;
    vertical_tab_strip_top_corner_ = nullptr;
    vertical_tab_strip_bottom_corner_ = nullptr;
-@@ -1334,6 +1347,31 @@ TabStrip* BrowserView::horizontal_tab_strip_for_testing() {
+@@ -1334,6 +1349,34 @@ TabStrip* BrowserView::horizontal_tab_strip_for_testing() {
    return nullptr;
  }
  
@@ -1007,6 +1011,9 @@ index 0dabb77645..142083cba5 100644
 +      !browser_->GetProfile()->IsOffTheRecord() &&
 +      vertical_tab_strip_region_view_ && GetWidget()) {
 +    arcla_ai_panel_ = AddChildView(std::make_unique<ArclaAiPanel>(this));
++    // With it, the popup over text selected in a page.
++    arcla_ai_selection_ =
++        AddChildView(std::make_unique<ArclaAiSelection>(this));
 +  }
 +  return arcla_ai_panel_;
 +}
@@ -1018,7 +1025,7 @@ index 0dabb77645..142083cba5 100644
  views::View* BrowserView::contents_container() {
    return multi_contents_view_;
  }
-@@ -2418,6 +2456,13 @@ PinnedToolbarActions* BrowserView::GetPinnedToolbarActions() {
+@@ -2418,6 +2461,13 @@ PinnedToolbarActions* BrowserView::GetPinnedToolbarActions() {
  }
  
  void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
@@ -1032,7 +1039,7 @@ index 0dabb77645..142083cba5 100644
    // On Windows, changing focus to the location bar causes the browser window to
    // become active. This can steal focus if the user has another window open
    // already. On Chrome OS, changing focus makes a view believe it has a focus
-@@ -3146,6 +3191,12 @@ bool BrowserView::IsToolbarVisible() const {
+@@ -3146,6 +3196,12 @@ bool BrowserView::IsToolbarVisible() const {
    }
  #endif
  
@@ -1045,7 +1052,7 @@ index 0dabb77645..142083cba5 100644
    // It's possible to reach here before we've been notified of being added to a
    // widget, so |toolbar_| is still null.  Return false in this case so callers
    // don't assume they can access the toolbar yet.
-@@ -3303,6 +3354,47 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
+@@ -3303,6 +3359,47 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
      return content::KeyboardEventProcessingResult::NOT_HANDLED;
    }
  
@@ -1093,7 +1100,7 @@ index 0dabb77645..142083cba5 100644
    ui::Accelerator accelerator =
        ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
  
-@@ -4670,6 +4762,13 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
+@@ -4670,6 +4767,13 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
      return views::CloseRequestResult::kCannotClose;
    }
  
@@ -1107,7 +1114,7 @@ index 0dabb77645..142083cba5 100644
    // Give beforeunload handlers, the user, or policy the chance to cancel the
    // close before we hide the window below.
    if (!UnloadController::From(browser_)->HandleBeforeClose()) {
-@@ -4814,6 +4913,26 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4814,6 +4918,26 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
        }
        return HTCLIENT;
      } else {
@@ -1134,7 +1141,7 @@ index 0dabb77645..142083cba5 100644
        gfx::Point test_point2(point);
        if (ConvertedHitTest(parent(), top_container_, &test_point2) &&
            top_container_->IsPositionInWindowCaption(test_point2)) {
-@@ -5080,6 +5199,11 @@ void BrowserView::AddedToWidget() {
+@@ -5080,6 +5204,11 @@ void BrowserView::AddedToWidget() {
  
    views::ClientView::AddedToWidget();
  
@@ -1146,7 +1153,7 @@ index 0dabb77645..142083cba5 100644
  #if BUILDFLAG(IS_WIN)
    // Register for screen capture exclusion updates. This is specific to
    // Document PiP windows, which are fully-fledged BrowserViews.
-@@ -5283,6 +5407,10 @@ void BrowserView::AddedToWidget() {
+@@ -5283,6 +5412,10 @@ void BrowserView::AddedToWidget() {
  
  void BrowserView::RemovedFromWidget() {
    CHECK(GetFocusManager());
@@ -1157,7 +1164,7 @@ index 0dabb77645..142083cba5 100644
  #if BUILDFLAG(IS_WIN)
    pip_exclusion_observer_.reset();
  #endif
-@@ -5369,6 +5497,14 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
+@@ -5369,6 +5502,14 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
  
    UpdateAcceleratorMetrics(accelerator, command_id);
  
@@ -1173,21 +1180,22 @@ index 0dabb77645..142083cba5 100644
      views::ElementTrackerViews::GetInstance()->NotifyCustomEvent(
          browsing_data_important_sites_util::
 diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
-index 39f1b1c431..de90007b2a 100644
+index 39f1b1c431..f087f2ea25 100644
 --- a/chrome/browser/ui/views/frame/browser_view.h
 +++ b/chrome/browser/ui/views/frame/browser_view.h
-@@ -133,6 +133,10 @@ class WebView;
+@@ -133,6 +133,11 @@ class WebView;
  //  A ClientView subclass that provides the contents of a browser window,
  //  including the TabStrip, toolbars, download shelves, the content area etc.
  //
 +class ArclaAiPanel;
++class ArclaAiSelection;
 +class ArclaCommandBar;
 +class ArclaRecentTabs;
 +
  class BrowserView : public BrowserWindow,
                      public TabStripModelObserver,
                      public ui::AcceleratorProvider,
-@@ -279,6 +283,20 @@ class BrowserView : public BrowserWindow,
+@@ -279,6 +284,21 @@ class BrowserView : public BrowserWindow,
    // browsers even if it is not the active TabStrip. Prefer to use
    // VerticalTabsBrowserTestMixin or VerticalTabsInteractiveTestMixin to be
    // automatically placed into VerticalTabs mode.
@@ -1203,17 +1211,19 @@ index 39f1b1c431..de90007b2a 100644
 +  // that have none (private windows, popups, apps).
 +  ArclaAiPanel* arcla_ai_panel();
 +  ArclaAiPanel* arcla_ai_panel_if_made() { return arcla_ai_panel_; }
++  ArclaAiSelection* arcla_ai_selection() { return arcla_ai_selection_; }
 +  // The AI panel's card, in this view; empty while it is closed.
 +  gfx::Rect ArclaAiCardBounds() const;
    VerticalTabStripRegionView* vertical_tab_strip_region_view_for_testing()
        const {
      return vertical_tab_strip_region_view_.get();
-@@ -1234,6 +1252,16 @@ class BrowserView : public BrowserWindow,
+@@ -1234,6 +1254,17 @@ class BrowserView : public BrowserWindow,
  
    // The view responsible for housing the contents of the vertical tab strip.
    raw_ptr<VerticalTabStripRegionView> vertical_tab_strip_region_view_ = nullptr;
 +  raw_ptr<ArclaCommandBar> arcla_command_bar_ = nullptr;
 +  raw_ptr<ArclaAiPanel> arcla_ai_panel_ = nullptr;
++  raw_ptr<ArclaAiSelection> arcla_ai_selection_ = nullptr;
 +  // Ctrl+Tab in the order tabs were used.
 +  std::unique_ptr<ArclaRecentTabs> arcla_recent_tabs_;
 +
@@ -2024,10 +2034,10 @@ index 631fbe8903..66ad724fa2 100644
          "$root_gen_dir/chrome/password_manager_resources.pak",
          "$root_gen_dir/chrome/profile_internals_resources.pak",
 diff --git a/chrome/common/webui_url_constants.h b/chrome/common/webui_url_constants.h
-index 0ef7979f77..6e3aa9945a 100644
+index 0ef7979f77..12a35e7f33 100644
 --- a/chrome/common/webui_url_constants.h
 +++ b/chrome/common/webui_url_constants.h
-@@ -254,6 +254,14 @@ inline constexpr char kChromeUIOmniboxPopupURL[] =
+@@ -254,6 +254,16 @@ inline constexpr char kChromeUIOmniboxPopupURL[] =
      "chrome://omnibox-popup.top-chrome/";
  inline constexpr char kChromeUIOmniboxPopupAimURL[] =
      "chrome://omnibox-popup.top-chrome/omnibox_popup_aim.html";
@@ -2039,6 +2049,8 @@ index 0ef7979f77..6e3aa9945a 100644
 +inline constexpr char kChromeUIArclaBlankURL[] = "chrome://arcla/blank.html";
 +// Arcla: the AI panel's header and start.
 +inline constexpr char kChromeUIArclaAiURL[] = "chrome://arcla/ai.html";
++// Arcla: the popup over selected text.
++inline constexpr char kChromeUIArclaSelURL[] = "chrome://arcla/sel.html";
  inline constexpr char kChromeUIOrganizerPanelHost[] =
      "organizer-panel.top-chrome";
  inline constexpr char kChromeUIOrganizerPanelURL[] =

@@ -206,9 +206,27 @@ export class Spaces {
       hint.textContent =
           'Tabs below the line you have not used for this long go to the ' +
           'Archive.';
+      // The AI panel's provider in this space (aiChoose in the Firefox
+      // build).
+      const ai = document.createElement('select');
+      ai.id = 'arcla-sp-ai';
+      ai.setAttribute('aria-label', 'AI panel');
+      for (const [value, text] of
+               [['', 'Choose when first opened'], ['claude', 'Claude'],
+                ['chatgpt', 'ChatGPT'], ['gemini', 'Gemini'],
+                ['copilot', 'Copilot'], ['lechat', 'Le Chat'],
+                ['none', 'None']] as const) {
+        ai.append(Object.assign(
+            document.createElement('option'), {value, textContent: text}));
+      }
+      ai.addEventListener('change', () => update({ai: ai.value}));
+      const aiBox = document.createElement('div');
+      aiBox.className = 'select';
+      aiBox.append(ai);
       this.editor_.replaceChildren(
           label('Space'), row, label('Colour'), swatches, label('Appearance'),
-          modes, label('Archive tabs after'), archive, hint);
+          modes, label('Archive tabs after'), archive, hint, label('AI panel'),
+          aiBox);
       if (this.spaces.length > 1) {
         const del = document.createElement('button');
         del.className = 'pop-danger';
@@ -219,6 +237,10 @@ export class Spaces {
         });
         this.editor_.append(del);
       }
+    }
+    const ai = this.editor_.querySelector<HTMLSelectElement>('#arcla-sp-ai');
+    if (ai) {
+      ai.value = space.ai;
     }
     for (const b of this.editor_.querySelectorAll<HTMLElement>('[data-color]')) {
       b.classList.toggle('sel', b.dataset['color'] === space.color);

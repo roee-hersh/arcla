@@ -148,6 +148,7 @@ void ForgetAiWindow(int window_id) {
 void RegisterAiPrefs(PrefRegistrySimple* registry) {
   registry->RegisterDictionaryPref(kAiUrlsPref);
   registry->RegisterIntegerPref(kAiWidthPref, kAiDefaultWidth);
+  registry->RegisterBooleanPref(kAiSelectionPopupPref, true);
 }
 
 }  // namespace arcla

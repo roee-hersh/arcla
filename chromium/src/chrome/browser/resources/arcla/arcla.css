@@ -1191,6 +1191,39 @@ button {
   margin-top: 6px;
 }
 
+/* The AI panel's provider: the Firefox build's select, its arrow drawn here
+ * (a select cannot colour a background picture). */
+#arcla-editor .select {
+  position: relative;
+}
+
+#arcla-editor .select::after {
+  background-color: currentColor;
+  content: '';
+  height: 12px;
+  inset-inline-end: 9px;
+  margin-top: -6px;
+  mask: url(icons/arrow-down-12.svg) center / 12px no-repeat;
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  width: 12px;
+}
+
+#arcla-editor select {
+  appearance: none;
+  background: var(--panel-line);
+  border: 0;
+  border-radius: 7px;
+  box-sizing: border-box;
+  color: inherit;
+  font: inherit;
+  height: 30px;
+  outline: none;
+  padding: 0 26px 0 9px;
+  width: 100%;
+}
+
 #arcla-editor .pop-danger {
   appearance: none;
   width: 100%;

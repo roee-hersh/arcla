@@ -28,6 +28,8 @@ namespace arcla {
 inline constexpr char kAiUrlsPref[] = "arcla.ai.urls";
 // The panel's width, 320 to 640.
 inline constexpr char kAiWidthPref[] = "arcla.ai.width";
+// The popup over selected text (on until "Don't show this popup").
+inline constexpr char kAiSelectionPopupPref[] = "arcla.ai.selectionPopup";
 // The spaces whose panel is open in a window, kept with the window's
 // session (the Firefox build's "arcla-ai-open"): ids, one per line.
 inline constexpr char kAiOpenKey[] = "arcla-ai-open";

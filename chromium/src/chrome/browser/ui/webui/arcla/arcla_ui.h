@@ -20,6 +20,7 @@
 
 class ArclaAiHandler;
 class ArclaCommandHandler;
+class ArclaSelHandler;
 class ArclaPageHandler;
 class ArclaUI;
 
@@ -55,6 +56,9 @@ class ArclaUI : public ui::MojoWebUIController,
       mojo::PendingRemote<arcla::mojom::CommandPage> page,
       mojo::PendingReceiver<arcla::mojom::CommandHandler> handler) override;
 
+  void CreateSelHandler(
+      mojo::PendingRemote<arcla::mojom::SelPage> page,
+      mojo::PendingReceiver<arcla::mojom::SelHandler> handler) override;
   void CreateAiHandler(
       mojo::PendingRemote<arcla::mojom::AiPage> page,
       mojo::PendingReceiver<arcla::mojom::AiHandler> handler) override;
@@ -63,6 +67,7 @@ class ArclaUI : public ui::MojoWebUIController,
   std::unique_ptr<ArclaPageHandler> page_handler_;
   std::unique_ptr<ArclaCommandHandler> command_handler_;
   std::unique_ptr<ArclaAiHandler> ai_handler_;
+  std::unique_ptr<ArclaSelHandler> sel_handler_;
 
   WEB_UI_CONTROLLER_TYPE_DECL();
 };

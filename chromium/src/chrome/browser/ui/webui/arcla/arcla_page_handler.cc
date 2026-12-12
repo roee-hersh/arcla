@@ -36,6 +36,7 @@
 #include "components/sessions/core/serialized_navigation_entry.h"
 #include "components/sessions/core/serialized_user_agent_override.h"
 #include "content/public/browser/navigation_entry.h"
+#include "chrome/browser/arcla/ai.h"
 #include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/arcla/tab_data.h"
 #include "components/prefs/pref_service.h"
@@ -1170,7 +1171,7 @@ void ArclaPageHandler::SendSpaces() {
   for (const arcla::Space& space : Spaces()) {
     list.push_back(arcla::mojom::Space::New(space.id, space.name, space.icon,
                                             space.color, space.mode,
-                                            space.archive_after));
+                                            space.archive_after, space.ai));
   }
   page_->SpacesChanged(std::move(list), Active());
 }
@@ -1357,6 +1358,10 @@ void ArclaPageHandler::UpdateSpace(arcla::mojom::SpacePtr changed) {
                      : "auto";
     if (arcla::IsArchiveHours(changed->archive_after)) {
       space.archive_after = changed->archive_after;
+    }
+    if (changed->ai.empty() || changed->ai == "none" ||
+        arcla::AiProviderOf(changed->ai)) {
+      space.ai = changed->ai;
     }
   }
   // (Checked again, names and icons clipped, as they are read back.)

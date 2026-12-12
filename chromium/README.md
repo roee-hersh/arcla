@@ -161,5 +161,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   card, not the card's first 6 px. The page's right-click menu starts with Arcla's
   items (Explain Selection, Ask About Selection…, Ask About This Page, Summarize Page), not in text boxes,
   private windows or a space with no AI. The command bar offers "Ask <provider>: …" for "ask …", and
-  "Summarize this page" and "Ask about this page" as they are typed. Not yet: the popup over selected
-  text, the AI choice in the space's menu. Only stand-in provider pages have been tried.
+  "Summarize this page" and "Ask about this page" as they are typed. Text selected with the mouse gets the
+  Firefox build's small popup above it (Explain, Ask…, Copy, and ⋯ for "Don't show this popup"; a click or
+  a key in the page closes it). The space's menu has the "AI panel" choice (Choose when first opened, the
+  five providers, None). Differences: the popup's Explain mark is Arcla's sparkle, and a click in the 32 px
+  round the popup closes it without reaching the page. Only stand-in provider pages have been tried.

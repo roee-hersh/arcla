@@ -15,7 +15,9 @@
 #include "chrome/browser/ui/views/frame/arcla_command_bar.h"
 #include "chrome/browser/ui/webui/arcla/arcla_ai_handler.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/frame/arcla_ai_selection.h"
 #include "chrome/browser/ui/webui/arcla/arcla_command_handler.h"
+#include "chrome/browser/ui/webui/arcla/arcla_sel_handler.h"
 #include "chrome/browser/ui/webui/arcla/arcla_page_handler.h"
 #include "chrome/browser/ui/webui/favicon_source.h"
 #include "components/favicon_base/favicon_url_parser.h"
@@ -103,6 +105,24 @@ void ArclaUI::CreateCommandHandler(
   command_handler_.reset();
   command_handler_ = std::make_unique<ArclaCommandHandler>(
       std::move(handler), std::move(page), browser, view->arcla_command_bar());
+}
+
+void ArclaUI::CreateSelHandler(
+    mojo::PendingRemote<arcla::mojom::SelPage> page,
+    mojo::PendingReceiver<arcla::mojom::SelHandler> handler) {
+  // Only the popup of a window: the page opened in a tab has none.
+  BrowserWindowInterface* browser =
+      webui::GetBrowserWindowInterface(web_ui()->GetWebContents());
+  BrowserView* view =
+      browser ? BrowserView::GetBrowserViewForBrowser(browser) : nullptr;
+  ArclaAiSelection* selection = view ? view->arcla_ai_selection() : nullptr;
+  if (!selection ||
+      selection->GetWebContents() != web_ui()->GetWebContents()) {
+    return;
+  }
+  sel_handler_.reset();
+  sel_handler_ = std::make_unique<ArclaSelHandler>(
+      std::move(handler), std::move(page), browser, selection);
 }
 
 void ArclaUI::CreateAiHandler(
