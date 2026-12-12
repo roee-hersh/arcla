@@ -15,6 +15,14 @@ the favourites once each; the new Arcla's empty space goes; nothing is loaded be
 what cannot come over is counted; Show my spaces goes to the first; the menu's line; the same after
 a restart; a second import brings only what is new and leaves what was closed here closed; a
 sidebar file that cannot be read; no Arc: the menu's line is greyed; Arc's folder is unchanged.
+
+Arc's browser data is made up here too, as Chromium keeps it: History, Favicons, Login Data and
+Network/Cookies (in write-ahead-log mode with a row still in the log), passwords and cookies
+encrypted with a key that Windows protects for this account. It checks: history pages of both Arc
+profiles, the password (read back from Arcla's own store), the cookies (not the expired one, not the
+partitioned one), Arc's icons on rows that have not loaded (a page's own, or its site's; none where Arc has none); with Arc holding its cookie file the
+step says so and the rest is done; History is unticked the second time; with a sidebar that cannot
+be read the rest can still be imported.
 Screenshots: the offer, the chooser, the result, the spaces.
 """
 import argparse
@@ -24,11 +32,19 @@ import http.server
 import json
 import os
 import shutil
+import sqlite3
+import struct
 import sys
 import tempfile
 import threading
 import time
 import urllib.parse
+import zlib
+import base64
+import msvcrt
+from ctypes import wintypes
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cdp  # noqa: E402
@@ -36,6 +52,7 @@ from menus import popups, new_popup  # noqa: E402
 
 user32 = ctypes.windll.user32
 REQUESTS = []
+THIRD = []  # a third site, which Arc has no icon for
 
 
 def step(text):
@@ -79,6 +96,10 @@ STATE = """
     above: rows.slice(0, rows.indexOf('|')),
     below: rows.slice(rows.indexOf('|') + 1),
     mode: document.documentElement.getAttribute('arcla-mode'),
+    icons: [...document.querySelectorAll('#rows .row.tab, #favs:not([hidden]) .fav')].filter(e => {
+      const i = e.querySelector('img.icon');
+      return i && !i.hidden && (i.getAttribute('src') || '').startsWith('data:image/');
+    }).map(e => e.title || title(e)),
   };
 })()
 """
@@ -98,6 +119,7 @@ SHEET = """
       p.querySelector('input').checked, p.querySelector('input').disabled]),
     swatches: [...c.querySelectorAll('.pick')].map(p => p.querySelector('.sw')?.style.background ?? null),
     steps: [...c.querySelectorAll('.st')].map(r => [r.className.replace('st ', ''), r.querySelector('.txt').textContent]),
+    stepNotes: [...c.querySelectorAll('.st .nt, .st + .nt, .stn')].map(e => e.textContent),
     paragraphs: text('p:not(.file):not(.note)'),
     bullets: [...c.querySelectorAll('li')].map(e => (e.classList.contains('minus') ? '-' : '+') + e.textContent),
     notes: text('p.note'),
@@ -156,7 +178,7 @@ def sidebar_file(site, other, extra_personal=()):
         container("w-unpinned", []),
         container("fav-default", ["t-mail", "t-cal"], {"topApps": {"_0": {"default": True}}}),
         tab("t-mail", "Mail", "fav-default"),
-        tab("t-cal", "Calendar", "fav-default"),
+        arc_tab("t-cal", "Calendar", f"{THIRD[0]}/p/Calendar", "fav-default"),
         container("fav-p1", ["t-music", "t-mail2"],
                   {"topApps": {"_0": {"custom": {"_0": {"directoryBasename": "Profile 1"}}}}}),
         tab("t-music", "Music", "fav-p1"),
@@ -186,14 +208,140 @@ def sidebar_file(site, other, extra_personal=()):
 
 
 def write_arc(root, site, other, extra_personal=()):
-    os.makedirs(os.path.join(root, "User Data", "Default"), exist_ok=True)
-    os.makedirs(os.path.join(root, "User Data", "Profile 1"), exist_ok=True)
+    """Arc's sidebar file."""
     with open(os.path.join(root, "StorableSidebar.json"), "w", encoding="utf-8") as f:
         json.dump(sidebar_file(site, other, extra_personal), f, ensure_ascii=False)
+
+
+class BLOB(ctypes.Structure):
+    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+
+def dpapi(data, protect):
+    """Data protected for this Windows account, or read back."""
+    buf = ctypes.create_string_buffer(data, len(data))
+    out = BLOB()
+    call = ctypes.windll.crypt32.CryptProtectData if protect else ctypes.windll.crypt32.CryptUnprotectData
+    if not call(ctypes.byref(BLOB(len(data), buf)), None, None, None, None, 0, ctypes.byref(out)):
+        raise OSError("DPAPI failed")
+    try:
+        return ctypes.string_at(out.pbData, out.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(out.pbData)
+
+
+def seal(key, plain):
+    """As Chromium encrypts a value: "v10", a 12-byte nonce, AES-256-GCM."""
+    nonce = os.urandom(12)
+    return b"v10" + nonce + AESGCM(key).encrypt(nonce, plain, None)
+
+
+def unseal(key, blob):
+    assert blob[:3] == b"v10", blob[:3]
+    return AESGCM(key).decrypt(blob[3:15], blob[15:], None)
+
+
+def local_state_key(user_data):
+    with open(os.path.join(user_data, "Local State"), encoding="utf-8") as f:
+        wrapped = base64.b64decode(json.load(f)["os_crypt"]["encrypted_key"])
+    assert wrapped[:5] == b"DPAPI", wrapped[:5]
+    return dpapi(wrapped[5:], protect=False)
+
+
+def png(r, g, b):
+    """A 16 x 16 PNG of one colour."""
+    chunk = lambda kind, data: (struct.pack(">I", len(data)) + kind + data  # noqa: E731
+                                + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff))
+    rows = b"".join(b"\x00" + bytes([r, g, b]) * 16 for _ in range(16))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def favicons(path, pages):
+    """Arc's Favicons database: {page address: png}."""
+    db = sqlite3.connect(path)
+    db.executescript("""CREATE TABLE favicons(id INTEGER PRIMARY KEY, url TEXT, icon_type INTEGER);
+        CREATE TABLE favicon_bitmaps(id INTEGER PRIMARY KEY, icon_id INTEGER, last_updated INTEGER,
+                                     image_data BLOB, width INTEGER, height INTEGER);
+        CREATE TABLE icon_mapping(id INTEGER PRIMARY KEY, page_url TEXT, icon_id INTEGER);""")
+    for i, (page, data) in enumerate(pages.items(), 1):
+        db.execute("INSERT INTO favicons VALUES (?, ?, 1)", (i, page + "-icon.png"))
+        db.execute("INSERT INTO favicon_bitmaps VALUES (?, ?, 0, ?, 16, 16)", (i, i, data))
+        db.execute("INSERT INTO icon_mapping VALUES (?, ?, ?)", (i, page, i))
+    db.commit()
+    db.close()
+
+
+NOW_CHROME = int((time.time() + 11644473600) * 1000000)  # microseconds since 1601
+KEEP = []  # databases held open, as a running Arc holds them
+
+
+def write_data(root, site, other):
+    """Arc's browser data: two Chromium profiles and the key their secrets are encrypted with."""
+    data = os.path.join(root, "User Data")
+    os.makedirs(os.path.join(data, "Default", "Network"), exist_ok=True)
+    os.makedirs(os.path.join(data, "Profile 1"), exist_ok=True)
+    key = os.urandom(32)
     state = {"profile": {"info_cache": {"Default": {"name": "Me"}, "Profile 1": {"name": "Work"},
-                                        "__ARC_SYSTEM_PROFILE": {}}}}
-    with open(os.path.join(root, "User Data", "Local State"), "w") as f:
+                                        "__ARC_SYSTEM_PROFILE": {}}},
+             "os_crypt": {"encrypted_key": base64.b64encode(b"DPAPI" + dpapi(key, protect=True)).decode()}}
+    with open(os.path.join(data, "Local State"), "w") as f:
         json.dump(state, f)
+
+    for profile, pages in (("Default", [("visited-1", "Visited one"), ("visited-2", "Visited two")]),
+                           ("Profile 1", [("work-visit", "Work visit")])):
+        db = sqlite3.connect(os.path.join(data, profile, "History"))
+        db.executescript("""CREATE TABLE urls(id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER,
+                typed_count INTEGER, last_visit_time INTEGER, hidden INTEGER DEFAULT 0);
+            CREATE TABLE visits(id INTEGER PRIMARY KEY, url INTEGER, visit_time INTEGER, from_visit INTEGER,
+                transition INTEGER);""")
+        for i, (path, title) in enumerate(pages, 1):
+            db.execute("INSERT INTO urls VALUES (?, ?, ?, ?, 0, ?, 0)",
+                       (i, f"{site}/h/{path}", title, i + 1, NOW_CHROME - i * 1000000))
+            db.execute("INSERT INTO visits VALUES (?, ?, ?, 0, 1)", (i, i, NOW_CHROME - i * 1000000))
+        # One of Arc's own pages: left.
+        db.execute("INSERT INTO urls VALUES (9, 'arc://settings', 'Settings', 1, 0, ?, 0)", (NOW_CHROME,))
+        db.commit()
+        db.close()
+
+    # Icons: Mail's own page; for Work, another page of Board's site.
+    favicons(os.path.join(data, "Default", "Favicons"), {f"{site}/p/Mail": png(200, 40, 40)})
+    favicons(os.path.join(data, "Profile 1", "Favicons"), {f"{other}/elsewhere": png(40, 40, 200)})
+
+    db = sqlite3.connect(os.path.join(data, "Default", "Login Data"))
+    db.execute("""CREATE TABLE logins(origin_url TEXT, action_url TEXT, username_element TEXT, username_value TEXT,
+                  password_element TEXT, password_value BLOB, signon_realm TEXT, scheme INTEGER, date_created INTEGER,
+                  times_used INTEGER, blacklisted_by_user INTEGER)""")
+    db.execute("INSERT INTO logins VALUES (?, ?, 'user', 'me@example.com', 'pass', ?, ?, 0, ?, 3, 0)",
+               ("https://login.example.com/", "https://login.example.com/go", seal(key, b"arc-secret-1"),
+                "https://login.example.com/", NOW_CHROME))
+    db.commit()
+    db.close()
+
+    # As a running Arc leaves it: in write-ahead-log mode, the last row still in the log (the
+    # connection stays open and never folds it into the file).
+    db = sqlite3.connect(os.path.join(data, "Default", "Network", "Cookies"))
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA wal_autocheckpoint=0")
+    db.executescript("""CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('version', '24');
+        CREATE TABLE cookies(creation_utc INTEGER, host_key TEXT, top_frame_site_key TEXT, name TEXT, value TEXT,
+        encrypted_value BLOB, path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER,
+        last_access_utc INTEGER, has_expires INTEGER, is_persistent INTEGER, priority INTEGER, samesite INTEGER,
+        source_scheme INTEGER, source_port INTEGER, last_update_utc INTEGER);""")
+    year = NOW_CHROME + 365 * 24 * 3600 * 1000000
+    cookies = [  # host, name, value, expires, persistent, top frame
+        (".example.com", "session_id", "abc123", year, 1, ""),
+        ("shop.example.com", "cart", "3-items", 0, 0, ""),
+        (".example.com", "old", "gone", NOW_CHROME - 1000000, 1, ""),  # expired: left
+        (".embed.example", "third", "party", year, 1, "https://top.example"),  # partitioned: left
+        (".example.com", "late", "in-the-log", year, 1, ""),
+    ]
+    for host, name, value, expires, persistent, top in cookies:
+        blob = seal(key, hashlib.sha256(host.encode()).digest() + value.encode())
+        db.execute("INSERT INTO cookies VALUES (?, ?, ?, ?, '', ?, '/', ?, 1, 1, ?, 1, ?, 1, 1, 2, 443, ?)",
+                   (NOW_CHROME, host, top, name, blob, expires, NOW_CHROME, persistent, NOW_CHROME))
+        db.commit()
+    KEEP.append(db)
 
 
 def files(root):
@@ -219,8 +367,12 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     port = server.server_address[1]
     site, other = f"http://127.0.0.1:{port}", f"http://localhost:{port}"
+    server3 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
+    threading.Thread(target=server3.serve_forever, daemon=True).start()
+    THIRD.append(f"http://127.0.0.1:{server3.server_address[1]}")
     arc = tempfile.mkdtemp(prefix="arcla-arc-data-")
     write_arc(arc, site, other)
+    write_data(arc, site, other)
     before = files(arc)
 
     s = {}
@@ -327,17 +479,22 @@ def main():
         want = [["\U0001F3E0 Personal", "6 pinned \u00B7 3 folders \u00B7 1 split", True, False],
                 ["\U0001F4BC Work", "3 pinned \u00B7 1 split", True, False],
                 ["Favourites", "3", True, False],
-                ["Today's unpinned tabs", "2", False, False]]
+                ["Today's unpinned tabs", "2", False, False],
+                ["History", "", True, False],
+                ["Saved passwords", "", True, False],
+                ["Stay signed in to sites (cookies)", "", True, False]]
         assert v["picks"] == want, v["picks"]
-        assert v["sections"] == ["Spaces"] and v["buttons"] == ["Cancel", "Import*"], v
+        assert v["sections"] == ["Spaces", "From Arc's browser data"], v["sections"]
+        assert v["buttons"] == ["Cancel", "Import*"], v
         assert v["swatches"][:2] == ["rgb(242, 115, 179)", "rgb(26, 89, 255)"], v["swatches"]
         # Nothing ticked: nothing to import.
-        for name in ("\U0001F3E0 Personal", "\U0001F4BC Work", "Favourites"):
+        data = ("History", "Saved passwords", "Stay signed in to sites (cookies)")
+        for name in ("\U0001F3E0 Personal", "\U0001F4BC Work", "Favourites", *data):
             pick(name)
         v = wait(sheet, lambda v: v["buttons"] == ["Cancel", "Import* (off)"], "Import off with nothing ticked")
-        for name in ("\U0001F3E0 Personal", "\U0001F4BC Work", "Favourites", "Today's unpinned tabs"):
+        for name in ("\U0001F3E0 Personal", "\U0001F4BC Work", "Favourites", "Today's unpinned tabs", *data):
             pick(name)
-        v = wait(sheet, lambda v: [p[2] for p in v["picks"]] == [True] * 4, "everything ticked")
+        v = wait(sheet, lambda v: [p[2] for p in v["picks"]] == [True] * 7, "everything ticked")
         assert v["buttons"] == ["Cancel", "Import*"], v
         time.sleep(0.3)
         browser.screenshot(os.path.join(args.out, "arc-choose.png"))
@@ -346,8 +503,14 @@ def main():
         del REQUESTS[:]
         press("Import")
         v = sheet_with("Arc is in Arcla", timeout=60)
-        assert v["steps"] == [["ok", "2 spaces, 11 tabs, 3 folders, 2 split views, 3 favourites"]], v["steps"]
+        assert v["steps"] == [["ok", "2 spaces, 11 tabs, 3 folders, 2 split views, 3 favourites"],
+                              ["ok", "3 history pages"], ["ok", "1 password"], ["ok", "3 cookies"]], v["steps"]
         assert v["buttons"] == ["Show my spaces*"], v
+        got = s["sidebar"].send("Network.getAllCookies")["cookies"]
+        got = sorted((c["domain"], c["name"], c["value"], c["session"], c["secure"], c["httpOnly"]) for c in got)
+        assert got == [(".example.com", "late", "in-the-log", False, True, True),
+                       (".example.com", "session_id", "abc123", False, True, True),
+                       ("shop.example.com", "cart", "3-items", True, True, True)], got
         assert v["notes"] == ["2 things only Arc can open (easels, notes, arc:// pages) stayed in Arc."], v["notes"]
         time.sleep(0.3)
         browser.screenshot(os.path.join(args.out, "arc-done.png"))
@@ -369,6 +532,11 @@ def main():
                               "folder:Empty"], v["above"]
         assert v["below"] == ["Today one", "Today two"], v["below"]
         assert v["favorites"] == ["Mail", "Calendar", "Music"], v["favorites"]
+        # Arc's icons on tabs that have not loaded: Mail's own, the same for the other pages of its site;
+        # none for Calendar, whose site Arc has no icon for.
+        want = {"Mail", "Music", "Left", "Right", "Third", "Today one", "Today two"}
+        v = wait(state, lambda v: want <= set(v["icons"]), "Arc's icons")
+        assert "Calendar" not in v["icons"], v["icons"]
         time.sleep(0.5)
         browser.screenshot(os.path.join(args.out, "arc-personal.png"))
         v = open_folders()
@@ -377,6 +545,9 @@ def main():
         space("Work")
         v = wait(state, lambda v: v["mode"] == "dark", "Work is dark")
         assert v["above"] == ["Board", "split:Docs+Chat"] and v["below"] == [], v
+        # Board has the icon Arc's other profile had for another page of its site.
+        v = wait(state, lambda v: {"Board", "Docs", "Chat"} <= set(v["icons"]), "Board's icon from Arc")
+        assert "Calendar" not in v["icons"], v["icons"]
         time.sleep(0.5)
         browser.screenshot(os.path.join(args.out, "arc-work.png"))
 
@@ -395,6 +566,7 @@ def main():
         v = wait(sheet, lambda v: v["shown"] and v["title"].startswith("Arc was imported"), "the second import's sheet")
         assert v["title"].startswith("Arc was imported on "), v
         assert v["bullets"] == ["+new spaces, and new pinned tabs, folders, splits and favourites in the spaces you have",
+                                "+new passwords (ones already saved are skipped)",
                                 "-tabs you closed or moved in Arcla stay closed or moved"], v["bullets"]
         assert v["buttons"] == ["Cancel", "Choose what to import\u2026*"], v
         time.sleep(0.3)
@@ -406,6 +578,21 @@ def main():
         was = {"Personal": state()}
         was["Work"] = space("Work")
         cdp.quit(s["proc"], browser, s["profile"], keep_profile=True)
+        # Arcla's own files, now that it is closed: Arc's history and password are in them.
+        db = sqlite3.connect(os.path.join(s["profile"], "Default", "History"))
+        pages = sorted(db.execute("SELECT url, title, visit_count FROM urls WHERE url LIKE '%/h/%'").fetchall())
+        strange = db.execute("SELECT count(*) FROM urls WHERE url LIKE 'arc:%'").fetchone()[0]
+        db.close()
+        assert pages == [(f"{site}/h/visited-1", "Visited one", 2), (f"{site}/h/visited-2", "Visited two", 3),
+                         (f"{site}/h/work-visit", "Work visit", 2)], pages
+        assert strange == 0, "one of Arc's own pages is in history"
+        db = sqlite3.connect(os.path.join(s["profile"], "Default", "Login Data"))
+        logins = db.execute("SELECT origin_url, username_value, password_value FROM logins").fetchall()
+        db.close()
+        mine = local_state_key(s["profile"])
+        logins = [(o, u, unseal(mine, p).decode()) for o, u, p in logins]
+        assert logins == [("https://login.example.com/", "me@example.com", "arc-secret-1")], [
+            (o, u, len(p)) for o, u, p in logins]
         start(profile=s["profile"], extra=["--restore-last-session"])
         browser = s["browser"]
         for name in ("Work", "Personal"):
@@ -428,9 +615,23 @@ def main():
         assert picks["\U0001F3E0 Personal"] == ["1 pinned new", True, False], picks
         assert picks["\U0001F4BC Work"] == ["0 pinned new", True, False], picks
         assert picks["Favourites"] == ["0", False, True], picks
-        press("Import")
-        v = sheet_with("Arc is in Arcla", timeout=60)
-        assert v["steps"] == [["ok", "0 spaces, 1 tab"]], v["steps"]
+        # History is not ticked a second time; passwords and cookies are.
+        assert picks["History"] == ["", False, False] and picks["Saved passwords"] == ["", True, False], picks
+        # Arc is running and holds its cookies.
+        held = os.open(os.path.join(arc, "User Data", "Default", "Network", "Cookies"), os.O_RDWR | os.O_BINARY)
+        msvcrt.locking(held, msvcrt.LK_NBLCK, 4096)
+        try:
+            press("Import")
+            v = sheet_with("Arc is in Arcla", timeout=60)
+        finally:
+            os.lseek(held, 0, os.SEEK_SET)
+            msvcrt.locking(held, msvcrt.LK_UNLCK, 4096)
+            os.close(held)
+        assert v["steps"] == [["ok", "0 spaces, 1 tab"], ["ok", "0 passwords"],
+                              ["warn", "Cookies: Arc is still open"]], v["steps"]
+        assert any("Quit Arc and choose Import from Arc" in n for n in v["notes"]), v
+        time.sleep(0.3)
+        browser.screenshot(os.path.join(args.out, "arc-busy.png"))
         press("Show my spaces")
         sheet_gone()
         v = wait(state, lambda v: v["name"] == "Personal", "Personal on screen")
@@ -443,10 +644,19 @@ def main():
         with open(os.path.join(arc, "StorableSidebar.json"), "w") as f:
             json.dump({"sidebar": {"containers": "?"}}, f)
         s["sidebar"].js("arcla.top.handler.importFromArc()")
-        v = sheet_with("Nothing to import")
-        assert v["buttons"] == ["Close*"], v
+        v = sheet_with("Arc's sidebar could not be read")
+        assert v["buttons"] == ["Cancel", "Import the rest*"], v
+        press("Import the rest")
+        v = sheet_with("Import from Arc")
+        assert v["picks"] == [["History", "", False, False], ["Saved passwords", "", True, False],
+                              ["Stay signed in to sites (cookies)", "", True, False]], v["picks"]
+        press("Import")
+        v = sheet_with("Arc is in Arcla", timeout=60)
+        assert v["steps"] == [["ok", "0 passwords"], ["ok", "0 cookies"]], v["steps"]
+        assert v["buttons"] == ["Close*"] and v["notes"] == [], v
         press("Close")
         sheet_gone()
+        assert len(s["sidebar"].send("Network.getAllCookies")["cookies"]) == 3
 
         step("11. Arc's folder is unchanged")
         with open(os.path.join(arc, "StorableSidebar.json")) as f:
@@ -483,6 +693,9 @@ def main():
         except Exception:
             pass
         server.shutdown()
+        server3.shutdown()
+        while KEEP:
+            KEEP.pop().close()
         shutil.rmtree(arc, ignore_errors=True)
 
 

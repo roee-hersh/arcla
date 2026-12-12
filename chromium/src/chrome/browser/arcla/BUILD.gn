@@ -58,6 +58,25 @@ source_set("spaces") {
   ]
 }
 
+# Import from Arc: reading Arc's browser data (its Chromium profiles).
+source_set("arc_data") {
+  sources = [
+    "arc_data.cc",
+    "arc_data.h",
+  ]
+  public_deps = [
+    "//base",
+    "//url",
+  ]
+  deps = [
+    "//crypto",
+    "//sql",
+  ]
+  if (is_win) {
+    libs = [ "crypt32.lib" ]
+  }
+}
+
 # The AI panel's providers, and what is handed to them.
 source_set("ai") {
   sources = [

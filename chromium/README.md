@@ -254,7 +254,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   Firefox's query-stripping list), and "Copied link" shows for 1.6 s in the page's top corner (`ArclaToast`:
   dark on a light window, light on a dark one). A private window's copy is kept out of the clipboard's
   history. Nothing is copied for an empty tab. Difference: Firefox's per-site strip lists are not included.
-- Import from Arc (`arc.py`), the sidebar part. `chrome/browser/arcla/arc_import.h` finds Arc's folder
+- Import from Arc (`arc.py`). `chrome/browser/arcla/arc_import.h` finds Arc's folder
   (`%LOCALAPPDATA%\Packages\TheBrowserCompany.Arc_*\LocalCache\Local\Arc`, on a Mac
   `~/Library/Application Support/Arc`; `--arcla-arc-folder` names another for tests) and reads
   `StorableSidebar.json` as the Firefox build does; Arc's files are only read. A new Arcla whose computer
@@ -268,6 +268,16 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   ("Reading › Later") right after; a split of three or four is a split of two and rows; favourites come
   once each; a new Arcla's empty starting space goes. What was imported is kept in
   `arcla-arc-import.json` in the profile, so a second import (its own sheet first) brings only what is
-  new and leaves what was closed here closed. Not here yet: Arc's history, saved passwords, cookies and
-  site icons, so the chooser has no "From Arc's browser data" part and a sidebar file that cannot be read
-  ends in "Nothing to import".
+  new and leaves what was closed here closed. Arc's browser data comes from its Chromium profiles
+  (`arc_data.h` reads copies of History, Login Data, Network/Cookies and Favicons, never the files
+  themselves; `arcla_arc_data.h` puts them into the profile): history (the newest 50,000 pages, web
+  pages only), saved passwords and cookies, each a tick box under "From Arc's browser data" and a step
+  of its own, and Arc's site icons for the imported tabs (a page's own, or else its site's), which would
+  otherwise show a letter until first clicked. Passwords and cookies are decrypted with Arc's key
+  (Local State, protected by Windows for this account) and stored encrypted with Arcla's own; what
+  Arcla already has is kept, expired and partitioned cookies are left. While Arc is open it holds its
+  cookie file: the step says "Arc is still open" and the rest is done; cookies Arc locks to itself
+  (app-bound encryption) are said to be so. History is unticked on a second import (visits would count
+  twice). When the sidebar file cannot be read the rest can still be imported ("Import the rest").
+  Differences from the Firefox build: passwords are Windows only (as there), cookies too for now (a
+  Mac keeps Arc's key in its Keychain, which is not read yet).

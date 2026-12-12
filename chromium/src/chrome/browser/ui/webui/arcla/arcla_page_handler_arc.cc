@@ -35,6 +35,8 @@
 #include "components/tab_groups/tab_group_color.h"
 #include "components/tab_groups/tab_group_id.h"
 #include "components/tab_groups/tab_group_visual_data.h"
+#include "build/build_config.h"
+#include "components/favicon/content/content_favicon_driver.h"
 #include "content/public/browser/web_contents.h"
 #include "url/gurl.h"
 
@@ -214,9 +216,7 @@ void ArclaPageHandler::OnArcRead(std::unique_ptr<ArcRead> read) {
   }
   arc_->read = std::move(read);
   const arcla::ArcPlan& plan = arc_->read->plan;
-  // (Arc's browser data, history, passwords and cookies, is not read by
-  // this build yet.)
-  const bool has_data = false;
+  const bool has_data = !arc_->read->profiles.empty();
   if (!plan.readable && has_data) {
     content.title = "Arc's sidebar could not be read";
     content.paragraphs = {
@@ -245,8 +245,12 @@ void ArclaPageHandler::OnArcRead(std::unique_ptr<ArcRead> read) {
     content.bullets = {
         {.text = "new spaces, and new pinned tabs, folders, splits and "
                  "favourites in the spaces you have"},
+        {.text = "new passwords (ones already saved are skipped)"},
         {.text = "tabs you closed or moved in Arcla stay closed or moved",
          .minus = true}};
+    content.paragraphs.push_back(
+        "History is unticked this time: importing it twice would count "
+        "visits twice.");
     content.buttons = {{.id = "cancel", .label = "Cancel"},
                        {.id = "arc-choose",
                         .label = "Choose what to import\u2026",
@@ -337,6 +341,27 @@ void ArclaPageHandler::ShowArcChooser() {
     today.disabled = unpinned == 0;
     content.items.push_back(std::move(today));
   }
+  if (!arc_->read->profiles.empty()) {
+    ArclaSheet::Item history;
+    history.section = "From Arc's browser data";
+    history.name = "History";
+    history.pick = "history";
+    history.checked = !again;
+    content.items.push_back(std::move(history));
+#if BUILDFLAG(IS_WIN)
+    // (Arc's passwords can be read where its key can: on Windows.)
+    ArclaSheet::Item passwords;
+    passwords.name = "Saved passwords";
+    passwords.pick = "passwords";
+    passwords.checked = true;
+    content.items.push_back(std::move(passwords));
+#endif
+    ArclaSheet::Item cookies;
+    cookies.name = "Stay signed in to sites (cookies)";
+    cookies.pick = "cookies";
+    cookies.checked = true;
+    content.items.push_back(std::move(cookies));
+  }
   content.needs_pick = true;
   content.buttons = {{.id = "cancel", .label = "Cancel"},
                      {.id = "arc-import", .label = "Import", .primary = true}};
@@ -378,6 +403,12 @@ void ArclaPageHandler::OnArcSheet(const std::string& button) {
         }
       } else if (pick == "unpinned") {
         arc_->unpinned = true;
+      } else if (pick == "history") {
+        arc_->history = true;
+      } else if (pick == "passwords") {
+        arc_->passwords = true;
+      } else if (pick == "cookies") {
+        arc_->cookies = true;
       } else if (pick.starts_with("space:") &&
                  base::StringToSizeT(pick.substr(6), &index) &&
                  index < plan.spaces.size()) {
@@ -403,30 +434,128 @@ void ArclaPageHandler::OnArcSheet(const std::string& button) {
 // not.
 void ArclaPageHandler::RunArcImport() {
   ArclaSheet* sheet = Sheet();
-  arc_->tabs_step = !arc_->spaces.empty() || !arc_->favorites.empty();
-  if (!arc_->tabs_step) {
+  const auto step = [this](const char* label) {
+    arc_->steps.push_back({.kind = "wait", .text = label, .note = ""});
+    return static_cast<int>(arc_->steps.size()) - 1;
+  };
+  const bool has_data = !arc_->read->profiles.empty();
+  if (!arc_->spaces.empty() || !arc_->favorites.empty()) {
+    arc_->tabs_step = step("Spaces and tabs");
+  }
+  if (arc_->history && has_data) {
+    arc_->history_step = step("History");
+  }
+  if (arc_->passwords && has_data) {
+    arc_->passwords_step = step("Passwords");
+  }
+  if (arc_->cookies && has_data) {
+    arc_->cookies_step = step("Cookies");
+  }
+  if (arc_->steps.empty()) {
     arc_.reset();
     if (sheet) {
       sheet->Close();
     }
     return;
   }
+  // Browser data comes from every Arc profile a chosen space uses (all of
+  // them when no space was chosen).
+  std::set<std::string> used;
+  for (const arcla::ArcSpace& space : arc_->spaces) {
+    used.insert(space.profile);
+  }
+  for (const arcla::ArcItem& favorite : arc_->favorites) {
+    used.insert(favorite.profile);
+  }
+  std::vector<std::string> profiles;
+  for (const std::string& profile : arc_->read->profiles) {
+    if (used.empty() || used.contains(profile)) {
+      profiles.push_back(profile);
+    }
+  }
+  if (has_data) {
+    arc_->data = std::make_unique<ArclaArcData>(
+        browser_->GetProfile(), arc_->read->found->user_data,
+        std::move(profiles));
+  }
   arc_->running = true;
   ShowArcProgress();
+  if (arc_->tabs_step < 0) {
+    ArcHistoryStep();
+    return;
+  }
+  StartArcStep(arc_->tabs_step);
+  // Site icons, so the tabs, which come over unloaded, do not all show the
+  // same letter.
+  const auto gather = [this](const auto& self,
+                             const std::vector<arcla::ArcItem>& items) -> void {
+    for (const arcla::ArcItem& item : items) {
+      if (item.type == arcla::ArcItem::Type::kTab) {
+        arc_->urls.insert(item.url);
+      } else {
+        self(self, item.items);
+      }
+    }
+  };
+  for (const arcla::ArcSpace& space : arc_->spaces) {
+    gather(gather, space.pinned);
+    if (arc_->unpinned) {
+      gather(gather, space.unpinned);
+    }
+  }
+  gather(gather, arc_->favorites);
+  if (arc_->data) {
+    arc_->data->ImportIcons(
+        std::vector<std::string>(arc_->urls.begin(), arc_->urls.end()),
+        base::BindOnce(&ArclaPageHandler::OnArcIcons,
+                       weak_factory_.GetWeakPtr()));
+  } else {
+    OnArcIcons(0);
+  }
+}
+
+void ArclaPageHandler::OnArcIcons(int found) {
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(&ArclaPageHandler::ImportNextArcSpace,
                                 weak_factory_.GetWeakPtr()));
 }
 
+void ArclaPageHandler::StartArcStep(int step) {
+  if (!arc_ || step < 0) {
+    return;
+  }
+  arc_->steps[static_cast<size_t>(step)].kind = "now";
+  ShowArcProgress();
+}
+
+void ArclaPageHandler::FinishArcStep(int step,
+                                     bool ok,
+                                     std::string text,
+                                     std::string note) {
+  if (!arc_ || step < 0) {
+    return;
+  }
+  ArcImport::Step& done = arc_->steps[static_cast<size_t>(step)];
+  done.kind = ok ? "ok" : "warn";
+  done.text = std::move(text);
+  done.note = std::move(note);
+  ShowArcProgress();
+}
+
 void ArclaPageHandler::ShowArcProgress() {
   ArclaSheet* sheet = Sheet();
-  if (!sheet) {
+  if (!sheet || !arc_) {
     return;
   }
   ArclaSheet::Content content;
   content.title = "Importing from Arc\u2026";
-  content.percent = 0;
-  content.steps = {{.kind = "now", .text = "Spaces and tabs"}};
+  int done = 0;
+  for (const ArcImport::Step& step : arc_->steps) {
+    content.steps.push_back(
+        {.kind = step.kind, .text = step.text, .note = step.note});
+    done += step.kind == "ok" || step.kind == "warn" ? 1 : 0;
+  }
+  content.percent = 100 * done / static_cast<int>(arc_->steps.size());
   content.buttons = {{.id = "arc-stop", .label = "Stop"}};
   sheet->Show(std::move(content),
               base::BindRepeating(&ArclaPageHandler::OnArcSheet,
@@ -593,11 +722,146 @@ void ArclaPageHandler::FinishArcImport() {
       FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
       base::BindOnce(&arcla::SaveArcState, browser_->GetProfile()->GetPath(),
                      arc_->state),
-      base::BindOnce([](base::WeakPtr<ArclaPageHandler> self, bool saved) {
-        if (self) {
-          self->ShowArcResult();
-        }
-      }, weak_factory_.GetWeakPtr()));
+      base::BindOnce(&ArclaPageHandler::OnArcTabsSaved,
+                     weak_factory_.GetWeakPtr()));
+}
+
+void ArclaPageHandler::OnArcTabsSaved(bool saved) {
+  if (!arc_) {
+    return;
+  }
+  // Arc's icons for the tabs brought over, which have not loaded.
+  TabStripModel* model = browser_->GetTabStripModel();
+  for (int i = 0; i < model->count(); ++i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    favicon::ContentFaviconDriver* driver =
+        favicon::ContentFaviconDriver::FromWebContents(contents);
+    if (driver && !driver->FaviconIsValid() &&
+        arc_->urls.contains(contents->GetVisibleURL().spec())) {
+      driver->FetchFavicon(contents->GetVisibleURL(),
+                           /*is_same_document=*/false);
+    }
+  }
+  const arcla::FileCounts& n = arc_->made;
+  std::string made = Count(n.spaces, "space") + ", " + Count(n.tabs, "tab");
+  if (n.folders) {
+    made += ", " + Count(n.folders, "folder");
+  }
+  if (n.splits) {
+    made += ", " + Count(n.splits, "split view");
+  }
+  if (n.favorites) {
+    made += ", " + Count(n.favorites, "favourite");
+  }
+  FinishArcStep(arc_->tabs_step, true, std::move(made));
+  ArcHistoryStep();
+}
+
+void ArclaPageHandler::ArcHistoryStep() {
+  if (!arc_ || arc_->history_step < 0 || arc_->stop) {
+    ArcPasswordsStep();
+    return;
+  }
+  StartArcStep(arc_->history_step);
+  arc_->data->ImportHistory(base::BindOnce(&ArclaPageHandler::OnArcHistory,
+                                           weak_factory_.GetWeakPtr()));
+}
+
+void ArclaPageHandler::OnArcHistory(int pages, bool failed) {
+  if (!arc_) {
+    return;
+  }
+  FinishArcStep(arc_->history_step, !failed,
+                failed ? "History: " + base::NumberToString(pages) +
+                             " pages, some could not be read"
+                       : base::NumberToString(pages) + " history pages");
+  ArcPasswordsStep();
+}
+
+void ArclaPageHandler::ArcPasswordsStep() {
+  if (!arc_ || arc_->passwords_step < 0 || arc_->stop) {
+    ArcCookiesStep();
+    return;
+  }
+  StartArcStep(arc_->passwords_step);
+  arc_->data->ImportPasswords(base::BindOnce(
+      &ArclaPageHandler::OnArcPasswords, weak_factory_.GetWeakPtr()));
+}
+
+void ArclaPageHandler::OnArcPasswords(int added, bool failed) {
+  if (!arc_) {
+    return;
+  }
+  FinishArcStep(arc_->passwords_step, !failed,
+                failed ? "Passwords: " + base::NumberToString(added) +
+                             " imported, some could not be read"
+                       : Count(added, "password"));
+  ArcCookiesStep();
+}
+
+void ArclaPageHandler::ArcCookiesStep() {
+  if (!arc_ || arc_->cookies_step < 0 || arc_->stop) {
+    ArcStepsDone();
+    return;
+  }
+  StartArcStep(arc_->cookies_step);
+  arc_->data->ImportCookies(base::BindOnce(&ArclaPageHandler::OnArcCookies,
+                                           weak_factory_.GetWeakPtr()));
+}
+
+void ArclaPageHandler::OnArcCookies(ArclaArcData::Cookies cookies) {
+  if (!arc_) {
+    return;
+  }
+  if (cookies.busy && !cookies.added) {
+    FinishArcStep(arc_->cookies_step, false, "Cookies: Arc is still open",
+                  "Quit Arc and choose Import from Arc\u2026 again to stay "
+                  "signed in. Everything else is done and will not be "
+                  "doubled.");
+  } else if (cookies.app_bound && !cookies.added) {
+    FinishArcStep(arc_->cookies_step, false,
+                  "Cookies: Arc locks them to itself",
+                  "This Arc encrypts its cookies so that only Arc can read "
+                  "them. Sign in to your sites again in Arcla.");
+  } else {
+    const int bad = cookies.unreadable + cookies.app_bound;
+    FinishArcStep(
+        arc_->cookies_step, !bad && !cookies.busy,
+        Count(cookies.added, "cookie") +
+            (bad ? ", " + base::NumberToString(bad) + " could not be read"
+                 : "") +
+            (cookies.busy
+                 ? " (Arc is open: quit it and import again for the rest)"
+                 : ""));
+  }
+  ArcStepsDone();
+}
+
+void ArclaPageHandler::ArcStepsDone() {
+  if (!arc_) {
+    return;
+  }
+  if (arc_->tabs_step >= 0) {
+    // (Saved with the tabs.)
+    ShowArcResult();
+    return;
+  }
+  // An import of browser data alone is an import too: the next one says
+  // when it was.
+  if (arc_->state.date == 0) {
+    arc_->state.date = base::Time::Now().InMillisecondsFSinceUnixEpoch();
+  }
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      base::BindOnce(&arcla::SaveArcState, browser_->GetProfile()->GetPath(),
+                     arc_->state),
+      base::BindOnce(
+          [](base::WeakPtr<ArclaPageHandler> self, bool saved) {
+            if (self) {
+              self->ShowArcResult();
+            }
+          },
+          weak_factory_.GetWeakPtr()));
 }
 
 void ArclaPageHandler::ShowArcResult() {
@@ -611,21 +875,17 @@ void ArclaPageHandler::ShowArcResult() {
     arc_.reset();
     return;
   }
-  const arcla::FileCounts& n = arc_->made;
-  std::string made = Count(n.spaces, "space") + ", " + Count(n.tabs, "tab");
-  if (n.folders) {
-    made += ", " + Count(n.folders, "folder");
-  }
-  if (n.splits) {
-    made += ", " + Count(n.splits, "split view");
-  }
-  if (n.favorites) {
-    made += ", " + Count(n.favorites, "favourite");
-  }
   ArclaSheet::Content content;
-  content.title = "Arc is in Arcla";
-  content.steps = {{.kind = "ok", .text = std::move(made)}};
-  if (const int left = arc_->read->plan.left) {
+  bool any = false;
+  for (const ArcImport::Step& step : arc_->steps) {
+    const bool ended = step.kind == "ok" || step.kind == "warn";
+    any |= step.kind == "ok";
+    content.steps.push_back({.kind = ended ? step.kind : "skip",
+                             .text = step.text,
+                             .note = step.note});
+  }
+  content.title = any ? "Arc is in Arcla" : "Import from Arc";
+  if (const int left = arc_->tabs_step >= 0 ? arc_->read->plan.left : 0) {
     content.notes.push_back(
         Count(left, "thing") +
         " only Arc can open (easels, notes, arc:// pages) stayed in Arc.");

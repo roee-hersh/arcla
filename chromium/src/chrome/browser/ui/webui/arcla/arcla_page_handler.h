@@ -17,6 +17,7 @@
 #include "base/memory/scoped_refptr.h"
 #include "base/types/expected.h"
 #include "chrome/browser/arcla/arc_import.h"
+#include "chrome/browser/ui/webui/arcla/arcla_arc_data.h"
 #include "chrome/browser/arcla/spaces_file.h"
 #include "components/tab_groups/tab_group_id.h"
 #include "ui/shell_dialogs/select_file_dialog.h"
@@ -381,8 +382,26 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
     std::vector<arcla::ArcSpace> spaces;
     std::vector<arcla::ArcItem> favorites;
     bool unpinned = false;
-    // "Spaces and tabs" is one of the steps.
-    bool tabs_step = false;
+    // And of Arc's browser data.
+    bool history = false;
+    bool passwords = false;
+    bool cookies = false;
+    // The steps, as the sheet shows them: "wait", "now", "ok", "warn",
+    // "skip"; and which is which (-1: not one of them).
+    struct Step {
+      std::string kind;
+      std::string text;
+      std::string note;
+    };
+    std::vector<Step> steps;
+    int tabs_step = -1;
+    int history_step = -1;
+    int passwords_step = -1;
+    int cookies_step = -1;
+    // Puts Arc's browser data into the profile.
+    std::unique_ptr<ArclaArcData> data;
+    // The addresses of the tabs brought over (their icons are Arc's).
+    std::set<std::string> urls;
     size_t next = 0;
     bool running = false;
     bool stop = false;
@@ -401,8 +420,23 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void OnArcSheet(const std::string& button);
   void RunArcImport();
   void ShowArcProgress();
+  // A step begins, or ends with what it says then.
+  void StartArcStep(int step);
+  void FinishArcStep(int step,
+                     bool ok,
+                     std::string text,
+                     std::string note = {});
+  void OnArcIcons(int found);
   void ImportNextArcSpace();
   void FinishArcImport();
+  void OnArcTabsSaved(bool saved);
+  void ArcHistoryStep();
+  void OnArcHistory(int pages, bool failed);
+  void ArcPasswordsStep();
+  void OnArcPasswords(int added, bool failed);
+  void ArcCookiesStep();
+  void OnArcCookies(ArclaArcData::Cookies cookies);
+  void ArcStepsDone();
   void ShowArcResult();
   // Rows of Arc's, at the end of the space's rows above the line (or below
   // it, or in a folder). A folder inside `folder_name`'s folder becomes its
