@@ -69,6 +69,7 @@
 #include "chrome/browser/ui/toolbar/app_menu_model.h"
 #include "chrome/browser/ui/toolbar/toolbar_actions_model.h"
 #include "chrome/browser/ui/views/extensions/extensions_toolbar_button.h"
+#include "chrome/browser/ui/views/extensions/extensions_toolbar_desktop.h"
 #include "chrome/browser/ui/views/toolbar/app_menu.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -156,6 +157,10 @@ ArclaPageHandler::ArclaPageHandler(
         &ArclaPageHandler::SendAi, base::Unretained(this)));
   }
   SendAi();
+  adblock_ = std::make_unique<ArclaAdblock>(
+      browser_, base::BindRepeating(&ArclaPageHandler::SendAdblock,
+                                    base::Unretained(this)));
+  SendAdblock();
   mini_player_ = std::make_unique<ArclaMiniPlayer>(
       browser_, base::BindRepeating(&ArclaPageHandler::SendMiniPlayer,
                                     base::Unretained(this)));
@@ -204,6 +209,7 @@ ArclaPageHandler::ArclaPageHandler(
 
 ArclaPageHandler::~ArclaPageHandler() {
   menu_runner_.reset();
+  adblock_.reset();
   if (file_dialog_) {
     file_dialog_->ListenerDestroyed();
   }
@@ -277,6 +283,36 @@ void ArclaPageHandler::ToggleAi() {
   if (ArclaAiPanel* panel = ArclaAiPanel::For(browser_)) {
     panel->Toggle();
   }
+}
+
+void ArclaPageHandler::PressAdblock(int32_t x,
+                                    int32_t y,
+                                    int32_t width,
+                                    int32_t height) {
+  adblock_->Press(gfx::Rect(x, y, width, height));
+}
+
+void ArclaPageHandler::ShowAdblockMenu(int32_t x,
+                                       int32_t y,
+                                       int32_t width,
+                                       int32_t height) {
+  adblock_->ShowMenu(gfx::Rect(x, y, width, height));
+}
+
+void ArclaPageHandler::SendAdblock() {
+  if (!adblock_) {
+    return;
+  }
+  ArclaAdblock::Button button = adblock_->button();
+  if (adblock_sent_ && *adblock_sent_ == button) {
+    return;
+  }
+  if (BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+      view && view->arcla_sidebar_region()) {
+    view->arcla_sidebar_region()->ArclaSetAdblockShown(button.shown);
+  }
+  page_->AdblockChanged(button.shown, button.icon, button.title);
+  adblock_sent_ = std::move(button);
 }
 
 void ArclaPageHandler::SendAi() {
@@ -450,6 +486,12 @@ void ArclaPageHandler::ShowExtensionsMenu(int32_t x,
     Navigate(&params);
     return;
   }
+  if (ExtensionsToolbarDesktop* container =
+          view->toolbar()->arcla_extensions_container()) {
+    container->ArclaSetPopupAnchor(
+        view->arcla_sidebar_region()->ArclaPopupAnchorAt(
+            gfx::Rect(x, y, width, height)));
+  }
   button->ArclaToggleExtensionsMenuAt(view->arcla_sidebar_region()->ArclaAnchorAt(
       gfx::Rect(x, y, width, height)));
 }
@@ -499,6 +541,7 @@ enum MenuCommand {
   kSidebarExport,
   kSidebarImport,
   kSidebarShortcuts,
+  kSidebarAdblock,
   kLinksInPeek,
   kLinksInTab,
   // Links from other apps.
@@ -699,6 +742,18 @@ void ArclaPageHandler::ShowSidebarMenu(int32_t x, int32_t y) {
     FindArcSoon(/*offer=*/false);
     menu_model_->AddItem(kSidebarExport, u"Export Spaces\u2026");
     menu_model_->AddItem(kSidebarImport, u"Import Spaces\u2026");
+  }
+  // The ad blocker that comes with Arcla: ticked while it is on. Removed, the
+  // line says so; Arcla does not install it again.
+  if (const ArclaAdblock::Presence adblock = adblock_->presence();
+      adblock != ArclaAdblock::Presence::kNone) {
+    const bool removed = adblock == ArclaAdblock::Presence::kRemoved;
+    menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+    menu_model_->AddCheckItem(
+        kSidebarAdblock,
+        removed ? u"Block Ads and Trackers (uBlock Origin Lite was removed)"
+                : u"Block Ads and Trackers");
+    menu_model_->SetEnabledAt(menu_model_->GetItemCount() - 1, !removed);
   }
   menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
   menu_model_->AddItem(kSidebarShortcuts, u"Keyboard Shortcuts\u2026");
@@ -1676,6 +1731,9 @@ bool ArclaPageHandler::IsCommandIdChecked(int command_id) const {
     return rule < link_rules_.size() &&
            link_rules_[rule].to == LinkMenuPlace((command_id - kLinkRule) % 100);
   }
+  if (command_id == kSidebarAdblock) {
+    return adblock_->presence() == ArclaAdblock::Presence::kOn;
+  }
   if (command_id != kLinksInPeek && command_id != kLinksInTab) {
     return false;
   }
@@ -1713,6 +1771,9 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
       return;
     case kSidebarShortcuts:
       ShowShortcuts();
+      return;
+    case kSidebarAdblock:
+      adblock_->SetOn(adblock_->presence() != ArclaAdblock::Presence::kOn);
       return;
     case kSidebarArc:
       ImportFromArc();
@@ -3213,6 +3274,8 @@ void ArclaPageHandler::Send() {
                         level == security_state::DANGEROUS;
   }
   page_->PageStateChanged(std::move(state));
+  // (The ad blocker's icon is the one for the page on screen.)
+  SendAdblock();
 }
 
 void ArclaPageHandler::SendMiniPlayer() {

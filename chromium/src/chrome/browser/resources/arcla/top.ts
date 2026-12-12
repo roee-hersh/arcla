@@ -125,6 +125,31 @@ export class Top {
           aiButton.hidden = !available || off;
           aiButton.toggleAttribute('checked', open);
         });
+    // The ad blocker's button: the extension's own toolbar button, drawn by
+    // the browser; its panel and its right-click menu open under it.
+    const adblock = document.querySelector<HTMLElement>('#adblock-button')!;
+    const adblockBox = (): [number, number, number, number] => {
+      const r = adblock.getBoundingClientRect();
+      return [
+        Math.round(r.left),
+        Math.round(r.top),
+        Math.round(r.width),
+        Math.round(r.height),
+      ];
+    };
+    adblock.addEventListener(
+        'click', () => this.handler.pressAdblock(...adblockBox()));
+    adblock.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.handler.showAdblockMenu(...adblockBox());
+    });
+    this.router_.adblockChanged.addListener(
+        (shown: boolean, icon: string, title: string) => {
+          adblock.hidden = !shown;
+          adblock.style.backgroundImage = shown ? `url("${icon}")` : '';
+          adblock.title = title;
+        });
     const sidebarButton = document.querySelector('#sidebar-button')!;
     sidebarButton.addEventListener('click', () => this.handler.toggleSidebar());
     // Hidden, the browser leaves this page only the button's corner.

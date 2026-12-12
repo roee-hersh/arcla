@@ -16,6 +16,11 @@ source_set("tab_data") {
   ]
 }
 
+# The ad blocker shipped with Arcla: its id and the names it is kept under.
+source_set("adblock_constants") {
+  sources = [ "adblock_constants.h" ]
+}
+
 # The Archive: tabs closed by auto-archive and Clear, kept in the profile.
 source_set("archive") {
   sources = [

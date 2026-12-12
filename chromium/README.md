@@ -8,11 +8,12 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `args.gn` | build settings |
 | `scripts/fetch.ps1` | fetch depot_tools and the pinned source into `C:\cr` |
 | `scripts/build.ps1` | hooks, `gn gen`, build |
+| `ublock.conf`, `scripts/ublock.ps1` | the ad blocker's package: pinned, downloaded, checked, put beside the program |
 | `patches/arcla.patch` | changes to Chromium's own files |
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `github.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `github.py`, `adblock.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -302,3 +303,28 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   Differences from the Firefox build: "Sign in to GitHub" is a row drawn by the sidebar, not a tab
   (so it can never be the tab on screen); a row taken out of its folder shows its page's own title;
   the menu is the system's.
+- Ad blocker (`adblock.py`): Arcla comes with **uBlock Origin Lite**, as the Firefox build comes with
+  uBlock Origin (which needs the extension format Chromium has removed). The package is the one the
+  Chrome Web Store publishes, pinned by version and SHA-256 in `ublock.conf`; `scripts/ublock.ps1`
+  downloads it, checks it and puts it beside the program (`arcla\ublock.crx`, `ublock.json`), and on a
+  profile's first start with an Arcla that has it the browser installs it through its own installer
+  for extensions that come with it (`chrome/browser/extensions/arcla_adblock_loader.cc`): an ordinary
+  extension from the store, which the Extensions page can turn off or remove and which updates
+  itself from the store. Arcla records that it installed it (`arcla.adblock.installed`), so removed
+  it stays removed; still installed, a newer one in a newer Arcla replaces an older one. Its button
+  (its own toolbar icon, drawn by the browser, grey where it is off) is in the sidebar's top row
+  just before the AI button, and after the buttons left in the corner when the sidebar is hidden;
+  it opens the extension's own panel under it, whose slider turns filtering off for the site, and
+  its right-click menu is Chromium's for an extension. **Block Ads and Trackers** in the sidebar's
+  menu, ticked while it is on, turns it off and on as the Extensions page does; removed, the line
+  says so and is greyed. Like every extension it does not run in private windows unless allowed
+  there. It downloads nothing by itself: its lists are inside it and come with its updates.
+  Differences from the Firefox build: the extension is uBlock Origin Lite, which filters with the
+  browser's own rule engine from the lists inside it and has fewer controls than uBlock Origin; a
+  new profile's very first page, loaded in the about four seconds the
+  installation takes, is not filtered; the button's menu has Chromium's "Pin to toolbar", which
+  has no toolbar to pin to. Not checked by a test: a newer package replacing an older one (there
+  is only one version to test with). Licence: uBlock Origin Lite is under the GPL version 3 and is
+  shipped unchanged, as a separate program beside the browser; this repository holds none of its
+  files, its licence text is inside the package (`LICENSE.txt`), and its source is at
+  <https://github.com/uBlockOrigin/uBOL-home>.

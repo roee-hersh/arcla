@@ -500,6 +500,11 @@ interface PageHandler {
   ToggleSidebar();
   // The AI button: opens this space's AI panel, or closes it.
   ToggleAi();
+  // The ad blocker's button, at (x, y, width, height) of the sidebar: the
+  // extension's own panel under it (or away, if open), and its own
+  // right-click menu.
+  PressAdblock(int32 x, int32 y, int32 width, int32 height);
+  ShowAdblockMenu(int32 x, int32 y, int32 width, int32 height);
   // The bottom row's buttons, at (x, y, width, height) of the sidebar:
   // Chromium's app menu and its extensions menu, opened there.
   ShowAppMenu(int32 x, int32 y, int32 width, int32 height);
@@ -629,6 +634,10 @@ interface Page {
   // The AI panel of the space on screen: `available` (not a private window),
   // `open`, and `off` ("No AI in this space": no button).
   AiChanged(bool available, bool open, bool off);
+  // The ad blocker's button: `shown` while the extension is on in this
+  // window, with a picture of its toolbar icon for the page on screen (a
+  // data: address, 28 x 28) and its tooltip.
+  AdblockChanged(bool shown, string icon, string title);
   // GitHub folders: which folders and rows are theirs.
   GithubMarksChanged(GithubMarks marks);
   // A new GitHub folder, to be filled.

@@ -19,6 +19,7 @@
 #include "base/memory/scoped_refptr.h"
 #include "base/types/expected.h"
 #include "chrome/browser/arcla/arc_import.h"
+#include "chrome/browser/ui/webui/arcla/arcla_adblock.h"
 #include "chrome/browser/ui/webui/arcla/arcla_arc_data.h"
 #include "chrome/browser/arcla/spaces_file.h"
 #include "components/tab_groups/tab_group_id.h"
@@ -114,6 +115,14 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void EditAddress() override;
   void ToggleSidebar() override;
   void ToggleAi() override;
+  void PressAdblock(int32_t x,
+                    int32_t y,
+                    int32_t width,
+                    int32_t height) override;
+  void ShowAdblockMenu(int32_t x,
+                       int32_t y,
+                       int32_t width,
+                       int32_t height) override;
   void ShowTabMenu(const std::string& tab_id, int32_t x, int32_t y) override;
   void NewFolder() override;
   void MoveToNewFolder(const std::string& tab_id) override;
@@ -364,6 +373,10 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   std::unique_ptr<ui::SimpleMenuModel> space_menu_model_;
   std::vector<std::string> menu_spaces_;
   std::unique_ptr<views::MenuRunner> menu_runner_;
+  // The ad blocker that comes with Arcla: its button and its menu line.
+  void SendAdblock();
+  std::unique_ptr<ArclaAdblock> adblock_;
+  std::optional<ArclaAdblock::Button> adblock_sent_;
   // Chromium's app menu, opened from the bottom row (the menu after its
   // model: it holds a pointer to it).
   std::unique_ptr<AppMenuModel> app_menu_model_;

@@ -5,6 +5,8 @@
 
 #include "chrome/browser/arcla/spaces.h"
 
+#include "chrome/browser/arcla/adblock_constants.h"
+
 #include "chrome/browser/arcla/arc_import.h"
 
 #include <map>
@@ -79,6 +81,7 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kArcOfferPref, true);
   registry->RegisterStringPref(kGithubBasePref, "https://github.com");
   registry->RegisterDictionaryPref(kGithubFoldersPref);
+  registry->RegisterBooleanPref(kAdblockInstalledPref, false);
 }
 
 namespace {

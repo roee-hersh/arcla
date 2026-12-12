@@ -93,7 +93,9 @@ def main():
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
 
-    proc, browser, profile = cdp.launch(args.binary, args=["data:text/html,<title>Alpha</title><h1>Alpha</h1>"])
+    # (Without the ad blocker that comes with Arcla, which is an extension: adblock.py is its test.)
+    proc, browser, profile = cdp.launch(args.binary, args=["data:text/html,<title>Alpha</title><h1>Alpha</h1>",
+                                                           "--arcla-no-adblock"])
     try:
         sidebar = browser.page("chrome://arcla/")
         sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")

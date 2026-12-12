@@ -18,3 +18,5 @@ New-Item -ItemType Directory -Force "$src\out\Arcla" | Out-Null
 Copy-Item (Join-Path $PSScriptRoot '..\args.gn') "$src\out\Arcla\args.gn" -Force
 cmd /c "gn gen out\Arcla"; if ($LASTEXITCODE) { throw "gn gen failed" }
 cmd /c "autoninja -C out\Arcla $Target"; if ($LASTEXITCODE) { throw "build failed" }
+# The ad blocker that comes with Arcla, beside the program (out\Arcla\arcla\).
+& (Join-Path $PSScriptRoot 'ublock.ps1') -Root $Root -Out "$src\out\Arcla"

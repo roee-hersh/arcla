@@ -97,6 +97,59 @@ index ff67d9b69d..1817959c5e 100644
    if (!features::IsDsePreload2Enabled()) {
      SearchPrefetchNavigationThrottle::MaybeCreateAndAdd(registry);
    }
+diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
+index 10168a2455..1f5236248b 100644
+--- a/chrome/browser/extensions/BUILD.gn
++++ b/chrome/browser/extensions/BUILD.gn
+@@ -357,6 +357,8 @@ source_set("extensions") {
+     "external_policy_loader.h",
+     "external_pref_loader.cc",
+     "external_pref_loader.h",
++    "arcla_adblock_loader.cc",
++    "arcla_adblock_loader.h",
+     "external_provider_impl.cc",
+     "external_provider_impl.h",
+     "external_provider_manager.cc",
+@@ -495,6 +497,7 @@ source_set("extensions") {
+   deps = [
+     "//base",
+     "//chrome/app:command_ids",
++    "//chrome/browser/arcla:adblock_constants",
+     "//chrome/app/theme:chrome_unscaled_resources",
+     "//chrome/browser:browser_features",
+     "//chrome/browser:browser_process",
+diff --git a/chrome/browser/extensions/external_provider_impl.cc b/chrome/browser/extensions/external_provider_impl.cc
+index ba8b69a1b0..bff25243d5 100644
+--- a/chrome/browser/extensions/external_provider_impl.cc
++++ b/chrome/browser/extensions/external_provider_impl.cc
+@@ -32,6 +32,7 @@
+ #include "chrome/browser/browser_features.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/browser_process_platform_part.h"
++#include "chrome/browser/extensions/arcla_adblock_loader.h"
+ #include "chrome/browser/extensions/extension_management.h"
+ #include "chrome/browser/extensions/extension_migrator.h"
+ #include "chrome/browser/extensions/external_component_loader.h"
+@@ -936,6 +937,19 @@ void ExternalProviderImpl::CreateExternalProviders(
+       Extension::FROM_WEBSTORE | Extension::WAS_INSTALLED_BY_DEFAULT));
+ #endif
+ 
++  // Arcla: the ad blocker that comes with it, installed once into a profile
++  // from the package beside the program (arcla_adblock_loader.h), as the
++  // browser installs the extensions that come with it: an ordinary extension
++  // from the store, which the person can turn off or remove.
++  {
++    auto adblock_provider = std::make_unique<ExternalProviderImpl>(
++        service, base::MakeRefCounted<arcla::AdblockLoader>(profile), profile,
++        ManifestLocation::kInternal, ManifestLocation::kInternal,
++        Extension::FROM_WEBSTORE | Extension::WAS_INSTALLED_BY_DEFAULT);
++    adblock_provider->set_auto_acknowledge(true);
++    provider_list->push_back(std::move(adblock_provider));
++  }
++
+   std::unique_ptr<ExternalProviderImpl> drive_migration_provider(
+       new ExternalProviderImpl(
+           service,
 diff --git a/chrome/browser/lifetime/browser_close_manager.cc b/chrome/browser/lifetime/browser_close_manager.cc
 index 860dfa1e08..276b442d22 100644
 --- a/chrome/browser/lifetime/browser_close_manager.cc
@@ -891,6 +944,56 @@ index 917c20fd14..58652fdda2 100644
    const raw_ptr<ExtensionsToolbarDesktop> extensions_toolbar_;
    // This can be nullptr before `kExtensionsMenuAccessControl` feature is fully
    // rolled out.
+diff --git a/chrome/browser/ui/views/extensions/extensions_toolbar_desktop.cc b/chrome/browser/ui/views/extensions/extensions_toolbar_desktop.cc
+index f2cd1d7b8a..1075840e52 100644
+--- a/chrome/browser/ui/views/extensions/extensions_toolbar_desktop.cc
++++ b/chrome/browser/ui/views/extensions/extensions_toolbar_desktop.cc
+@@ -1264,6 +1264,9 @@ views::FocusManager* ExtensionsToolbarDesktop::GetFocusManagerForAccelerator() {
+ 
+ views::BubbleAnchor ExtensionsToolbarDesktop::GetReferenceButtonForPopup(
+     const extensions::ExtensionId& action_id) {
++  if (arcla_popup_anchor_) {
++    return views::BubbleAnchor(arcla_popup_anchor_.get());
++  }
+   ToolbarActionView* view = GetViewForId(action_id);
+   return view ? view->GetReferenceButtonForPopup()
+               : GetExtensionsButtonAnchor();
+@@ -1274,6 +1277,9 @@ views::BubbleAnchor ExtensionsToolbarDesktop::GetExtensionsButtonAnchor() {
+ }
+ 
+ views::BubbleBorder::Arrow ExtensionsToolbarDesktop::GetPopupArrow() const {
++  if (arcla_popup_anchor_) {
++    return views::BubbleBorder::TOP_LEFT;
++  }
+   return views::BubbleBorder::TOP_RIGHT;
+ }
+ 
+diff --git a/chrome/browser/ui/views/extensions/extensions_toolbar_desktop.h b/chrome/browser/ui/views/extensions/extensions_toolbar_desktop.h
+index b6de9f344d..2b1800810f 100644
+--- a/chrome/browser/ui/views/extensions/extensions_toolbar_desktop.h
++++ b/chrome/browser/ui/views/extensions/extensions_toolbar_desktop.h
+@@ -138,6 +138,13 @@ class ExtensionsToolbarDesktop : public ToolbarIconContainerView,
+   // Get the view corresponding to the extension |id|, if any.
+   ToolbarActionView* GetViewForId(const std::string& id);
+ 
++  // Arcla: the toolbar is not on screen; an extension's panel opens under
++  // `anchor`, a part of the sidebar (its own button there, or the extensions
++  // button it was chosen from).
++  void ArclaSetPopupAnchor(views::View* anchor) {
++    arcla_popup_anchor_ = anchor;
++  }
++
+   // Check if the extensions menu is showing.
+   // TODO(crbug.com/40811196): This method will be removed once extensions menu
+   // under kExtensionsMenuAccessControl feature is fully rolled out and we can
+@@ -374,6 +381,7 @@ class ExtensionsToolbarDesktop : public ToolbarIconContainerView,
+ 
+   // Popped-out extension, if any.
+   std::optional<extensions::ExtensionId> popped_out_action_;
++  raw_ptr<views::View> arcla_popup_anchor_ = nullptr;
+   // The action that triggered the current popup, if any.
+   raw_ptr<ToolbarActionViewModel> popup_owner_ = nullptr;
+   // Extension with an open context menu, if any.
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
 index 70eb3d5ac8..473ad6919b 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
@@ -1615,7 +1718,7 @@ index a44e84e3d4..4001e3f324 100644
    if (IsParentedTo(views().infobar_container, views().browser_view)) {
      gfx::Rect infobar_bounds;
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-index 87b2cca2a3..9abe66c94f 100644
+index 87b2cca2a3..e2945930df 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 @@ -37,6 +37,8 @@
@@ -1662,7 +1765,7 @@ index 87b2cca2a3..9abe66c94f 100644
    return info;
  }
  
-@@ -984,6 +1007,16 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -984,6 +1007,21 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
              0, horizontal_layout.vertical_tab_strip_width, 0, 0));
        }
      }
@@ -1673,13 +1776,18 @@ index 87b2cca2a3..9abe66c94f 100644
 +        views().vertical_tab_strip_region_view->arcla_hidden()) {
 +      // (And the AI panel's button after it, where the space has one.)
 +      ArclaAiPanel* ai = ArclaAiPanelOf(views().browser_view);
-+      vertical_tab_strip_bounds.set_size(
-+          gfx::Size(ai && !ai->IsOff() ? 70 : 40, 36));
++      // (And the ad blocker's, 2 after the last of them.)
++      vertical_tab_strip_bounds.set_size(gfx::Size(
++          (ai && !ai->IsOff() ? 70 : 40) +
++              (views().vertical_tab_strip_region_view->arcla_adblock_shown()
++                   ? 30
++                   : 0),
++          36));
 +    }
      layout.AddChild(views().vertical_tab_strip_region_view,
                      vertical_tab_strip_bounds,
                      layout_data_->tab_strip_type == TabStripType::kVertical);
-@@ -1004,8 +1037,10 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1004,8 +1042,10 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
                     views().browser_view)) {
      gfx::Rect corner_bounds;
      const double top_corner = layout_data_->vertical_tabs_top_corner();
@@ -1691,7 +1799,7 @@ index 87b2cca2a3..9abe66c94f 100644
          top_corner > 0.0;
  
      // The top corner is drawn when the tabstrip goes all the way to the top.
-@@ -1028,7 +1063,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1028,7 +1068,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      gfx::Rect corner_bounds;
      const double bottom_corner = layout_data_->vertical_tabs_bottom_corner();
      const bool bottom_corner_visible =
@@ -1700,7 +1808,7 @@ index 87b2cca2a3..9abe66c94f 100644
          bottom_corner > 0.0;
      if (bottom_corner_visible) {
        auto preferred =
-@@ -1217,7 +1252,22 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1217,7 +1257,22 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
            gfx::Rect(params.visual_client_area.x(),
                      params.visual_client_area.y() + additional_offset,
                      params.visual_client_area.width(), infobar_height);
@@ -1724,7 +1832,7 @@ index 87b2cca2a3..9abe66c94f 100644
      }
      layout.AddChild(views().infobar_container, infobar_bounds, infobar_visible);
    }
-@@ -1286,11 +1336,40 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1286,11 +1341,40 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      content_right =
          std::min(content_right, browser_params.visual_client_area.right());
    }
@@ -1769,7 +1877,7 @@ index 87b2cca2a3..9abe66c94f 100644
  
    // Maybe expand and clip the web contents to avoid issues during animation.
    if (browser_animations::GetPanelAnimationType() ==
-@@ -1604,6 +1683,25 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+@@ -1604,6 +1688,25 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
      }
      views().multi_contents_view->SetBackgroundRadii(content_corners);
    }
@@ -2043,7 +2151,7 @@ index 169aee34fb..8236b5b242 100644
        PaintThemeCustomImage(canvas, view, browser_view, theme_choice);
    if (!painted) {
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-index 6aab2644ff..d22b9cf9c0 100644
+index 6aab2644ff..a7bf1f22ff 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 @@ -36,6 +36,7 @@
@@ -2115,7 +2223,7 @@ index 6aab2644ff..d22b9cf9c0 100644
  
    // Ensure that we update the drop arrow position so that it does not render in
    // the collapsed state when expand on hover is active.
-@@ -522,10 +556,25 @@ void VerticalTabStripRegionView::Layout(PassKey) {
+@@ -522,10 +556,46 @@ void VerticalTabStripRegionView::Layout(PassKey) {
    }
  }
  
@@ -2127,6 +2235,27 @@ index 6aab2644ff..d22b9cf9c0 100644
 +  }
 +  arcla_anchor_->SetBoundsRect(rect);
 +  return arcla_anchor_;
++}
++
++views::View* VerticalTabStripRegionView::ArclaPopupAnchorAt(
++    const gfx::Rect& rect) {
++  if (!arcla_popup_anchor_) {
++    arcla_popup_anchor_ = AddChildView(std::make_unique<views::View>());
++    arcla_popup_anchor_->SetCanProcessEventsWithinSubtree(false);
++    arcla_popup_anchor_->SetProperty(views::kViewIgnoredByLayoutKey, true);
++  }
++  arcla_popup_anchor_->SetBoundsRect(rect);
++  return arcla_popup_anchor_;
++}
++
++void VerticalTabStripRegionView::ArclaSetAdblockShown(bool shown) {
++  if (arcla_adblock_shown_ == shown) {
++    return;
++  }
++  arcla_adblock_shown_ = shown;
++  if (arcla_hidden() && parent()) {
++    parent()->InvalidateLayout();
++  }
 +}
 +
 +void VerticalTabStripRegionView::ArclaToggleHidden() {
@@ -2142,7 +2271,7 @@ index 6aab2644ff..d22b9cf9c0 100644
                           : tabs::kVerticalTabStripUncollapsedMinWidth);
    return min_size;
  }
-@@ -539,11 +588,11 @@ gfx::Size VerticalTabStripRegionView::CalculatePreferredSize(
+@@ -539,11 +609,11 @@ gfx::Size VerticalTabStripRegionView::CalculatePreferredSize(
        controller->GetCurrentMotion(TabStripAnimations::kVerticalTabStrip);
    const int expand_amount =
        std::max(0, target_collapse_state_.uncollapsed_width -
@@ -2157,7 +2286,7 @@ index 6aab2644ff..d22b9cf9c0 100644
                        ? std::floor<double>
                        : std::ceil<double>)(expand_amount * expand_percent));
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
-index 6abb5907ca..551eaa70b3 100644
+index 6abb5907ca..d67a0bb575 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
 @@ -38,6 +38,7 @@ class BrowserView;
@@ -2168,13 +2297,15 @@ index 6abb5907ca..551eaa70b3 100644
  class ShadowFrameView;
  
  namespace tabs {
-@@ -234,6 +235,22 @@ class VerticalTabStripRegionView final
+@@ -234,6 +235,31 @@ class VerticalTabStripRegionView final
    raw_ptr<views::View> gemini_button_ = nullptr;
    raw_ptr<views::ResizeArea> resize_area_ = nullptr;
    raw_ptr<ShadowFrameView> shadow_frame_ = nullptr;
 +  // Arcla: the sidebar page, drawn over everything else in this view.
 +  raw_ptr<ArclaSidebarView> arcla_sidebar_ = nullptr;
 +  raw_ptr<views::View> arcla_anchor_ = nullptr;
++  raw_ptr<views::View> arcla_popup_anchor_ = nullptr;
++  bool arcla_adblock_shown_ = false;
 +
 + public:
 +  // Arcla: the sidebar is hidden (Chromium's "collapsed"): the strip is the
@@ -2186,6 +2317,13 @@ index 6abb5907ca..551eaa70b3 100644
 +  // button there, `rect` in this view), for Chromium's menus and bubbles to
 +  // open at.
 +  views::View* ArclaAnchorAt(const gfx::Rect& rect);
++  // The same, another one: for an extension's panel, which can open while
++  // the extensions menu is still at the first.
++  views::View* ArclaPopupAnchorAt(const gfx::Rect& rect);
++  // The ad blocker's button is in the top row: hidden, the sidebar keeps
++  // room for it in the window's corner.
++  bool arcla_adblock_shown() const { return arcla_adblock_shown_; }
++  void ArclaSetAdblockShown(bool shown);
 +
 + private:
    int resize_area_width_;
@@ -2284,6 +2422,21 @@ index 4f46f5cd83..2676887cf8 100644
    // Returns the order in which this button will be displayed (with 0 being
    // drawn farthest to the left, and larger indices being drawn to the right of
    // smaller indices).
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.h b/chrome/browser/ui/views/toolbar/toolbar_view.h
+index be2907861d..ba6461fc66 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.h
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.h
+@@ -182,6 +182,10 @@ class ToolbarView : public views::AccessiblePaneView,
+   ExtensionsToolbarDesktop* extensions_container_for_testing() const {
+     return extensions_container_;
+   }
++  // Arcla: the same, for the sidebar, where an extension's button can be.
++  ExtensionsToolbarDesktop* arcla_extensions_container() const {
++    return extensions_container_;
++  }
+   ToolbarButton* forward_button() const { return forward_; }
+   // Returns the Views extensions (puzzle piece) button, or null if the toolbar
+   // doesn't host the Views extensions container (e.g. when
 diff --git a/chrome/browser/ui/webui/BUILD.gn b/chrome/browser/ui/webui/BUILD.gn
 index c56b156d64..715bc5c335 100644
 --- a/chrome/browser/ui/webui/BUILD.gn

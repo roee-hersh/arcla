@@ -183,6 +183,24 @@ button {
   display: none !important;
 }
 
+/* The ad blocker's button (docs/firefox-design.md, "Ad blocker"), just
+ * before the AI button: the extension's own toolbar icon, as the browser
+ * draws it (28 x 28, its badge in it). */
+#adblock-button {
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 28px 28px;
+  margin-inline-end: 2px;
+}
+
+#adblock-button::before {
+  display: none;
+}
+
+#adblock-button[hidden] {
+  display: none !important;
+}
+
 /* Address pill: 240 x 36 at y 38, corners 10. The site's name, 12 in. */
 #pill {
   align-items: center;
@@ -1236,7 +1254,7 @@ button {
  * is left there, at [8, 4]; the strip round it moves the window. */
 @media (max-width: 100px) {
   #sidebar > :not(#toprow),
-  #toprow > :not(#sidebar-button, #ai-button),
+  #toprow > :not(#sidebar-button, #ai-button, #adblock-button),
   #edge {
     display: none !important;
   }
@@ -1244,6 +1262,12 @@ button {
   #ai-button {
     margin-inline: 2px 0;
     order: 1;
+  }
+
+  /* (After the last of them.) */
+  #adblock-button {
+    margin-inline: 2px 0;
+    order: 2;
   }
 }
 

@@ -24,3 +24,5 @@ $env:PATH = "$Root\depot_tools;$env:PATH"
 Set-Location "$Root\chromium"
 cmd /c "gclient sync --nohooks --no-history -j 8"
 if ($LASTEXITCODE) { throw "gclient sync failed: $LASTEXITCODE" }
+# The ad blocker's package (not in the repository): downloaded and checked against chromium/ublock.conf.
+& (Join-Path $PSScriptRoot 'ublock.ps1') -Root $Root

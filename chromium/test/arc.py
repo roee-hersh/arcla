@@ -558,9 +558,9 @@ def main():
 
         step("7. The sidebar's menu has Import from Arc...")
         root = menu_line()
-        # Up from nothing is the last line, Keyboard Shortcuts...; then Import Spaces..., Export Spaces...,
-        # Import from Arc...
-        for vk in (0x26, 0x26, 0x26, 0x26, 0x0D):
+        # Up from nothing is the last line, Keyboard Shortcuts...; then Block Ads and Trackers, Import
+        # Spaces..., Export Spaces..., Import from Arc...
+        for vk in (0x26, 0x26, 0x26, 0x26, 0x26, 0x0D):
             user32.PostMessageW(root, 0x0100, vk, 0)
             time.sleep(0.25)
         v = wait(sheet, lambda v: v["shown"] and v["title"].startswith("Arc was imported"), "the second import's sheet")
@@ -671,9 +671,9 @@ def main():
         time.sleep(1.5)
         assert no_sheet(), "an offer without Arc"
         root = menu_line()
-        # The greyed line is passed over: the fourth line up is "Links from other apps", a submenu, and
+        # The greyed line is passed over: the fifth line up is "Links from other apps", a submenu, and
         # Enter opens it rather than a sheet.
-        for vk in (0x26, 0x26, 0x26, 0x26, 0x0D):
+        for vk in (0x26, 0x26, 0x26, 0x26, 0x26, 0x0D):
             user32.PostMessageW(root, 0x0100, vk, 0)
             time.sleep(0.25)
         time.sleep(0.5)

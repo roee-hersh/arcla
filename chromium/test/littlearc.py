@@ -191,8 +191,8 @@ def main():
             time.sleep(0.3)
 
         # The menu's lines, by keys: Up from nothing is its last line, Keyboard Shortcuts...; above it are
-        # Import Spaces..., Export Spaces... and then "Links from other apps".
-        APPS = (VK_UP, VK_UP, VK_UP, VK_UP, VK_RIGHT)
+        # Block Ads and Trackers, Import Spaces..., Export Spaces... and then "Links from other apps".
+        APPS = (VK_UP, VK_UP, VK_UP, VK_UP, VK_UP, VK_RIGHT)
 
         def go_space(name):
             sidebar.js(f"document.querySelector('.arcla-space-dot[title={name}]').click()")
