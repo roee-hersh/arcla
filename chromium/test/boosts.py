@@ -301,7 +301,7 @@ def main():
         step("1. One of the browser's own pages has no Boosts: no bolt, and Boost This Site... is off")
         p = pill()
         assert p["hidden"] and not p["lit"], p
-        menu(*[VK_DOWN] * 5, VK_RETURN)
+        menu(*[VK_DOWN] * 6, VK_RETURN)
         time.sleep(0.4)
         assert not card()["open"], "the card opened for a page that cannot have Boosts"
 
@@ -319,7 +319,7 @@ def main():
         assert p["box"][2:] == [24, 24] and p["pill"][0] + p["pill"][2] - (p["box"][0] + 24) == 6, p
         escape(sidebar())
         wait(card, lambda c: not c["open"], "Esc to close the card")
-        menu(*[VK_DOWN] * 5, VK_RETURN)
+        menu(*[VK_DOWN] * 6, VK_RETURN)
         wait(card, lambda c: c["open"], "the card from the sidebar's menu")
 
         step("3. Zap: the card closes, a bar says what to do, the element under the pointer is outlined")

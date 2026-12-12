@@ -508,6 +508,9 @@ enum MenuCommand {
   kLinksNone,
   kLinksAdd,
   kLinkSendMenu,
+  kSidebarGithub,
+  kSidebarGithubPulls,
+  kSidebarGithubIssues,
   // "Send <site> to": Little Arcla (+0), then each space (+1...).
   kLinkSend = 2800,
   // One per rule (+ its place in the list).
@@ -568,8 +571,15 @@ void ArclaPageHandler::ShowTabMenu(const std::string& tab_id,
   // tab on screen with it, in its place.
   const bool in_split = model->GetSplitForTab(index).has_value();
   const int active = model->active_index();
+  // A GitHub folder's row is GitHub's: it is no half of a split and does
+  // not move to another space.
+  const auto github_row = [&](int i) {
+    return !arcla::TabData::Get(model->GetWebContentsAt(i), arcla::kGithubKey)
+                .empty();
+  };
   const bool can_add_split =
       !favorite && !in_split && active >= 0 && active != index &&
+      !github_row(index) && !github_row(active) &&
       !model->IsTabPinned(active) &&
       !model->GetSplitForTab(active).has_value() &&
       !arcla::TabData::IsHolder(model->GetWebContentsAt(active));
@@ -601,7 +611,7 @@ void ArclaPageHandler::ShowTabMenu(const std::string& tab_id,
       menu_spaces_.push_back(space.id);
     }
   }
-  if (!favorite && !menu_spaces_.empty()) {
+  if (!favorite && !github_row(index) && !menu_spaces_.empty()) {
     menu_model_->AddSubMenu(kMoveToSpace - 1, u"Move to Space",
                             space_menu_model_.get());
   }
@@ -654,6 +664,11 @@ void ArclaPageHandler::ShowSidebarMenu(int32_t x, int32_t y) {
   menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
   menu_model_->AddItem(kSidebarNewTab, u"New Tab");
   menu_model_->AddItem(kSidebarNewFolder, u"New Folder");
+  github_new_model_ = std::make_unique<ui::SimpleMenuModel>(this);
+  github_new_model_->AddItem(kSidebarGithubPulls, u"Pull requests");
+  github_new_model_->AddItem(kSidebarGithubIssues, u"Issues assigned to me");
+  menu_model_->AddSubMenu(kSidebarGithub, u"New GitHub folder",
+                          github_new_model_.get());
   menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
   menu_model_->AddItem(kSidebarNewSpace, u"New Space");
   if (archive_) {
@@ -1119,6 +1134,11 @@ arcla::SpacesFile ArclaPageHandler::GatherSpacesFile() {
         model->GetTabGroupForTab(i);
     if (group) {
       const std::vector<int> indices = FolderTabs(model, *group);
+      // A GitHub folder holds what GitHub puts in it: it is not written.
+      if (IsGithubFolder(*group)) {
+        i = indices.empty() ? i + 1 : std::max(indices.back() + 1, i + 1);
+        continue;
+      }
       const tab_groups::TabGroupVisualData* visual =
           model->group_model()->GetTabGroup(*group)->visual_data();
       arcla::FileItem folder;
@@ -1634,6 +1654,9 @@ void ArclaPageHandler::OnLink(const GURL& url,
 }
 
 bool ArclaPageHandler::IsCommandIdChecked(int command_id) const {
+  if (IsGithubCommand(command_id)) {
+    return GithubChecked(command_id);
+  }
   PrefService* link_prefs = browser_->GetProfile()->GetPrefs();
   if (command_id == kLinksDefaultLittle || command_id == kLinksDefaultSpace) {
     const bool space =
@@ -1662,12 +1685,22 @@ bool ArclaPageHandler::IsCommandIdChecked(int command_id) const {
 }
 
 void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
+  if (IsGithubCommand(command_id)) {
+    GithubCommand(command_id);
+    return;
+  }
   switch (command_id) {
     case kSidebarNewTab:
       page_->SidebarMenuChose("newTab");
       return;
     case kSidebarNewFolder:
       NewFolder();
+      return;
+    case kSidebarGithubPulls:
+      NewGithubFolder("pulls");
+      return;
+    case kSidebarGithubIssues:
+      NewGithubFolder("issues");
       return;
     case kSidebarNewSpace:
       AddSpace();
@@ -1817,6 +1850,18 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
   SendPinnedRows();
 }
 
+// static
+std::vector<int> ArclaPageHandler::TabsOfFolder(
+    TabStripModel* model,
+    const tab_groups::TabGroupId& group) {
+  return FolderTabs(model, group);
+}
+
+// static
+int ArclaPageHandler::NewFolderIndex(TabStripModel* model) {
+  return FolderIndex(model);
+}
+
 int ArclaPageHandler::MakeHolder(int index) {
   NavigateParams params(browser_, GURL(url::kAboutBlankURL),
                         ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
@@ -1937,6 +1982,15 @@ void ArclaPageHandler::MoveTabOne(const std::string& tab_id,
     const std::optional<tab_groups::TabGroupId> group =
         holder < 0 ? std::nullopt : model->GetTabGroupForTab(holder);
     if (!group) {
+      return;
+    }
+    // A GitHub folder holds only what GitHub puts in it: the tab lands
+    // right under it, outside.
+    if (IsGithubFolder(*group)) {
+      if (model->GetTabGroupForTab(index) != group) {
+        PutUnderFolder(tab, *group);
+      }
+      SendPinnedRows();
       return;
     }
     MarkPinnedRow(index, false);
@@ -2099,6 +2153,9 @@ void ArclaPageHandler::TidyHolders() {
   if (!model->group_model()) {
     return;
   }
+  if (GithubTidy()) {
+    SendPinnedRows();
+  }
   // Every folder keeps a holder (one made before folders had them, too).
   for (const tab_groups::TabGroupId& group :
        model->group_model()->ListTabGroups()) {
@@ -2177,6 +2234,7 @@ void ArclaPageHandler::SendPinnedRows() {
   }
   page_->TabMarksChanged(std::move(pinned), std::move(holders),
                          std::move(spaces));
+  SendGithubMarks();
 }
 
 void ArclaPageHandler::OnTabStripModelChanged(
@@ -2207,6 +2265,7 @@ void ArclaPageHandler::OnTabStripModelChanged(
       }
     }
   }
+  GithubTabsChanged(change, selection);
   if (change.type() != TabStripModelChange::kSelectionOnly) {
     SendPinnedRows();
   }

@@ -23,6 +23,13 @@ inline constexpr char kSpaceKey[] = "arcla.space";
 // counted. The browser ends a tab group when its last tab leaves, and a folder
 // stays until it is deleted (as in Arc), so every folder keeps one.
 inline constexpr char kHolderKey[] = "arcla.holder";
+// GitHub folders (docs/firefox-design.md, "A GitHub folder"): the folder's
+// key, on its holder and on each of its rows; a row's pull request
+// ("owner/name#12"); and, on a row taken out of its folder, the pull request
+// it was.
+inline constexpr char kGithubFolderKey[] = "arcla.gh.folder";
+inline constexpr char kGithubKey[] = "arcla.gh";
+inline constexpr char kGithubWasKey[] = "arcla.gh.was";
 
 class TabData : public content::WebContentsUserData<TabData> {
  public:

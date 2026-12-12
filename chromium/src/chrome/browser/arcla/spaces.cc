@@ -77,6 +77,8 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(kActiveSpacePref, std::string());
   registry->RegisterBooleanPref(kPeekPinnedLinksPref, true);
   registry->RegisterBooleanPref(kArcOfferPref, true);
+  registry->RegisterStringPref(kGithubBasePref, "https://github.com");
+  registry->RegisterDictionaryPref(kGithubFoldersPref);
 }
 
 namespace {

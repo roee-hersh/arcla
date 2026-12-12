@@ -22,8 +22,9 @@ import {TabStripObservation} from '/tab_strip_api/tab_strip_observation.js';
 import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
 
 import {Archive} from './archive.js';
-import {followLook} from './look.js';
+import {COLOURS, followLook, lookOf} from './look.js';
 import {Boosts} from './boosts.js';
+import {Github} from './github.js';
 import {Mini} from './mini.js';
 import {Spaces} from './spaces.js';
 import {BLANK, NEW_TAB, Top} from './top.js';
@@ -140,6 +141,13 @@ class Sidebar implements TabStripObserver {
   }
   private readonly archive_: Archive;
   private readonly boosts_: Boosts;
+  // GitHub folders: what their rows show (github.ts).
+  private readonly github_: Github;
+  get github(): Github {
+    return this.github_;
+  }
+  // A signed-out GitHub folder's one row, by the folder's key.
+  private signInByKey_ = new Map<string, HTMLElement>();
   get archive(): Archive {
     return this.archive_;
   }
@@ -171,6 +179,7 @@ class Sidebar implements TabStripObserver {
     this.spaces_ = new Spaces(top);
     new Mini(top);
     this.boosts_ = new Boosts(top);
+    this.github_ = new Github(top, () => this.queueDraw_());
     this.archive_ = new Archive(top, this.spaces_);
     this.spaces_.onChange = () => {
       this.archive_.spacesChanged();
@@ -427,7 +436,7 @@ class Sidebar implements TabStripObserver {
       // first.
       const middle = want + drag.pitch / 2;
       const overFolder = drag.kind === 'folder' ? -1 : others.findIndex((item, j) =>
-          item.classList.contains('folder') &&
+          item.classList.contains('folder') && !item.dataset['ghkey'] &&
           middle > closedTop(j) + 6 && middle < closedTop(j) + drag.pitch - 6);
       if (overFolder >= 0) {
         slot = overFolder + 1;
@@ -436,6 +445,12 @@ class Sidebar implements TabStripObserver {
         for (let k = 0; k <= others.length; ++k) {
           // Not between the divider and New Tab.
           if (divider >= 0 && k === divider + 1) {
+            continue;
+          }
+          // A GitHub folder holds only what GitHub puts in it: no place
+          // among its rows.
+          if (others[k]?.hasAttribute('gh') ||
+              others[k]?.classList.contains('ghsignin')) {
             continue;
           }
           // A folder goes above the divider, and not into another folder.
@@ -522,8 +537,9 @@ class Sidebar implements TabStripObserver {
                        clientY: number): {target: HTMLElement, top: number}|
       null {
     const drag = this.drag_!;
+    // (Not with a GitHub folder's row, dragged or under the pointer.)
     if (drag.kind !== 'row' || !drag.row.classList.contains('tab') ||
-        drag.slot === null) {
+        drag.row.hasAttribute('gh') || drag.slot === null) {
       return null;
     }
     const y = this.listY_(clientY);
@@ -531,7 +547,7 @@ class Sidebar implements TabStripObserver {
         (drag.slot !== null && j >= drag.slot ? drag.pitch : 0);
     for (let j = 0; j < others.length; ++j) {
       const item = others[j]!;
-      if (!item.classList.contains('tab')) {
+      if (!item.classList.contains('tab') || item.hasAttribute('gh')) {
         continue;
       }
       const top = shownTop(j);
@@ -783,7 +799,8 @@ class Sidebar implements TabStripObserver {
     if (next?.hasAttribute('infolder')) {
       return {place: 'folder', folder: mark(folderOf(k)), before: tabHandle(next)};
     }
-    if (isFolder(prev) && (intoFolder || prev!.hasAttribute('open'))) {
+    if (isFolder(prev) && !prev!.dataset['ghkey'] &&
+        (intoFolder || prev!.hasAttribute('open'))) {
       return {place: 'folder', folder: mark(prev!), before: ''};
     }
     if (divider < 0 || k <= divider) {
@@ -1096,6 +1113,14 @@ class Sidebar implements TabStripObserver {
     const favorites: Tab[] = [];
     this.tabs_(this.root_, true, favorites);
     this.drawFavorites_(favorites);
+    // GitHub folders follow the tab on screen and the pages of the site.
+    const all: Tab[] = [];
+    this.tabs_(this.root_, false, all);
+    this.github_.tabs([...favorites, ...all].map(tab => ({
+      handle: handleOf(tab.id),
+      url: tab.url,
+      active: tab.isActive,
+    })));
 
     // Of the other tabs, the pinned rows and the folders go above the divider.
     // The window keeps them first, so the order on screen is the tab order.
@@ -1225,6 +1250,13 @@ class Sidebar implements TabStripObserver {
       const open = !data.data.isCollapsed;
       rows.push(this.folderRow_(data.id, data.data.title, open, holder));
       seen.add(data.id);
+      // A GitHub folder that is not signed in has one row, which opens the
+      // site's sign-in page.
+      const gh = holder ? this.github_.folder(handleOf(holder.id)) : null;
+      if (gh?.signedOut && open) {
+        rows.push(this.signInRow_(gh.key));
+        seen.add('signin ' + gh.key);
+      }
       // A closed folder still shows the tab on screen, as Firefox keeps it.
       for (const tab of real) {
         if (open || tab.isActive) {
@@ -1259,6 +1291,11 @@ class Sidebar implements TabStripObserver {
     for (const id of [...this.splitById_.keys()]) {
       if (!seen.has(id)) {
         this.splitById_.delete(id);
+      }
+    }
+    for (const key of [...this.signInByKey_.keys()]) {
+      if (!seen.has('signin ' + key)) {
+        this.signInByKey_.delete(key);
       }
     }
 
@@ -1312,13 +1349,22 @@ class Sidebar implements TabStripObserver {
       const self = row;
       row.addEventListener('click', () => {
         if (self.dataset['holder'] && !self.hasAttribute('editing')) {
+          // A GitHub folder opened after longer than its interval asks
+          // again.
+          if (self.dataset['ghkey'] && !self.hasAttribute('open')) {
+            this.github_.refreshIfDue(self.dataset['ghkey']);
+          }
           this.top_.handler.setFolderOpen(
               self.dataset['holder'], !self.hasAttribute('open'));
         }
       });
       row.addEventListener('contextmenu', e => {
         e.preventDefault();
-        if (self.dataset['holder']) {
+        if (self.dataset['ghkey']) {
+          this.github_.showMenu(
+              self.dataset['ghkey'], Math.round(e.clientX),
+              Math.round(e.clientY));
+        } else if (self.dataset['holder']) {
           this.top_.handler.showFolderMenu(
               self.dataset['holder'], Math.round(e.clientX),
               Math.round(e.clientY));
@@ -1335,6 +1381,48 @@ class Sidebar implements TabStripObserver {
     const title = row.querySelector<HTMLElement>('.title')!;
     if (title.textContent !== name) {
       title.textContent = name;
+    }
+    // A GitHub folder: its own icon, how many of its rows changed, and lit
+    // while its menu is open.
+    const gh = holder ? this.github_.folder(handleOf(holder.id)) : null;
+    const count = gh ? this.github_.count(gh.key) : 0;
+    if (gh) {
+      row.dataset['ghkey'] = gh.key;
+      row.setAttribute('github', gh.kind);
+    } else {
+      delete row.dataset['ghkey'];
+      row.removeAttribute('github');
+    }
+    if (count) {
+      row.setAttribute('count', String(count));
+    } else {
+      row.removeAttribute('count');
+    }
+    row.toggleAttribute('menuopen', !!gh && this.github_.menuOpen === gh.key);
+    return row;
+  }
+
+  // "Sign in to GitHub": the one row of a folder that is not signed in.
+  private signInRow_(key: string): HTMLElement {
+    let row = this.signInByKey_.get(key);
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'row ghsignin';
+      row.setAttribute('role', 'button');
+      row.toggleAttribute('infolder', true);
+      const icon = document.createElement('span');
+      icon.className = 'icon mask';
+      row.appendChild(icon);
+      const title = document.createElement('span');
+      title.className = 'title';
+      title.textContent = 'Sign in to GitHub';
+      row.appendChild(title);
+      row.addEventListener('click', () => this.github_.signIn(key));
+      row.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      this.signInByKey_.set(key, row);
     }
     return row;
   }
@@ -1552,7 +1640,32 @@ class Sidebar implements TabStripObserver {
 
     this.fillMarks_(row, tab);
     this.fillIcon_(row, tab);
-    const text = tab.title || tab.url;
+    // A row of a GitHub folder: its pull request's state in its icon, a dot
+    // when it changed since it was last opened, and the pull request's title
+    // (the page's own repeats the repository and the number).
+    const handle = handleOf(tab.id);
+    const gh = this.github_.row(handle);
+    if (gh) {
+      row.setAttribute('gh', gh.state);
+      row.dataset['ghkind'] = this.github_.state[gh.key]?.kind ?? 'pulls';
+      if (row.title !== gh.tip) {
+        row.title = gh.tip;
+      }
+      row.querySelector<HTMLElement>('img.icon')!.hidden = true;
+      row.querySelector<HTMLElement>('.icon.spinner')!.hidden = true;
+      const stand = row.querySelector<HTMLElement>('span.icon')!;
+      stand.className = 'icon mask';
+      stand.textContent = '';
+      stand.style.removeProperty('--icon');
+      stand.hidden = false;
+    } else if (row.hasAttribute('gh')) {
+      row.removeAttribute('gh');
+      delete row.dataset['ghkind'];
+      row.removeAttribute('title');
+    }
+    row.toggleAttribute('ghnew', !!gh?.changed);
+    const text =
+        (gh && this.github_.title(handle, tab.url)) || tab.title || tab.url;
     const title = row.querySelector<HTMLElement>('.title')!;
     if (title.textContent !== text) {
       title.textContent = text;
@@ -1676,4 +1789,13 @@ const top = new Top();
 const sidebar = new Sidebar(rows, top);
 // For tests and the developer tools.
 Object.assign(
-    window, {arcla: {sidebar, top, spaces: sidebar.spaces, archive: sidebar.archive}});
+    window, {
+      arcla: {
+        sidebar,
+        top,
+        spaces: sidebar.spaces,
+        archive: sidebar.archive,
+        github: sidebar.github,
+        look: {COLOURS, lookOf},
+      },
+    });

@@ -8,7 +8,7 @@
 // to bottom"; the Firefox build's updatePill and fitSite).
 
 import {PageCallbackRouter, PageHandlerFactory, PageHandlerRemote} from './arcla.mojom-webui.js';
-import type {ArchivedTab, Boost, MiniPlayer, PageState, Space} from './arcla.mojom-webui.js';
+import type {ArchivedTab, Boost, GithubMarks, MiniPlayer, PageState, Space} from './arcla.mojom-webui.js';
 
 // A new tab with no page in it. Its pill holds a quiet prompt.
 export const BLANK = new Set([
@@ -52,6 +52,11 @@ export class Top {
   onZapEnded: (reopen: boolean) => void = () => {};
   // The keyboard went to the page on screen.
   onPageFocused: () => void = () => {};
+  // GitHub folders (github.ts).
+  onGithubMarks: (marks: GithubMarks) => void = () => {};
+  onGithubFolderMade: (key: string, kind: string) => void = () => {};
+  onGithubMenu: (key: string, what: string, arg: string) => void = () => {};
+  onGithubRowClosed: (key: string, id: string) => void = () => {};
   private readonly router_ = new PageCallbackRouter();
   private readonly back_ = document.querySelector<HTMLButtonElement>('#back')!;
   private readonly forward_ =
@@ -99,6 +104,15 @@ export class Top {
     this.router_.zapEnded.addListener(
         (reopen: boolean) => this.onZapEnded(reopen));
     this.router_.pageFocused.addListener(() => this.onPageFocused());
+    this.router_.githubMarksChanged.addListener(
+        (marks: GithubMarks) => this.onGithubMarks(marks));
+    this.router_.githubFolderMade.addListener(
+        (key: string, kind: string) => this.onGithubFolderMade(key, kind));
+    this.router_.githubMenuChose.addListener(
+        (key: string, what: string, arg: string) =>
+            this.onGithubMenu(key, what, arg));
+    this.router_.githubRowClosed.addListener(
+        (key: string, id: string) => this.onGithubRowClosed(key, id));
     this.back_.addEventListener('click', () => this.handler.goBack());
     this.forward_.addEventListener('click', () => this.handler.goForward());
     this.reload_.addEventListener('click', () => this.handler.reloadOrStop());

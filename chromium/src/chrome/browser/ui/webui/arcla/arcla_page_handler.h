@@ -10,6 +10,8 @@
 
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -36,7 +38,9 @@
 #include "chrome/browser/ui/webui/arcla/arcla.mojom.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents_observer.h"
+#include "services/network/public/cpp/simple_url_loader.h"
 #include "ui/menus/simple_menu_model.h"
+#include "url/gurl.h"
 #include "mojo/public/cpp/bindings/pending_receiver.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
 #include "mojo/public/cpp/bindings/receiver.h"
@@ -152,6 +156,22 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // ui::SimpleMenuModel::Delegate, for the tab's menu:
   void ExecuteCommand(int command_id, int event_flags) override;
   bool IsCommandIdChecked(int command_id) const override;
+  void MenuClosed(ui::SimpleMenuModel* source) override;
+
+  // GitHub folders (arcla_page_handler_github.cc).
+  void GithubInit(GithubInitCallback callback) override;
+  void GithubSave(const std::string& key, const std::string& state) override;
+  void GithubFetch(const std::string& url,
+                   const std::string& accept,
+                   GithubFetchCallback callback) override;
+  void GithubSetRows(const std::string& key,
+                     std::vector<arcla::mojom::GithubRowPtr> rows) override;
+  void GithubSignIn(const std::string& key) override;
+  void NewGithubFolder(const std::string& kind) override;
+  void ShowGithubMenu(const std::string& key,
+                      int32_t x,
+                      int32_t y,
+                      arcla::mojom::GithubMenuPtr menu) override;
   void ShowSidebarMenu(int32_t x, int32_t y) override;
 
   // TabStripModelObserver:
@@ -291,6 +311,52 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void RemoveFromFolderOne(const std::string& tab_id);
   void MoveTabToSpaceOne(const std::string& tab_id,
                          const std::string& space_id);
+
+  // GitHub folders. The site they ask (an origin).
+  GURL GithubBase() const;
+  // The folder with this key in this window, and a folder's key (empty: not
+  // a GitHub folder).
+  std::optional<tab_groups::TabGroupId> GithubGroup(
+      const std::string& key) const;
+  std::string GithubKeyOf(const tab_groups::TabGroupId& group) const;
+  bool IsGithubFolder(const tab_groups::TabGroupId& group) const;
+  void SendGithubMarks();
+  void GithubForget(const std::string& key);
+  void OnGithubAnswer(network::SimpleURLLoader* loader,
+                      GithubFetchCallback callback,
+                      std::optional<std::string> body);
+  // Closes a row for the folder (not as the person would).
+  void GithubCloseRow(tabs::TabInterface* tab);
+  // Rows whose pull request left the list go once they are off screen.
+  void GithubDropGone();
+  void GithubTabsChanged(const TabStripModelChange& change,
+                         const TabStripSelectionChange& selection);
+  // A row out of its folder becomes an ordinary tab; a tab put into a
+  // GitHub folder comes out right under it. True when anything changed.
+  bool GithubTidy();
+  void PutUnderFolder(tabs::TabInterface* tab,
+                      const tab_groups::TabGroupId& group);
+  bool IsGithubCommand(int command_id) const;
+  bool GithubChecked(int command_id) const;
+  void GithubCommand(int command_id);
+  // For arcla_page_handler_github.cc: the folder's tabs (holder included),
+  // and where a new folder goes.
+  static std::vector<int> TabsOfFolder(TabStripModel* model,
+                                       const tab_groups::TabGroupId& group);
+  static int NewFolderIndex(TabStripModel* model);
+
+  // Rows (tab handles) that stay only while they are on screen.
+  std::set<int32_t> gh_gone_;
+  // Folders being deleted: their rows are not "closed by hand".
+  std::set<std::string> gh_deleting_;
+  std::vector<std::unique_ptr<network::SimpleURLLoader>> github_loaders_;
+  // The folder's menu while it is open.
+  std::string github_menu_key_;
+  arcla::mojom::GithubMenuPtr github_menu_;
+  bool github_menu_open_ = false;
+  std::unique_ptr<ui::SimpleMenuModel> github_new_model_;
+  std::unique_ptr<ui::SimpleMenuModel> github_repos_model_;
+  std::unique_ptr<ui::SimpleMenuModel> github_every_model_;
 
   // The tab's menu while it is open, and the tab it is for.
   std::unique_ptr<ui::SimpleMenuModel> menu_model_;

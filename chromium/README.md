@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `github.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -281,3 +281,24 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   twice). When the sidebar file cannot be read the rest can still be imported ("Import the rest").
   Differences from the Firefox build: passwords are Windows only (as there), cookies too for now (a
   Mac keeps Arc's key in its Keychain, which is not read yet).
+- GitHub folders (`github.py`): **New GitHub folder** in the sidebar's menu (Pull requests, Issues
+  assigned to me) makes a folder whose rows are your open pull requests or issues, newest change
+  first. The reading of GitHub's answers is the Firefox build's, in `resources/arcla/github.ts`: the
+  JSON form of `/pulls`, the older HTML lists (one search per kind, merged), 404 or the sign-in page
+  as "not signed in", anything else as a failure that keeps the rows and waits 1, 2, 4 … minutes.
+  The browser makes the request itself (`arcla_page_handler_github.cc`: as the site, so its own
+  cookies go, only to the site's two lists, 5 MB at most); no token is asked for. A row is a tab that
+  loads when first clicked (`arcla.gh` and `arcla.gh.folder` in the session); it has the pull
+  request's state in its icon (open, draft, merged, closed, in GitHub's colours kept at 3:1 against
+  every space colour), its title, a dot when it changed since last opened, and the folder counts
+  those. A merged or closed one leaves at the next refresh, or when you move off it if it is on
+  screen; leaving a row asks again (not more than every 10 s); a row you close stays away until its
+  pull request changes. The folder's menu has the Firefox build's lines (which pull requests,
+  Repositories, Refresh every 5/15/30/60 minutes, Refresh now, when it last refreshed, Rename, Delete
+  folder), and the row is lit while it is open. Nothing can be dragged in (the tab lands under the
+  folder); a row dragged out is an ordinary tab and is not listed again while open. Each folder's
+  options and what was seen are in `arcla.github.folders`; a private window's folder asks with its
+  private session and leaves nothing in the profile. Export Spaces leaves GitHub folders out.
+  Differences from the Firefox build: "Sign in to GitHub" is a row drawn by the sidebar, not a tab
+  (so it can never be the tab on screen); a row taken out of its folder shows its page's own title;
+  the menu is the system's.

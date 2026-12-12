@@ -203,6 +203,58 @@ struct ArchivedTab {
   string why;
 };
 
+// GitHub folders (docs/firefox-design.md, "A GitHub folder").
+// A row of a GitHub folder, by its tab: its folder's key, its pull request
+// ("owner/name#12"), and `gone` when the pull request left the list while
+// the row was on screen (it goes when another tab is).
+struct GithubTab {
+  string key;
+  string id;
+  bool gone;
+};
+
+struct GithubMarks {
+  // Holder (tab handle) to folder key.
+  map<string, string> folders;
+  // Tab handle to row.
+  map<string, GithubTab> rows;
+  // Pull requests whose row was taken out of its folder and is open as an
+  // ordinary tab.
+  array<string> outside;
+};
+
+// A row the folder should have.
+struct GithubRow {
+  string id;
+  string url;
+  string title;
+};
+
+// What the site answered; `ok` is false when no answer came.
+struct GithubAnswer {
+  bool ok;
+  int32 status;
+  string type;
+  string final_url;
+  string text;
+};
+
+// The folder's menu as it is to be shown.
+struct GithubMenu {
+  // Pull requests (false: issues, which have no options).
+  bool pulls;
+  bool assigned;
+  bool review;
+  bool created;
+  bool drafts;
+  // Every repository seen, and those left out.
+  array<string> repos;
+  array<string> hidden;
+  int32 interval;
+  // "Last refreshed 4 min ago".
+  string last;
+};
+
 interface PageHandlerFactory {
   CreatePageHandler(pending_remote<Page> page,
                     pending_receiver<PageHandler> handler);
@@ -523,6 +575,22 @@ interface PageHandler {
 
   // The shortcut editor, as the sidebar's menu opens it.
   ShowShortcuts();
+
+  // GitHub folders. The site (an origin), whether this is a private window
+  // (nothing of its folders is kept), and each saved folder's state by key.
+  GithubInit() => (string base, bool private_window,
+                   map<string, string> folders);
+  // Keeps a folder's state (JSON); empty forgets it.
+  GithubSave(string key, string state);
+  // Asks the site, as the site itself. Only its lists are asked.
+  GithubFetch(string url, string accept) => (GithubAnswer answer);
+  // The folder's tabs are made to match, in this order.
+  GithubSetRows(string key, array<GithubRow> rows);
+  // Not signed in: the site's sign-in page in a tab of its own.
+  GithubSignIn(string key);
+  // `kind`: "pulls" or "issues".
+  NewGithubFolder(string kind);
+  ShowGithubMenu(string key, int32 x, int32 y, GithubMenu menu);
 };
 
 // The sidebar page.
@@ -561,4 +629,15 @@ interface Page {
   // The AI panel of the space on screen: `available` (not a private window),
   // `open`, and `off` ("No AI in this space": no button).
   AiChanged(bool available, bool open, bool off);
+  // GitHub folders: which folders and rows are theirs.
+  GithubMarksChanged(GithubMarks marks);
+  // A new GitHub folder, to be filled.
+  GithubFolderMade(string key, string kind);
+  // A line of the folder's menu: "assigned", "review", "created", "drafts",
+  // "repo" (arg: the repository), "every" (arg: minutes), "refresh";
+  // "deleted" when the folder was deleted; and "closed" when the menu has
+  // closed.
+  GithubMenuChose(string key, string what, string arg);
+  // A row was closed by hand.
+  GithubRowClosed(string key, string id);
 };

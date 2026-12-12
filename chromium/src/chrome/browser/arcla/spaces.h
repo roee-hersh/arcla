@@ -30,6 +30,11 @@ inline constexpr char kActiveSpacePref[] = "arcla.active_space";
 // "Links in pinned tabs and favorites"; the Firefox build's
 // arcla.peek.pinnedLinks).
 inline constexpr char kPeekPinnedLinksPref[] = "arcla.peek.pinnedLinks";
+// GitHub folders: the site they ask (the tests name a server on this
+// computer with the switch), and each folder's state (JSON) by its key.
+inline constexpr char kGithubBasePref[] = "arcla.github.base";
+inline constexpr char kGithubFoldersPref[] = "arcla.github.folders";
+inline constexpr char kGithubBaseSwitch[] = "arcla-github-base";
 
 struct Space {
   std::string id;

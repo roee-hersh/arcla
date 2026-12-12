@@ -52,6 +52,11 @@ ArclaUI::ArclaUI(content::WebUI* web_ui)
   webui::SetupWebUIDataSource(source, kArclaResources, IDR_ARCLA_ARCLA_HTML);
   // The shared tabs_api bindings, served from /tab_strip_api/.
   source->AddResourcePaths(kTabStripApiResources);
+  // A GitHub folder reads the site's older list, a page of HTML, in a
+  // document that is never shown (resources/arcla/github.ts).
+  source->OverrideContentSecurityPolicy(
+      network::mojom::CSPDirectiveName::TrustedTypes,
+      base::StrCat({webui::kDefaultTrustedTypesPolicies, " arcla-github;"}));
   source->OverrideContentSecurityPolicy(
       network::mojom::CSPDirectiveName::ImgSrc,
       "img-src chrome://resources chrome://theme chrome://favicon2 'self' "

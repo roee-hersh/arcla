@@ -1,0 +1,921 @@
+"""GitHub folders in the Chromium build (docs/firefox-design.md, "A GitHub folder"), against a fake
+GitHub served from this script.
+
+    py -3 github.py C:/cr/chromium/src/out/Arcla/chrome.exe --out DIR
+
+Nothing here talks to github.com: --arcla-github-base points the folders at a local server that
+answers the way github.com does (see FakeGitHub): the JSON form of /pulls, the older HTML form, 404
+while not signed in (no session cookie), 500 when told to fail, and the HTML list of
+/issues/assigned. Signing in is visiting its /login page, which sets the session cookie, so the run
+also shows that the browser's own cookies go with the folder's requests.
+
+Clicks and drags are sent to the sidebar's page; the menus are the system's and are worked with key
+messages posted to their windows. The real mouse and keyboard are not used. Screenshots of each
+state go to DIR as github-NN-*.png.
+"""
+
+import argparse
+import ctypes
+import http.server
+import json
+import os
+import shutil
+import sys
+import threading
+import time
+import urllib.parse
+
+import cdp
+from drag import drag, mouse, press_and_move
+from menus import new_popup, popups
+
+user32 = ctypes.windll.user32
+
+
+class FakeGitHub:
+    """What the fake site holds: pull requests (newest change first), issues, and how it answers."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.mode = "json"  # "json" answers JSON when asked for it; "html" never does; "fail" is a 500
+        self.requests = []  # (path, q, cookie, accept)
+        self.prs = []
+        self.issues = []
+        self.merged = []  # pull requests merged lately, for an is:merged search
+        self.delay = 0  # seconds each list takes to answer
+        self.pages = []  # the pull requests' and issues' own pages that were asked for
+
+    def pr(self, repo, number, title, roles=("assignee",), draft=False, author="octo", updated=""):
+        return {"repo": repo, "number": number, "title": title, "roles": set(roles), "draft": draft,
+                "author": author, "updated": updated}
+
+    def matches(self, item, q):
+        """A small reading of GitHub's search: the parts the folder sends."""
+        words = q.replace("(", " ").replace(")", " ").split()
+        if "draft:false" in words and item.get("draft"):
+            return False
+        for w in words:
+            if w.startswith("-repo:") and item["repo"] == w[6:]:
+                return False
+        roles = {"author:@me": "author", "assignee:@me": "assignee", "user-review-requested:@me": "review"}
+        wanted = {roles[w] for w in words if w in roles}
+        for w in words:
+            if w.startswith("repo:") and item["repo"] != w[5:]:
+                return False
+        return not wanted or bool(wanted & item["roles"])
+
+
+# How GitHub's lists say that they are empty.
+EMPTY = "<div class='blankslate'><h3>No results matched your search.</h3></div>"
+
+
+def make_handler(gh):
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def send(self, status, body, ctype="text/html; charset=utf-8", headers=()):
+            body = body.encode()
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            for k, v in headers:
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            url = urllib.parse.urlparse(self.path)
+            q = urllib.parse.parse_qs(url.query).get("q", [""])[0]
+            cookie = self.headers.get("Cookie") or ""
+            signed_in = "user_session=ok" in cookie
+            if url.path == "/ask":
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="Sign in"')
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if url.path == "/favicon.ico":
+                return self.send(404, "")
+            if url.path == "/login" and gh.mode == "expired":
+                return self.send(200, "<!doctype html><title>Sign in to GitHub</title><form>Sign in</form>")
+            if url.path == "/login":
+                # Signing in: the session cookie, as github.com sets it (not readable by scripts).
+                return self.send(200, "<!doctype html><title>Sign in to GitHub</title><h1>Signed in</h1>",
+                                 headers=[("Set-Cookie", "user_session=ok; Path=/; HttpOnly; SameSite=Lax")])
+            if url.path in ("/pulls", "/issues/assigned"):
+                with gh.lock:
+                    gh.requests.append((url.path, q, cookie, self.headers.get("Accept")))
+                    mode = gh.mode
+                    pool = gh.merged if "is:merged" in q.split() else gh.prs if url.path == "/pulls" else gh.issues
+                    items = [i for i in pool if gh.matches(i, q)]
+                if gh.delay:
+                    time.sleep(gh.delay)
+                if mode == "elsewhere":
+                    # A company's sign-on page on another site (127.0.0.1 is not localhost), answering 200.
+                    self.send_response(302)
+                    self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/login")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if mode == "unknown":
+                    return self.send(200, "<!doctype html><title>Notice</title><h1>Something new</h1>")
+                if mode == "fields":
+                    return self.send(200, json.dumps({"payload": {"pullsDashboardSurfaceContentRoute": {"results": [{"other": 1}]}}}),
+                                     "application/json")
+                if mode == "expired":
+                    # An ended session: github.com sends the request to its sign-in page.
+                    self.send_response(302)
+                    self.send_header("Location", "/login?return_to=" + urllib.parse.quote(self.path))
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if not signed_in:
+                    return self.send(404, "<title>Page not found</title>")
+                if mode == "fail":
+                    return self.send(500, "<title>Server error</title>")
+                if url.path == "/pulls" and mode == "json" and "application/json" in (self.headers.get("Accept") or ""):
+                    results = [{"repoNameWithOwner": i["repo"], "number": i["number"], "title": i["title"],
+                                "author": {"displayLogin": i["author"]},
+                                "permalink": f"/{i['repo']}/pull/{i['number']}",
+                                "isDraft": i["draft"], "state": "MERGED" if i in gh.merged else "OPEN"} for i in items]
+                    return self.send(200, json.dumps({"payload": {"pullsDashboardSurfaceContentRoute": {"results": results}}}),
+                                     "application/json")
+                if url.path == "/pulls":
+                    rows = "".join(
+                        f"<div id='issue_{n}' class='js-issue-row'><svg class='octicon {'octicon-git-pull-request-draft' if i['draft'] else 'octicon-git-pull-request'}'></svg>"
+                        f"<a class='muted' href='/{i['repo']}'>{i['repo']}</a>"
+                        f"<a id='issue_{n}_link' href='/{i['repo']}/pull/{i['number']}'>{i['title']}</a>"
+                        f"<span class='opened-by'>#{i['number']} opened by <a href='/{i['author']}'>{i['author']}</a></span>"
+                        f"<relative-time datetime='{i['updated']}'></relative-time></div>"
+                        for n, i in enumerate(items))
+                    return self.send(200, f"<!doctype html><title>Pull requests</title>{rows or EMPTY}")
+                rows = "".join(
+                    f"<li><a data-testid='issue-listitem-title-link' href='/{i['repo']}/issues/{i['number']}'>{i['title']}</a>"
+                    f"<a data-testid='author-filter-link'><img alt=''>{i['author']}</a>"
+                    f"<relative-time datetime='{i['updated']}'></relative-time></li>"
+                    for i in items)
+                return self.send(200, f"<!doctype html><title>Issues</title><ul>{rows}</ul>{'' if rows else EMPTY}")
+            parts = url.path.strip("/").split("/")
+            if len(parts) == 4 and parts[2] in ("pull", "issues"):
+                with gh.lock:
+                    gh.pages.append(url.path)
+                return self.send(200, f"<!doctype html><title>{parts[0]}/{parts[1]} #{parts[3]}</title><h1>{url.path}</h1>")
+            title = urllib.parse.unquote(url.path.strip("/")) or "Home"
+            return self.send(200, f"<!doctype html><title>{title}</title><h1>{title}</h1>")
+
+        def log_message(self, *args):
+            pass
+
+    return Handler
+
+
+def step(text):
+    print(f"step {text}", flush=True)
+
+
+def page_url(title):
+    return f"data:text/html,<title>{title}</title><h1>{title}</h1>"
+
+
+def folder_js(name):
+    return ("[...document.querySelectorAll('.row.folder')].find(e => e.querySelector('.title').textContent == "
+            + json.dumps(name) + ")")
+
+
+# The rows of a folder as drawn: [title, kind, dot drawn, on screen]; the folder's count and kind.
+ROWS = """
+(() => {
+  const f = %s;
+  if (!f) return null;
+  const rows = [];
+  for (let e = f.nextElementSibling; e && e.hasAttribute('infolder'); e = e.nextElementSibling) {
+    rows.push([e.querySelector('.title').textContent,
+               e.classList.contains('ghsignin') ? 'signin' : e.getAttribute('gh') || 'tab',
+               e.hasAttribute('ghnew') && getComputedStyle(e, '::after').content != 'none',
+               e.hasAttribute('selected')]);
+  }
+  return {rows, count: getComputedStyle(f, '::after').content, github: f.getAttribute('github'),
+          key: f.dataset.ghkey || null, open: f.hasAttribute('open'), lit: f.hasAttribute('menuopen')};
+})()
+"""
+# A row's icon: its state, colour and shape, and the four state colours as they should be drawn.
+ICON = """
+(() => {
+  const row = [...document.querySelectorAll('.row.tab')].find(e => e.querySelector('.title').textContent == %s);
+  const icon = row.querySelector('span.icon');
+  const style = getComputedStyle(icon);
+  const probe = document.createElement('i');
+  row.append(probe);
+  const want = {};
+  for (const k of ['open', 'draft', 'merged', 'closed']) {
+    probe.style.color = 'var(--arcla-gh-' + k + ')';
+    want[k] = getComputedStyle(probe).color;
+  }
+  probe.remove();
+  return {state: row.getAttribute('gh'), color: style.backgroundColor,
+          mask: decodeURIComponent(style.maskImage || style.webkitMaskImage), want, shown: !icon.hidden,
+          others: [...row.querySelectorAll('img.icon, .icon.spinner')].filter(e => !e.hidden).length};
+})()
+"""
+# Contrast of the four state colours against both ends of the sidebar's colour, for every colour of
+# space in light and dark (WCAG contrast ratio): those under 3:1.
+CONTRAST = """
+(() => {
+  const lum = c => {
+    const [r, g, b] = c.match(/[\\d.]+/g).slice(0, 3).map(Number).map(v => v / 255)
+        .map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+  const rgb = v => {
+    canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = v; canvas.fillRect(0, 0, 1, 1);
+    const d = canvas.getImageData(0, 0, 1, 1).data; return `rgb(${d[0]}, ${d[1]}, ${d[2]})`;
+  };
+  const row = document.querySelector('.row.tab[gh]');
+  const root = document.documentElement;
+  const was = root.getAttribute('arcla-mode');
+  const out = [];
+  let pairs = 0;
+  for (const c of arcla.look.COLOURS) for (const dark of [false, true]) {
+    root.setAttribute('arcla-mode', dark ? 'dark' : 'light');
+    const look = arcla.look.lookOf(c, dark);
+    for (const end of ['--arcla-bg1', '--arcla-bg2']) {
+      const bg = rgb(look[end]);
+      for (const k of ['open', 'draft', 'merged', 'closed']) {
+        const r = ratio(rgb(getComputedStyle(row).getPropertyValue('--arcla-gh-' + k).trim()), bg);
+        pairs++;
+        if (r < 3) out.push([c.id, dark ? 'dark' : 'light', end, k, Math.round(r * 100) / 100]);
+      }
+    }
+  }
+  root.setAttribute('arcla-mode', was);
+  return {low: out, pairs};
+})()
+"""
+
+VK_UP, VK_DOWN, VK_RIGHT, VK_RETURN, VK_ESCAPE = 0x26, 0x28, 0x27, 0x0D, 0x1B
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("binary")
+    parser.add_argument("--out", default="out")
+    args = parser.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+
+    gh = FakeGitHub()
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), make_handler(gh))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_port
+    base = f"http://localhost:{port}"
+    s = {"n": 0}
+    problems = []
+
+    def start(*extra, profile=None):
+        s["proc"], s["browser"], s["profile"] = cdp.launch(
+            args.binary, args=[f"--arcla-github-base={base}", "--arcla-test-files", *extra], profile=profile)
+        s["sidebar"] = s["browser"].page("chrome://arcla/")
+        s["sidebar"].wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")
+        # What the folder's menu is asked to show (the menu itself is the system's: its lines cannot be read).
+        s["sidebar"].js("""(() => {
+          const h = arcla.top.handler, real = h.showGithubMenu.bind(h);
+          h.showGithubMenu = (key, x, y, menu) => { window._ghMenu = menu; return real(key, x, y, menu); };
+        })()""")
+
+    def stop(keep=False):
+        cdp.quit(s["proc"], s["browser"], s["profile"], keep_profile=keep)
+
+    def js(expression):
+        return s["sidebar"].js(expression)
+
+    def check(ok, text):
+        if not ok:
+            print("   PROBLEM:", text, flush=True)
+            problems.append(f"step {s['step']}: {text}")
+        return ok
+
+    def do(text):
+        s["n"] += 1
+        s["step"] = f"{s['n']}. {text}"
+        step(s["step"])
+
+    def shot(tag):
+        time.sleep(0.5)
+        s["browser"].screenshot(os.path.join(args.out, f"github-{s['n']:02d}-{tag}.png"))
+
+    def rows(name):
+        return js(ROWS % folder_js(name))
+
+    def labels(name):
+        r = rows(name)
+        return [x[0] for x in r["rows"]] if r else None
+
+    def wait_for(get, test, what, timeout=10):
+        end = time.time() + timeout
+        while True:
+            value = get()
+            if test(value):
+                return value
+            if time.time() > end:
+                raise AssertionError(f"timed out waiting for: {what}; last: {value}")
+            time.sleep(0.1)
+
+    def wait_labels(name, want, what):
+        try:
+            wait_for(lambda: labels(name), lambda v: v == want, what, timeout=6)
+        except AssertionError:
+            check(False, f"{what}: {labels(name)}, wanted {want}")
+
+    def away():
+        """The pointer off the rows: a row under it shows its close button instead of its dot."""
+        s["sidebar"].send("Input.dispatchMouseEvent", type="mouseMoved", x=125, y=840, button="none", buttons=0)
+        time.sleep(0.2)
+
+    def row_center(title, selector=".row"):
+        r = js("(() => { const e = [...document.querySelectorAll(%s)].find(e => "
+               "e.querySelector('.title')?.textContent == %s); if (!e) return null; "
+               "e.scrollIntoView({block: 'nearest'}); const r = e.getBoundingClientRect(); "
+               "return [r.x + r.width / 2, r.y + r.height / 2]; })()" % (json.dumps(selector), json.dumps(title)))
+        assert r, f"no row {title!r} on screen"
+        return r
+
+    def click(title, selector=".row", button="left"):
+        x, y = row_center(title, selector)
+        for kind in ("mousePressed", "mouseReleased"):
+            s["sidebar"].send("Input.dispatchMouseEvent", type=kind, x=x, y=y, button=button, clickCount=1)
+        time.sleep(0.5)
+        if button == "left":
+            away()
+
+    def keys(root, *vks):
+        for vk in vks:
+            user32.PostMessageW(root, 0x0100, vk, 0)
+            time.sleep(0.25)
+
+    def gone(root):
+        wait_for(lambda: root in popups(s["browser"].pid), lambda v: not v, "the menu to close")
+        time.sleep(0.3)
+
+    def folder_menu(name):
+        """Right-click the folder's row: its menu (a window of its own). Returns it."""
+        before = popups(s["browser"].pid)
+        click(name, ".row.folder", button="right")
+        root, _ = new_popup(s["browser"].pid, before, f"the menu of {name}")
+        time.sleep(0.4)
+        return root
+
+    def sidebar_menu():
+        before = popups(s["browser"].pid)
+        js("arcla.top.handler.showSidebarMenu(120, 600)")
+        root, _ = new_popup(s["browser"].pid, before, "the sidebar's menu")
+        time.sleep(0.4)
+        return root
+
+    def grab(root, tag):
+        width, height, data = cdp._grab_window(root)
+        cdp._write_png(os.path.join(args.out, f"github-{s['n']:02d}-{tag}.png"), width, height, data)
+
+    def refreshed(name, action=None):
+        """Runs `action` (or asks for a refresh) and waits for the folder's next refresh to end."""
+        key = rows(name)["key"]
+        n = js("arcla.github.refreshes")
+        if action is None:
+            js(f"void arcla.github.refresh({json.dumps(key)})")
+        else:
+            action(key)
+        s["sidebar"].wait(f"arcla.github.refreshes > {n}", what=f"refresh of {name}", timeout=20)
+        time.sleep(0.6)  # the folder's tabs and rows follow
+        return js("arcla.github.last.status")
+
+    def state(name):
+        return js(f"arcla.github.state[{json.dumps(rows(name)['key'])}]")
+
+    def last_query(path="/pulls"):
+        with gh.lock:
+            return [q for p, q, *_ in gh.requests if p == path][-1]
+
+    def asked():
+        with gh.lock:
+            return len(gh.requests)
+
+    def pages(part):
+        """How many tabs are at an address with `part` in it."""
+        return len([t for t in s["browser"].targets() if t.get("type") == "page" and part in t.get("url", "")])
+
+    def saved_folders():
+        """The folders kept in the profile (read once the browser has quit)."""
+        with open(os.path.join(s["profile"], "Default", "Preferences"), encoding="utf-8") as f:
+            return json.load(f).get("arcla", {}).get("github", {}).get("folders", {})
+
+    FIX = gh.pr("acme/web", 41, "Fix sidebar width when it is resized", updated="2026-11-29T08:00:00Z")
+    MAC = gh.pr("acme/web", 40, "Add the Mac preview script", roles=("review",), updated="2026-11-29T09:00:00Z")
+    LOOK = gh.pr("acme/api", 12, "Space look: colour or theme", roles=(), updated="2026-11-29T07:00:00Z")
+    DROP = gh.pr("acme/api", 11, "Drop tabs into folders", updated="2026-11-27T09:00:00Z")
+    gh.prs = [MAC, FIX, LOOK, DROP]
+    gh.issues = [
+        {"repo": "acme/web", "number": 7, "title": "Sidebar flickers on resize", "roles": {"assignee"},
+         "author": "mona", "updated": "2026-11-29T08:00:00Z"},
+    ]
+
+    start(page_url("Alpha"))
+    kept = False
+    try:
+        sidebar = s["sidebar"]
+        do("An ordinary, empty folder to come back to")
+        js("document.querySelector('#arcla-new-folder').click()")
+        sidebar.wait("document.activeElement?.matches('.arcla-folder-name')", what="the folder's name box")
+        js("(() => { const i = document.activeElement; i.value = 'Reading'; "
+           "i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); })()")
+        wait_for(lambda: rows("Reading"), lambda r: r and r["rows"] == [] and not r["github"], "the folder Reading")
+
+        do("The sidebar's menu: New GitHub folder > Pull requests (not signed in)")
+        root = sidebar_menu()
+        keys(root, VK_DOWN, VK_DOWN, VK_DOWN, VK_RIGHT)  # New Tab, New Folder, New GitHub folder, its menu
+        time.sleep(0.3)
+        s["browser"].screenshot(os.path.join(args.out, f"github-{s['n']:02d}-sidebar-menu.png"))
+        keys(root, VK_RETURN)  # Pull requests
+        r = wait_for(lambda: rows("Pull requests"), lambda r: r and r["rows"] and r["rows"][0][1] == "signin",
+                     "the sign-in row")
+        check(r["github"] == "pulls" and r["rows"] == [["Sign in to GitHub", "signin", False, False]],
+              f"not signed in, the folder holds {r}")
+        q = last_query()
+        check(q == "is:pr is:open archived:false sort:updated-desc "
+                   "(author:@me OR assignee:@me OR user-review-requested:@me)", f"first query: {q!r}")
+        with gh.lock:
+            check(all(a == "application/json,text/html" for *_, a in gh.requests), f"Accept: {gh.requests}")
+        look = js("(() => { const e = document.querySelector('.row.ghsignin'); const p = document.createElement('i');"
+                  "p.style.color = 'var(--arcla-accent)'; e.append(p); const want = getComputedStyle(p).color; p.remove();"
+                  "const b = e.getBoundingClientRect();"
+                  "return [getComputedStyle(e).color == want, "
+                  "getComputedStyle(e.querySelector('.icon')).backgroundColor == want, "
+                  "e.querySelector('.icon').getBoundingClientRect().x, b.height, !!e.querySelector('.close')]; })()")
+        check(look == [True, True, 34, 32, False], f"the sign-in row's look: {look}")
+        above = js(f"{folder_js('Pull requests')}.getBoundingClientRect().bottom <= "
+                   "document.querySelector('#arcla-divider').getBoundingClientRect().top")
+        check(above, "the new folder is not above the divider")
+        shot("signed-out")
+
+        do("Click Sign in to GitHub: the sign-in page opens in a tab; once signed in the folder fills")
+        click("Sign in to GitHub")
+        wait_for(lambda: pages(base + "/login"), lambda n: n == 1, "the sign-in page in a tab")
+        wait_for(lambda: js("document.querySelector('.row.tab[selected] .title')?.textContent"),
+                 lambda t: t == "Sign in to GitHub", "the sign-in tab's row")
+        check(js("!document.querySelector('.row.tab[selected]').hasAttribute('infolder')"),
+              "the sign-in page is in the folder")
+        r = wait_for(lambda: rows("Pull requests"), lambda r: len(r["rows"]) == 3 and r["rows"][0][1] != "signin",
+                     "the folder filled after signing in", timeout=15)
+        check([x[0] for x in r["rows"]] == ["Add the Mac preview script", "Fix sidebar width when it is resized",
+                                           "Drop tabs into folders"], f"rows after signing in: {r}")
+        check(all(x[1] == "open" for x in r["rows"]), f"states after signing in: {r}")
+        shot("signed-in")
+        check(not any(x[2] for x in r["rows"]) and r["count"] == "none", f"dots on the first fill: {r}")
+        with gh.lock:
+            check("user_session=ok" in gh.requests[-1][2], "the browser's cookie did not go with the request")
+            check(not gh.pages, f"rows are loaded before being clicked: {gh.pages}")
+        icon = js(ICON % json.dumps("Add the Mac preview script"))
+        check(icon["shown"] and icon["others"] == 0 and icon["color"] == icon["want"]["open"]
+              and "M12 10.8V6.6" in icon["mask"], f"an open pull request's icon: {icon}")
+        tip = js("[...document.querySelectorAll('.row.tab[gh]')][0].title")
+        check(tip == "Add the Mac preview script\nacme/web#40 · octo", f"a row's tooltip: {tip!r}")
+
+        do("Click a row: its page loads in that tab, and the row keeps the pull request's title")
+        click("Add the Mac preview script")
+        wait_for(lambda: list(gh.pages), lambda p: p == ["/acme/web/pull/40"], "the pull request's page")
+        time.sleep(0.8)
+        r = rows("Pull requests")
+        check(r["rows"][0] == ["Add the Mac preview script", "open", False, True], f"the clicked row: {r}")
+        check(pages(base + "/acme/web/pull/40") == 1, "the pull request's page is not in a tab")
+
+        do("Two pull requests change: a dot on each and a count on the folder")
+        # 41 changed (it moves up past 40, as the list is newest change first); 12 is new to the folder.
+        FIX["updated"] = "2026-11-29T10:00:00Z"
+        LOOK["roles"] = {"assignee", "author"}
+        LOOK["updated"] = "2026-11-29T08:30:00Z"
+        gh.prs = [FIX, MAC, LOOK, DROP]
+        status = refreshed("Pull requests")
+        check(status == "ok", f"refresh: {status}")
+        wait_labels("Pull requests", ["Fix sidebar width when it is resized", "Add the Mac preview script",
+                                      "Space look: colour or theme", "Drop tabs into folders"], "rows after the change")
+        away()
+        r = rows("Pull requests")
+        dots = {x[0]: x[2] for x in r["rows"]}
+        check(dots == {"Fix sidebar width when it is resized": True, "Add the Mac preview script": False,
+                       "Space look: colour or theme": True, "Drop tabs into folders": False}, f"dots drawn: {dots}")
+        check(r["count"] == '"2"', f"folder count: {r['count']}")
+        badge = js(f"(() => {{ const s = getComputedStyle({folder_js('Pull requests')}, '::after'); "
+                   "return [s.height, s.borderRadius, s.color, s.fontSize, s.fontWeight]; })()")
+        check(badge == ["16px", "8px", "rgb(255, 255, 255)", "10px", "600"], f"the count's look: {badge}")
+        shot("changed")
+
+        do("Opening a changed pull request clears its dot")
+        click("Space look: colour or theme")
+        r = wait_for(lambda: rows("Pull requests"), lambda r: r["count"] == '"1"', "the count after opening one")
+        check([i["changed"] for i in state("Pull requests")["items"] if i["number"] == 12] == [False],
+              "the opened row is still marked changed")
+
+        do("A merged pull request leaves at the next refresh, but not while it is on screen")
+        gh.prs = [MAC, DROP]
+        gh.merged = [LOOK]  # 12 was merged; 41 was closed
+        refreshed("Pull requests")
+        wait_for(lambda: rows("Pull requests"), lambda r: any(x[1] == "merged" and x[3] for x in r["rows"]),
+                 "the merged row's state")
+        st = js(ICON % json.dumps("Space look: colour or theme"))
+        check(st["state"] == "merged" and st["color"] == st["want"]["merged"] and "M4 5.2c0" in st["mask"],
+              f"the merged row on screen does not show the merged icon: {st}")
+        shot("merged")
+        got = labels("Pull requests")
+        check("Fix sidebar width when it is resized" not in got, f"the closed row stayed: {got}")
+        check(got == ["Add the Mac preview script", "Drop tabs into folders", "Space look: colour or theme"],
+              f"with the merged row on screen: {got}")
+        click("Add the Mac preview script")
+        wait_labels("Pull requests", ["Add the Mac preview script", "Drop tabs into folders"], "after moving away")
+
+        do("A failed refresh keeps the rows")
+        gh.mode = "fail"
+        status = refreshed("Pull requests")
+        check(status == "failed", f"status {status}")
+        check(labels("Pull requests") == ["Add the Mac preview script", "Drop tabs into folders"],
+              f"after a failed refresh: {labels('Pull requests')}")
+        gh.mode = "json"
+        gh.prs += [gh.pr("acme/api", 10, "Your own pull request", roles=("author",), updated="2026-11-26T09:00:00Z"),
+                   gh.pr("acme/api", 9, "Try a new sidebar", draft=True, updated="2026-11-25T09:00:00Z")]
+
+        do("Right-click the folder: its options; each one changes the search")
+        root = folder_menu("Pull requests")
+        menu = js("window._ghMenu")
+        check([menu[k] for k in ("pulls", "assigned", "review", "created", "drafts")] == [True] * 5
+              and menu["interval"] == 30 and menu["repos"] == ["acme/api", "acme/web"] and menu["hidden"] == [],
+              f"the menu asked for: {menu}")
+        check(menu["last"].startswith("Could not refresh"), f"last refreshed after a failure: {menu['last']!r}")
+        check(rows("Pull requests")["lit"], "the folder row is not lit while its menu is open")
+        grab(root, "menu")
+        # Created by me is on from the start: untick it (the third line), then tick it again.
+        refreshed("Pull requests", lambda key: keys(root, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN))
+        gone(root)
+        check(not rows("Pull requests")["lit"], "the folder row is still lit with its menu closed")
+        q = last_query()
+        check(q.endswith("(assignee:@me OR user-review-requested:@me)"), f"with Created by me off: {q!r}")
+        check("Your own pull request" not in labels("Pull requests"), f"with Created by me off: {labels('Pull requests')}")
+        root = folder_menu("Pull requests")
+        check(js("window._ghMenu.created") is False, "Created by me is still ticked in the menu")
+        refreshed("Pull requests", lambda key: keys(root, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN))
+        gone(root)
+        q = last_query()
+        check(q.endswith("(author:@me OR assignee:@me OR user-review-requested:@me)") and "draft:false" not in q,
+              f"with Created by me: {q!r}")
+        wait_labels("Pull requests", ["Add the Mac preview script", "Drop tabs into folders", "Your own pull request",
+                                      "Try a new sidebar"], "with Created by me")
+        draft, open_ = js(ICON % json.dumps("Try a new sidebar")), js(ICON % json.dumps("Your own pull request"))
+        check(draft["state"] == "draft" and open_["state"] == "open", f"states: {draft['state']} {open_['state']}")
+        check(draft["color"] != open_["color"] and draft["mask"] != open_["mask"],
+              f"a draft and an open pull request look the same: {draft} {open_}")
+        check(open_["color"] == open_["want"]["open"] and draft["color"] == draft["want"]["draft"],
+              f"colours: {open_} {draft}")
+        folder_icon = js(f"(() => {{ const f = {folder_js('Pull requests')}; const p = document.createElement('i'); "
+                         "p.style.color = 'var(--arcla-fg)'; f.append(p); const fg = getComputedStyle(p).color; p.remove(); "
+                         "const s = getComputedStyle(f.querySelector('.icon')); "
+                         "return [s.backgroundColor == fg, decodeURIComponent(s.maskImage || s.webkitMaskImage).includes('M12 10.8V6.6')]; })()")
+        check(folder_icon == [True, True], f"the folder's own icon (text colour, pull-request shape): {folder_icon}")
+        low = js(CONTRAST)
+        check(low["pairs"] == 8 * 2 * 2 * 4 and not low["low"], f"state colours under 3:1 against the sidebar: {low}")
+        shot("draft-and-open")
+        root = folder_menu("Pull requests")
+        refreshed("Pull requests", lambda key: keys(root, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN))
+        gone(root)
+        check("draft:false" in last_query(), f"with drafts off: {last_query()!r}")
+        check("Try a new sidebar" not in labels("Pull requests"), f"with drafts off: {labels('Pull requests')}")
+        # Repositories (the fifth line) > acme/web (the second of its menu).
+        root = folder_menu("Pull requests")
+        keys(root, *[VK_DOWN] * 5, VK_RIGHT)
+        time.sleep(0.3)
+        s["browser"].screenshot(os.path.join(args.out, f"github-{s['n']:02d}-repositories.png"))
+        refreshed("Pull requests", lambda key: keys(root, VK_DOWN, VK_RETURN))
+        gone(root)
+        check("-repo:acme/web" in last_query(), f"with acme/web unticked: {last_query()!r}")
+        # The one on screen stays until another tab is (as a merged one does).
+        wait_labels("Pull requests", ["Drop tabs into folders", "Your own pull request", "Add the Mac preview script"],
+                    "with acme/web unticked")
+        check(js("Object.values(arcla.github.marks_.rows).filter(r => r.gone).map(r => r.id)") == ["acme/web#40"],
+              "the unticked repository's row on screen is not marked to go")
+        click("Drop tabs into folders")
+        wait_labels("Pull requests", ["Drop tabs into folders", "Your own pull request"], "after moving away")
+
+        do("Refresh every: a folder refreshes when its interval is up, not before")
+        root = folder_menu("Pull requests")
+        check(js("[window._ghMenu.hidden, window._ghMenu.drafts]") == [["acme/web"], False],
+              f"the menu after the changes: {js('window._ghMenu')}")
+        keys(root, *[VK_DOWN] * 6, VK_RIGHT, VK_RETURN)  # Refresh every > 5 minutes
+        gone(root)
+        check(state("Pull requests")["interval"] == 5, f"interval {state('Pull requests')['interval']}")
+        count = asked()
+        js("for (const key of arcla.github.keys()) arcla.github.refreshIfDue(key)")
+        time.sleep(1)
+        check(asked() == count, "refreshed before its interval was up")
+        refreshed("Pull requests", lambda key: js(
+            f"(() => {{ const st = arcla.github.state[{json.dumps(key)}]; "
+            "st.lastRefresh = st.lastAttempt = Date.now() - 6 * 60 * 1000; "
+            "for (const key of arcla.github.keys()) arcla.github.refreshIfDue(key); })()"))
+        check(asked() == count + 1, f"no refresh once the interval was up ({asked() - count})")
+
+        do("The older HTML list: one search per kind of pull request, merged, newest first")
+        gh.mode = "html"
+        count = asked()
+        status = refreshed("Pull requests")
+        with gh.lock:
+            qs = [q for p, q, *_ in gh.requests[count:]]
+        check(status == "ok" and len(qs) == 4 and " OR " in qs[0] and all(" OR " not in q for q in qs[1:]),
+              f"HTML searches: {status} {qs}")
+        check(labels("Pull requests") == ["Drop tabs into folders", "Your own pull request"],
+              f"HTML rows: {labels('Pull requests')}")
+        gh.mode = "json"
+
+        do("Dragging a tab into the GitHub folder is refused")
+        s["browser"].new_tab(page_url("Notes"))
+        sidebar.wait("[...document.querySelectorAll('.row.tab .title')].some(e => e.textContent == 'Notes')",
+                     what="the row Notes")
+        time.sleep(0.5)
+        x, y = row_center("Your own pull request")
+        at = press_and_move(sidebar, "Notes", y - 4)
+        lit = js("[...document.querySelectorAll('.row.folder[droptarget] .title')].map(e => e.textContent)")
+        check("Pull requests" not in lit, f"the GitHub folder was lit as a drop target: {lit}")
+        shot("refused")
+        mouse(sidebar, "mouseReleased", at[0], at[1], 0)
+        time.sleep(0.8)
+        check(labels("Pull requests") == ["Drop tabs into folders", "Your own pull request"],
+              f"after the drop the folder holds {labels('Pull requests')}")
+        check(js("[...document.querySelectorAll('.row.tab')].filter(e => e.querySelector('.title').textContent == 'Notes')"
+                 ".map(e => e.hasAttribute('infolder'))") == [False], "Notes went into a folder")
+        # (By the browser too, whatever asks.)
+        js("(() => { const id = e => e.dataset.id.split(':')[0]; "
+           "const notes = [...document.querySelectorAll('.row.tab')].find(e => e.querySelector('.title').textContent == 'Notes'); "
+           f"arcla.top.handler.moveTab(id(notes), 'folder', {folder_js('Pull requests')}.dataset.holder, ''); }})()")
+        time.sleep(0.8)
+        check(labels("Pull requests") == ["Drop tabs into folders", "Your own pull request"],
+              f"asked of the browser, the folder holds {labels('Pull requests')}")
+
+        do("Dragging a pull request out makes it an ordinary tab")
+        bottom = js("(() => { const r = [...document.querySelectorAll('#rows > .row.tab')].at(-1).getBoundingClientRect(); "
+                    "return r.y + r.height + 10; })()")
+        drag(sidebar, "Drop tabs into folders", bottom)
+        time.sleep(0.8)
+        # (Out of the folder it has its page's own title, as any tab.)
+        out = js("(() => { const e = [...document.querySelectorAll('.row.tab')].find(e => "
+                 "e.querySelector('.title').textContent == 'acme/api #11'); "
+                 "return e && [e.hasAttribute('infolder'), e.getAttribute('gh'), e.title, arcla.github.marks_.outside]; })()")
+        check(out == [False, None, "", ["acme/api#11"]], f"the dragged-out row: {out}")
+        refreshed("Pull requests")
+        twice = js("[...document.querySelectorAll('.row.tab .title')].filter(e => "
+                   "['Drop tabs into folders', 'acme/api #11'].includes(e.textContent)).length")
+        check(twice == 1 and labels("Pull requests") == ["Your own pull request"],
+              f"the dragged-out pull request came back into the folder ({twice} rows; {labels('Pull requests')})")
+
+        do("Issues assigned to me")
+        root = sidebar_menu()
+        keys(root, VK_DOWN, VK_DOWN, VK_DOWN, VK_RIGHT, VK_DOWN, VK_RETURN)
+        r = wait_for(lambda: rows("Issues"), lambda r: r and r["rows"] and r["rows"][0][1] != "signin",
+                     "the issues folder")
+        check(r["github"] == "issues" and [x[0] for x in r["rows"]] == ["Sidebar flickers on resize"],
+              f"issues folder: {r}")
+        check(last_query("/issues/assigned") == "is:issue is:open archived:false sort:updated-desc assignee:@me",
+              f"issues query: {last_query('/issues/assigned')!r}")
+        icons = js(f"(() => {{ const shape = e => decodeURIComponent(getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage); "
+                   f"const f = {folder_js('Issues')}; "
+                   "return [shape(f.querySelector('.icon')), shape(f.nextElementSibling.querySelector('span.icon'))]"
+                   ".map(m => m.includes(\"r='6'\")); })()")
+        check(icons == [True, True], f"the issue icon on the folder and its row: {icons}")
+        root = folder_menu("Issues")
+        check(js("window._ghMenu.pulls") is False, "the issues folder's menu has the pull request options")
+        grab(root, "issues-menu")
+        keys(root, VK_ESCAPE)
+        gone(root)
+        shot("issues")
+
+        do("Rename, from the folder's menu: the name is typed in place")
+        for name, to in (("Issues", "My issues"), ("My issues", "Issues")):
+            root = folder_menu(name)
+            keys(root, VK_UP, VK_UP, VK_RETURN)  # Delete folder is the last line, Rename the one above
+            gone(root)
+            sidebar.wait("document.activeElement?.matches('.arcla-folder-name')", what="the folder's name box")
+            check(js("document.activeElement.value") == name, f"the name to change: {js('document.activeElement.value')}")
+            js("(() => { const i = document.activeElement; i.value = " + json.dumps(to) + "; "
+               "i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); })()")
+            r = wait_for(lambda: rows(to), lambda r: r, f"the folder named {to}")
+            check(r["github"] == "issues" and [x[0] for x in r["rows"]] == ["Sidebar flickers on resize"],
+                  f"the renamed folder: {r}")
+
+        do("Export Spaces leaves the GitHub folders out")
+        out = os.path.join(s["profile"], "spaces-out.json")
+        js(f"arcla.top.handler.exportSpaces({json.dumps(out)})")
+        wait_for(lambda: os.path.exists(out), lambda v: v, "the exported file")
+        sheet = s["browser"].page("chrome://arcla/sheet.html")
+        sheet.wait("[...document.querySelectorAll('#arcla-arc button')].some(b => b.textContent == 'Close')",
+                   what="the sheet's Close")
+        time.sleep(0.4)
+        with open(out, encoding="utf-8") as f:
+            text = f.read()
+        made = json.loads(text)
+        names = [i.get("name") for sp in made["spaces"] for i in sp["pinned"] if i.get("type") == "folder"]
+        check(names == ["Reading"] and "/pull/" not in text.replace("/pull/11", "") and "/issues/" not in text,
+              f"the folders in the file: {names}; {text[:600]}")
+        sheet.js("[...document.querySelectorAll('#arcla-arc button')].find(b => b.textContent == 'Close').setAttribute('data-press', '')")
+        sheet.click("#arcla-arc button[data-press]")
+        time.sleep(0.6)
+
+        do("An ended session (sent to the sign-in page) shows Sign in to GitHub, not an empty folder")
+        gh.mode = "expired"
+        status = refreshed("Pull requests")
+        r = rows("Pull requests")
+        check(status == "signin" and [x[1] for x in r["rows"]] == ["signin"], f"after the session ended: {status} {r}")
+        gh.mode = "json"
+        refreshed("Pull requests")
+        away()
+        r = rows("Pull requests")
+        check([x[0] for x in r["rows"]] == ["Your own pull request"] and r["count"] == '"1"',
+              f"signed in again, the rows and what was seen of them come back: {r}")
+
+        do("An answer that cannot be read keeps the rows: another site, an unknown page, unknown fields")
+        for mode in ("elsewhere", "unknown", "fields"):
+            gh.mode = mode
+            status = refreshed("Pull requests")
+            check(status == "failed" and labels("Pull requests") == ["Your own pull request"],
+                  f"{mode}: {status} {labels('Pull requests')}")
+        count = asked()
+        js(f"arcla.github.state[{json.dumps(rows('Pull requests')['key'])}].lastAttempt = 0")
+        click("Your own pull request")
+        click("Alpha")
+        time.sleep(1)
+        check(asked() == count, "after a failed refresh, leaving a row asked GitHub again at once")
+        gh.mode = "html"
+        saved_issues, gh.issues = gh.issues, []
+        status = refreshed("Issues")
+        check(status == "ok" and rows("Issues")["rows"] == [], f"a list that says it is empty: {status} {rows('Issues')}")
+        gh.issues = saved_issues
+        refreshed("Issues")
+        gh.mode = "json"
+        refreshed("Pull requests")
+
+        do("An option changed while the folder is refreshing is used: GitHub is asked again")
+        gh.delay = 1.5
+        status = refreshed("Pull requests", lambda key: js(
+            f"(() => {{ void arcla.github.refresh({json.dumps(key)}); "
+            f"setTimeout(() => arcla.github.onMenu_({json.dumps(key)}, 'assigned', ''), 300); }})()"))
+        q = last_query()
+        check(status == "ok" and "assignee:@me" not in q and "author:@me" in q, f"with Assigned to me off: {status} {q!r}")
+        gh.delay = 0
+        refreshed("Pull requests", lambda key: js(f"arcla.github.onMenu_({json.dumps(key)}, 'assigned', '')"))
+        check("assignee:@me" in last_query(), f"with Assigned to me on again: {last_query()!r}")
+
+        do("A pull request taken out and put into an ordinary folder does not come back as a second one")
+        gh.prs.append(gh.pr("acme/api", 15, "Moved to a folder", updated="2026-11-20T09:00:00Z"))
+        refreshed("Pull requests")
+        wait_for(lambda: labels("Pull requests"), lambda v: "Moved to a folder" in v, "the new row")
+        js("(() => { const id = e => e.dataset.id.split(':')[0]; "
+           "const row = [...document.querySelectorAll('.row.tab')].find(e => e.querySelector('.title').textContent == 'Moved to a folder'); "
+           f"arcla.top.handler.moveTab(id(row), 'folder', {folder_js('Reading')}.dataset.holder, ''); }})()")
+        wait_for(lambda: labels("Reading"), lambda v: v == ["Moved to a folder"], "the row in Reading")
+        refreshed("Pull requests")
+        where = [labels("Reading"), "Moved to a folder" in labels("Pull requests"),
+                 js("arcla.github.marks_.outside.includes('acme/api#15')")]
+        check(where == [["Moved to a folder"], False, True], f"the moved pull request: {where}")
+        gh.prs = [p for p in gh.prs if p["number"] != 15]
+        js("[...document.querySelectorAll('.row.tab')].find(e => e.querySelector('.title').textContent == 'Moved to a folder')"
+           ".querySelector('.close').click()")
+        wait_for(lambda: labels("Reading"), lambda v: v == [], "Reading empty again")
+        refreshed("Pull requests")
+
+        do("Signed out: the sign-in page opens on a click only, not when a closed tab brings another up")
+        gh.mode = "expired"
+        refreshed("Pull requests")
+        had = pages("/login")
+        s["browser"].new_tab(page_url("Robots"))
+        sidebar.wait("document.querySelector('.row.tab[selected] .title')?.textContent == 'Robots'", what="the row Robots")
+        js("document.querySelector('.row.tab[selected] .close').click()")
+        time.sleep(1.2)
+        check(pages("/login") == had, f"closing a tab opened the sign-in page: {had} -> {pages('/login')}")
+        click("Sign in to GitHub")
+        wait_for(lambda: pages("/login"), lambda n: n == had + 1, "one sign-in page for one click")
+        time.sleep(2)  # a tab of the site asks again, once
+        check(pages("/login") == had + 1, f"sign-in pages after the click: {had} -> {pages('/login')}")
+        js("document.querySelector('.row.tab[selected] .close').click()")
+        time.sleep(0.5)
+        click("Alpha")
+        gh.mode = "json"
+        refreshed("Pull requests")
+
+        # A change to come back to after the restart.
+        gh.prs.insert(0, gh.pr("acme/api", 14, "Restart keeps the folder", updated="2026-11-29T12:00:00Z"))
+        refreshed("Pull requests")
+        wait_for(lambda: labels("Pull requests"), lambda v: v == ["Restart keeps the folder", "Your own pull request"],
+                 "the rows before the restart")
+        away()
+        before = rows("Pull requests")
+        shot("before-restart")
+        time.sleep(3)  # the session is written every few seconds
+
+        do("Restart: the empty folder, the GitHub folders, their options and which rows were seen come back")
+        stop(keep=True)
+        kept = True
+        start("--restore-last-session", profile=s["profile"])
+        kept = False
+        sidebar = s["sidebar"]
+        wait_for(lambda: js("[...document.querySelectorAll('.row.folder .title')].map(e => e.textContent)"),
+                 lambda v: v == ["Reading", "Pull requests", "Issues"], "the folders restored", timeout=30)
+        time.sleep(2)
+        away()
+        r = rows("Reading")
+        check(r and r["rows"] == [] and not r["github"], f"the empty folder after restart: {r}")
+        after = rows("Pull requests")
+        check(after["github"] == "pulls" and [x[:3] for x in after["rows"]] == [x[:3] for x in before["rows"]]
+              and after["count"] == before["count"], f"the GitHub folder after restart: {after} (before: {before})")
+        st = state("Pull requests")
+        check(st["options"] == {"assigned": True, "review": True, "created": True, "drafts": False}
+              and st["hiddenRepos"] == ["acme/web"] and st["interval"] == 5,
+              f"options after restart: {st['options']} {st['hiddenRepos']} {st['interval']}")
+        check(rows("Issues")["github"] == "issues" and labels("Issues") == ["Sidebar flickers on resize"],
+              f"the issues folder after restart: {rows('Issues')}")
+        shot("after-restart")
+
+        do("Close a pull request on its page, then leave its row: the folder asks again and the row goes")
+        click("Your own pull request")
+        time.sleep(11)  # past the 10 seconds between two of these refreshes
+        with gh.lock:
+            count = len(gh.requests)
+            gh.prs = [p for p in gh.prs if p["number"] != 10]  # closed on the site: the page stays where it is
+        click("Restart keeps the folder")
+        wait_labels("Pull requests", ["Restart keeps the folder"], "after leaving the closed one")
+        check(asked() > count, "leaving the row did not ask GitHub again")
+
+        do("A row closed by hand stays away until its pull request changes")
+        # (The older list says when each one last changed; the newer one only their order.)
+        gh.mode = "html"
+        NEW = gh.pr("acme/api", 16, "Closed by hand", updated="2026-11-29T13:00:00Z")
+        gh.prs.insert(0, NEW)
+        refreshed("Pull requests")
+        wait_labels("Pull requests", ["Closed by hand", "Restart keeps the folder"], "the new row")
+        js("[...document.querySelectorAll('.row.tab')].find(e => e.querySelector('.title').textContent == 'Closed by hand')"
+           ".querySelector('.close').click()")
+        wait_labels("Pull requests", ["Restart keeps the folder"], "the row closed")
+        refreshed("Pull requests")
+        check(labels("Pull requests") == ["Restart keeps the folder"],
+              f"the closed row came back at the next refresh: {labels('Pull requests')}")
+        NEW["updated"] = "2026-11-29T14:00:00Z"
+        refreshed("Pull requests")
+        wait_labels("Pull requests", ["Closed by hand", "Restart keeps the folder"], "back once it changed")
+        gh.mode = "json"
+        refreshed("Pull requests")
+        check(labels("Pull requests") == ["Closed by hand", "Restart keeps the folder"],
+              f"with the newer list again: {labels('Pull requests')}")
+
+        do("Delete folder, from the folder's menu")
+        root = folder_menu("Pull requests")
+        keys(root, VK_UP, VK_RETURN)  # the last line
+        gone(root)
+        left = wait_for(lambda: js("[[...document.querySelectorAll('.row.folder .title')].map(e => e.textContent), "
+                                   "Object.values(arcla.github.state).map(s => s.kind)]"),
+                        lambda v: v[0] == ["Reading", "Issues"], "the folder deleted")
+        check(left == [["Reading", "Issues"], ["issues"]], f"after deleting: {left}")
+        # (The one dragged out earlier is an ordinary tab and stays.)
+        check(pages("/pull/") == pages("/pull/11") == 1, f"the deleted folder's tabs are still open: {pages('/pull/')}")
+        time.sleep(1)
+        issues_key = rows("Issues")["key"]
+        stop(keep=True)
+        kept = True
+        saved = saved_folders()
+        check(list(saved) == [issues_key], f"the folders kept in the profile: {list(saved)}, wanted {[issues_key]}")
+
+        do("A private window's GitHub folder leaves nothing in the profile")
+        start("--incognito", profile=s["profile"])
+        kept = False
+        sidebar = s["sidebar"]
+        check(js("Object.keys(arcla.github.state).length") == 0, "a private window has the profile's folders' state")
+        js("arcla.top.handler.newGithubFolder('pulls')")
+        r = wait_for(lambda: rows("Pull requests"), lambda r: r and r["key"] and
+                     js(f"!!arcla.github.state[{json.dumps(r['key'])}]?.lastRefresh"),
+                     "the private window's folder refreshed", timeout=15)
+        # (Its private session is not signed in.)
+        check([x[1] for x in r["rows"]] == ["signin"], f"the private window's folder: {r}")
+        with gh.lock:
+            check("user_session" not in gh.requests[-1][2], "the profile's cookie went with a private window's request")
+        private_key = r["key"]
+        time.sleep(1)
+        stop(keep=True)
+        kept = True
+        again = saved_folders()
+        check(again == saved and private_key not in again, f"after the private window: {list(again)}")
+    finally:
+        if kept:
+            shutil.rmtree(s["profile"], ignore_errors=True)
+        else:
+            stop()
+        server.shutdown()
+
+    if problems:
+        print(f"\n{len(problems)} problem(s):")
+        for p in problems:
+            print(" -", p)
+        return 1
+    print(f"github test passed: all {s['n']} steps; screenshots in {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
