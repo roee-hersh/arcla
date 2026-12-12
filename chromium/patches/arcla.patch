@@ -73,24 +73,26 @@ index 9f35623994..2d4098d83f 100644
      registry.ForWebUI<WebUIBrowserUI>()
          .Add<webui_browser::mojom::PageHandlerFactory>()
 diff --git a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
-index ff67d9b69d..35fe11ad4b 100644
+index ff67d9b69d..1817959c5e 100644
 --- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 +++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
-@@ -128,6 +128,7 @@
+@@ -128,6 +128,8 @@
  
  #if !BUILDFLAG(IS_ANDROID)
  #include "chrome/browser/ui/web_applications/app_browser_controller.h"
++#include "chrome/browser/ui/views/frame/arcla_boosts.h"  // nogncheck
 +#include "chrome/browser/ui/views/frame/arcla_peek_throttle.h"  // nogncheck
  #endif  // !BUILDFLAG(IS_ANDROID)
  
  #if BUILDFLAG(ENABLE_DEVTOOLS_FRONTEND)
-@@ -321,6 +322,10 @@ void CreateAndAddChromeThrottlesForNavigation(
+@@ -321,6 +323,11 @@ void CreateAndAddChromeThrottlesForNavigation(
    }
  
    DSEPrewarmNavigationThrottle::MaybeCreateAndAdd(registry);
 +#if !BUILDFLAG(IS_ANDROID)
 +  // Arcla: Peek, for links in favorites and pinned rows to other sites.
 +  ArclaPeekThrottle::MaybeCreateAndAdd(registry);
++  ArclaBoostsThrottle::MaybeCreateAndAdd(registry);
 +#endif
    if (!features::IsDsePreload2Enabled()) {
      SearchPrefetchNavigationThrottle::MaybeCreateAndAdd(registry);
@@ -139,25 +141,27 @@ index fd4a1c2e20..d9cfea7c01 100644
      "//chrome/browser:browser_process",
      "//chrome/browser:browser_process_impl",
 diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
-index 4d70dcc519..55c6ddb57b 100644
+index 4d70dcc519..20524bd8ae 100644
 --- a/chrome/browser/prefs/browser_prefs.cc
 +++ b/chrome/browser/prefs/browser_prefs.cc
-@@ -22,6 +22,9 @@
+@@ -22,6 +22,10 @@
  #include "build/build_config.h"
  #include "chrome/browser/about_flags.h"
  #include "chrome/browser/accessibility/accessibility_labels_service.h"
 +#include "chrome/browser/arcla/ai.h"
++#include "chrome/browser/arcla/boosts.h"
 +#include "chrome/browser/arcla/links.h"
 +#include "chrome/browser/arcla/spaces.h"
  #include "chrome/browser/accessibility/invert_bubble_prefs.h"
  #include "chrome/browser/accessibility/page_colors_controller.h"
  #include "chrome/browser/accessibility/prefers_default_scrollbar_styles_prefs.h"
-@@ -2120,6 +2123,9 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+@@ -2120,6 +2124,10 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
  #endif
    AimEligibilityService::RegisterProfilePrefs(registry);
    AnnouncementNotificationService::RegisterProfilePrefs(registry);
 +  arcla::RegisterProfilePrefs(registry);
 +  arcla::RegisterAiPrefs(registry);
++  arcla::RegisterBoostPrefs(registry);
 +  arcla::RegisterLinkPrefs(registry);
    autofill::prefs::RegisterProfilePrefs(registry);
    browsing_data::prefs::RegisterBrowserUserPrefs(registry);
@@ -886,10 +890,10 @@ index 917c20fd14..58652fdda2 100644
    // This can be nullptr before `kExtensionsMenuAccessControl` feature is fully
    // rolled out.
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 70eb3d5ac8..3697d53314 100644
+index 70eb3d5ac8..a606132b6a 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -525,8 +525,30 @@ source_set("horizontal_tab_strip_region_view") {
+@@ -525,8 +525,32 @@ source_set("horizontal_tab_strip_region_view") {
  }
  
  source_set("vertical_tab_strip_region_view") {
@@ -898,6 +902,7 @@ index 70eb3d5ac8..3697d53314 100644
 +  public = [
 +    "arcla_ai_panel.h",
 +    "arcla_ai_selection.h",
++    "arcla_boosts.h",
 +    "arcla_little.h",
 +    "arcla_command_bar.h",
 +    "arcla_recent_tabs.h",
@@ -910,6 +915,7 @@ index 70eb3d5ac8..3697d53314 100644
 +  sources = [
 +    "arcla_ai_panel.cc",
 +    "arcla_ai_selection.cc",
++    "arcla_boosts.cc",
 +    "arcla_little.cc",
 +    "arcla_command_bar.cc",
 +    "arcla_recent_tabs.cc",
@@ -922,7 +928,7 @@ index 70eb3d5ac8..3697d53314 100644
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -552,6 +574,17 @@ source_set("vertical_tab_strip_region_view") {
+@@ -552,6 +576,17 @@ source_set("vertical_tab_strip_region_view") {
      ":frame_separator",
      ":safe_invoke",
      ":shadow",
@@ -940,7 +946,7 @@ index 70eb3d5ac8..3697d53314 100644
      "//chrome/app:generated_resources",
      "//chrome/browser/ui:browser_actions",
      "//chrome/browser/ui:browser_element_identifiers",
-@@ -753,6 +786,8 @@ source_set("browser_view") {
+@@ -753,6 +788,8 @@ source_set("browser_view") {
    sources = [ "browser_view.cc" ]
    public_deps = [ ":browser_view_header" ]
    deps = [
@@ -949,7 +955,7 @@ index 70eb3d5ac8..3697d53314 100644
      ":app_menu_button",
      ":browser_frame_view",
      ":browser_native_widget",
-@@ -1229,11 +1264,20 @@ source_set("themed_background") {
+@@ -1229,11 +1266,20 @@ source_set("themed_background") {
  }
  
  source_set("themed_background_impl") {
@@ -971,7 +977,7 @@ index 70eb3d5ac8..3697d53314 100644
      "//chrome/app/theme:theme_resources",
      "//chrome/browser/themes",
      "//chrome/browser/ui/color:color_headers",
-@@ -1731,6 +1775,7 @@ if (is_win) {
+@@ -1731,6 +1777,7 @@ if (is_win) {
      deps = [
        ":browser_frame_view_win",
        ":browser_view_layout_params",
@@ -979,7 +985,7 @@ index 70eb3d5ac8..3697d53314 100644
        ":top_container_view",
        "//chrome/app/theme:theme_resources",
        "//chrome/browser/themes",
-@@ -1788,6 +1833,7 @@ if (is_win) {
+@@ -1788,6 +1835,7 @@ if (is_win) {
        ":frame",
        ":minimize_button_metrics_win",
        ":safe_invoke",
@@ -2200,6 +2206,24 @@ index 631fbe8903..66ad724fa2 100644
          "$root_gen_dir/chrome/organizer_panel_resources.pak",
          "$root_gen_dir/chrome/password_manager_resources.pak",
          "$root_gen_dir/chrome/profile_internals_resources.pak",
+diff --git a/chrome/common/chrome_render_frame.mojom b/chrome/common/chrome_render_frame.mojom
+index de6e6c8d88..b683ab6a7c 100644
+--- a/chrome/common/chrome_render_frame.mojom
++++ b/chrome/common/chrome_render_frame.mojom
+@@ -32,6 +32,13 @@ interface ChromeRenderFrame {
+   // Updates the window features of the main frame's render view.
+   SetWindowFeatures(blink.mojom.WindowFeatures window_features);
+ 
++  // Arcla: the frame's Boosts (docs/firefox-design.md, "Boosts"), a user
++  // stylesheet for documents of `origin` ("https://host[:port]"). `now`: for
++  // the document shown, in place of the one it has (empty: none). Otherwise
++  // for the next document made in the frame, sent with the response that
++  // document is made from. A document of another origin never gets it.
++  SetArclaBoost(string origin, string css, bool now);
++
+   // Reloads the image selected by the most recently opened context menu
+   // (if there indeed is an image at that location).
+   RequestReloadImageForContextNode();
 diff --git a/chrome/common/webui_url_constants.h b/chrome/common/webui_url_constants.h
 index 0ef7979f77..0ecfbff2f6 100644
 --- a/chrome/common/webui_url_constants.h
@@ -2260,6 +2284,120 @@ index a6d969df56..59f2756183 100644
          .active_setup_guid =
              L"{7D2B3E1D-D096-4594-9D8F-A6667F12E0AC}",  // Active Setup
                                                          // GUID.
+diff --git a/chrome/renderer/chrome_render_frame_observer.cc b/chrome/renderer/chrome_render_frame_observer.cc
+index 0cd3d2a1fb..9a5a1fbf3c 100644
+--- a/chrome/renderer/chrome_render_frame_observer.cc
++++ b/chrome/renderer/chrome_render_frame_observer.cc
+@@ -68,6 +68,7 @@
+ #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
+ #include "third_party/blink/public/platform/web_url_request.h"
+ #include "third_party/blink/public/web/web_console_message.h"
++#include "third_party/blink/public/web/web_css_origin.h"
+ #include "third_party/blink/public/web/web_document.h"
+ #include "third_party/blink/public/web/web_document_loader.h"
+ #include "third_party/blink/public/web/web_element.h"
+@@ -86,6 +87,7 @@
+ #include "ui/gfx/geometry/size_f.h"
+ #include "ui/webui/buildflags.h"
+ #include "url/gurl.h"
++#include "url/origin.h"
+ #include "url/url_constants.h"
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+@@ -336,7 +338,66 @@ void ChromeRenderFrameObserver::DidFinishLoad() {
+   }
+ }
+ 
++namespace {
++
++// Arcla: the key the document's Boosts are inserted under.
++const char kArclaBoostKey[] = "arcla-boost";
++
++bool ArclaBoostIsFor(const blink::WebDocument& document,
++                     const std::string& origin) {
++  return !origin.empty() &&
++         url::Origin::Create(GURL(document.Url())).Serialize() == origin;
++}
++
++}  // namespace
++
++void ChromeRenderFrameObserver::SetArclaBoost(const std::string& origin,
++                                              const std::string& css,
++                                              bool now) {
++  if (!now) {
++    arcla_boost_next_ = css;
++    arcla_boost_next_origin_ = origin;
++    return;
++  }
++  if (!render_frame() || !render_frame()->GetWebFrame() ||
++      css == arcla_boost_) {
++    return;
++  }
++  blink::WebDocument document = render_frame()->GetWebFrame()->GetDocument();
++  // (The frame may have gone to another page since this was sent.)
++  if (!css.empty() && !ArclaBoostIsFor(document, origin)) {
++    return;
++  }
++  const blink::WebStyleSheetKey key =
++      blink::WebString::FromUtf8(kArclaBoostKey);
++  if (!arcla_boost_.empty()) {
++    document.RemoveInsertedStyleSheet(key, blink::WebCssOrigin::kUser);
++  }
++  arcla_boost_ = css;
++  if (!css.empty()) {
++    document.InsertStyleSheet(blink::WebString::FromUtf8(css), &key,
++                              blink::WebCssOrigin::kUser);
++  }
++}
++
+ void ChromeRenderFrameObserver::DidCreateNewDocument() {
++  // Arcla: the new document's Boosts, before anything of it is drawn.
++  arcla_boost_.clear();
++  if (render_frame()->GetWebFrame() &&
++      ArclaBoostIsFor(render_frame()->GetWebFrame()->GetDocument(),
++                      arcla_boost_next_origin_)) {
++    arcla_boost_ = arcla_boost_next_;
++  }
++  arcla_boost_next_.clear();
++  arcla_boost_next_origin_.clear();
++  if (!arcla_boost_.empty()) {
++    const blink::WebStyleSheetKey key =
++        blink::WebString::FromUtf8(kArclaBoostKey);
++    render_frame()->GetWebFrame()->GetDocument().InsertStyleSheet(
++        blink::WebString::FromUtf8(arcla_boost_), &key,
++        blink::WebCssOrigin::kUser);
++  }
++
+ #if BUILDFLAG(ENABLE_OFFLINE_PAGES)
+   DCHECK(render_frame());
+   if (!render_frame()->IsMainFrame())
+diff --git a/chrome/renderer/chrome_render_frame_observer.h b/chrome/renderer/chrome_render_frame_observer.h
+index 6f06ca507e..35c034e5bb 100644
+--- a/chrome/renderer/chrome_render_frame_observer.h
++++ b/chrome/renderer/chrome_render_frame_observer.h
+@@ -111,6 +111,9 @@ class ChromeRenderFrameObserver : public content::RenderFrameObserver,
+   // chrome::mojom::ChromeRenderFrame:
+   void SetWindowFeatures(
+       blink::mojom::WindowFeaturesPtr window_features) override;
++  void SetArclaBoost(const std::string& origin,
++                     const std::string& css,
++                     bool now) override;
+   void ExecuteWebUIJavaScript(const std::u16string& javascript) override;
+   void RequestImageForContextNode(
+       int32_t thumbnail_min_area_pixels,
+@@ -216,6 +219,12 @@ class ChromeRenderFrameObserver : public content::RenderFrameObserver,
+ 
+   std::unique_ptr<actor::Journal> actor_journal_;
+ 
++  // Arcla: the Boosts stylesheet the document has, and the one for the next
++  // document made in the frame (with the origin it is for).
++  std::string arcla_boost_;
++  std::string arcla_boost_next_;
++  std::string arcla_boost_next_origin_;
++
+   // Owned by ChromeContentRendererClient and outlive us.
+   raw_ptr<web_cache::WebCacheImpl> web_cache_impl_;
+ 
 diff --git a/components/infobars/core/infobar_container.cc b/components/infobars/core/infobar_container.cc
 index 876df137b1..f6cc8e632c 100644
 --- a/components/infobars/core/infobar_container.cc

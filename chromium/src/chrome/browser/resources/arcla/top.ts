@@ -8,7 +8,7 @@
 // to bottom"; the Firefox build's updatePill and fitSite).
 
 import {PageCallbackRouter, PageHandlerFactory, PageHandlerRemote} from './arcla.mojom-webui.js';
-import type {ArchivedTab, MiniPlayer, PageState, Space} from './arcla.mojom-webui.js';
+import type {ArchivedTab, Boost, MiniPlayer, PageState, Space} from './arcla.mojom-webui.js';
 
 // A new tab with no page in it. Its pill holds a quiet prompt.
 export const BLANK = new Set([
@@ -45,6 +45,13 @@ export class Top {
   onPeek: (over: string) => void = () => {};
   // An item of the sidebar's menu for the page to do: 'newTab', 'archive'.
   onSidebarMenu: (what: string) => void = () => {};
+  // Boosts: the site of the page on screen; an element picked while zapping;
+  // Zap is over.
+  onBoost: (boost: Boost) => void = () => {};
+  onZapped: (origin: string, selector: string) => void = () => {};
+  onZapEnded: (reopen: boolean) => void = () => {};
+  // The keyboard went to the page on screen.
+  onPageFocused: () => void = () => {};
   private readonly router_ = new PageCallbackRouter();
   private readonly back_ = document.querySelector<HTMLButtonElement>('#back')!;
   private readonly forward_ =
@@ -56,6 +63,7 @@ export class Top {
       document.querySelector<HTMLElement>('#pill-text')!;
   private state_: PageState|null = null;
   private measure_: CanvasRenderingContext2D|null = null;
+  private boosted_ = false;
 
   constructor() {
     PageHandlerFactory.getRemote().createPageHandler(
@@ -84,6 +92,13 @@ export class Top {
         (over: string) => this.onPeek(over));
     this.router_.sidebarMenuChose.addListener(
         (what: string) => this.onSidebarMenu(what));
+    this.router_.boostChanged.addListener(
+        (boost: Boost) => this.onBoost(boost));
+    this.router_.zapped.addListener(
+        (origin: string, selector: string) => this.onZapped(origin, selector));
+    this.router_.zapEnded.addListener(
+        (reopen: boolean) => this.onZapEnded(reopen));
+    this.router_.pageFocused.addListener(() => this.onPageFocused());
     this.back_.addEventListener('click', () => this.handler.goBack());
     this.forward_.addEventListener('click', () => this.handler.goForward());
     this.reload_.addEventListener('click', () => this.handler.reloadOrStop());
@@ -162,6 +177,17 @@ export class Top {
     edge.addEventListener('pointercancel', end);
   }
 
+  // The site of the page on screen has Boosts that are on: the ⚡ stays, and
+  // the site's name is fitted around it.
+  setBoosted(on: boolean) {
+    if (this.boosted_ === on) {
+      return;
+    }
+    this.boosted_ = on;
+    this.pill_.toggleAttribute('arcla-boosted', on);
+    this.draw_();
+  }
+
   private draw_() {
     const state = this.state_;
     if (!state) {
@@ -226,7 +252,8 @@ export class Top {
   // is example.org's).
   private fitSite_(prefix: string, site: string): string {
     // 12 on each side, and 2 to spare.
-    const room = this.pill_.getBoundingClientRect().width - 26;
+    const room = this.pill_.getBoundingClientRect().width - 26 -
+        (this.boosted_ ? 22 : 0);
     this.measure_ ||= document.createElement('canvas').getContext('2d')!;
     this.measure_.font = `13px ${getComputedStyle(this.pill_).fontFamily}`;
     let shown = prefix + site;

@@ -11,6 +11,23 @@ import "url/mojom/url.mojom";
 
 // The tab on screen, as the top of the sidebar shows it: the buttons and the
 // address pill.
+// Boosts (docs/firefox-design.md, "Boosts") of the site of the page on
+// screen.
+struct Boost {
+  // "https://host[:port]"; empty when the page cannot have Boosts.
+  string origin;
+  // The card may be opened (not in a private window).
+  bool can_open;
+  // The site has Boosts kept, and they are on and do something.
+  bool exists;
+  bool active;
+  bool on;
+  array<string> zaps;
+  string css;
+  string font;
+  string tint;
+};
+
 struct PageState {
   // The address a person would say the tab is at (the visible one).
   url.mojom.Url url;
@@ -354,6 +371,18 @@ interface PageHandler {
   // "Add a Site…" (Links from other apps): links to this site from other
   // apps open in the space on screen. False when it is not a web site.
   AddLinkSite(string site) => (bool ok);
+
+  // Boosts: the site's, as the card has them now. `sheet` is all of it as
+  // a stylesheet, made by the card from parsed rules. A site left with
+  // nothing is forgotten. False when it was not kept (too many sites, a
+  // private window).
+  SaveBoost(string origin, bool on, array<string> zaps, string css,
+            string font, string tint, string sheet) => (bool ok);
+  RemoveBoost(string origin);
+  // Zap on the page on screen, until EndZap, another page, or Esc or Done on
+  // the page. False when the page cannot be zapped.
+  StartZap() => (bool ok);
+  EndZap();
 };
 
 // The sidebar page.
@@ -376,9 +405,19 @@ interface Page {
   // Peek (docs/firefox-design.md, "Peek"): the tab a Peek is open over, to
   // be outlined; empty when none is open.
   PeekChanged(string over_tab_id);
-  // An item of the sidebar's menu that the page does itself: "newTab" or
-  // "archive".
+  // An item of the sidebar's menu that the page does itself: "newTab",
+  // "archive", "addSite" or "boost".
   SidebarMenuChose(string what);
+  // The Boosts of the site of the page on screen.
+  BoostChanged(Boost boost);
+  // While zapping: an element of the page was clicked; its selector as the
+  // page's process gave it (to be parsed before it is kept).
+  Zapped(string origin, string selector);
+  // Zap is over; `reopen`: it was ended on the page, the card comes back.
+  ZapEnded(bool reopen);
+  // The keyboard went to the page on screen (a press on it): a card open
+  // over the sidebar for that page closes, as for a press in the sidebar.
+  PageFocused();
   // The AI panel of the space on screen: `available` (not a private window),
   // `open`, and `off` ("No AI in this space": no button).
   AiChanged(bool available, bool open, bool off);

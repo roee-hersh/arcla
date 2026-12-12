@@ -53,6 +53,7 @@ build_webui("build") {
     "command.ts",
     "little.ts",
     "look.ts",
+    "boosts.ts",
     "mini.ts",
     "sel.ts",
     "sidebar.ts",

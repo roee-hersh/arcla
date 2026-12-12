@@ -44,6 +44,7 @@ class MenuRunner;
 // The browser's end of the sidebar page, for one window: follows the tab on
 // screen and tells the page its address and state; carries out the buttons.
 class ArclaMiniPlayer;
+class ArclaZap;
 
 class ArclaPageHandler : public arcla::mojom::PageHandler,
                          public TabStripModelObserver,
@@ -71,6 +72,17 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void MiniPlayerAct(const std::string& what) override;
   void AddLinkSite(const std::string& site,
                    AddLinkSiteCallback callback) override;
+  void SaveBoost(const std::string& origin,
+                 bool on,
+                 const std::vector<std::string>& zaps,
+                 const std::string& css,
+                 const std::string& font,
+                 const std::string& tint,
+                 const std::string& sheet,
+                 SaveBoostCallback callback) override;
+  void RemoveBoost(const std::string& origin) override;
+  void StartZap(StartZapCallback callback) override;
+  void EndZap() override;
   void ShowAppMenu(int32_t x, int32_t y, int32_t width, int32_t height) override;
   void ShowExtensionsMenu(int32_t x,
                           int32_t y,
@@ -137,6 +149,8 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void DidFinishNavigation(content::NavigationHandle* handle) override;
   void NavigationEntriesDeleted() override;
   void DidChangeVisibleSecurityState() override;
+  void OnWebContentsFocused(
+      content::RenderWidgetHost* render_widget_host) override;
 
  private:
   // Starts following the tab on screen and tells the page about it.
@@ -145,6 +159,12 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // is open (the pill, Back and Forward act on it).
   void OnPeekChanged();
   void SendAi();
+  // Boosts: the site of the page on screen, to the sidebar.
+  void SendBoost();
+  // The origin Boosts for the page on screen belong to; empty for none.
+  std::string BoostOrigin();
+  void OnZapped(const std::string& selector);
+  void OnZapEnded(bool by_person);
   void SendMiniPlayer();
   // A kept Peek's page: a tab right under the one it was over (a favorite's:
   // the first below the line), or a split with it.
@@ -275,6 +295,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   base::CallbackListSubscription peek_changed_;
   base::CallbackListSubscription ai_changed_;
   std::unique_ptr<ArclaMiniPlayer> mini_player_;
+  // Zap, while it is on, and the site it is for.
+  std::unique_ptr<ArclaZap> zap_;
+  std::string zap_origin_;
   // The sidebar's menu and its "Links in pinned tabs and favorites".
   std::unique_ptr<ui::SimpleMenuModel> links_menu_model_;
   // "Links from other apps": its submenus, and what their lines stand for.

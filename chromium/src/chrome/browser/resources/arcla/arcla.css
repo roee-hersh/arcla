@@ -195,10 +195,62 @@ button {
   margin: 6px 8px 0;
   outline: 0;
   padding: 0 12px;
+  position: relative;
 }
 
 #pill:hover {
   background: var(--arcla-glass-hover);
+}
+
+/* Boosts (docs/firefox-design.md, "Boosts"). The lightning at the end of the
+ * pill: on hover for a web page, always (in the accent) when the site has
+ * Boosts on. */
+#arcla-boost-btn {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--arcla-muted);
+  height: 24px;
+  inset-inline-end: 6px;
+  margin-top: -12px;
+  opacity: 0;
+  padding: 0;
+  position: absolute;
+  top: 50%;
+  width: 24px;
+  z-index: 2;
+}
+
+#arcla-boost-btn::before {
+  background: currentColor;
+  content: '';
+  inset: 0;
+  mask: url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M9.2 1 3 9.1h4.3L6.4 15l6.6-8.6H8.6z%27/%3E%3C/svg%3E') center / 14px no-repeat;
+  position: absolute;
+}
+
+#arcla-boost-btn:hover {
+  background: var(--arcla-glass-hover);
+  color: var(--arcla-fg);
+}
+
+#arcla-boost-btn[disabled] {
+  pointer-events: none;
+}
+
+#pill:hover #arcla-boost-btn,
+#arcla-boost-btn:focus-visible {
+  opacity: 1;
+}
+
+#pill[arcla-boosted] {
+  padding-inline-end: 34px;
+}
+
+#pill[arcla-boosted] #arcla-boost-btn {
+  color: var(--arcla-accent);
+  opacity: 1;
 }
 
 #pill-text {
@@ -1460,4 +1512,235 @@ button {
 #rows > .row.tab[dragging][overpage] {
   box-shadow: none;
   opacity: 0.45;
+}
+
+/* The Boosts card, under the pill: as the space's menu looks. */
+#arcla-boosts {
+  --panel: light-dark(rgba(255, 255, 255, 0.97), rgba(40, 40, 46, 0.97));
+  --panel-fg: light-dark(#1d1d1f, #f2f2f4);
+  --panel-dim: light-dark(rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.5));
+  --panel-line: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.1));
+  background: var(--panel);
+  border: 0;
+  border-radius: 12px;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 16px 48px rgba(0, 0, 0, 0.3);
+  box-sizing: border-box;
+  color: var(--panel-fg);
+  font-size: 13px;
+  inset: auto;
+  margin: 0;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  padding: 12px;
+  position: fixed;
+  width: min(300px, calc(100vw - 4px));
+}
+
+#arcla-boosts button {
+  appearance: none;
+  border: 0;
+  color: inherit;
+  cursor: default;
+  font: inherit;
+}
+
+#arcla-boosts .head {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+#arcla-boosts .bolt {
+  background: var(--arcla-accent);
+  flex: none;
+  height: 16px;
+  mask: url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M9.2 1 3 9.1h4.3L6.4 15l6.6-8.6H8.6z%27/%3E%3C/svg%3E') center / 16px no-repeat;
+  width: 16px;
+}
+
+#arcla-boosts .title {
+  font-weight: 600;
+}
+
+#arcla-boosts .site {
+  color: var(--panel-dim);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#arcla-boosts .switch {
+  background: var(--arcla-accent);
+  border-radius: 12px;
+  color: #fff;
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  height: 24px;
+  min-width: 44px;
+  padding: 0 10px;
+}
+
+#arcla-boosts[off] .switch {
+  background: var(--panel-line);
+  color: var(--panel-dim);
+}
+
+#arcla-boosts[off] :is(.zaps, .fonts, .swatches, textarea) {
+  opacity: 0.45;
+}
+
+#arcla-boosts .zap {
+  background: var(--panel-line);
+  border-radius: 8px;
+  font-weight: 600;
+  height: 32px;
+  width: 100%;
+}
+
+#arcla-boosts .zap:hover {
+  background: light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.16));
+}
+
+#arcla-boosts label {
+  color: var(--panel-dim);
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  margin: 12px 0 5px;
+  text-transform: uppercase;
+}
+
+#arcla-boosts .zap-row {
+  align-items: center;
+  border-radius: 6px;
+  display: flex;
+  gap: 6px;
+  height: 28px;
+  padding-inline: 8px 2px;
+}
+
+#arcla-boosts .zap-row:hover {
+  background: var(--panel-line);
+}
+
+#arcla-boosts .zap-row .sel {
+  flex: 1;
+  font: 12px ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#arcla-boosts .zap-row .back {
+  background: transparent;
+  border-radius: 6px;
+  flex: none;
+  height: 24px;
+  padding: 0;
+  width: 24px;
+}
+
+#arcla-boosts .zap-row .back::before {
+  background: currentColor;
+  content: '';
+  display: block;
+  height: 14px;
+  margin: auto;
+  mask: url(icons/undo.svg) center / 14px no-repeat;
+  width: 14px;
+}
+
+#arcla-boosts .zap-row .back:hover {
+  background: var(--panel-line);
+}
+
+#arcla-boosts .seg {
+  background: var(--panel-line);
+  border-radius: 8px;
+  display: flex;
+  padding: 2px;
+}
+
+#arcla-boosts .seg button {
+  background: none;
+  border-radius: 6px;
+  flex: 1;
+  font-size: 12px;
+  height: 26px;
+  min-width: 0;
+  padding: 0;
+}
+
+#arcla-boosts .seg button.sel {
+  background: light-dark(#fff, #1b1b1f);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  font-weight: 600;
+}
+
+#arcla-boosts .swatches {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(8, 1fr);
+}
+
+#arcla-boosts .swatch {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+  padding: 0;
+}
+
+#arcla-boosts .swatch.none {
+  background: linear-gradient(135deg, transparent 45%, #e5484d 45% 55%, transparent 55%), var(--panel);
+  box-shadow: inset 0 0 0 1px var(--panel-line);
+}
+
+#arcla-boosts .swatch.sel {
+  outline: 2px solid var(--panel-fg);
+  outline-offset: 2px;
+}
+
+#arcla-boosts textarea {
+  background: var(--panel-line);
+  border: 0;
+  border-radius: 7px;
+  box-sizing: border-box;
+  color: inherit;
+  display: block;
+  font: 12px/1.45 ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
+  min-height: 88px;
+  outline: 0;
+  padding: 8px 9px;
+  resize: vertical;
+  width: 100%;
+}
+
+#arcla-boosts textarea:focus {
+  box-shadow: 0 0 0 2px var(--arcla-accent);
+}
+
+#arcla-boosts .note {
+  color: #e5484d;
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+#arcla-boosts .pop-danger {
+  background: none;
+  border-radius: 7px;
+  color: #e5484d;
+  font-weight: 500;
+  height: 30px;
+  margin-top: 12px;
+  width: 100%;
+}
+
+#arcla-boosts .pop-danger:hover {
+  background: rgba(229, 72, 77, 0.12);
 }

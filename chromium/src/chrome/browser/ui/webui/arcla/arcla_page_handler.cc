@@ -37,6 +37,7 @@
 #include "components/sessions/core/serialized_user_agent_override.h"
 #include "content/public/browser/navigation_entry.h"
 #include "chrome/browser/arcla/ai.h"
+#include "chrome/browser/arcla/boosts.h"
 #include "chrome/browser/ui/webui/arcla/arcla_mini_player.h"
 #include "base/strings/escape.h"
 #include "chrome/browser/arcla/spaces.h"
@@ -62,6 +63,7 @@
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/arcla_ai_panel.h"
+#include "chrome/browser/ui/views/frame/arcla_boosts.h"
 #include "chrome/browser/ui/views/frame/arcla_command_bar.h"
 #include "chrome/browser/ui/views/frame/arcla_peek_view.h"
 #include "chrome/browser/sessions/session_service.h"
@@ -100,6 +102,9 @@ ArclaPageHandler::ArclaPageHandler(
   prefs_.Init(browser_->GetProfile()->GetPrefs());
   prefs_.Add(arcla::kSpacesPref,
              base::BindRepeating(&ArclaPageHandler::OnSpacesPrefChanged,
+                                 base::Unretained(this)));
+  prefs_.Add(arcla::kBoostsPref,
+             base::BindRepeating(&ArclaPageHandler::SendBoost,
                                  base::Unretained(this)));
   // The window's space: the one of the tab on screen (a window put back
   // from the last session), or where the last window was, or the first.
@@ -468,6 +473,7 @@ enum MenuCommand {
   kSidebarNewSpace,
   kSidebarArchive,
   kSidebarLinks,
+  kSidebarBoost,
   kLinksInPeek,
   kLinksInTab,
   // Links from other apps.
@@ -628,6 +634,12 @@ void ArclaPageHandler::ShowSidebarMenu(int32_t x, int32_t y) {
   if (archive_) {
     menu_model_->AddItem(kSidebarArchive, u"Archived Tabs");
   }
+  if (!browser_->GetProfile()->IsOffTheRecord()) {
+    // Off for a page that cannot have Boosts.
+    menu_model_->AddItem(kSidebarBoost, u"Boost This Site\u2026");
+    menu_model_->SetEnabledAt(menu_model_->GetItemCount() - 1,
+                              !BoostOrigin().empty());
+  }
   menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
   links_menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
   links_menu_model_->AddRadioItem(kLinksInPeek, u"Open in Peek", 1);
@@ -731,6 +743,108 @@ void ArclaPageHandler::AddLinkSite(const std::string& site,
       browser_->GetProfile()->GetPrefs(), site, Active()));
 }
 
+std::string ArclaPageHandler::BoostOrigin() {
+  content::WebContents* contents = web_contents();
+  return contents ? arcla::BoostOriginOf(contents->GetLastCommittedURL())
+                  : std::string();
+}
+
+void ArclaPageHandler::SendBoost() {
+  auto boost = arcla::mojom::Boost::New();
+  boost->origin = BoostOrigin();
+  // Not in a private window: a Boost would keep the site's name in the
+  // profile. Those made in a normal window are applied (and shown as on).
+  boost->can_open =
+      !boost->origin.empty() && !browser_->GetProfile()->IsOffTheRecord();
+  boost->on = true;
+  if (const std::optional<arcla::BoostSite> site = arcla::GetBoost(
+          browser_->GetProfile()->GetPrefs(), boost->origin)) {
+    boost->exists = true;
+    boost->on = site->on;
+    boost->active = site->on && !site->IsEmpty();
+    boost->zaps = site->zaps;
+    boost->css = site->css;
+    boost->font = site->font;
+    boost->tint = site->tint;
+  }
+  page_->BoostChanged(std::move(boost));
+}
+
+void ArclaPageHandler::SaveBoost(const std::string& origin,
+                                 bool on,
+                                 const std::vector<std::string>& zaps,
+                                 const std::string& css,
+                                 const std::string& font,
+                                 const std::string& tint,
+                                 const std::string& sheet,
+                                 SaveBoostCallback callback) {
+  Profile* profile = browser_->GetProfile();
+  if (profile->IsOffTheRecord()) {
+    std::move(callback).Run(false);
+    return;
+  }
+  arcla::BoostSite site;
+  site.on = on;
+  site.zaps = zaps;
+  site.css = css;
+  site.font = font;
+  site.tint = tint;
+  site.sheet = sheet;
+  const bool ok = arcla::SetBoost(profile->GetPrefs(), origin, std::move(site));
+  if (ok) {
+    arcla_boosts::Refresh(profile);
+  }
+  std::move(callback).Run(ok);
+}
+
+void ArclaPageHandler::RemoveBoost(const std::string& origin) {
+  Profile* profile = browser_->GetProfile();
+  if (profile->IsOffTheRecord()) {
+    return;
+  }
+  arcla::RemoveBoost(profile->GetPrefs(), origin);
+  arcla_boosts::Refresh(profile);
+}
+
+void ArclaPageHandler::StartZap(StartZapCallback callback) {
+  content::WebContents* contents = web_contents();
+  const std::string origin = BoostOrigin();
+  if (!contents || origin.empty() || browser_->GetProfile()->IsOffTheRecord() ||
+      !contents->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+    std::move(callback).Run(false);
+    return;
+  }
+  zap_.reset();
+  zap_origin_ = origin;
+  zap_ = std::make_unique<ArclaZap>(
+      contents,
+      base::BindRepeating(&ArclaPageHandler::OnZapped, base::Unretained(this)),
+      base::BindOnce(&ArclaPageHandler::OnZapEnded, base::Unretained(this)));
+  // So that the page's Esc reaches Zap.
+  contents->Focus();
+  std::move(callback).Run(true);
+}
+
+void ArclaPageHandler::EndZap() {
+  zap_.reset();
+}
+
+void ArclaPageHandler::OnZapped(const std::string& selector) {
+  // Only for the site Zap was started on.
+  if (zap_ && zap_->contents() == web_contents() &&
+      BoostOrigin() == zap_origin_ && selector.size() <= arcla::kBoostMaxSelector) {
+    page_->Zapped(zap_origin_, selector);
+  }
+}
+
+void ArclaPageHandler::OnZapEnded(bool by_person) {
+  if (!zap_) {
+    return;
+  }
+  zap_.reset();
+  page_->ZapEnded(by_person);
+}
+
 void ArclaPageHandler::OnLink(const GURL& url,
                               content::WebContents* from,
                               const std::string& wanted) {
@@ -825,6 +939,9 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
       return;
     case kSidebarArchive:
       page_->SidebarMenuChose("archive");
+      return;
+    case kSidebarBoost:
+      page_->SidebarMenuChose("boost");
       return;
     case kLinksInPeek:
     case kLinksInTab:
@@ -2169,6 +2286,13 @@ void ArclaPageHandler::DidStartNavigation(content::NavigationHandle* handle) {
 void ArclaPageHandler::DidFinishNavigation(content::NavigationHandle* handle) {
   if (handle->IsInPrimaryMainFrame()) {
     Send();
+    if (handle->HasCommitted() && !handle->IsSameDocument()) {
+      // Another page: Zap was for the one before. A page taken from the
+      // back-forward cache gets its site's Boosts as they are now.
+      OnZapEnded(false);
+      arcla_boosts::Refresh(handle->GetWebContents());
+      SendBoost();
+    }
   }
 }
 
@@ -2180,12 +2304,22 @@ void ArclaPageHandler::DidChangeVisibleSecurityState() {
   Send();
 }
 
+void ArclaPageHandler::OnWebContentsFocused(
+    content::RenderWidgetHost* render_widget_host) {
+  page_->PageFocused();
+}
+
 void ArclaPageHandler::Follow() {
   ArclaPeekView* peek = ArclaPeekView::For(browser_);
   Observe(peek && peek->IsOpen()
               ? peek->contents()
               : browser_->GetTabStripModel()->GetActiveWebContents());
+  // Zap was for the page that was on screen.
+  if (zap_ && zap_->contents() != web_contents()) {
+    OnZapEnded(false);
+  }
   Send();
+  SendBoost();
 }
 
 void ArclaPageHandler::OnPeekChanged() {

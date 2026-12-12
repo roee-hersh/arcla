@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -197,3 +197,22 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   string; the menu lists at most 60 rules; nothing follows sync yet. Tests start the browser with
   `--arcla-links-as-tabs`, which keeps an address on the command line a tab (they open their first page
   that way).
+- Boosts (`boosts.py`): the ⚡ at the end of the pill (on hover for a web page; always, in the space's
+  accent, when the site has Boosts that are on) and **Boost This Site…** in the sidebar's menu open the
+  card under the pill: On/Off for all of the site's Boosts, **Zap something**, the list of zaps (↺ brings
+  one back), Font (Page, Sans, Serif, Mono, Rounded), Tint (none, then Arcla's colours), CSS applied as it
+  is typed, and **Remove all Boosts**. Zap closes the card and puts the bar over the page; hovering
+  outlines an element, a click removes it and is saved as a selector (never the page's text), and Esc or
+  **Done** ends it. A Boost belongs to an origin and is applied to every page of that origin, also in a
+  frame of another site's page and in private windows (which show the ⚡ lit but open no card). How: each
+  site's Boosts are one stylesheet, made by the card from parsed rules only (style rules, `@media`,
+  `@supports`, `@layer`, `@container`, `@scope`, `@starting-style`, `@keyframes`, `@font-face`; every
+  declaration `!important`), kept in the profile's preferences (`arcla.boosts`), and handed to the page's
+  process with the response the page is made from, as a user stylesheet for documents of that origin
+  only (`SetArclaBoost` in `chrome_render_frame.mojom`), so a page is not seen without them. Nothing is
+  run in pages except while zapping, when a script in Arcla's own script world (`arcla_zap_script.h`)
+  outlines and picks elements. Differences: the card is as wide as the sidebar allows (252 at the
+  sidebar's usual width, not 300); the Zap bar and the outline are drawn in the page (in a closed shadow
+  root) rather than in the window, and the browser asks the page what was picked several times a second;
+  Boosts are kept in preferences, not in `arcla-boosts.json`; no sync, and no custom JavaScript (as in the
+  Firefox build).

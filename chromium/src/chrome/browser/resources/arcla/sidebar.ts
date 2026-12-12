@@ -23,6 +23,7 @@ import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
 
 import {Archive} from './archive.js';
 import {followLook} from './look.js';
+import {Boosts} from './boosts.js';
 import {Mini} from './mini.js';
 import {Spaces} from './spaces.js';
 import {BLANK, NEW_TAB, Top} from './top.js';
@@ -138,6 +139,7 @@ class Sidebar implements TabStripObserver {
     return this.spaces_;
   }
   private readonly archive_: Archive;
+  private readonly boosts_: Boosts;
   get archive(): Archive {
     return this.archive_;
   }
@@ -168,6 +170,7 @@ class Sidebar implements TabStripObserver {
     };
     this.spaces_ = new Spaces(top);
     new Mini(top);
+    this.boosts_ = new Boosts(top);
     this.archive_ = new Archive(top, this.spaces_);
     this.spaces_.onChange = () => {
       this.archive_.spacesChanged();
@@ -184,6 +187,8 @@ class Sidebar implements TabStripObserver {
         this.archive_.toggle(true);
       } else if (what === 'addSite') {
         this.spaces_.openAddSite();
+      } else if (what === 'boost') {
+        this.boosts_.open();
       }
     };
     // The sidebar's own menu, where there is no row or tile.
