@@ -34,17 +34,23 @@ source_set("spaces") {
   sources = [
     "boosts.cc",
     "boosts.h",
+    "clean_link.cc",
+    "clean_link.h",
     "links.cc",
     "links.h",
     "spaces.cc",
     "spaces.h",
+    "shortcuts.cc",
+    "shortcuts.h",
     "spaces_file.cc",
     "spaces_file.h",
   ]
+  public_deps = [ "//ui/events:events_base" ]
   deps = [
     ":ai",
     "//base",
     "//base:i18n",
+    "//chrome/app:command_ids",
     "//components/prefs",
     "//url",
   ]

@@ -92,6 +92,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void RemoveBoost(const std::string& origin) override;
   void StartZap(StartZapCallback callback) override;
   void EndZap() override;
+  void ShowShortcuts() override;
   void ExportSpaces(const std::string& path) override;
   void ImportSpaces(const std::string& path) override;
 

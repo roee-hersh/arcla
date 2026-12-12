@@ -44,15 +44,66 @@ struct SheetContent {
   string color;
 };
 
+// The shortcut editor (docs/firefox-design.md, "Keyboard shortcuts"). Keys
+// are written as chrome/browser/arcla/shortcuts.h writes them.
+struct ShortcutKeys {
+  // Of "accel" (Ctrl), "alt", "shift": sorted, joined by commas.
+  string modifiers;
+  // A letter, digit or sign; or a keycode ("VK_RIGHT"); or neither, with
+  // `digits`: a number key, 1 to 9.
+  string key;
+  string keycode;
+  bool digits;
+};
+
+struct ShortcutRow {
+  string id;
+  string label;
+  // One of the browser's own shortcuts, and its command.
+  bool browser;
+  int32 command;
+  // Shown, never changed.
+  bool fixed;
+  // Acts only in a Peek.
+  bool peek;
+  ShortcutKeys keys;
+  ShortcutKeys defaults;
+  // Not its default keys.
+  bool custom;
+};
+
+// A key the browser uses for something that is not in the editor's list.
+struct TakenKey {
+  ShortcutKeys keys;
+  int32 command;
+};
+
 // Browser side of a sheet.
 interface SheetHandler {
   // A button's id; empty for Esc.
   Choose(string id);
+
+  // The shortcut editor.
+  GetShortcuts() => (array<ShortcutRow> rows, array<TakenKey> taken);
+  // Other keys for a shortcut; none: its default. False when the keys are
+  // not valid for it.
+  SetShortcut(string id, ShortcutKeys? keys) => (bool ok);
+  // Two shortcuts at once: `first` gets `first_keys`, `second` gets
+  // `second_keys`.
+  SwapShortcuts(string first, ShortcutKeys first_keys,
+                string second, ShortcutKeys second_keys) => ();
+  ResetShortcuts() => ();
+  CloseShortcuts();
 };
 
 // A sheet's page.
 interface SheetPage {
+  // An empty sheet: closed.
   Show(SheetContent sheet);
+  // The shortcut editor, in place of a sheet.
+  ShowShortcuts();
+  // A shortcut's keys changed, here or in another window.
+  ShortcutsChanged();
 };
 
 // Boosts (docs/firefox-design.md, "Boosts") of the site of the page on
@@ -436,6 +487,9 @@ interface PageHandler {
   // --arcla-test-files: the file, in place of the file dialog.
   ExportSpaces(string path);
   ImportSpaces(string path);
+
+  // The shortcut editor, as the sidebar's menu opens it.
+  ShowShortcuts();
 };
 
 // The sidebar page.

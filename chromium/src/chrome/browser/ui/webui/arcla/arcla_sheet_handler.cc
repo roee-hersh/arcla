@@ -7,7 +7,12 @@
 
 #include <utility>
 
+#include "base/functional/bind.h"
+#include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/arcla/shortcuts.h"
 #include "chrome/browser/arcla/spaces.h"
+#include "chrome/browser/ui/accelerator_table.h"
+#include "ui/events/event_constants.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "components/sessions/core/session_id.h"
@@ -20,7 +25,12 @@ ArclaSheetHandler::ArclaSheetHandler(
     : receiver_(this, std::move(receiver)),
       page_(std::move(page)),
       browser_(browser),
-      sheet_(sheet) {
+      sheet_(sheet),
+      prefs_(browser->GetProfile()->GetOriginalProfile()->GetPrefs()) {
+  registrar_.Init(prefs_);
+  registrar_.Add(arcla::kShortcutsPref,
+                 base::BindRepeating(&arcla::mojom::SheetPage::ShortcutsChanged,
+                                     base::Unretained(page_.get())));
   if (sheet_) {
     sheet_->SetClient(this);
   }
@@ -65,6 +75,93 @@ void ArclaSheetHandler::ShowSheet(const ArclaSheet::Content& content) {
     }
   }
   page_->Show(std::move(sheet));
+}
+
+namespace {
+
+arcla::mojom::ShortcutKeysPtr ToMojo(const arcla::Keys& keys) {
+  return arcla::mojom::ShortcutKeys::New(keys.modifiers, keys.key,
+                                         keys.keycode, keys.digits);
+}
+
+arcla::Keys FromMojo(const arcla::mojom::ShortcutKeys& keys) {
+  return {.modifiers = keys.modifiers,
+          .key = keys.key,
+          .keycode = keys.keycode,
+          .digits = keys.digits};
+}
+
+}  // namespace
+
+void ArclaSheetHandler::GetShortcuts(GetShortcutsCallback callback) {
+  std::vector<arcla::mojom::ShortcutRowPtr> rows;
+  for (const arcla::Shortcut& shortcut : arcla::Shortcuts()) {
+    auto row = arcla::mojom::ShortcutRow::New();
+    row->id = shortcut.id;
+    row->label = shortcut.label;
+    row->browser = shortcut.command != 0;
+    row->command = shortcut.command;
+    row->fixed = shortcut.fixed;
+    row->peek = shortcut.peek;
+    const arcla::Keys keys = arcla::KeysFor(prefs_, shortcut.id);
+    row->keys = ToMojo(keys);
+    row->defaults = ToMojo(shortcut.keys);
+    row->custom = keys != shortcut.keys;
+    rows.push_back(std::move(row));
+  }
+  // The browser's keys for everything else. (The sidebar's and the spaces'
+  // keys are Arcla's rows above.)
+  std::vector<arcla::mojom::TakenKeyPtr> taken;
+  for (const AcceleratorMapping& entry : GetAcceleratorList()) {
+    if (entry.command_id == IDC_TOGGLE_VERTICAL_TABS_COLLAPSE ||
+        entry.command_id == IDC_SELECT_LAST_TAB ||
+        (entry.command_id >= IDC_SELECT_TAB_0 &&
+         entry.command_id <= IDC_SELECT_TAB_7)) {
+      continue;
+    }
+    if (const std::optional<arcla::Keys> keys = arcla::KeysOf(
+            entry.keycode, entry.modifiers & ui::EF_CONTROL_DOWN,
+            entry.modifiers & ui::EF_ALT_DOWN,
+            entry.modifiers & ui::EF_SHIFT_DOWN)) {
+      taken.push_back(
+          arcla::mojom::TakenKey::New(ToMojo(*keys), entry.command_id));
+    }
+  }
+  std::move(callback).Run(std::move(rows), std::move(taken));
+}
+
+void ArclaSheetHandler::SetShortcut(const std::string& id,
+                                    arcla::mojom::ShortcutKeysPtr keys,
+                                    SetShortcutCallback callback) {
+  std::move(callback).Run(arcla::SetShortcut(
+      prefs_, id,
+      keys ? std::optional<arcla::Keys>(FromMojo(*keys)) : std::nullopt));
+}
+
+void ArclaSheetHandler::SwapShortcuts(
+    const std::string& first,
+    arcla::mojom::ShortcutKeysPtr first_keys,
+    const std::string& second,
+    arcla::mojom::ShortcutKeysPtr second_keys,
+    SwapShortcutsCallback callback) {
+  arcla::SetShortcut(prefs_, first, FromMojo(*first_keys));
+  arcla::SetShortcut(prefs_, second, FromMojo(*second_keys));
+  std::move(callback).Run();
+}
+
+void ArclaSheetHandler::ResetShortcuts(ResetShortcutsCallback callback) {
+  arcla::ResetShortcuts(prefs_);
+  std::move(callback).Run();
+}
+
+void ArclaSheetHandler::CloseShortcuts() {
+  if (sheet_ && sheet_->shortcuts_open()) {
+    sheet_->Close();
+  }
+}
+
+void ArclaSheetHandler::ShowShortcuts() {
+  page_->ShowShortcuts();
 }
 
 void ArclaSheetHandler::SheetDestroying() {

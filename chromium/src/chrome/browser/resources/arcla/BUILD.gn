@@ -58,6 +58,7 @@ build_webui("build") {
     "boosts.ts",
     "mini.ts",
     "sel.ts",
+    "keys.ts",
     "sheet.ts",
     "sidebar.ts",
     "archive.ts",

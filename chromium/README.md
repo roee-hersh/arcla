@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -231,3 +231,26 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   build: a folder inside a folder joins the outer one (Chromium's tab groups do not nest); a space that had
   its own logins uses the browser's here, and the sheet says so (logins per space are not built yet);
   Appearance themes are not in this build, so `theme` is written as null and not read.
+- Keyboard shortcuts (`shortcuts.py`). One list (`chrome/browser/arcla/shortcuts.h`, the Firefox build's
+  `SHORTCUTS`) names Arcla's shortcuts; the window's keys, Peek's keys and the editor come from it, and
+  the keys are written as the Firefox build writes them (`accel`, `alt`, `shift`; a `key` or a `keycode`).
+  **Keyboard Shortcuts…**, the last line of the sidebar's menu, opens the editor on the sheet: a card 560
+  wide with two lists, **Arcla** and **Browser** (new tab, close tab, reopen the closed tab, the address,
+  find, reload, back, forward, new window, new private window, bookmarks, history, downloads). Each row has
+  its keys, **Change** and, when changed, **↺**; Ctrl+Tab is shown and cannot be changed. Change waits for
+  keys (Esc gives up). Refused, with the reason under the list: a letter, digit or arrow without Ctrl or
+  Alt (F1 to F24 alone are fine), keys the system keeps (Alt+F4, Ctrl+Tab...), keys the browser uses for
+  something not listed, a second key the browser has for the same thing (F5), and keys another row has,
+  with **Swap** when the other row may take this row's keys. **Reset all** puts every row back. Changed
+  keys are kept in `arcla.shortcuts` (`{id: keys}`) and work in every window at once: each window loads
+  its accelerators again when the preference changes, leaving out the browser's default for a command that
+  was moved and any default that an Arcla key now has. Arcla's keys are Arcla's even inside a page.
+  Differences from the Firefox build: the second list is the browser's own accelerators, changed in
+  Arcla's table (Chromium has no editor of its own to share, so there is no "All shortcuts…" link); a
+  refused key of the browser's is not named ("The browser already uses Ctrl+P"); Mac keys are not written
+  yet.
+- Copy link (`shortcuts.py`): Ctrl+Shift+C copies the address of the page on screen without a name and
+  password in it and without parameters that only track (`utm_…`, `fbclid`, `gclid` and the rest of
+  Firefox's query-stripping list), and "Copied link" shows for 1.6 s in the page's top corner (`ArclaToast`:
+  dark on a light window, light on a dark one). A private window's copy is kept out of the clipboard's
+  history. Nothing is copied for an empty tab. Difference: Firefox's per-site strip lists are not included.

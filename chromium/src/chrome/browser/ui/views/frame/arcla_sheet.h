@@ -75,6 +75,7 @@ class ArclaSheet : public views::WebView, public views::ViewObserver {
   class Client {
    public:
     virtual void ShowSheet(const Content& content) = 0;
+    virtual void ShowShortcuts() = 0;
     virtual void SheetDestroying() = 0;
 
    protected:
@@ -89,6 +90,11 @@ class ArclaSheet : public views::WebView, public views::ViewObserver {
   // Shows a sheet, in place of the one shown. `chosen` is run for a button;
   // the sheet stays until Close() or another Show().
   void Show(Content content, Chosen chosen);
+  // The shortcut editor (docs/firefox-design.md, "Keyboard shortcuts"), in
+  // place of a sheet: the page's own card, 560 wide. It closes itself (Done,
+  // Esc).
+  void ShowShortcuts();
+  bool shortcuts_open() const { return shortcuts_open_; }
   void Close();
   bool IsOpen() const { return GetVisible(); }
   const std::optional<Content>& content() const { return content_; }
@@ -108,8 +114,12 @@ class ArclaSheet : public views::WebView, public views::ViewObserver {
  private:
   const raw_ptr<BrowserView> browser_view_;
   raw_ptr<Client> client_ = nullptr;
+  // Brings the view over the window, with the focus.
+  void Reveal();
+
   std::optional<Content> content_;
   Chosen chosen_;
+  bool shortcuts_open_ = false;
   base::ScopedObservation<views::View, views::ViewObserver> observation_{this};
 };
 

@@ -490,6 +490,7 @@ enum MenuCommand {
   kSidebarBoost,
   kSidebarExport,
   kSidebarImport,
+  kSidebarShortcuts,
   kLinksInPeek,
   kLinksInTab,
   // Links from other apps.
@@ -668,6 +669,8 @@ void ArclaPageHandler::ShowSidebarMenu(int32_t x, int32_t y) {
     menu_model_->AddItem(kSidebarExport, u"Export Spaces\u2026");
     menu_model_->AddItem(kSidebarImport, u"Import Spaces\u2026");
   }
+  menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+  menu_model_->AddItem(kSidebarShortcuts, u"Keyboard Shortcuts\u2026");
   RunMenu(x, y);
 }
 
@@ -958,6 +961,12 @@ void FlattenFolders(std::vector<arcla::FileItem>& rows) {
 ArclaSheet* ArclaPageHandler::Sheet() {
   BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
   return view ? view->arcla_sheet() : nullptr;
+}
+
+void ArclaPageHandler::ShowShortcuts() {
+  if (ArclaSheet* sheet = Sheet()) {
+    sheet->ShowShortcuts();
+  }
 }
 
 void ArclaPageHandler::ExportSpaces(const std::string& path) {
@@ -1305,10 +1314,12 @@ void ArclaPageHandler::OnSpacesSheet(const std::string& button) {
     return;
   }
   import_.reset();
-  sheet->Close();
+  // (The space first: closing the sheet gives the focus to the page on
+  // screen.)
   if (button == "show" && !imported_first_.empty()) {
     SwitchSpace(imported_first_);
   }
+  sheet->Close();
 }
 
 content::WebContents* ArclaPageHandler::AddImportedTab(
@@ -1630,6 +1641,9 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
       return;
     case kSidebarBoost:
       page_->SidebarMenuChose("boost");
+      return;
+    case kSidebarShortcuts:
+      ShowShortcuts();
       return;
     case kSidebarExport:
       ExportSpaces(std::string());

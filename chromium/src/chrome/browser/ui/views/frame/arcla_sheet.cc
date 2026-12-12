@@ -52,6 +52,26 @@ ArclaSheet::~ArclaSheet() {
 void ArclaSheet::Show(Content content, Chosen chosen) {
   content_ = std::move(content);
   chosen_ = std::move(chosen);
+  shortcuts_open_ = false;
+  Reveal();
+  if (client_) {
+    client_->ShowSheet(*content_);
+  }
+}
+
+void ArclaSheet::ShowShortcuts() {
+  // (Not over a sheet that waits for an answer.)
+  if (content_) {
+    return;
+  }
+  shortcuts_open_ = true;
+  Reveal();
+  if (client_) {
+    client_->ShowShortcuts();
+  }
+}
+
+void ArclaSheet::Reveal() {
   if (!observation_.IsObserving()) {
     // The sheet covers the window, whatever its size becomes.
     observation_.Observe(parent());
@@ -63,9 +83,6 @@ void ArclaSheet::Show(Content content, Chosen chosen) {
   SetVisible(true);
   GetWebContents()->WasShown();
   RequestFocus();
-  if (client_) {
-    client_->ShowSheet(*content_);
-  }
 }
 
 void ArclaSheet::Close() {
@@ -75,6 +92,7 @@ void ArclaSheet::Close() {
   const bool had_focus = HasFocus();
   content_.reset();
   chosen_.Reset();
+  shortcuts_open_ = false;
   if (client_) {
     // Nothing of this sheet is left in the page for the next one to open on.
     client_->ShowSheet(Content());
@@ -117,6 +135,8 @@ void ArclaSheet::SetClient(Client* client) {
   client_ = client;
   if (client_ && content_ && GetVisible()) {
     client_->ShowSheet(*content_);
+  } else if (client_ && shortcuts_open_ && GetVisible()) {
+    client_->ShowShortcuts();
   }
 }
 

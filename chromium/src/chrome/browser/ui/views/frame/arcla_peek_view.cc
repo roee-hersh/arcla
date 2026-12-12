@@ -13,6 +13,7 @@
 #include "cc/paint/paint_flags.h"
 #include "cc/paint/paint_shader.h"
 #include "chrome/app/vector_icons/vector_icons.h"
+#include "chrome/browser/arcla/shortcuts.h"
 #include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/arcla/tab_data.h"
 #include "chrome/browser/favicon/favicon_utils.h"
@@ -574,15 +575,23 @@ bool ArclaPeekView::HandleKeyboardEvent(
     content::WebContents* source,
     const input::NativeWebKeyboardEvent& event) {
   if (event.GetType() == blink::WebInputEvent::Type::kRawKeyDown) {
-    const int modifiers =
-        event.GetModifiers() & blink::WebInputEvent::kKeyModifiers;
-    // Esc the page did not use closes it; Ctrl+Enter keeps it as a tab.
-    if (event.windows_key_code == ui::VKEY_ESCAPE && !modifiers) {
+    const int modifiers = event.GetModifiers();
+    // Esc the page did not use closes it; Ctrl+Enter keeps it as a tab (or
+    // the keys the shortcut editor gave them).
+    const std::optional<arcla::Hit> hit = arcla::MatchShortcut(
+        browser_view_->browser()->GetProfile()->GetPrefs(),
+        {.key_code = static_cast<ui::KeyboardCode>(event.windows_key_code),
+         .ctrl = !!(modifiers & blink::WebInputEvent::kControlKey),
+         .alt = !!(modifiers & blink::WebInputEvent::kAltKey),
+         .shift = !!(modifiers & blink::WebInputEvent::kShiftKey),
+         .meta = !!(modifiers & blink::WebInputEvent::kMetaKey),
+         .altgr = !!(modifiers & blink::WebInputEvent::kAltGrKey)},
+        /*peek=*/true);
+    if (hit && hit->id == "peekClose") {
       Close(true);
       return true;
     }
-    if (event.windows_key_code == ui::VKEY_RETURN &&
-        modifiers == blink::WebInputEvent::kControlKey) {
+    if (hit && hit->id == "peekKeep") {
       Keep(false);
       return true;
     }

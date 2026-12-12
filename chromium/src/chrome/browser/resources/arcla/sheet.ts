@@ -10,6 +10,7 @@
 
 import {PageHandlerFactory, SheetHandlerRemote, SheetPageCallbackRouter} from './arcla.mojom-webui.js';
 import type {SheetContent} from './arcla.mojom-webui.js';
+import {ShortcutEditor} from './keys.js';
 import {COLOURS, followLook, setLookColour, swatchOf} from './look.js';
 
 function make(tag: string, cls: string, text = ''): HTMLElement {
@@ -27,14 +28,17 @@ class Sheet {
   private readonly handler_ = new SheetHandlerRemote();
   private readonly router_ = new SheetPageCallbackRouter();
   private readonly card_ = document.querySelector<HTMLElement>('#arcla-arc')!;
+  private readonly keys_: ShortcutEditor;
 
   constructor() {
     PageHandlerFactory.getRemote().createSheetHandler(
         this.router_.$.bindNewPipeAndPassRemote(),
         this.handler_.$.bindNewPipeAndPassReceiver());
+    this.keys_ = new ShortcutEditor(this.handler_, this.router_);
     this.router_.show.addListener((sheet: SheetContent) => this.show_(sheet));
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') {
+      // (The shortcut editor has its own Esc.)
+      if (e.key === 'Escape' && !this.card_.hidden) {
         e.preventDefault();
         this.handler_.choose('');
       }
@@ -43,6 +47,7 @@ class Sheet {
 
   private show_(sheet: SheetContent) {
     // Closed: nothing is left for the next sheet to open on.
+    this.keys_.hide();
     this.card_.hidden = !sheet.title;
     if (!sheet.title) {
       this.card_.replaceChildren();
