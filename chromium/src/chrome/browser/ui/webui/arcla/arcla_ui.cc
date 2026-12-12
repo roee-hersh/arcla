@@ -18,6 +18,8 @@
 #include "chrome/browser/ui/views/frame/arcla_ai_selection.h"
 #include "chrome/browser/ui/webui/arcla/arcla_command_handler.h"
 #include "chrome/browser/ui/webui/arcla/arcla_sel_handler.h"
+#include "chrome/browser/ui/views/frame/arcla_little.h"
+#include "chrome/browser/ui/webui/arcla/arcla_little_handler.h"
 #include "chrome/browser/ui/webui/arcla/arcla_page_handler.h"
 #include "chrome/browser/ui/webui/favicon_source.h"
 #include "components/favicon_base/favicon_url_parser.h"
@@ -123,6 +125,23 @@ void ArclaUI::CreateSelHandler(
   sel_handler_.reset();
   sel_handler_ = std::make_unique<ArclaSelHandler>(
       std::move(handler), std::move(page), browser, selection);
+}
+
+void ArclaUI::CreateLittleHandler(
+    mojo::PendingRemote<arcla::mojom::LittlePage> page,
+    mojo::PendingReceiver<arcla::mojom::LittleHandler> handler) {
+  // Only the bar of a Little Arcla: the page opened in a tab has none.
+  BrowserWindowInterface* browser =
+      webui::GetBrowserWindowInterface(web_ui()->GetWebContents());
+  BrowserView* view =
+      browser ? BrowserView::GetBrowserViewForBrowser(browser) : nullptr;
+  ArclaLittleBar* bar = view ? view->arcla_little_bar() : nullptr;
+  if (!bar || bar->GetWebContents() != web_ui()->GetWebContents()) {
+    return;
+  }
+  little_handler_.reset();
+  little_handler_ = std::make_unique<ArclaLittleHandler>(
+      std::move(handler), std::move(page), browser, bar);
 }
 
 void ArclaUI::CreateAiHandler(

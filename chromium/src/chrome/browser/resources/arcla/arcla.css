@@ -1201,6 +1201,7 @@ button {
 
 /* The space's menu (the Firefox build's #arcla-editor, arcla.css): a popover
  * in the sidebar under the space's name row. */
+#arcla-link-editor,
 #arcla-editor {
   --panel: light-dark(rgba(255, 255, 255, 0.96), rgba(40, 40, 46, 0.96));
   --panel-fg: light-dark(#1d1d1f, #f2f2f4);
@@ -1220,6 +1221,7 @@ button {
   box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 16px 48px rgba(0, 0, 0, 0.3);
 }
 
+#arcla-link-editor label,
 #arcla-editor label {
   display: block;
   margin: 10px 0 5px;
@@ -1230,15 +1232,18 @@ button {
   letter-spacing: 0.04em;
 }
 
+#arcla-link-editor label:first-child,
 #arcla-editor label:first-child {
   margin-top: 0;
 }
 
+#arcla-link-editor .pop-row,
 #arcla-editor .pop-row {
   display: flex;
   gap: 6px;
 }
 
+#arcla-link-editor input[type='text'],
 #arcla-editor input[type='text'] {
   appearance: none;
   height: 30px;
@@ -1252,6 +1257,7 @@ button {
   font: inherit;
 }
 
+#arcla-link-editor input[type='text']:focus,
 #arcla-editor input[type='text']:focus {
   box-shadow: 0 0 0 2px var(--arcla-accent);
 }
@@ -1262,8 +1268,13 @@ button {
   padding: 0 !important;
 }
 
-#arcla-sp-name {
+#arcla-sp-name,
+#arcla-link-site {
   flex: 1;
+}
+
+#arcla-link-editor .hint[error] {
+  color: light-dark(#b3261e, #ff8a80);
 }
 
 #arcla-editor .swatches {
@@ -1321,6 +1332,7 @@ button {
   white-space: nowrap;
 }
 
+#arcla-link-editor .hint,
 #arcla-editor .hint {
   color: var(--panel-dim);
   font-size: 11px;

@@ -72,6 +72,44 @@ interface PageHandlerFactory {
   // For the popup over selected text (chrome://arcla/sel.html).
   CreateSelHandler(pending_remote<SelPage> page,
                    pending_receiver<SelHandler> handler);
+  // For Little Arcla's bar (chrome://arcla/little.html).
+  CreateLittleHandler(pending_remote<LittlePage> page,
+                      pending_receiver<LittleHandler> handler);
+};
+
+// What Little Arcla's bar shows.
+struct LittleState {
+  // The page's address, as the address box shows it; empty for an empty
+  // page.
+  string url;
+  // The same, for the page's icon.
+  string page_url;
+  bool empty;
+  // The space on screen in the main window: its name (the button says "Open
+  // in <name>") and colour.
+  string space_name;
+  string color;
+  // False with no main window open: the button has nowhere to send the page.
+  bool has_main;
+  // The quick search: the address box takes the cursor.
+  bool focus;
+};
+
+// Little Arcla's bar asks the browser.
+interface LittleHandler {
+  // Enter in the address box: an address, or a search.
+  Go(string text);
+  // The page becomes a tab of this space of the main window (empty: the
+  // space on screen there), at the top of its list, and the window closes.
+  OpenIn(string space);
+  // The list of spaces, under the arrow at (x, y) of the bar.
+  ShowSpaces(int32 x, int32 y);
+  // Esc in the address box.
+  FocusPage();
+};
+
+interface LittlePage {
+  StateChanged(LittleState state);
 };
 
 // Browser side of the popup over selected text.
@@ -312,6 +350,10 @@ interface PageHandler {
   // (x, y) of the sidebar: New Tab, New Folder, New Space, Archived Tabs,
   // and where links from pinned tabs and favorites open.
   ShowSidebarMenu(int32 x, int32 y);
+
+  // "Add a Site…" (Links from other apps): links to this site from other
+  // apps open in the space on screen. False when it is not a web site.
+  AddLinkSite(string site) => (bool ok);
 };
 
 // The sidebar page.

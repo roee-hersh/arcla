@@ -128,6 +128,13 @@ ArclaPageHandler::ArclaPageHandler(
                        base::BindRepeating(&ArclaPageHandler::OnKey,
                                            base::Unretained(this)));
   AdoptTabs();
+  // Links from other apps sent to a space of this window, and those that
+  // came before this sidebar was there.
+  if (!browser_->GetProfile()->IsOffTheRecord()) {
+    arcla::SetLinkHandler(WindowId(),
+                          base::BindRepeating(&ArclaPageHandler::OnLink,
+                                              base::Unretained(this)));
+  }
   if (ArclaAiPanel* ai = ArclaAiPanel::For(browser_)) {
     ai_changed_ = ai->AddChangedCallback(base::BindRepeating(
         &ArclaPageHandler::SendAi, base::Unretained(this)));
@@ -179,6 +186,7 @@ ArclaPageHandler::~ArclaPageHandler() {
     base::PowerMonitor::GetInstance()->RemovePowerSuspendObserver(this);
   }
   arcla::SetKeyHandler(WindowId(), arcla::KeyHandler());
+  arcla::SetLinkHandler(WindowId(), arcla::LinkHandler());
   arcla::ForgetWindow(WindowId());
   browser_->GetTabStripModel()->RemoveObserver(this);
 }
@@ -462,6 +470,21 @@ enum MenuCommand {
   kSidebarLinks,
   kLinksInPeek,
   kLinksInTab,
+  // Links from other apps.
+  kSidebarAppLinks,
+  kLinksDefaultLittle,
+  kLinksDefaultSpace,
+  kLinksNone,
+  kLinksAdd,
+  kLinkSendMenu,
+  // "Send <site> to": Little Arcla (+0), then each space (+1...).
+  kLinkSend = 2800,
+  // One per rule (+ its place in the list).
+  kLinkRuleMenu = 2900,
+  // A rule's lines: 100 ids for each rule; Little Arcla (+0), each space
+  // (+1...), Remove (+99).
+  kLinkRule = 3000,
+  kLinkRuleEnd = 3000 + 100 * 60,
   // "Move to Space": one command per space listed, from here on.
   kMoveToSpace = 1000,
 };
@@ -611,10 +634,176 @@ void ArclaPageHandler::ShowSidebarMenu(int32_t x, int32_t y) {
   links_menu_model_->AddRadioItem(kLinksInTab, u"Open in a new tab", 1);
   menu_model_->AddSubMenu(kSidebarLinks, u"Links in pinned tabs and favorites",
                           links_menu_model_.get());
+  if (!browser_->GetProfile()->IsOffTheRecord()) {
+    AddLinksMenu();
+  }
   RunMenu(x, y);
 }
 
+std::string ArclaPageHandler::LinkMenuPlace(int line) const {
+  if (line == 0) {
+    return arcla::kLinkToLittle;
+  }
+  return line - 1 < static_cast<int>(link_spaces_.size())
+             ? link_spaces_[line - 1]
+             : std::string();
+}
+
+void ArclaPageHandler::AddLinksMenu() {
+  PrefService* prefs = browser_->GetProfile()->GetPrefs();
+  const std::vector<arcla::Space> spaces = Spaces();
+  link_menus_.clear();
+  link_spaces_.clear();
+  for (const arcla::Space& space : spaces) {
+    if (link_spaces_.size() < 90) {
+      link_spaces_.push_back(space.id);
+    }
+  }
+  link_rules_ = arcla::LoadLinkRules(prefs);
+  std::ranges::sort(link_rules_, {}, &arcla::LinkRule::site);
+  if (link_rules_.size() > 60) {
+    link_rules_.resize(60);
+  }
+  auto name_of = [&](const arcla::Space& space) {
+    return base::UTF8ToUTF16(space.name.empty() ? "Space" : space.name);
+  };
+  // Little Arcla, then each space: the places a site can be sent to.
+  auto places = [&](ui::SimpleMenuModel* menu, int base, int group) {
+    menu->AddRadioItem(base, u"Little Arcla", group);
+    for (size_t i = 0; i < link_spaces_.size(); ++i) {
+      menu->AddRadioItem(base + 1 + static_cast<int>(i), name_of(spaces[i]),
+                         group);
+    }
+  };
+  auto apps = std::make_unique<ui::SimpleMenuModel>(this);
+  apps->AddRadioItem(kLinksDefaultLittle, u"Open in Little Arcla", 2);
+  apps->AddRadioItem(kLinksDefaultSpace, u"Open in the current space", 2);
+  apps->AddSeparator(ui::NORMAL_SEPARATOR);
+  if (link_rules_.empty()) {
+    apps->AddItem(kLinksNone, u"No sites yet");
+    apps->SetEnabledAt(apps->GetItemCount() - 1, false);
+  }
+  for (size_t i = 0; i < link_rules_.size(); ++i) {
+    const arcla::LinkRule& rule = link_rules_[i];
+    const int at = static_cast<int>(i);
+    std::u16string place = u"(deleted space)";
+    if (rule.to == arcla::kLinkToLittle) {
+      place = u"Little Arcla";
+    } else if (auto it = std::ranges::find(spaces, rule.to, &arcla::Space::id);
+               it != spaces.end()) {
+      place = name_of(*it);
+    }
+    auto lines = std::make_unique<ui::SimpleMenuModel>(this);
+    places(lines.get(), kLinkRule + 100 * at, 10 + at);
+    lines->AddSeparator(ui::NORMAL_SEPARATOR);
+    lines->AddItem(kLinkRule + 100 * at + 99, u"Remove");
+    apps->AddSubMenu(kLinkRuleMenu + at,
+                     base::UTF8ToUTF16(rule.site) + u" \u2192 " + place,
+                     lines.get());
+    link_menus_.push_back(std::move(lines));
+  }
+  apps->AddSeparator(ui::NORMAL_SEPARATOR);
+  // The site of the page on screen.
+  link_here_.clear();
+  if (web_contents()) {
+    const GURL url = web_contents()->GetLastCommittedURL();
+    if (url.SchemeIsHTTPOrHTTPS()) {
+      link_here_ = arcla::SiteOf(url.host());
+    }
+  }
+  if (!link_here_.empty()) {
+    auto lines = std::make_unique<ui::SimpleMenuModel>(this);
+    places(lines.get(), kLinkSend, 3);
+    apps->AddSubMenu(kLinkSendMenu,
+                     u"Send " + base::UTF8ToUTF16(link_here_) + u" to",
+                     lines.get());
+    link_menus_.push_back(std::move(lines));
+  }
+  apps->AddItem(kLinksAdd, u"Add a Site\u2026");
+  menu_model_->AddSubMenu(kSidebarAppLinks, u"Links from other apps",
+                          apps.get());
+  link_menus_.push_back(std::move(apps));
+}
+
+void ArclaPageHandler::AddLinkSite(const std::string& site,
+                                   AddLinkSiteCallback callback) {
+  std::move(callback).Run(arcla::SetLinkRule(
+      browser_->GetProfile()->GetPrefs(), site, Active()));
+}
+
+void ArclaPageHandler::OnLink(const GURL& url,
+                              content::WebContents* from,
+                              const std::string& wanted) {
+  // The space on screen when none is named, or the one named is gone.
+  std::string space = wanted;
+  const std::vector<arcla::Space> spaces = Spaces();
+  if (!std::ranges::contains(spaces, space, &arcla::Space::id)) {
+    space = Active();
+  }
+  TabStripModel* model = browser_->GetTabStripModel();
+  // An ordinary tab there: the first row under New Tab. It is marked before
+  // it is on screen, so the window goes to its space with it.
+  const int index = TopIndex(space, -1);
+  content::WebContents* contents = nullptr;
+  if (from) {
+    // The page of a Little Arcla, as it is (not loaded again). Its window
+    // closes with its only tab gone.
+    tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(from);
+    BrowserWindowInterface* other =
+        tab ? tab->GetBrowserWindowInterface() : nullptr;
+    if (!other || other == browser_) {
+      return;
+    }
+    TabStripModel* theirs = other->GetTabStripModel();
+    const int at = theirs->GetIndexOfWebContents(from);
+    if (at == TabStripModel::kNoTab) {
+      return;
+    }
+    std::unique_ptr<content::WebContents> page =
+        theirs->DetachWebContentsAtForInsertion(at);
+    contents = page.get();
+    arcla::TabData::Set(contents, arcla::kSpaceKey, space);
+    model->InsertWebContentsAt(index, std::move(page), AddTabTypes::ADD_NONE);
+  } else {
+    NavigateParams params(browser_, url, ui::PAGE_TRANSITION_LINK);
+    params.disposition = ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
+    params.tabstrip_index = index;
+    params.tabstrip_add_types =
+        AddTabTypes::ADD_NONE | AddTabTypes::ADD_FORCE_INDEX;
+    Navigate(&params);
+    contents = params.navigated_or_inserted_contents;
+  }
+  const int now = contents ? model->GetIndexOfWebContents(contents)
+                           : TabStripModel::kNoTab;
+  if (now == TabStripModel::kNoTab) {
+    return;
+  }
+  MarkValue(now, arcla::kSpaceKey, space);
+  model->ActivateTabAt(now);
+  SendPinnedRows();
+  browser_->GetWindow()->Activate();
+}
+
 bool ArclaPageHandler::IsCommandIdChecked(int command_id) const {
+  PrefService* link_prefs = browser_->GetProfile()->GetPrefs();
+  if (command_id == kLinksDefaultLittle || command_id == kLinksDefaultSpace) {
+    const bool space =
+        link_prefs->GetString(arcla::kLinkDefaultPref) == "space";
+    return (command_id == kLinksDefaultSpace) == space;
+  }
+  if (command_id >= kLinkSend && command_id < kLinkSend + 100) {
+    for (const arcla::LinkRule& rule : arcla::LoadLinkRules(link_prefs)) {
+      if (rule.site == link_here_) {
+        return rule.to == LinkMenuPlace(command_id - kLinkSend);
+      }
+    }
+    return false;
+  }
+  if (command_id >= kLinkRule && command_id < kLinkRuleEnd) {
+    const size_t rule = (command_id - kLinkRule) / 100;
+    return rule < link_rules_.size() &&
+           link_rules_[rule].to == LinkMenuPlace((command_id - kLinkRule) % 100);
+  }
   if (command_id != kLinksInPeek && command_id != kLinksInTab) {
     return false;
   }
@@ -642,8 +831,38 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
       browser_->GetProfile()->GetPrefs()->SetBoolean(
           arcla::kPeekPinnedLinksPref, command_id == kLinksInPeek);
       return;
+    case kLinksDefaultLittle:
+    case kLinksDefaultSpace:
+      browser_->GetProfile()->GetPrefs()->SetString(
+          arcla::kLinkDefaultPref,
+          command_id == kLinksDefaultSpace ? "space" : "little");
+      return;
+    case kLinksAdd:
+      page_->SidebarMenuChose("addSite");
+      return;
     default:
       break;
+  }
+  if (command_id >= kLinkSend && command_id < kLinkSend + 100) {
+    const std::string to = LinkMenuPlace(command_id - kLinkSend);
+    if (!to.empty()) {
+      arcla::SetLinkRule(browser_->GetProfile()->GetPrefs(), link_here_, to);
+    }
+    return;
+  }
+  if (command_id >= kLinkRule && command_id < kLinkRuleEnd) {
+    const size_t rule = (command_id - kLinkRule) / 100;
+    const int line = (command_id - kLinkRule) % 100;
+    if (rule >= link_rules_.size()) {
+      return;
+    }
+    PrefService* prefs = browser_->GetProfile()->GetPrefs();
+    if (line == 99) {
+      arcla::RemoveLinkRule(prefs, link_rules_[rule].site);
+    } else if (const std::string to = LinkMenuPlace(line); !to.empty()) {
+      arcla::SetLinkRule(prefs, link_rules_[rule].site, to);
+    }
+    return;
   }
   tabs::TabInterface* tab = menu_tab_.Get();
   TabStripModel* model = browser_->GetTabStripModel();

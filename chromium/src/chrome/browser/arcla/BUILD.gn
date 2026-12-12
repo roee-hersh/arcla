@@ -32,12 +32,15 @@ source_set("archive") {
 # The spaces: the list in the profile, and each window's space on screen.
 source_set("spaces") {
   sources = [
+    "links.cc",
+    "links.h",
     "spaces.cc",
     "spaces.h",
   ]
   deps = [
     "//base",
     "//components/prefs",
+    "//url",
   ]
 }
 

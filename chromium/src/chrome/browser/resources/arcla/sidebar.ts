@@ -182,6 +182,8 @@ class Sidebar implements TabStripObserver {
         this.openNewTab_();
       } else if (what === 'archive') {
         this.archive_.toggle(true);
+      } else if (what === 'addSite') {
+        this.spaces_.openAddSite();
       }
     };
     // The sidebar's own menu, where there is no row or tile.

@@ -115,6 +115,59 @@ export class Spaces {
     setLookColour(space.color);
   }
 
+  // "Add a Site…" (the sidebar's menu, Links from other apps): asks for a
+  // site; links to it from other apps then open in the space on screen.
+  openAddSite() {
+    let box = document.querySelector<HTMLElement>('#arcla-link-editor');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'arcla-link-editor';
+      box.popover = 'auto';
+      document.body.append(box);
+    }
+    const label =
+        Object.assign(document.createElement('label'), {textContent: 'Add a Site'});
+    const site = Object.assign(document.createElement('input'), {
+      id: 'arcla-link-site',
+      type: 'text',
+      spellcheck: false,
+      placeholder: 'github.com or github.com/mozilla',
+    });
+    site.setAttribute('aria-label', 'Site');
+    const row = document.createElement('div');
+    row.className = 'pop-row';
+    row.append(site);
+    const hint = document.createElement('div');
+    hint.className = 'hint';
+    const says = `Links to this site from other apps will open in ${
+        this.active?.name || 'this space'}.`;
+    hint.textContent = says;
+    site.addEventListener('input', () => {
+      hint.textContent = says;
+      hint.removeAttribute('error');
+    });
+    site.addEventListener('keydown', async e => {
+      if (e.key !== 'Enter') {
+        return;
+      }
+      const text = site.value.trim();
+      const {ok} = await this.top_.handler.addLinkSite(text);
+      if (ok) {
+        box.hidePopover();
+      } else {
+        hint.textContent = `\u201c${text}\u201d is not a web site.`;
+        hint.setAttribute('error', '');
+      }
+    });
+    box.replaceChildren(label, row, hint);
+    const anchor = document.querySelector('#arcla-space-head')!;
+    const r = anchor.getBoundingClientRect();
+    box.style.left = '2px';
+    box.style.top = `${Math.round(r.bottom + 4)}px`;
+    box.showPopover();
+    site.focus();
+  }
+
   openEditor() {
     this.fillEditor_(true);
     const anchor = document.querySelector('#arcla-space-head')!;

@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -178,3 +178,22 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   media from its session, so a tab muted from the card keeps its card as it was until it is unmuted; Arcla
   does not move a video to Picture-in-Picture when its tab is left (a tab with a Picture-in-Picture video
   has no card, which no test covers).
+
+- Little Arcla and links from other apps (`littlearc.py`): a link another app hands to Arcla (an address on
+  the command line, which is how Windows hands one over) goes where its site's rule says, else to a Little
+  Arcla: one of Chromium's popup windows (no sidebar, no tabs; its new tabs go to the main window) with the
+  Firefox build's bar in place of the popup's address line: the page's icon, its address (click to edit,
+  Enter goes there or searches), **Open in <space>** and the arrow's list of spaces. The button moves the
+  page into the space as the first row under New Tab, selected, without loading it again, and the small
+  window closes. Ctrl+Alt+N opens an empty one with the cursor in its address box. The sidebar's right-click
+  menu has **Links from other apps**: the default (Little Arcla or the current space), a line per rule
+  (`site → place`, each with Little Arcla, the spaces and Remove), **Send <site> to** and **Add a Site…**.
+  The rules are the Firefox build's (`arcla.links.rules`, `arcla.links.default`; a site covers its
+  subdomains and `www.`, a path the addresses under it, the most specific wins, a rule whose space is gone
+  is ignored). A Little Arcla open at quit comes back as one. Differences: the window is 900 x 640 inside
+  Chromium's own frame and title bar (the Firefox build's is the system's); **Add a Site…** is a card in
+  the sidebar, not a system prompt; a link that starts Arcla goes straight to its Little Arcla or space (it
+  is not shown in the main window first); the rules are a list in the profile's preferences, not a JSON
+  string; the menu lists at most 60 rules; nothing follows sync yet. Tests start the browser with
+  `--arcla-links-as-tabs`, which keeps an address on the command line a tab (they open their first page
+  that way).

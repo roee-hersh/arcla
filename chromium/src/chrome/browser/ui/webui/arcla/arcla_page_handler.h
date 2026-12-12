@@ -20,6 +20,7 @@
 #include "base/timer/timer.h"
 #include "components/split_tabs/split_tab_visual_data.h"
 #include "chrome/browser/arcla/archive.h"
+#include "chrome/browser/arcla/links.h"
 #include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "components/prefs/pref_change_registrar.h"
@@ -68,6 +69,8 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void SetFavorite(const std::string& tab_id, bool favorite) override;
   void SetTabMuted(const std::string& tab_id, bool muted) override;
   void MiniPlayerAct(const std::string& what) override;
+  void AddLinkSite(const std::string& site,
+                   AddLinkSiteCallback callback) override;
   void ShowAppMenu(int32_t x, int32_t y, int32_t width, int32_t height) override;
   void ShowExtensionsMenu(int32_t x,
                           int32_t y,
@@ -192,6 +195,16 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
 
   // Arcla's keys for spaces and rows, from the browser's command table.
   void OnKey(arcla::Key key, int place);
+  // What is sent to one of the window's spaces (arcla/links.h): an address
+  // from another app, or the page of a Little Arcla.
+  void OnLink(const GURL& url,
+              content::WebContents* from,
+              const std::string& space);
+  // "Links from other apps", in the sidebar's menu.
+  void AddLinksMenu();
+  // The place a rule's submenu line stands for: Little Arcla, then each
+  // space.
+  std::string LinkMenuPlace(int line) const;
 
   // The Archive.
   // An entry for the tab, or none for a tab with no web page in it.
@@ -264,6 +277,11 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   std::unique_ptr<ArclaMiniPlayer> mini_player_;
   // The sidebar's menu and its "Links in pinned tabs and favorites".
   std::unique_ptr<ui::SimpleMenuModel> links_menu_model_;
+  // "Links from other apps": its submenus, and what their lines stand for.
+  std::vector<std::unique_ptr<ui::SimpleMenuModel>> link_menus_;
+  std::vector<arcla::LinkRule> link_rules_;
+  std::vector<std::string> link_spaces_;
+  std::string link_here_;
   base::WeakPtrFactory<ArclaPageHandler> weak_factory_{this};
 };
 

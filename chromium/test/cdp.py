@@ -297,11 +297,13 @@ class Browser:
             page.close()
 
 
-def launch(binary, args=(), size=(1440, 900), profile=None, as_a_person=False):
+def launch(binary, args=(), size=(1440, 900), profile=None, as_a_person=False, route_links=False):
     """Starts the browser on a throwaway profile. Returns (process, Browser, profile directory).
 
     as_a_person: without the switches that tell the browser it is under test, so it shows whatever
     a person would see at a first start (welcome screens, bars over the page).
+    route_links: an address on the command line is a link from another app and goes to Little Arcla
+    or its space (littlearc.py). Without it, it is a tab, as the other tests start on a page.
     """
     profile = profile or tempfile.mkdtemp(prefix="arcla-cr-")
     port_file = os.path.join(profile, "DevToolsActivePort")
@@ -336,9 +338,10 @@ def launch(binary, args=(), size=(1440, 900), profile=None, as_a_person=False):
             if as_a_person
             else "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost"
         ),
-        f"--window-size={size[0]},{size[1]}",
-        "--window-position=40,40",
+        # (size None: the windows open at the sizes the browser gives them.)
+        *((f"--window-size={size[0]},{size[1]}", "--window-position=40,40") if size else ()),
         "--force-device-scale-factor=1",
+        *(() if route_links else ("--arcla-links-as-tabs",)),
         *args,
     ]
     proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
