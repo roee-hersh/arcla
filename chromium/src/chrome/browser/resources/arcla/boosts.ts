@@ -336,11 +336,19 @@ export class Boosts {
   }
 
   private async startZap_() {
+    // (On from now, not from the answer: the page can be in Zap before the
+    // answer is here, and Esc must end it then too.)
+    this.zapping_ = true;
     const {ok} = await this.top_.handler.startZap();
     if (!ok) {
+      this.zapping_ = false;
       return;
     }
-    this.zapping_ = true;
+    if (!this.zapping_) {
+      // Ended while it was starting.
+      this.top_.handler.endZap();
+      return;
+    }
     if (this.card_.matches(':popover-open')) {
       this.card_.hidePopover();
     }

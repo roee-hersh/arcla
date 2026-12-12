@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -254,3 +254,20 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   Firefox's query-stripping list), and "Copied link" shows for 1.6 s in the page's top corner (`ArclaToast`:
   dark on a light window, light on a dark one). A private window's copy is kept out of the clipboard's
   history. Nothing is copied for an empty tab. Difference: Firefox's per-site strip lists are not included.
+- Import from Arc (`arc.py`), the sidebar part. `chrome/browser/arcla/arc_import.h` finds Arc's folder
+  (`%LOCALAPPDATA%\Packages\TheBrowserCompany.Arc_*\LocalCache\Local\Arc`, on a Mac
+  `~/Library/Application Support/Arc`; `--arcla-arc-folder` names another for tests) and reads
+  `StorableSidebar.json` as the Firefox build does; Arc's files are only read. A new Arcla whose computer
+  has Arc offers the import once ("Moving from Arc?", `arcla.arc.offer`); later it is **Import from
+  Arc…** in the sidebar's menu, greyed with "(Arc not found)" without Arc. The sheets are the Firefox
+  build's: the chooser (Arc's spaces with their colour, icon and counts, Favourites, Today's unpinned tabs
+  off; Import is off until something is ticked), progress with Stop, and the result with what stayed in
+  Arc. A space keeps its name and emoji (Arc's built-in icons become emoji), takes the nearest of the
+  eight colours (graphite for greys) and is Dark when Arc's theme is; pinned tabs are pinned rows in Arc's
+  order, not loaded until clicked; folders are folders, closed, and one inside another becomes its own
+  ("Reading › Later") right after; a split of three or four is a split of two and rows; favourites come
+  once each; a new Arcla's empty starting space goes. What was imported is kept in
+  `arcla-arc-import.json` in the profile, so a second import (its own sheet first) brings only what is
+  new and leaves what was closed here closed. Not here yet: Arc's history, saved passwords, cookies and
+  site icons, so the chooser has no "From Arc's browser data" part and a sidebar file that cannot be read
+  ends in "Nothing to import".

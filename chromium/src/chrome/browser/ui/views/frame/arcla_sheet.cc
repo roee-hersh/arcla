@@ -106,14 +106,21 @@ void ArclaSheet::Close() {
   }
 }
 
-void ArclaSheet::Choose(const std::string& id) {
+void ArclaSheet::Choose(const std::string& id,
+                        std::vector<std::string> picked) {
   if (!content_ || !GetVisible()) {
     return;
   }
+  // Only the tick boxes this sheet has.
+  std::erase_if(picked, [this](const std::string& pick) {
+    return pick.empty() ||
+           !std::ranges::contains(content_->items, pick, &Item::pick);
+  });
+  picked_ = std::move(picked);
   std::string chosen = id;
   if (chosen.empty()) {
     // Esc.
-    if (content_->busy) {
+    if (content_->busy || content_->percent >= 0) {
       return;
     }
     chosen = content_->cancel;

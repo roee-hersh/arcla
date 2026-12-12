@@ -35,7 +35,8 @@ class ArclaSheetHandler : public arcla::mojom::SheetHandler,
   ~ArclaSheetHandler() override;
 
   // arcla::mojom::SheetHandler:
-  void Choose(const std::string& id) override;
+  void Choose(const std::string& id,
+              const std::vector<std::string>& picked) override;
   void GetShortcuts(GetShortcutsCallback callback) override;
   void SetShortcut(const std::string& id,
                    arcla::mojom::ShortcutKeysPtr keys,

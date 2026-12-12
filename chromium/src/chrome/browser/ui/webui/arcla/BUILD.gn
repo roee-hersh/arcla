@@ -26,6 +26,7 @@ source_set("arcla") {
     "arcla_mini_player.cc",
     "arcla_mini_player.h",
     "arcla_page_handler.cc",
+    "arcla_page_handler_arc.cc",
     "arcla_sel_handler.cc",
     "arcla_sel_handler.h",
     "arcla_page_handler.h",
@@ -36,6 +37,7 @@ source_set("arcla") {
   public_deps = [
     ":mojo_bindings",
     "//base",
+    "//base:i18n",
     "//chrome/browser/arcla:ai",
     "//chrome/browser/arcla:archive",
     "//chrome/browser/arcla:spaces",

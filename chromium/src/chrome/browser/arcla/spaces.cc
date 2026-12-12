@@ -5,6 +5,8 @@
 
 #include "chrome/browser/arcla/spaces.h"
 
+#include "chrome/browser/arcla/arc_import.h"
+
 #include <map>
 #include <utility>
 
@@ -74,6 +76,7 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterListPref(kSpacesPref);
   registry->RegisterStringPref(kActiveSpacePref, std::string());
   registry->RegisterBooleanPref(kPeekPinnedLinksPref, true);
+  registry->RegisterBooleanPref(kArcOfferPref, true);
 }
 
 namespace {

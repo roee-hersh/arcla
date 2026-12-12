@@ -18,6 +18,28 @@ struct SheetItem {
   string swatch;
   string name;
   string count;
+  // A swatch of another colour: "r,g,b".
+  string rgb;
+  // Not empty: the line has a tick box, and this is what it is called.
+  string pick;
+  bool checked;
+  bool disabled;
+  // A heading before this line.
+  string section;
+};
+
+// A step of something being done: "wait", "now", "ok", "warn" or "skip".
+struct SheetStep {
+  string kind;
+  string text;
+  // Under it, when something is to be said.
+  string note;
+};
+
+// A line of a list of what will and will not happen.
+struct SheetBullet {
+  string text;
+  bool minus;
 };
 
 struct SheetButton {
@@ -39,6 +61,15 @@ struct SheetContent {
   array<string> notes;
   // Something is being done: a bar.
   bool busy;
+  // A mark above the title.
+  bool logo;
+  // After the first paragraph.
+  array<SheetBullet> bullets;
+  array<SheetStep> steps;
+  // How far along, 0 to 100; -1: no such bar.
+  int32 percent;
+  // The main button is off until a tick box is ticked.
+  bool needs_pick;
   array<SheetButton> buttons;
   // The colour of the window's space.
   string color;
@@ -80,8 +111,8 @@ struct TakenKey {
 
 // Browser side of a sheet.
 interface SheetHandler {
-  // A button's id; empty for Esc.
-  Choose(string id);
+  // A button's id; empty for Esc. `picked`: the tick boxes that are ticked.
+  Choose(string id, array<string> picked);
 
   // The shortcut editor.
   GetShortcuts() => (array<ShortcutRow> rows, array<TakenKey> taken);
@@ -487,6 +518,8 @@ interface PageHandler {
   // --arcla-test-files: the file, in place of the file dialog.
   ExportSpaces(string path);
   ImportSpaces(string path);
+  // Import from Arc: reads what Arc has and shows the sheets.
+  ImportFromArc();
 
   // The shortcut editor, as the sidebar's menu opens it.
   ShowShortcuts();

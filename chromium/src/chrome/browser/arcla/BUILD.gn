@@ -32,6 +32,8 @@ source_set("archive") {
 # The spaces: the list in the profile, and each window's space on screen.
 source_set("spaces") {
   sources = [
+    "arc_import.cc",
+    "arc_import.h",
     "boosts.cc",
     "boosts.h",
     "clean_link.cc",

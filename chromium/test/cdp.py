@@ -342,6 +342,12 @@ def launch(binary, args=(), size=(1440, 900), profile=None, as_a_person=False, r
         *((f"--window-size={size[0]},{size[1]}", "--window-position=40,40") if size else ()),
         "--force-device-scale-factor=1",
         *(() if route_links else ("--arcla-links-as-tabs",)),
+        # No Arc to import from, whatever is on this computer, unless a test names a folder.
+        *(
+            ()
+            if any(str(a).startswith("--arcla-arc-folder") for a in args)
+            else (f"--arcla-arc-folder={os.path.join(profile, 'no-arc')}",)
+        ),
         *args,
     ]
     proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

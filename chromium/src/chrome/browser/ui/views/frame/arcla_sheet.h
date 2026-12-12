@@ -34,6 +34,25 @@ class ArclaSheet : public views::WebView, public views::ViewObserver {
     std::string swatch;
     std::string name;
     std::string count;
+    // A swatch of another colour: "r,g,b".
+    std::string rgb = {};
+    // Not empty: the line has a tick box, and this is what it is called.
+    std::string pick = {};
+    bool checked = false;
+    bool disabled = false;
+    // A heading before this line.
+    std::string section = {};
+  };
+  // A step of something being done: "wait", "now", "ok", "warn" or "skip";
+  // a note under it when something is to be said.
+  struct Step {
+    std::string kind;
+    std::string text;
+    std::string note = {};
+  };
+  struct Bullet {
+    std::string text;
+    bool minus = false;
   };
   struct Button {
     std::string id;
@@ -62,6 +81,15 @@ class ArclaSheet : public views::WebView, public views::ViewObserver {
     std::vector<std::string> notes;
     // Something is being done: a bar, and Esc does nothing.
     bool busy = false;
+    // A mark above the title.
+    bool logo = false;
+    // After the first paragraph.
+    std::vector<Bullet> bullets;
+    std::vector<Step> steps;
+    // How far along, 0 to 100 (Esc does nothing); -1: no such bar.
+    int percent = -1;
+    // The main button is off until a tick box is ticked.
+    bool needs_pick = false;
     std::vector<Button> buttons;
     // The button Esc stands for; empty: Esc closes the sheet and nothing is
     // chosen.
@@ -99,8 +127,10 @@ class ArclaSheet : public views::WebView, public views::ViewObserver {
   bool IsOpen() const { return GetVisible(); }
   const std::optional<Content>& content() const { return content_; }
 
-  // From the page: a button, or Esc (empty).
-  void Choose(const std::string& id);
+  // From the page: a button, or Esc (empty), and the tick boxes ticked.
+  void Choose(const std::string& id, std::vector<std::string> picked = {});
+  // The tick boxes ticked when the last button was chosen.
+  const std::vector<std::string>& picked() const { return picked_; }
   void SetClient(Client* client);
 
   // views::ViewObserver:
@@ -120,6 +150,7 @@ class ArclaSheet : public views::WebView, public views::ViewObserver {
   std::optional<Content> content_;
   Chosen chosen_;
   bool shortcuts_open_ = false;
+  std::vector<std::string> picked_;
   base::ScopedObservation<views::View, views::ViewObserver> observation_{this};
 };
 

@@ -42,9 +42,10 @@ ArclaSheetHandler::~ArclaSheetHandler() {
   }
 }
 
-void ArclaSheetHandler::Choose(const std::string& id) {
+void ArclaSheetHandler::Choose(const std::string& id,
+                               const std::vector<std::string>& picked) {
   if (sheet_) {
-    sheet_->Choose(id);
+    sheet_->Choose(id, picked);
   }
 }
 
@@ -56,9 +57,21 @@ void ArclaSheetHandler::ShowSheet(const ArclaSheet::Content& content) {
   sheet->file = content.file;
   sheet->section = content.section;
   for (const ArclaSheet::Item& item : content.items) {
-    sheet->items.push_back(
-        arcla::mojom::SheetItem::New(item.swatch, item.name, item.count));
+    sheet->items.push_back(arcla::mojom::SheetItem::New(
+        item.swatch, item.name, item.count, item.rgb, item.pick, item.checked,
+        item.disabled, item.section));
   }
+  sheet->logo = content.logo;
+  for (const ArclaSheet::Bullet& bullet : content.bullets) {
+    sheet->bullets.push_back(
+        arcla::mojom::SheetBullet::New(bullet.text, bullet.minus));
+  }
+  for (const ArclaSheet::Step& step : content.steps) {
+    sheet->steps.push_back(
+        arcla::mojom::SheetStep::New(step.kind, step.text, step.note));
+  }
+  sheet->percent = content.percent;
+  sheet->needs_pick = content.needs_pick;
   sheet->paragraphs = content.paragraphs;
   sheet->notes = content.notes;
   sheet->busy = content.busy;

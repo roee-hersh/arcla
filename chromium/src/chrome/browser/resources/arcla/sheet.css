@@ -59,6 +59,29 @@ body {
   margin: 0 0 10px;
 }
 
+#arcla-arc ul {
+  line-height: 1.45;
+  margin: 0 0 10px;
+  padding-left: 18px;
+}
+
+#arcla-arc li::marker {
+  color: #2f8a4c;
+  content: '+  ';
+}
+
+#arcla-arc li.minus::marker {
+  content: '\2212  ';
+}
+
+#arcla-arc .logo {
+  background: linear-gradient(135deg, #ff5a7a, #7a5cff 55%, #3fb6ff);
+  border-radius: 9px;
+  height: 34px;
+  margin-bottom: 10px;
+  width: 34px;
+}
+
 #arcla-arc .sec {
   color: var(--panel-dim);
   font-size: 11px;
@@ -68,7 +91,16 @@ body {
   text-transform: uppercase;
 }
 
-#arcla-arc .item {
+#arcla-arc .pick input {
+  accent-color: var(--arcla-accent, #6b4fd8);
+  margin: 0;
+}
+
+#arcla-arc .pick:has(input:disabled) {
+  opacity: 0.5;
+}
+
+#arcla-arc :is(.pick, .item) {
   align-items: center;
   display: flex;
   gap: 8px;
@@ -83,7 +115,7 @@ body {
   width: 14px;
 }
 
-#arcla-arc .item .name {
+#arcla-arc :is(.pick, .item) .name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -131,6 +163,29 @@ body {
   font-weight: 700;
   text-align: center;
   width: 14px;
+}
+
+#arcla-arc .st.wait {
+  color: var(--panel-dim);
+}
+
+#arcla-arc .st.wait .mark::before {
+  content: '\25CB';
+  font-weight: 400;
+}
+
+#arcla-arc .st.now .mark::before {
+  color: var(--arcla-accent, #6b4fd8);
+  content: '\25CF';
+}
+
+#arcla-arc .st.skip {
+  color: var(--panel-dim);
+  text-decoration: line-through;
+}
+
+#arcla-arc .st.skip .mark::before {
+  content: '\2013';
 }
 
 #arcla-arc .st.ok .mark::before {

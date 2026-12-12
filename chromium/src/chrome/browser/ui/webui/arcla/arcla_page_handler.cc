@@ -184,6 +184,13 @@ ArclaPageHandler::ArclaPageHandler(
                             base::Unretained(this)));
     base::PowerMonitor::GetInstance()->AddPowerSuspendObserver(this);
   }
+  // Import from Arc: a new Arcla, on the computer of someone with Arc,
+  // offers it once, before anything else.
+  if (!browser_->GetProfile()->IsOffTheRecord()) {
+    PrefService* prefs = browser_->GetProfile()->GetPrefs();
+    FindArcSoon(!arcla::StarterSpace(prefs).empty() &&
+                prefs->GetBoolean(arcla::kArcOfferPref));
+  }
   // The command bar's page loads now, so it opens at once the first time.
   if (BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_)) {
     view->arcla_command_bar();
@@ -488,6 +495,7 @@ enum MenuCommand {
   kSidebarArchive,
   kSidebarLinks,
   kSidebarBoost,
+  kSidebarArc,
   kSidebarExport,
   kSidebarImport,
   kSidebarShortcuts,
@@ -666,6 +674,14 @@ void ArclaPageHandler::ShowSidebarMenu(int32_t x, int32_t y) {
   if (!browser_->GetProfile()->IsOffTheRecord()) {
     AddLinksMenu();
     menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+    // Greyed until Arc is found, which takes a moment the first time.
+    menu_model_->AddItem(kSidebarArc,
+                         arc_found_.value_or(true)
+                             ? u"Import from Arc\u2026"
+                             : u"Import from Arc\u2026 (Arc not found)");
+    menu_model_->SetEnabledAt(menu_model_->GetItemCount() - 1,
+                              arc_found_.value_or(false));
+    FindArcSoon(/*offer=*/false);
     menu_model_->AddItem(kSidebarExport, u"Export Spaces\u2026");
     menu_model_->AddItem(kSidebarImport, u"Import Spaces\u2026");
   }
@@ -1366,20 +1382,26 @@ content::WebContents* ArclaPageHandler::AddImportedTab(
 void ArclaPageHandler::AddImportedRow(
     const arcla::FileItem& row,
     const std::string& space,
-    std::optional<tab_groups::TabGroupId> group) {
+    std::optional<tab_groups::TabGroupId> group,
+    arcla::FileCounts& made,
+    bool loose) {
   TabStripModel* model = browser_->GetTabStripModel();
-  // The end of the folder, or of the rows above the line.
+  // The end of the folder, or of the rows above the line; a loose row
+  // (below the line) at the end of everything.
   auto end = [&] {
+    if (loose) {
+      return model->count();
+    }
     if (group) {
       const std::vector<int> inside = FolderTabs(model, *group);
       return inside.empty() ? FirstLooseIndex(model) : inside.back() + 1;
     }
     return FirstLooseIndex(model);
   };
-  const bool pinned_row = !group.has_value();
+  const bool pinned_row = !group.has_value() && !loose;
   if (row.type == arcla::FileItem::Type::kTab) {
     if (AddImportedTab(row, space, end(), pinned_row, group, false)) {
-      ++import_->made.tabs;
+      ++made.tabs;
     }
     return;
   }
@@ -1390,7 +1412,7 @@ void ArclaPageHandler::AddImportedRow(
       AddImportedTab(row.items[0], space, end(), pinned_row, group, false);
   content::WebContents* right =
       AddImportedTab(row.items[1], space, end(), pinned_row, group, false);
-  import_->made.tabs += (left ? 1 : 0) + (right ? 1 : 0);
+  made.tabs += (left ? 1 : 0) + (right ? 1 : 0);
   if (!left || !right) {
     return;
   }
@@ -1401,17 +1423,19 @@ void ArclaPageHandler::AddImportedRow(
         {a, b},
         split_tabs::SplitTabVisualData(split_tabs::SplitTabLayout::kSideBySide),
         split_tabs::SplitTabCreatedSource::kTabContextMenu);
-    ++import_->made.splits;
+    ++made.splits;
   }
 }
 
-void ArclaPageHandler::AddImportedFolder(const arcla::FileItem& folder,
-                                         const std::string& space) {
+std::optional<tab_groups::TabGroupId> ArclaPageHandler::AddImportedFolder(
+    const arcla::FileItem& folder,
+    const std::string& space,
+    arcla::FileCounts& made) {
   TabStripModel* model = browser_->GetTabStripModel();
   // After the rows above the line; its holder first.
   const int holder = MakeHolder(FirstLooseIndex(model));
   if (holder < 0) {
-    return;
+    return std::nullopt;
   }
   MarkValue(holder, arcla::kSpaceKey, space);
   const tab_groups::TabGroupId group = model->AddToNewGroup({holder});
@@ -1421,14 +1445,15 @@ void ArclaPageHandler::AddImportedFolder(const arcla::FileItem& folder,
       group, tab_groups::TabGroupVisualData(name, color,
                                             /*is_collapsed=*/false));
   for (const arcla::FileItem& row : folder.items) {
-    AddImportedRow(row, space, group);
+    AddImportedRow(row, space, group, made);
   }
   if (folder.collapsed) {
     model->ChangeTabGroupVisuals(
         group, tab_groups::TabGroupVisualData(name, color,
                                               /*is_collapsed=*/true));
   }
-  ++import_->made.folders;
+  ++made.folders;
+  return group;
 }
 
 void ArclaPageHandler::ImportNextSpace() {
@@ -1458,9 +1483,9 @@ void ArclaPageHandler::ImportNextSpace() {
   }
   for (const arcla::FileItem& row : from.pinned) {
     if (row.type == arcla::FileItem::Type::kFolder) {
-      AddImportedFolder(row, id);
+      AddImportedFolder(row, id, import_->made);
     } else {
-      AddImportedRow(row, id, std::nullopt);
+      AddImportedRow(row, id, std::nullopt, import_->made);
     }
   }
   SendPinnedRows();
@@ -1493,11 +1518,22 @@ void ArclaPageHandler::FinishImport() {
       ++import_->made.favorites;
     }
   }
+  if (import_->made.spaces) {
+    DropEmptyStarter(imported_first_);
+  }
+  arcla::ForgetStarterSpace(prefs);
+  SendPinnedRows();
+  FinishSpacesImport();
+}
+
+void ArclaPageHandler::DropEmptyStarter(const std::string& go_to) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  PrefService* prefs = browser_->GetProfile()->GetPrefs();
   // A new Arcla's own empty starting space is not wanted beside the ones
-  // from the file: its blank tab goes with it.
-  if (import_->made.spaces && StarterIsEmpty()) {
+  // brought in: its blank tab goes with it.
+  if (StarterIsEmpty()) {
     const std::string starter = arcla::StarterSpace(prefs);
-    SwitchSpace(imported_first_);
+    SwitchSpace(go_to);
     std::vector<tabs::TabHandle> blank;
     for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
       if (SpaceOf(model->GetWebContentsAt(i)) == starter) {
@@ -1513,9 +1549,9 @@ void ArclaPageHandler::FinishImport() {
     }
     DeleteSpace(starter);
   }
-  arcla::ForgetStarterSpace(prefs);
-  SendPinnedRows();
+}
 
+void ArclaPageHandler::FinishSpacesImport() {
   const arcla::FileCounts made = import_->made;
   const int skipped = import_->file.skipped;
   import_.reset();
@@ -1644,6 +1680,9 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
       return;
     case kSidebarShortcuts:
       ShowShortcuts();
+      return;
+    case kSidebarArc:
+      ImportFromArc();
       return;
     case kSidebarExport:
       ExportSpaces(std::string());

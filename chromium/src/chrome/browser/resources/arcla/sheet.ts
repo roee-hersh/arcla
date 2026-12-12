@@ -40,9 +40,16 @@ class Sheet {
       // (The shortcut editor has its own Esc.)
       if (e.key === 'Escape' && !this.card_.hidden) {
         e.preventDefault();
-        this.handler_.choose('');
+        this.handler_.choose('', this.picked_());
       }
     });
+  }
+
+  // The tick boxes that are ticked.
+  private picked_(): string[] {
+    return [...this.card_.querySelectorAll<HTMLInputElement>('.pick input')]
+        .filter(box => box.checked && !box.disabled)
+        .map(box => box.dataset['pick']!);
   }
 
   private show_(sheet: SheetContent) {
@@ -56,7 +63,29 @@ class Sheet {
     setLookColour(sheet.color);
     const title = make('h2', '', sheet.title);
     title.id = 'arcla-sheet-title';
-    const children: HTMLElement[] = [title];
+    const children: HTMLElement[] = [];
+    if (sheet.logo) {
+      children.push(make('div', 'logo'));
+    }
+    children.push(title);
+    if (sheet.percent >= 0) {
+      // (Kept from the sheet before, so the bar moves rather than jumps.)
+      const bar = this.card_.querySelector<HTMLElement>('.prog.far') ??
+          make('div', 'prog far');
+      if (!bar.firstElementChild) {
+        bar.append(make('i', ''));
+      }
+      (bar.firstElementChild as HTMLElement).style.width = `${sheet.percent}%`;
+      children.push(bar);
+    }
+    for (const step of sheet.steps) {
+      const row = make('div', `st ${step.kind}`);
+      row.append(make('span', 'mark'), make('span', 'txt', step.text));
+      children.push(row);
+      if (step.note) {
+        children.push(make('p', 'note', step.note));
+      }
+    }
     if (sheet.statusKind) {
       const status = make('div', `st ${sheet.statusKind}`);
       status.append(make('span', 'mark'), make('span', 'txt', sheet.statusText));
@@ -68,20 +97,45 @@ class Sheet {
     if (sheet.section) {
       children.push(make('div', 'sec', sheet.section));
     }
+    const boxes: HTMLInputElement[] = [];
     for (const item of sheet.items) {
-      const row = make('div', 'item');
+      if (item.section) {
+        children.push(make('div', 'sec', item.section));
+      }
+      const row = make(item.pick ? 'label' : 'div', item.pick ? 'pick' : 'item');
+      if (item.pick) {
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = item.checked;
+        box.disabled = item.disabled;
+        box.dataset['pick'] = item.pick;
+        boxes.push(box);
+        row.append(box);
+      }
       const colour = COLOURS.find(c => c.id === item.swatch);
-      if (colour) {
+      const rgb = /^\d{1,3},\d{1,3},\d{1,3}$/.test(item.rgb) ? item.rgb : '';
+      if (colour || rgb || item.swatch === 'none') {
         const swatch = make('span', 'sw');
-        swatch.style.background = swatchOf(colour);
+        if (colour) {
+          swatch.style.background = swatchOf(colour);
+        } else if (rgb) {
+          swatch.style.background = `rgb(${rgb})`;
+        }
         row.append(swatch);
       }
       row.append(make('span', 'name', item.name), make('span', 'cnt', item.count));
       children.push(row);
     }
-    for (const text of sheet.paragraphs) {
+    sheet.paragraphs.forEach((text, i) => {
       children.push(make('p', '', text));
-    }
+      if (i === 0 && sheet.bullets.length) {
+        const list = make('ul', '');
+        for (const bullet of sheet.bullets) {
+          list.append(make('li', bullet.minus ? 'minus' : '', bullet.text));
+        }
+        children.push(list);
+      }
+    });
     for (const text of sheet.notes) {
       children.push(make('p', 'note', text));
     }
@@ -95,13 +149,25 @@ class Sheet {
       for (const b of sheet.buttons) {
         const button = make('button', b.primary ? 'pri' : '', b.label);
         button.dataset['id'] = b.id;
-        button.addEventListener('click', () => this.handler_.choose(b.id));
+        button.addEventListener(
+            'click', () => this.handler_.choose(b.id, this.picked_()));
         buttons.append(button);
       }
       children.push(buttons);
+      if (sheet.needsPick) {
+        const main = buttons.querySelector<HTMLButtonElement>('button.pri');
+        const update = () => {
+          if (main) {
+            main.disabled = !boxes.some(box => box.checked && !box.disabled);
+          }
+        };
+        boxes.forEach(box => box.addEventListener('change', update));
+        update();
+      }
     }
     this.card_.replaceChildren(...children);
-    const first = this.card_.querySelector<HTMLElement>('button.pri') ??
+    const first =
+        this.card_.querySelector<HTMLElement>('button.pri:not(:disabled)') ??
         this.card_.querySelector<HTMLElement>('button') ?? this.card_;
     first.focus();
     document.documentElement.toggleAttribute('arcla-sheet-ready', true);

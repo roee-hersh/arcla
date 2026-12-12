@@ -16,6 +16,7 @@
 #include "base/files/file_path.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/types/expected.h"
+#include "chrome/browser/arcla/arc_import.h"
 #include "chrome/browser/arcla/spaces_file.h"
 #include "components/tab_groups/tab_group_id.h"
 #include "ui/shell_dialogs/select_file_dialog.h"
@@ -95,6 +96,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void ShowShortcuts() override;
   void ExportSpaces(const std::string& path) override;
   void ImportSpaces(const std::string& path) override;
+  void ImportFromArc() override;
 
   // ui::SelectFileDialog::Listener, for the Spaces file:
   void FileSelected(const ui::SelectedFileInfo& file, int index) override;
@@ -344,9 +346,78 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // the folder.
   void AddImportedRow(const arcla::FileItem& row,
                       const std::string& space,
-                      std::optional<tab_groups::TabGroupId> group);
-  void AddImportedFolder(const arcla::FileItem& folder,
-                         const std::string& space);
+                      std::optional<tab_groups::TabGroupId> group,
+                      arcla::FileCounts& made,
+                      bool loose = false);
+  // The folder made, after the rows above the line.
+  std::optional<tab_groups::TabGroupId> AddImportedFolder(
+      const arcla::FileItem& folder,
+      const std::string& space,
+      arcla::FileCounts& made);
+  // A new Arcla's own empty starting space goes, and the window goes to
+  // `go_to`.
+  void DropEmptyStarter(const std::string& go_to);
+  void FinishSpacesImport();
+
+  // Import from Arc (docs/firefox-design.md, "Import from Arc"); in
+  // arcla_page_handler_arc.cc.
+  // What Arc has, and what was imported from it before.
+  struct ArcRead {
+    ArcRead();
+    ~ArcRead();
+    std::optional<arcla::ArcFolders> found;
+    arcla::ArcPlan plan;
+    std::optional<arcla::ArcState> state;
+    // The Arc profiles that hold browser data.
+    std::vector<std::string> profiles;
+  };
+  struct ArcImport {
+    ArcImport();
+    ~ArcImport();
+    std::unique_ptr<ArcRead> read;
+    // What was imported, with this import's added as it goes.
+    arcla::ArcState state;
+    // Chosen: the spaces, the favourites, and whether Today's tabs come.
+    std::vector<arcla::ArcSpace> spaces;
+    std::vector<arcla::ArcItem> favorites;
+    bool unpinned = false;
+    // "Spaces and tabs" is one of the steps.
+    bool tabs_step = false;
+    size_t next = 0;
+    bool running = false;
+    bool stop = false;
+    bool done = false;
+    arcla::FileCounts made;
+    std::string first_space;
+  };
+  // Looks for Arc (the menu's line is greyed without it); `offer`: a new
+  // Arcla's first window offers the import when it is there.
+  static std::unique_ptr<ArcRead> ReadArc(const base::FilePath& profile_dir);
+  void FindArcSoon(bool offer);
+  void OnArcFound(bool offer, bool found);
+  void ShowArcOffer();
+  void OnArcRead(std::unique_ptr<ArcRead> read);
+  void ShowArcChooser();
+  void OnArcSheet(const std::string& button);
+  void RunArcImport();
+  void ShowArcProgress();
+  void ImportNextArcSpace();
+  void FinishArcImport();
+  void ShowArcResult();
+  // Rows of Arc's, at the end of the space's rows above the line (or below
+  // it, or in a folder). A folder inside `folder_name`'s folder becomes its
+  // own, right after.
+  void PlaceArcRows(const std::vector<arcla::ArcItem>& items,
+                    const std::string& space,
+                    bool pinned,
+                    std::optional<tab_groups::TabGroupId> group,
+                    const std::string& folder_name);
+  void AddArcFolder(const arcla::ArcItem& folder,
+                    const std::string& space,
+                    const std::string& label);
+  std::unique_ptr<ArcImport> arc_;
+  // Whether Arc is on the computer, once known.
+  std::optional<bool> arc_found_;
   struct SpacesImport {
     arcla::SpacesFile file;
     size_t next = 0;
