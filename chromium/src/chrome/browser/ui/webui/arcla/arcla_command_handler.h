@@ -8,6 +8,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "base/memory/raw_ptr.h"
 #include "chrome/browser/ui/views/frame/arcla_command_bar.h"
@@ -59,6 +60,15 @@ class ArclaCommandHandler : public arcla::mojom::CommandHandler,
   std::unique_ptr<AutocompleteController> controller_;
   // What the last list was for.
   std::u16string input_;
+  // The last list's rows: a suggestion of the browser's (its place among
+  // them), or one of the AI panel's (`ai_kind` as in arcla::AiRequest, with
+  // the question for "question").
+  struct Row {
+    int match = -1;
+    std::string ai_kind;
+    std::u16string ai_text;
+  };
+  std::vector<Row> rows_;
 };
 
 #endif  // CHROME_BROWSER_UI_WEBUI_ARCLA_ARCLA_COMMAND_HANDLER_H_

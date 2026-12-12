@@ -1,3 +1,20 @@
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+index 0756115e09..69447e2bfe 100644
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -562,6 +562,12 @@
+ #define IDC_CONTENT_CONTEXT_ASK_GOOGLE_ABOUT_THIS_PAGE 54034
+ #define IDC_ASK_GOOGLE_ABOUT_THIS_PAGE 54035
+ 
++// Arcla: the AI panel's items in the page's menu.
++#define IDC_CONTENT_CONTEXT_ARCLA_AI_EXPLAIN 54040
++#define IDC_CONTENT_CONTEXT_ARCLA_AI_ASK_SELECTION 54041
++#define IDC_CONTENT_CONTEXT_ARCLA_AI_ASK_PAGE 54042
++#define IDC_CONTENT_CONTEXT_ARCLA_AI_SUMMARIZE 54043
++
+ 
+ // NOTE: The last valid command value is 57343 (0xDFFF)
+ // See http://msdn.microsoft.com/en-us/library/t2zechd4(VS.71).aspx
 diff --git a/chrome/app/theme/chromium/BRANDING b/chrome/app/theme/chromium/BRANDING
 index f8363d5b29..1b5c7d7287 100644
 --- a/chrome/app/theme/chromium/BRANDING
@@ -143,6 +160,109 @@ index 4d70dcc519..5940b6c30f 100644
    autofill::prefs::RegisterProfilePrefs(registry);
    browsing_data::prefs::RegisterBrowserUserPrefs(registry);
    capture_policy::RegisterProfilePrefs(registry);
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+index 70d13eabe6..546ee4a809 100644
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -397,6 +397,7 @@
+ #include "chrome/browser/ui/toasts/toast_controller.h"
+ #include "chrome/browser/ui/toasts/toast_features.h"
+ #include "chrome/browser/ui/views/context_hub/memory_banks_palette_bubble_controller.h"
++#include "chrome/browser/ui/views/frame/arcla_ai_panel.h"  // nogncheck
+ #include "chrome/browser/ui/views/context_hub/save_to_memory_bank_bubble_controller.h"
+ #include "chrome/browser/ui/webui/webui_embedding_context.h"
+ #include "components/split_tabs/split_tab_id.h"
+@@ -817,6 +818,11 @@ int FindUMAEnumValueForCommand(int id, UmaEnumIdLookupType type) {
+   if (RenderViewContextMenu::IsContentCustomCommandId(id)) {
+     return 0;
+   }
++  // Arcla's own items are counted with the page's own.
++  if (id >= IDC_CONTENT_CONTEXT_ARCLA_AI_EXPLAIN &&
++      id <= IDC_CONTENT_CONTEXT_ARCLA_AI_SUMMARIZE) {
++    return 0;
++  }
+ 
+   if (ContextMenuMatcher::IsExtensionsCustomCommandId(id)) {
+     return 1;
+@@ -1346,6 +1352,39 @@ bool RenderViewContextMenu::IsInProgressiveWebApp() const {
+ void RenderViewContextMenu::InitMenu() {
+   RenderViewContextMenuBase::InitMenu();
+ 
++  // Arcla: the AI panel's items, first in the menu (aiSetUpContextMenu in
++  // the Firefox build): for a web page in the tab on screen, not in a text
++  // box, unless the space has no AI.
++  {
++    BrowserWindowInterface* browser = GetBrowser();
++    ArclaAiPanel* ai = browser && IsNormalBrowser() &&
++                               !browser->GetProfile()->IsOffTheRecord()
++                           ? ArclaAiPanel::For(browser)
++                           : nullptr;
++    if (ai && ai->CanAskAbout(source_web_contents_) && !params_.is_editable) {
++      const bool selected =
++          !base::TrimWhitespace(params_.selection_text, base::TRIM_ALL)
++               .empty();
++      const bool page = !(params_.link_url.is_valid() && !selected) &&
++                        !params_.has_image_contents;
++      if (selected) {
++        menu_model_.AddItem(IDC_CONTENT_CONTEXT_ARCLA_AI_EXPLAIN,
++                            u"Explain Selection");
++        menu_model_.AddItem(IDC_CONTENT_CONTEXT_ARCLA_AI_ASK_SELECTION,
++                            u"Ask About Selection\u2026");
++      }
++      if (page) {
++        menu_model_.AddItem(IDC_CONTENT_CONTEXT_ARCLA_AI_ASK_PAGE,
++                            u"Ask About This Page");
++        menu_model_.AddItem(IDC_CONTENT_CONTEXT_ARCLA_AI_SUMMARIZE,
++                            u"Summarize Page");
++      }
++      if (selected || page) {
++        menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
++      }
++    }
++  }
++
+   MaybeAppendGlicSmartSuggestionItem();
+ 
+   const bool use_simplified_menu_for_text_selection =
+@@ -3557,6 +3596,10 @@ void RenderViewContextMenu::AppendLiveCaptionItem() {
+ // Menu delegate functions -----------------------------------------------------
+ 
+ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
++  if (id >= IDC_CONTENT_CONTEXT_ARCLA_AI_EXPLAIN &&
++      id <= IDC_CONTENT_CONTEXT_ARCLA_AI_SUMMARIZE) {
++    return true;
++  }
+ #if BUILDFLAG(IS_CHROMEOS)
+   // Disable context menu in locked fullscreen mode to prevent users from
+   // exiting this mode (the menu is not really disabled as the user can still
+@@ -4001,6 +4044,27 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+   }
+   command_executed_ = true;
+ 
++  // Arcla: the AI panel's items.
++  if (id >= IDC_CONTENT_CONTEXT_ARCLA_AI_EXPLAIN &&
++      id <= IDC_CONTENT_CONTEXT_ARCLA_AI_SUMMARIZE) {
++    if (ArclaAiPanel* ai = ArclaAiPanel::For(GetBrowser())) {
++      switch (id) {
++        case IDC_CONTENT_CONTEXT_ARCLA_AI_EXPLAIN:
++          ai->Ask("explain", std::u16string(), params_.selection_text);
++          break;
++        case IDC_CONTENT_CONTEXT_ARCLA_AI_ASK_SELECTION:
++          ai->Ask("selection", std::u16string(), params_.selection_text);
++          break;
++        case IDC_CONTENT_CONTEXT_ARCLA_AI_ASK_PAGE:
++          ai->Ask("page", std::u16string());
++          break;
++        default:
++          ai->Ask("summarize", std::u16string());
++      }
++    }
++    return;
++  }
++
+   // Process extension menu items.
+   if (ContextMenuMatcher::IsExtensionsCustomCommandId(id)) {
+     RenderFrameHost* render_frame_host = GetRenderFrameHost();
 diff --git a/chrome/browser/resources/BUILD.gn b/chrome/browser/resources/BUILD.gn
 index 51c10fac38..e33aa9793d 100644
 --- a/chrome/browser/resources/BUILD.gn

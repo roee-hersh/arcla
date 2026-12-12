@@ -112,6 +112,12 @@ class ArclaAiPanel : public views::View,
   // The card, in the browser view; empty when closed.
   gfx::Rect CardBounds() const;
 
+  // `contents` is the tab on screen and a web page: the page's right-click
+  // menu and the command bar offer to ask about it.
+  bool CanAskAbout(content::WebContents* contents) const;
+  // The space's provider's name; "AI" before one is chosen.
+  std::string ProviderName() const;
+
   State GetState();
   void SetClient(Client* client);
   // Open or closed, on or off changed.

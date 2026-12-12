@@ -502,6 +502,18 @@ bool ArclaAiPanel::CanAsk(content::WebContents* contents) const {
   return contents && contents->GetVisibleURL().SchemeIsHTTPOrHTTPS();
 }
 
+bool ArclaAiPanel::CanAskAbout(content::WebContents* contents) const {
+  return contents && contents == browser_view_->GetActiveWebContents() &&
+         !IsOff() && CanAsk(contents);
+}
+
+std::string ArclaAiPanel::ProviderName() const {
+  const std::optional<arcla::Space> space = ActiveSpace();
+  const arcla::AiProvider* provider =
+      space ? arcla::AiProviderOf(space->ai) : nullptr;
+  return provider ? provider->name : "AI";
+}
+
 ArclaAiPanel::State ArclaAiPanel::GetState() {
   State state;
   const std::optional<arcla::Space> space = ActiveSpace();

@@ -25,6 +25,9 @@ import time
 import urllib.parse
 
 import cdp
+import threading
+from command import type_in, ROWS, SHOWN, HIDDEN
+from menus import popups, new_popup, user32
 
 MARK = "Bernoulli-7731"  # only in the article: shows that its text reached the provider
 ARTICLE = f"""<!doctype html><meta charset="utf-8"><title>Ada Lovelace</title>
@@ -145,6 +148,38 @@ def click(page, selector):
     x, y, w, h = page.rect(selector)
     for kind in ("mousePressed", "mouseReleased"):
         page.send("Input.dispatchMouseEvent", type=kind, x=x + w / 2, y=y + h / 2, button="left", clickCount=1)
+
+
+def page_menu(pid, page, x, y):
+    """Right-click at (x, y) of a page: the menu's window and its box on the screen. Moves no mouse."""
+    before = popups(pid)
+
+    def press():
+        for kind in ("mousePressed", "mouseReleased"):
+            page.send("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="right", clickCount=1)
+
+    thread = threading.Thread(target=press, daemon=True)
+    thread.start()
+    menu, box = new_popup(pid, before, "the page's menu")
+    time.sleep(0.3)
+    return menu, popups(pid)[menu], thread
+
+
+def menu_keys(pid, menu, thread, *keys):
+    """Keys sent to an open menu as messages; then the menu is gone."""
+    for vk in keys:
+        user32.PostMessageW(menu, 0x0100, vk, 0)
+        time.sleep(0.15)
+    end = time.time() + 5
+    while menu in popups(pid) and time.time() < end:
+        time.sleep(0.1)
+    assert menu not in popups(pid), "the menu closed"
+    thread.join(5)
+
+
+def grab(menu, path):
+    width, height, data = cdp._grab_window(menu)
+    cdp._write_png(path, width, height, data)
 
 
 # What the panel's own page shows.
@@ -390,7 +425,67 @@ def main():
         drag_gap(browser, w - 8 - 320 - 4, 400, w - 8 - 400 - 4)
         wait_width(chat, 400, "400 again")
 
-        step("10. A second space has its own provider and chat; the panel follows the space")
+        step("10. The page's right-click menu starts with Arcla's items: the page's, or the selection's")
+        DOWN, ENTER, ESCAPE = 0x28, 0x0D, 0x1B
+        more = 4  # questions asked in steps 10 and 11
+        click(ai, ".arcla-ai-btn.new")
+        wait_panel(ai, {"welcome": True}, "the start")
+        menu, box, thread = page_menu(proc.pid, article, 500, 600)
+        grab(menu, os.path.join(args.out, "ai-menu-page.png"))
+        menu_height = box[3] - box[1]
+        menu_keys(proc.pid, menu, thread, DOWN, DOWN, ENTER)  # Ask About This Page, Summarize Page
+        text = fake.wait_sent(6, "Summarize Page from the menu")["text"]
+        assert text.startswith("Summarize this page") and MARK in text, text
+
+        click(ai, ".arcla-ai-btn.new")
+        wait_panel(ai, {"welcome": True}, "the start")
+        article.js("getSelection().selectAllChildren(document.querySelector('#note')); 0")
+        nx, ny, nw, nh = article.rect("#note")
+        menu, box, thread = page_menu(proc.pid, article, nx + 40, ny + nh / 2)
+        grab(menu, os.path.join(args.out, "ai-menu-selection.png"))
+        menu_keys(proc.pid, menu, thread, DOWN, ENTER)  # Explain Selection
+        text = fake.wait_sent(7, "Explain Selection from the menu")["text"]
+        assert text.startswith("Explain this in plain words:") and MARK in text, text
+        assert "English mathematician" not in text, "only the selection"
+        article.js("getSelection().removeAllRanges(); 0")
+
+        step("11. The command bar: \"ask ...\" sends the question; \"summ\" offers Summarize this page")
+        bar = browser.page("chrome://arcla/command.html")
+        click(ai, ".arcla-ai-btn.new")
+        wait_panel(ai, {"welcome": True}, "the start")
+        key(article, "l", "KeyL", 76, ctrl=True)
+        bar.wait(SHOWN, what="the bar shown")
+        type_in(bar, "ask what year was Note G published")
+        bar.wait(f"({ROWS}).some(r => r[0] == 'ai')", what="the ask row")
+        rows = bar.js(ROWS)
+        assert rows[1][:2] == ["ai", "Ask Claude: what year was Note G published"], rows
+        bar.js("document.querySelectorAll('.result')[1].click()")
+        bar.wait(HIDDEN, what="the bar closed")
+        text = fake.wait_sent(8, "ask from the command bar")["text"]
+        assert text.strip() == "what year was Note G published", text
+
+        click(ai, ".arcla-ai-btn.new")
+        wait_panel(ai, {"welcome": True}, "the start")
+        key(article, "l", "KeyL", 76, ctrl=True)
+        bar.wait(SHOWN, what="the bar shown")
+        type_in(bar, "ask about")
+        bar.wait(f"({ROWS}).some(r => r[1] == 'Ask about this page')", what="Ask about this page")
+        assert ["ai", "Ask Claude: about"] == bar.js(ROWS)[1][:2], bar.js(ROWS)
+        type_in(bar, "summ")
+        bar.wait(f"({ROWS}).some(r => r[1] == 'Summarize this page')", what="Summarize this page")
+        rows = bar.js(ROWS)
+        assert rows[1][:2] == ["ai", "Summarize this page"], rows
+        time.sleep(0.4)
+        browser.screenshot(os.path.join(args.out, "ai-command.png"))
+        bar.js("document.querySelectorAll('.result')[1].click()")
+        bar.wait(HIDDEN, what="the bar closed")
+        text = fake.wait_sent(9, "Summarize from the command bar")["text"]
+        assert text.startswith("Summarize this page") and MARK in text, text
+
+        chat.wait("document.readyState == 'complete'", what="the chat loaded")
+        chat.js("window.kept = 42")  # the chat was started again in steps 10 and 11
+
+        step("12. A second space has its own provider and chat; the panel follows the space")
         sidebar.js("document.querySelector('#arcla-add-space').click()")
         sidebar.wait("document.querySelector('#arcla-space-name').textContent == 'Space 2'", what="Space 2")
         sidebar.wait(f"!{BUTTON}.checked", what="closed in the new space")
@@ -400,7 +495,7 @@ def main():
         fake.wait_count("/chatgpt", 1, "ChatGPT's page")
         wait_panel(ai, {"picking": False, "welcome": True, "who": "ChatGPT / Space 2"}, "ChatGPT here")
         ai.js("aiPanel.handler.ask('question', 'Hello from space two')")
-        sent = fake.wait_sent(6, "a question to ChatGPT")
+        sent = fake.wait_sent(more + 6, "a question to ChatGPT")
         assert sent == {"provider": "chatgpt", "text": "Hello from space two"} or \
             (sent["provider"] == "chatgpt" and sent["text"].strip() == "Hello from space two"), sent
         sidebar.js("document.querySelector('.arcla-space-dot[title=Personal]').click()")
@@ -409,7 +504,7 @@ def main():
         sidebar.js("document.querySelector('.arcla-space-dot[title=\"Space 2\"]').click()")
         wait_panel(ai, {"who": "ChatGPT / Space 2"}, "ChatGPT in Space 2")
 
-        step("11. Gemini gets the question in a request header, Copilot and Le Chat in the address")
+        step("13. Gemini gets the question in a request header, Copilot and Le Chat in the address")
         ai.js("aiPanel.handler.choose('gemini')")
         fake.wait_count("/gemini", 1, "Gemini's page")
         wait_panel(ai, {"who": "Gemini / Space 2", "welcome": True}, "Gemini")
@@ -422,9 +517,9 @@ def main():
             ai.js("aiPanel.handler.ask('question', 'In the address: a + b?')")
             fake.wait_count(path, 2, f"{provider} asked")
             assert fake.last(path)[1] == "In the address: a + b?", fake.last(path)
-        assert len(fake.sent) == 6, "nothing typed into those"
+        assert len(fake.sent) == more + 6, "nothing typed into those"
 
-        step("12. No AI in this space: no button, no panel; the other space keeps its own")
+        step("14. No AI in this space: no button, no panel; the other space keeps its own")
         ai.js("aiPanel.handler.choose('none')")
         sidebar.wait(f"!{BUTTON}.shown", what="no button")
         sidebar.js("document.querySelector('.arcla-space-dot[title=Personal]').click()")
@@ -432,7 +527,7 @@ def main():
         wait_panel(ai, {"who": "Claude / Personal"}, "Claude in Personal")
         wait_width(article, page_width - 408, "Personal's panel open")
 
-        step("13. A question asked before a provider is chosen waits for this space's panel only")
+        step("15. A question asked before a provider is chosen waits for this space's panel only")
         sidebar.js("document.querySelector('.arcla-space-dot[title=\"Space 2\"]').click()")
         sidebar.wait(f"!{BUTTON}.shown", what="no button in Space 2")
         ai.js("aiPanel.handler.ask('question', 'Asked too early')")  # opens the panel: which provider?
@@ -445,16 +540,16 @@ def main():
         ai.js("aiPanel.handler.choose('chatgpt')")
         fake.wait_count("/chatgpt", 2, "ChatGPT's page")
         time.sleep(1.5)
-        assert len(fake.sent) == 6, "the question was dropped when the space changed"
+        assert len(fake.sent) == more + 6, "the question was dropped when the space changed"
         ai.js("aiPanel.handler.choose('')")
         wait_panel(ai, {"picking": True}, "choosing again")
         ai.js("aiPanel.handler.ask('question', 'Asked before choosing')")
         time.sleep(0.5)
         ai.js("aiPanel.handler.choose('chatgpt')")
-        sent = fake.wait_sent(7, "the waiting question")
+        sent = fake.wait_sent(more + 7, "the waiting question")
         assert sent["provider"] == "chatgpt" and sent["text"].strip() == "Asked before choosing", sent
 
-        step("14. The sidebar hidden: the button stands after the sidebar button")
+        step("16. The sidebar hidden: the button stands after the sidebar button")
         sidebar.js("arcla.top.handler.toggleSidebar()")
         sidebar.wait("innerWidth <= 100", what="the sidebar hidden")
         assert sidebar.rect("#sidebar-button") == [8, 4, 28, 28], sidebar.rect("#sidebar-button")
@@ -462,7 +557,7 @@ def main():
         sidebar.js("arcla.top.handler.toggleSidebar()")
         sidebar.wait("innerWidth > 100", what="the sidebar back")
 
-        step("15. After a restart: providers kept, the panel open where it was")
+        step("17. After a restart: providers kept, the panel open where it was")
         sidebar.js("document.querySelector('.arcla-space-dot[title=Personal]').click()")
         wait_panel(ai, {"who": "Claude / Personal"}, "Personal")
         time.sleep(3)  # the session is written every few seconds
@@ -481,7 +576,7 @@ def main():
         cdp.quit(proc, browser, profile)
         kept = True
 
-        step("16. A private window has no AI panel")
+        step("18. A private window has no AI panel")
         proc, browser, profile, sidebar = start(args.binary, new_profile(), ["--incognito", article_url])
         kept = False
         article = browser.page(article_url)
@@ -490,10 +585,14 @@ def main():
         key(article, "x", "KeyX", 0x58, ctrl=True, alt=True)
         time.sleep(0.5)
         assert article.js("innerWidth") == page_width, "no panel in a private window"
+        menu, box, thread = page_menu(proc.pid, article, 500, 600)
+        assert menu_height - (box[3] - box[1]) >= 40, ("Arcla's items are not in a private window's menu",
+                                                       menu_height, box)
+        menu_keys(proc.pid, menu, thread, 0x1B)
         cdp.quit(proc, browser, profile)
         kept = True
 
-        step("17. In a dark space: a dark card with an edge line")
+        step("19. In a dark space: a dark card with an edge line")
         proc, browser, profile, sidebar = start(args.binary, new_profile(), [article_url, "--force-dark-mode"])
         kept = False
         sidebar.wait(f"{BUTTON}.shown", what="the AI button")

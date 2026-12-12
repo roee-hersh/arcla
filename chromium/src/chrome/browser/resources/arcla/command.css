@@ -217,6 +217,10 @@ body {
   mask: url(icons/search-glass.svg) center / 16px 16px no-repeat;
 }
 
+.result[data-kind='ai'] .icon.mask {
+  mask-image: url(icons/sparkle.svg);
+}
+
 .result .title {
   flex: 0 1 auto;
   overflow: hidden;

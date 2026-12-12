@@ -29,7 +29,11 @@
 #include "components/omnibox/browser/autocomplete_result.h"
 #include "components/search_engines/template_url.h"
 #include "components/search_engines/template_url_service.h"
+#include "base/strings/string_util.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/views/frame/arcla_ai_panel.h"  // nogncheck
 #include "chrome/browser/ui/views/frame/arcla_peek_view.h"  // nogncheck
+#include "third_party/re2/src/re2/re2.h"
 #include "components/url_formatter/url_formatter.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/common/referrer.h"
@@ -126,6 +130,7 @@ void ArclaCommandHandler::Place(int x, int y, int width) {
 
 void ArclaCommandHandler::Query(const std::string& text) {
   input_ = base::UTF8ToUTF16(text);
+  rows_.clear();
   if (input_.empty()) {
     controller_->Stop(AutocompleteStopReason::kClobbered);
     page_->SuggestionsChanged(text, {});
@@ -149,7 +154,10 @@ void ArclaCommandHandler::OnResultChanged(AutocompleteController* controller,
     }
   }
   std::vector<arcla::mojom::SuggestionPtr> list;
+  rows_.clear();
+  int place = 0;
   for (const AutocompleteMatch& match : controller_->result()) {
+    rows_.push_back({.match = place++, .ai_kind = "", .ai_text = u""});
     auto row = arcla::mojom::Suggestion::New();
     row->url = match.destination_url;
     if (AutocompleteMatch::IsSearchType(match.type)) {
@@ -176,6 +184,45 @@ void ArclaCommandHandler::OnResultChanged(AutocompleteController* controller,
     }
     list.push_back(std::move(row));
   }
+  // The AI panel's rows (aiSetUpCommandBar in the Firefox build), second and
+  // third in the list: "ask ..." sends the question; the start of
+  // "summarize this page" or "ask about this page" offers that, for the page
+  // being edited in the pill (not for a new tab).
+  ArclaAiPanel* ai = ArclaAiPanel::For(browser_);
+  const std::string typed(base::TrimWhitespaceASCII(
+      base::UTF16ToUTF8(input_), base::TRIM_ALL));
+  if (ai && !ai->IsOff() && typed.size() >= 3) {
+    size_t at = std::min<size_t>(1, list.size());
+    auto add = [&](const std::string& title, const std::string& kind,
+                   const std::string& text) {
+      auto row = arcla::mojom::Suggestion::New();
+      row->kind = "ai";
+      row->title.push_back(arcla::mojom::TextPiece::New(title, false));
+      at = std::min(at, list.size());
+      list.insert(list.begin() + at, std::move(row));
+      rows_.insert(rows_.begin() + at,
+                   {.match = -1,
+                    .ai_kind = kind,
+                    .ai_text = base::UTF8ToUTF16(text)});
+      ++at;
+    };
+    const std::string low = base::ToLowerASCII(typed);
+    std::string question;
+    if (re2::RE2::FullMatch(typed, "(?i)ask\\s+(\\S.*)", &question) &&
+        base::ToLowerASCII(question) != "about this page") {
+      add("Ask " + ai->ProviderName() + ": " + question, "question", question);
+    }
+    content::WebContents* page =
+        browser_->GetTabStripModel()->GetActiveWebContents();
+    if (ai->CanAskAbout(page) && bar_ && !bar_->centered()) {
+      if (std::string("summarize this page").starts_with(low)) {
+        add("Summarize this page", "summarize", "");
+      }
+      if (std::string("ask about this page").starts_with(low)) {
+        add("Ask about this page", "page", "");
+      }
+    }
+  }
   page_->SuggestionsChanged(base::UTF16ToUTF8(input_), std::move(list));
 }
 
@@ -185,9 +232,26 @@ void ArclaCommandHandler::Choose(const std::string& text,
   const std::u16string typed = base::UTF8ToUTF16(text);
   AutocompleteMatch match;
   const AutocompleteResult& result = controller_->result();
-  if (index >= 0 && typed == input_ &&
-      static_cast<size_t>(index) < result.size()) {
-    match = result.match_at(index);
+  const Row* row = index >= 0 && typed == input_ &&
+                           static_cast<size_t>(index) < rows_.size()
+                       ? &rows_[index]
+                       : nullptr;
+  if (row && !row->ai_kind.empty()) {
+    // One of the AI panel's rows: asked, in the panel.
+    const std::string kind = row->ai_kind;
+    const std::u16string question = row->ai_text;
+    controller_->Stop(AutocompleteStopReason::kInteraction);
+    if (bar_) {
+      bar_->Hide(/*refocus_page=*/true);
+    }
+    if (ArclaAiPanel* ai = ArclaAiPanel::For(browser_)) {
+      ai->Ask(kind, question);
+    }
+    return;
+  }
+  if (row && row->match >= 0 &&
+      static_cast<size_t>(row->match) < result.size()) {
+    match = result.match_at(row->match);
   } else {
     // The text itself: an address is gone to, anything else is searched for.
     AutocompleteClassifierFactory::GetForProfile(browser_->GetProfile())

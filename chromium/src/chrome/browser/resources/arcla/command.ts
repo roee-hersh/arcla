@@ -99,7 +99,7 @@ class CommandBar {
     inner.className = 'inner';
     row.append(inner);
 
-    if (s.kind === 'search') {
+    if (s.kind === 'search' || s.kind === 'ai') {
       const icon = document.createElement('span');
       icon.className = 'icon mask';
       inner.append(icon);

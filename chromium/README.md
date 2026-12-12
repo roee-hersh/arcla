@@ -158,5 +158,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   the sidebar's top row (after the sidebar button when the sidebar is hidden); Ctrl+Alt+X does the same. No
   panel in private windows or full screen. Differences: the providers' marks are their first letters (the
   Firefox build shows Firefox's own pictures of the brands); the width is dragged by the 8 px gap beside the
-  card, not the card's first 6 px. Not yet: the page's right-click items, the popup over selected text, the
-  command bar's "ask …", the AI choice in the space's menu. Only stand-in provider pages have been tried.
+  card, not the card's first 6 px. The page's right-click menu starts with Arcla's
+  items (Explain Selection, Ask About Selection…, Ask About This Page, Summarize Page), not in text boxes,
+  private windows or a space with no AI. The command bar offers "Ask <provider>: …" for "ask …", and
+  "Summarize this page" and "Ask about this page" as they are typed. Not yet: the popup over selected
+  text, the AI choice in the space's menu. Only stand-in provider pages have been tried.
