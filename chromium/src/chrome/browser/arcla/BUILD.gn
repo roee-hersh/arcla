@@ -38,9 +38,13 @@ source_set("spaces") {
     "links.h",
     "spaces.cc",
     "spaces.h",
+    "spaces_file.cc",
+    "spaces_file.h",
   ]
   deps = [
+    ":ai",
     "//base",
+    "//base:i18n",
     "//components/prefs",
     "//url",
   ]

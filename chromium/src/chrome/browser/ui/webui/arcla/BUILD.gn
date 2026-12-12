@@ -21,6 +21,8 @@ source_set("arcla") {
     "arcla_command_handler.h",
     "arcla_little_handler.cc",
     "arcla_little_handler.h",
+    "arcla_sheet_handler.cc",
+    "arcla_sheet_handler.h",
     "arcla_mini_player.cc",
     "arcla_mini_player.h",
     "arcla_page_handler.cc",
@@ -38,6 +40,8 @@ source_set("arcla") {
     "//chrome/browser/arcla:archive",
     "//chrome/browser/arcla:spaces",
     "//components/prefs",
+    "//components/tab_groups",
+    "//ui/shell_dialogs",
     "//chrome/common",
     "//components/browser_apis/tab_strip:mojom",
     "//content/public/browser",
@@ -46,6 +50,7 @@ source_set("arcla") {
   ]
 
   deps = [
+    "//components/version_info",
     "//chrome/browser/arcla:tab_data",
     "//chrome/browser/ui:browser_tabrestore",
     "//components/sessions",

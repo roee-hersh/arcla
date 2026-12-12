@@ -16,7 +16,9 @@
 #include "chrome/browser/ui/webui/arcla/arcla_ai_handler.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/arcla_ai_selection.h"
+#include "chrome/browser/ui/views/frame/arcla_sheet.h"
 #include "chrome/browser/ui/webui/arcla/arcla_command_handler.h"
+#include "chrome/browser/ui/webui/arcla/arcla_sheet_handler.h"
 #include "chrome/browser/ui/webui/arcla/arcla_sel_handler.h"
 #include "chrome/browser/ui/views/frame/arcla_little.h"
 #include "chrome/browser/ui/webui/arcla/arcla_little_handler.h"
@@ -125,6 +127,23 @@ void ArclaUI::CreateSelHandler(
   sel_handler_.reset();
   sel_handler_ = std::make_unique<ArclaSelHandler>(
       std::move(handler), std::move(page), browser, selection);
+}
+
+void ArclaUI::CreateSheetHandler(
+    mojo::PendingRemote<arcla::mojom::SheetPage> page,
+    mojo::PendingReceiver<arcla::mojom::SheetHandler> handler) {
+  // Only the sheet of a window: the page opened in a tab has none.
+  BrowserWindowInterface* browser =
+      webui::GetBrowserWindowInterface(web_ui()->GetWebContents());
+  BrowserView* view =
+      browser ? BrowserView::GetBrowserViewForBrowser(browser) : nullptr;
+  ArclaSheet* sheet = view ? view->arcla_sheet() : nullptr;
+  if (!sheet || sheet->GetWebContents() != web_ui()->GetWebContents()) {
+    return;
+  }
+  sheet_handler_.reset();
+  sheet_handler_ = std::make_unique<ArclaSheetHandler>(
+      std::move(handler), std::move(page), browser, sheet);
 }
 
 void ArclaUI::CreateLittleHandler(

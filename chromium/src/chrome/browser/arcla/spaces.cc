@@ -76,6 +76,17 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kPeekPinnedLinksPref, true);
 }
 
+namespace {
+
+// Each profile's starting space made in this run (by its preferences, which
+// are only compared).
+std::map<PrefService*, std::string>& Starters() {
+  static base::NoDestructor<std::map<PrefService*, std::string>> starters;
+  return *starters;
+}
+
+}  // namespace
+
 std::vector<Space> LoadSpaces(PrefService* prefs) {
   std::vector<Space> spaces;
   for (const base::Value& entry : prefs->GetList(kSpacesPref)) {
@@ -109,8 +120,18 @@ std::vector<Space> LoadSpaces(PrefService* prefs) {
                       .archive_after = 12,
                       .ai = ""});
     SaveSpaces(prefs, spaces);
+    Starters()[prefs] = spaces[0].id;
   }
   return spaces;
+}
+
+std::string StarterSpace(PrefService* prefs) {
+  const auto it = Starters().find(prefs);
+  return it == Starters().end() ? std::string() : it->second;
+}
+
+void ForgetStarterSpace(PrefService* prefs) {
+  Starters().erase(prefs);
 }
 
 void SaveSpaces(PrefService* prefs, const std::vector<Space>& spaces) {

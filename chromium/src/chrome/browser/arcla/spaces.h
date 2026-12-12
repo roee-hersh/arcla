@@ -73,6 +73,12 @@ void SaveSpaces(PrefService* prefs, const std::vector<Space>& spaces);
 // A new space's id, as the Firefox build makes them.
 std::string NewSpaceId();
 
+// A new profile's starting space, "Personal", made in this run (empty when
+// the profile had its spaces already): an import takes its place while it
+// is still empty.
+std::string StarterSpace(PrefService* prefs);
+void ForgetStarterSpace(PrefService* prefs);
+
 // The window's space on screen (by the window's session id). Empty until the
 // window's sidebar sets it.
 std::string ActiveSpace(int window_id);

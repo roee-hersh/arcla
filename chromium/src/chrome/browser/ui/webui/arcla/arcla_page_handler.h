@@ -13,6 +13,13 @@
 #include <string>
 #include <vector>
 
+#include "base/files/file_path.h"
+#include "base/memory/scoped_refptr.h"
+#include "base/types/expected.h"
+#include "chrome/browser/arcla/spaces_file.h"
+#include "components/tab_groups/tab_group_id.h"
+#include "ui/shell_dialogs/select_file_dialog.h"
+
 #include "base/callback_list.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
@@ -44,6 +51,7 @@ class MenuRunner;
 // The browser's end of the sidebar page, for one window: follows the tab on
 // screen and tells the page its address and state; carries out the buttons.
 class ArclaMiniPlayer;
+class ArclaSheet;
 class ArclaZap;
 
 class ArclaPageHandler : public arcla::mojom::PageHandler,
@@ -51,6 +59,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                          public content::WebContentsObserver,
                          public ui::SimpleMenuModel::Delegate,
                          public arcla::Archive::Observer,
+                         public ui::SelectFileDialog::Listener,
                          public base::PowerSuspendObserver {
  public:
   ArclaPageHandler(mojo::PendingReceiver<arcla::mojom::PageHandler> receiver,
@@ -83,6 +92,12 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void RemoveBoost(const std::string& origin) override;
   void StartZap(StartZapCallback callback) override;
   void EndZap() override;
+  void ExportSpaces(const std::string& path) override;
+  void ImportSpaces(const std::string& path) override;
+
+  // ui::SelectFileDialog::Listener, for the Spaces file:
+  void FileSelected(const ui::SelectedFileInfo& file, int index) override;
+  void FileSelectionCanceled() override;
   void ShowAppMenu(int32_t x, int32_t y, int32_t width, int32_t height) override;
   void ShowExtensionsMenu(int32_t x,
                           int32_t y,
@@ -295,6 +310,54 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   base::CallbackListSubscription peek_changed_;
   base::CallbackListSubscription ai_changed_;
   std::unique_ptr<ArclaMiniPlayer> mini_player_;
+  // Export Spaces and Import Spaces (docs/firefox-design.md, "Spaces
+  // file").
+  ArclaSheet* Sheet();
+  void PickSpacesFile(bool save);
+  // Every space with its rows above the line, and the favorites: web pages
+  // only.
+  arcla::SpacesFile GatherSpacesFile();
+  void WriteSpaces(const base::FilePath& path);
+  void OnSpacesWritten(const base::FilePath& path,
+                       arcla::FileCounts counts,
+                       bool ok);
+  void ReadSpaces(const base::FilePath& path);
+  void OnSpacesRead(const base::FilePath& path,
+                    base::expected<arcla::SpacesFile, std::string> file);
+  void OnSpacesSheet(const std::string& button);
+  // One space of the file at a time, so the window is not held up.
+  void ImportNextSpace();
+  void FinishImport();
+  // A new profile's starting space, when nothing is in it yet.
+  bool StarterIsEmpty();
+  // A tab from a file, not loaded until it is clicked: at `index`, a pinned
+  // row, in a folder, or a favorite.
+  content::WebContents* AddImportedTab(
+      const arcla::FileItem& tab,
+      const std::string& space,
+      int index,
+      bool pinned_row,
+      std::optional<tab_groups::TabGroupId> group,
+      bool favorite);
+  // A row (a tab or a split) at the end of the rows above the line, or of
+  // the folder.
+  void AddImportedRow(const arcla::FileItem& row,
+                      const std::string& space,
+                      std::optional<tab_groups::TabGroupId> group);
+  void AddImportedFolder(const arcla::FileItem& folder,
+                         const std::string& space);
+  struct SpacesImport {
+    arcla::SpacesFile file;
+    size_t next = 0;
+    bool running = false;
+    arcla::FileCounts made;
+  };
+  std::unique_ptr<SpacesImport> import_;
+  // The first space the last import made ("Show my spaces").
+  std::string imported_first_;
+  scoped_refptr<ui::SelectFileDialog> file_dialog_;
+  bool file_dialog_saves_ = false;
+
   // Zap, while it is on, and the site it is for.
   std::unique_ptr<ArclaZap> zap_;
   std::string zap_origin_;

@@ -12,7 +12,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -216,3 +216,18 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   root) rather than in the window, and the browser asks the page what was picked several times a second;
   Boosts are kept in preferences, not in `arcla-boosts.json`; no sync, and no custom JavaScript (as in the
   Firefox build).
+- Export Spaces and Import Spaces (`spacesfile.py`): the last two lines of the sidebar's menu (not in a
+  private window). **Export Spaces…** asks where to save `Arcla Spaces <date>.json` (in Documents) and writes
+  every space with its name, icon, colour, appearance, archive time and AI provider, its rows above the line
+  (tabs, folders, split views) and the favourites: addresses and names of web pages only, in the Firefox
+  build's format (`arcla-spaces`, version 1), so a file from either build is read by the other.
+  **Import Spaces…** reads a file, shows what it holds (each space with its counts, the favourites, what
+  could not be read) and, on **Import**, adds the spaces after the ones there: a name already taken gets a
+  number, a favourite already there is not added again, nothing is replaced. The tabs are not loaded until
+  they are clicked. A new profile's still-empty starting space goes. Files that are not JSON, not a Spaces
+  file, from a newer Arcla or over 20 MB are refused with the reason, and nothing changes. These messages are
+  a sheet over the window (`ArclaSheet`: `chrome://arcla/sheet.html` in a see-through view, the Firefox
+  build's `#arcla-arc` card, 400 wide on the dimmed window; Esc is Cancel). Differences from the Firefox
+  build: a folder inside a folder joins the outer one (Chromium's tab groups do not nest); a space that had
+  its own logins uses the browser's here, and the sheet says so (logins per space are not built yet);
+  Appearance themes are not in this build, so `theme` is written as null and not read.

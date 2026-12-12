@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <map>
 #include <optional>
+#include <set>
 
 #include "base/functional/bind.h"
 #include "base/strings/string_number_conversions.h"
@@ -37,7 +39,15 @@
 #include "components/sessions/core/serialized_user_agent_override.h"
 #include "content/public/browser/navigation_entry.h"
 #include "chrome/browser/arcla/ai.h"
+#include "base/command_line.h"
+#include "base/files/file_util.h"
+#include "base/path_service.h"
+#include "base/task/thread_pool.h"
 #include "chrome/browser/arcla/boosts.h"
+#include "chrome/common/chrome_paths.h"
+#include "components/version_info/version_info.h"
+#include "ui/shell_dialogs/select_file_policy.h"
+#include "ui/shell_dialogs/selected_file_info.h"
 #include "chrome/browser/ui/webui/arcla/arcla_mini_player.h"
 #include "base/strings/escape.h"
 #include "chrome/browser/arcla/spaces.h"
@@ -64,6 +74,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/arcla_ai_panel.h"
 #include "chrome/browser/ui/views/frame/arcla_boosts.h"
+#include "chrome/browser/ui/views/frame/arcla_sheet.h"
 #include "chrome/browser/ui/views/frame/arcla_command_bar.h"
 #include "chrome/browser/ui/views/frame/arcla_peek_view.h"
 #include "chrome/browser/sessions/session_service.h"
@@ -186,6 +197,9 @@ ArclaPageHandler::ArclaPageHandler(
 
 ArclaPageHandler::~ArclaPageHandler() {
   menu_runner_.reset();
+  if (file_dialog_) {
+    file_dialog_->ListenerDestroyed();
+  }
   if (archive_) {
     archive_->RemoveObserver(this);
     base::PowerMonitor::GetInstance()->RemovePowerSuspendObserver(this);
@@ -474,6 +488,8 @@ enum MenuCommand {
   kSidebarArchive,
   kSidebarLinks,
   kSidebarBoost,
+  kSidebarExport,
+  kSidebarImport,
   kLinksInPeek,
   kLinksInTab,
   // Links from other apps.
@@ -648,6 +664,9 @@ void ArclaPageHandler::ShowSidebarMenu(int32_t x, int32_t y) {
                           links_menu_model_.get());
   if (!browser_->GetProfile()->IsOffTheRecord()) {
     AddLinksMenu();
+    menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+    menu_model_->AddItem(kSidebarExport, u"Export Spaces\u2026");
+    menu_model_->AddItem(kSidebarImport, u"Import Spaces\u2026");
   }
   RunMenu(x, y);
 }
@@ -845,6 +864,675 @@ void ArclaPageHandler::OnZapEnded(bool by_person) {
   page_->ZapEnded(by_person);
 }
 
+// ---------- Export Spaces and Import Spaces ----------
+
+namespace {
+
+// A folder's colour in the file, and back.
+struct FolderColor {
+  const char* name;
+  tab_groups::TabGroupColorId id;
+};
+constexpr FolderColor kFolderColors[] = {
+    {"grey", tab_groups::TabGroupColorId::kGrey},
+    {"blue", tab_groups::TabGroupColorId::kBlue},
+    {"red", tab_groups::TabGroupColorId::kRed},
+    {"yellow", tab_groups::TabGroupColorId::kYellow},
+    {"green", tab_groups::TabGroupColorId::kGreen},
+    {"pink", tab_groups::TabGroupColorId::kPink},
+    {"purple", tab_groups::TabGroupColorId::kPurple},
+    {"cyan", tab_groups::TabGroupColorId::kCyan},
+    {"orange", tab_groups::TabGroupColorId::kOrange},
+};
+
+std::string FolderColorName(tab_groups::TabGroupColorId id) {
+  for (const FolderColor& color : kFolderColors) {
+    if (color.id == id) {
+      return color.name;
+    }
+  }
+  return "grey";
+}
+
+tab_groups::TabGroupColorId FolderColorOf(std::string_view name) {
+  for (const FolderColor& color : kFolderColors) {
+    if (name == color.name) {
+      return color.id;
+    }
+  }
+  return tab_groups::TabGroupColorId::kGrey;
+}
+
+// The file's text, read off the window's thread.
+base::expected<arcla::SpacesFile, std::string> ReadSpacesFrom(
+    const base::FilePath& path) {
+  const std::optional<int64_t> size = base::GetFileSize(path);
+  if (!size) {
+    return base::unexpected("It could not be read.");
+  }
+  if (*size > static_cast<int64_t>(arcla::kSpacesFileMaxBytes)) {
+    return base::unexpected(
+        "This file is too large to be an Arcla Spaces file.");
+  }
+  std::string text;
+  if (!base::ReadFileToStringWithMaxSize(path, &text,
+                                         arcla::kSpacesFileMaxBytes)) {
+    return base::unexpected("It could not be read.");
+  }
+  return arcla::ReadSpacesFile(text);
+}
+
+bool WriteSpacesTo(const base::FilePath& path, const std::string& text) {
+  return base::WriteFile(path, text);
+}
+
+ArclaSheet::Button CloseButton() {
+  return {.id = "close", .label = "Close", .primary = true};
+}
+
+// A folder inside a folder is not one here: its rows join the outer
+// folder's, where it was.
+void GatherRows(std::vector<arcla::FileItem>& from,
+                std::vector<arcla::FileItem>& out) {
+  for (arcla::FileItem& item : from) {
+    if (item.type == arcla::FileItem::Type::kFolder) {
+      GatherRows(item.items, out);
+    } else {
+      out.push_back(std::move(item));
+    }
+  }
+}
+
+void FlattenFolders(std::vector<arcla::FileItem>& rows) {
+  for (arcla::FileItem& row : rows) {
+    if (row.type == arcla::FileItem::Type::kFolder) {
+      std::vector<arcla::FileItem> flat;
+      GatherRows(row.items, flat);
+      row.items = std::move(flat);
+    }
+  }
+}
+
+}  // namespace
+
+ArclaSheet* ArclaPageHandler::Sheet() {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  return view ? view->arcla_sheet() : nullptr;
+}
+
+void ArclaPageHandler::ExportSpaces(const std::string& path) {
+  if (browser_->GetProfile()->IsOffTheRecord() || file_dialog_ ||
+      (import_ && import_->running)) {
+    return;
+  }
+  if (!path.empty() && base::CommandLine::ForCurrentProcess()->HasSwitch(
+                           arcla::kTestFilesSwitch)) {
+    WriteSpaces(base::FilePath::FromUTF8Unsafe(path));
+    return;
+  }
+  PickSpacesFile(/*save=*/true);
+}
+
+void ArclaPageHandler::ImportSpaces(const std::string& path) {
+  // One import at a time.
+  if (browser_->GetProfile()->IsOffTheRecord() || file_dialog_ ||
+      (import_ && import_->running)) {
+    return;
+  }
+  if (!path.empty() && base::CommandLine::ForCurrentProcess()->HasSwitch(
+                           arcla::kTestFilesSwitch)) {
+    ReadSpaces(base::FilePath::FromUTF8Unsafe(path));
+    return;
+  }
+  PickSpacesFile(/*save=*/false);
+}
+
+void ArclaPageHandler::PickSpacesFile(bool save) {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  if (!view) {
+    return;
+  }
+  // In Documents, as "Arcla Spaces 2026-12-05.json".
+  base::FilePath start;
+  base::PathService::Get(chrome::DIR_USER_DOCUMENTS, &start);
+  if (save) {
+    start = start.AppendASCII(arcla::SpacesFileName(base::Time::Now()));
+  }
+  ui::SelectFileDialog::FileTypeInfo types;
+  types.extensions = {{FILE_PATH_LITERAL("json")}};
+  types.extension_description_overrides = {u"Arcla Spaces"};
+  types.include_all_files = true;
+  file_dialog_saves_ = save;
+  file_dialog_ = ui::SelectFileDialog::Create(this, /*policy=*/nullptr);
+  file_dialog_->SelectFile(
+      save ? ui::SelectFileDialog::SELECT_SAVEAS_FILE
+           : ui::SelectFileDialog::SELECT_OPEN_FILE,
+      save ? u"Export Spaces" : u"Import Spaces", start, &types, 1,
+      FILE_PATH_LITERAL("json"), view->GetNativeWindow());
+}
+
+void ArclaPageHandler::FileSelected(const ui::SelectedFileInfo& file,
+                                    int index) {
+  const bool save = file_dialog_saves_;
+  file_dialog_.reset();
+  if (save) {
+    WriteSpaces(file.path());
+  } else {
+    ReadSpaces(file.path());
+  }
+}
+
+void ArclaPageHandler::FileSelectionCanceled() {
+  file_dialog_.reset();
+}
+
+arcla::SpacesFile ArclaPageHandler::GatherSpacesFile() {
+  arcla::SpacesFile file;
+  std::map<std::string, size_t> place;
+  for (const arcla::Space& space : Spaces()) {
+    place[space.id] = file.spaces.size();
+    arcla::FileSpace out;
+    out.name = space.name;
+    out.icon = space.icon;
+    out.color = space.color;
+    out.mode = space.mode;
+    out.archive_after = space.archive_after;
+    out.ai = space.ai;
+    file.spaces.push_back(std::move(out));
+  }
+  TabStripModel* model = browser_->GetTabStripModel();
+  // Only web pages. (A tab not loaded since a restart has the address its
+  // session keeps.)
+  auto tab_at = [&](int i) -> std::optional<arcla::FileItem> {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    const GURL url = contents->GetVisibleURL();
+    if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() ||
+        arcla::TabData::IsHolder(contents)) {
+      return std::nullopt;
+    }
+    arcla::FileItem tab;
+    tab.type = arcla::FileItem::Type::kTab;
+    tab.url = url.spec();
+    tab.title = base::UTF16ToUTF8(contents->GetTitle());
+    return tab;
+  };
+  // The row that starts at `i` (a tab, or the two tabs of a split), and `i`
+  // moved past it.
+  auto row_at = [&](int& i) -> std::optional<arcla::FileItem> {
+    const std::optional<split_tabs::SplitTabId> split = model->GetSplitForTab(i);
+    if (split && i + 1 < model->count() &&
+        model->GetSplitForTab(i + 1) == split) {
+      std::optional<arcla::FileItem> left = tab_at(i);
+      std::optional<arcla::FileItem> right = tab_at(i + 1);
+      i += 2;
+      if (left && right) {
+        arcla::FileItem row;
+        row.type = arcla::FileItem::Type::kSplit;
+        row.items.push_back(std::move(*left));
+        row.items.push_back(std::move(*right));
+        return row;
+      }
+      return left ? std::move(left) : std::move(right);
+    }
+    return tab_at(i++);
+  };
+  auto rows_of = [&](const std::string& space) -> std::vector<arcla::FileItem>* {
+    const auto it = place.find(space);
+    return it == place.end() ? nullptr : &file.spaces[it->second].pinned;
+  };
+  const int first = model->IndexOfFirstNonPinnedTab();
+  for (int i = 0; i < first; ++i) {
+    if (std::optional<arcla::FileItem> tab = tab_at(i)) {
+      file.favorites.push_back(
+          {.url = std::move(tab->url), .title = std::move(tab->title)});
+    }
+  }
+  // The rows above the line, in the window's order: pinned rows and folders.
+  for (int i = first; i < model->count();) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    const std::optional<tab_groups::TabGroupId> group =
+        model->GetTabGroupForTab(i);
+    if (group) {
+      const std::vector<int> indices = FolderTabs(model, *group);
+      const tab_groups::TabGroupVisualData* visual =
+          model->group_model()->GetTabGroup(*group)->visual_data();
+      arcla::FileItem folder;
+      folder.type = arcla::FileItem::Type::kFolder;
+      folder.name = base::UTF16ToUTF8(visual->title());
+      folder.color = FolderColorName(visual->color());
+      folder.collapsed = visual->is_collapsed();
+      std::string space = SpaceOf(contents);
+      const int end = indices.empty() ? i + 1 : indices.back() + 1;
+      for (int j = i; j < end;) {
+        content::WebContents* inside = model->GetWebContentsAt(j);
+        if (arcla::TabData::IsHolder(inside)) {
+          // The folder is in its holder's space.
+          space = SpaceOf(inside);
+          ++j;
+          continue;
+        }
+        if (std::optional<arcla::FileItem> row = row_at(j)) {
+          folder.items.push_back(std::move(*row));
+        }
+      }
+      if (std::vector<arcla::FileItem>* rows = rows_of(space)) {
+        rows->push_back(std::move(folder));
+      }
+      i = std::max(end, i + 1);
+      continue;
+    }
+    if (!arcla::TabData::IsPinnedRow(contents)) {
+      ++i;
+      continue;
+    }
+    std::vector<arcla::FileItem>* rows = rows_of(SpaceOf(contents));
+    std::optional<arcla::FileItem> row = row_at(i);
+    if (rows && row) {
+      rows->push_back(std::move(*row));
+    }
+  }
+  return file;
+}
+
+void ArclaPageHandler::WriteSpaces(const base::FilePath& path) {
+  const arcla::SpacesFile file = GatherSpacesFile();
+  std::string text = arcla::WriteSpacesFile(
+      file,
+      "Arcla (Chromium " + std::string(version_info::GetVersionNumber()) + ")",
+      base::Time::Now());
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_BLOCKING},
+      base::BindOnce(&WriteSpacesTo, path, std::move(text)),
+      base::BindOnce(&ArclaPageHandler::OnSpacesWritten,
+                     weak_factory_.GetWeakPtr(), path,
+                     arcla::CountFile(file)));
+}
+
+void ArclaPageHandler::OnSpacesWritten(const base::FilePath& path,
+                                       arcla::FileCounts counts,
+                                       bool ok) {
+  ArclaSheet* sheet = Sheet();
+  if (!sheet) {
+    return;
+  }
+  ArclaSheet::Content content;
+  if (ok) {
+    content.title = "Spaces exported";
+    content.status_kind = "ok";
+    content.status_text = arcla::CountsText(counts);
+    content.file = path.BaseName().AsUTF8Unsafe();
+    content.paragraphs = {
+        "Addresses and names only: no cookies, passwords or history. Import "
+        "Spaces\u2026 in Arcla's sidebar menu reads it back, here or on "
+        "another computer."};
+  } else {
+    content.title = "Spaces could not be saved";
+    content.paragraphs = {"The file could not be written: " +
+                          path.BaseName().AsUTF8Unsafe()};
+  }
+  content.buttons = {CloseButton()};
+  content.cancel = "close";
+  sheet->Show(std::move(content),
+              base::BindRepeating(&ArclaPageHandler::OnSpacesSheet,
+                                  weak_factory_.GetWeakPtr()));
+}
+
+void ArclaPageHandler::ReadSpaces(const base::FilePath& path) {
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_BLOCKING},
+      base::BindOnce(&ReadSpacesFrom, path),
+      base::BindOnce(&ArclaPageHandler::OnSpacesRead,
+                     weak_factory_.GetWeakPtr(), path));
+}
+
+bool ArclaPageHandler::StarterIsEmpty() {
+  const std::string starter =
+      arcla::StarterSpace(browser_->GetProfile()->GetPrefs());
+  const std::vector<arcla::Space> spaces = Spaces();
+  if (starter.empty() ||
+      !std::ranges::contains(spaces, starter, &arcla::Space::id)) {
+    return false;
+  }
+  TabStripModel* model = browser_->GetTabStripModel();
+  for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    if (SpaceOf(contents) == starter &&
+        (model->GetTabGroupForTab(i).has_value() ||
+         arcla::TabData::IsPinnedRow(contents) || !IsBlankNewTab(contents))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void ArclaPageHandler::OnSpacesRead(
+    const base::FilePath& path,
+    base::expected<arcla::SpacesFile, std::string> file) {
+  ArclaSheet* sheet = Sheet();
+  if (!sheet || (import_ && import_->running)) {
+    return;
+  }
+  const auto chosen = base::BindRepeating(&ArclaPageHandler::OnSpacesSheet,
+                                          weak_factory_.GetWeakPtr());
+  ArclaSheet::Content content;
+  if (!file.has_value()) {
+    content.title = "This file cannot be imported";
+    content.paragraphs = {file.error(), "Nothing was changed."};
+    content.buttons = {CloseButton()};
+    content.cancel = "close";
+    sheet->Show(std::move(content), chosen);
+    return;
+  }
+  import_ = std::make_unique<SpacesImport>();
+  import_->file = std::move(file.value());
+  // Names as they will be: one already here gets a number.
+  const std::string starter =
+      StarterIsEmpty() ? arcla::StarterSpace(browser_->GetProfile()->GetPrefs())
+                       : std::string();
+  std::set<std::string> taken;
+  for (const arcla::Space& space : Spaces()) {
+    if (space.id != starter) {
+      taken.insert(arcla::LowerName(space.name));
+    }
+  }
+  content.title = "Import Spaces";
+  content.file = path.BaseName().AsUTF8Unsafe();
+  bool own_logins = false;
+  for (arcla::FileSpace& space : import_->file.spaces) {
+    space.name = arcla::FreeSpaceName(space.name, taken);
+    own_logins |= space.own_logins;
+    FlattenFolders(space.pinned);
+    const arcla::FileCounts counts = arcla::CountRows(space.pinned);
+    std::string count = base::NumberToString(counts.tabs) + " pinned";
+    if (counts.folders) {
+      count += " \u00B7 " + base::NumberToString(counts.folders) +
+               (counts.folders == 1 ? " folder" : " folders");
+    }
+    if (counts.splits) {
+      count += " \u00B7 " + base::NumberToString(counts.splits) +
+               (counts.splits == 1 ? " split" : " splits");
+    }
+    content.items.push_back(
+        {.swatch = space.color,
+         .name = (space.icon.empty() ? "" : space.icon + " ") + space.name,
+         .count = std::move(count)});
+  }
+  if (!import_->file.spaces.empty()) {
+    content.section = "Spaces";
+  }
+  content.items.push_back(
+      {.swatch = "",
+       .name = "Favourites",
+       .count = base::NumberToString(import_->file.favorites.size())});
+  content.paragraphs = {"They are added beside your spaces; nothing here is "
+                        "replaced or deleted."};
+  if (own_logins) {
+    // (This build has no logins per space yet.)
+    content.notes.push_back(
+        "Spaces that had their own logins use this browser's logins here. "
+        "The file has addresses and names, not cookies or passwords.");
+  }
+  if (const int skipped = import_->file.skipped) {
+    content.notes.push_back(
+        base::NumberToString(skipped) + (skipped == 1 ? " thing" : " things") +
+        " in this file could not be read and will be left out.");
+  }
+  content.buttons = {{.id = "cancel", .label = "Cancel"},
+                     {.id = "import", .label = "Import", .primary = true}};
+  content.cancel = "cancel";
+  sheet->Show(std::move(content), chosen);
+}
+
+void ArclaPageHandler::OnSpacesSheet(const std::string& button) {
+  ArclaSheet* sheet = Sheet();
+  if (!sheet) {
+    return;
+  }
+  if (button == "import" && import_ && !import_->running) {
+    import_->running = true;
+    ArclaSheet::Content content;
+    content.title = "Importing Spaces\u2026";
+    content.busy = true;
+    sheet->Show(std::move(content),
+                base::BindRepeating(&ArclaPageHandler::OnSpacesSheet,
+                                    weak_factory_.GetWeakPtr()));
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ArclaPageHandler::ImportNextSpace,
+                                  weak_factory_.GetWeakPtr()));
+    return;
+  }
+  if (import_ && import_->running) {
+    return;
+  }
+  import_.reset();
+  sheet->Close();
+  if (button == "show" && !imported_first_.empty()) {
+    SwitchSpace(imported_first_);
+  }
+}
+
+content::WebContents* ArclaPageHandler::AddImportedTab(
+    const arcla::FileItem& tab,
+    const std::string& space,
+    int index,
+    bool pinned_row,
+    std::optional<tab_groups::TabGroupId> group,
+    bool favorite) {
+  // Only what the file's reader let through: an http or https address. It
+  // is one entry of history, loaded when the tab is first shown.
+  const GURL url(tab.url);
+  if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
+    return nullptr;
+  }
+  std::vector<sessions::SerializedNavigationEntry> navs(1);
+  navs[0].set_index(0);
+  navs[0].set_virtual_url(url);
+  navs[0].set_title(base::UTF8ToUTF16(tab.title));
+  navs[0].set_transition_type(ui::PAGE_TRANSITION_AUTO_BOOKMARK);
+  navs[0].set_timestamp(base::Time::Now());
+  std::map<std::string, std::string> extra = {{arcla::kSpaceKey, space}};
+  if (pinned_row) {
+    extra[arcla::kPinnedKey] = "1";
+  }
+  content::WebContents* contents = chrome::AddRestoredTab(
+      browser_, navs, index, /*selected_navigation=*/0,
+      /*extension_app_id=*/std::string(), group, /*select=*/false,
+      /*pin=*/favorite, base::TimeTicks::Now(), base::Time::Now(),
+      /*storage_namespace=*/nullptr, sessions::SerializedUserAgentOverride(),
+      extra, /*from_session_restore=*/false,
+      /*is_active_browser=*/std::nullopt);
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int at = contents ? model->GetIndexOfWebContents(contents) : -1;
+  if (at < 0) {
+    return nullptr;
+  }
+  // Its marks, kept with the session.
+  MarkValue(at, arcla::kSpaceKey, space);
+  MarkPinnedRow(at, pinned_row);
+  return contents;
+}
+
+void ArclaPageHandler::AddImportedRow(
+    const arcla::FileItem& row,
+    const std::string& space,
+    std::optional<tab_groups::TabGroupId> group) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  // The end of the folder, or of the rows above the line.
+  auto end = [&] {
+    if (group) {
+      const std::vector<int> inside = FolderTabs(model, *group);
+      return inside.empty() ? FirstLooseIndex(model) : inside.back() + 1;
+    }
+    return FirstLooseIndex(model);
+  };
+  const bool pinned_row = !group.has_value();
+  if (row.type == arcla::FileItem::Type::kTab) {
+    if (AddImportedTab(row, space, end(), pinned_row, group, false)) {
+      ++import_->made.tabs;
+    }
+    return;
+  }
+  if (row.type != arcla::FileItem::Type::kSplit || row.items.size() != 2) {
+    return;
+  }
+  content::WebContents* left =
+      AddImportedTab(row.items[0], space, end(), pinned_row, group, false);
+  content::WebContents* right =
+      AddImportedTab(row.items[1], space, end(), pinned_row, group, false);
+  import_->made.tabs += (left ? 1 : 0) + (right ? 1 : 0);
+  if (!left || !right) {
+    return;
+  }
+  const int a = model->GetIndexOfWebContents(left);
+  const int b = model->GetIndexOfWebContents(right);
+  if (a >= 0 && b == a + 1) {
+    model->AddToNewSplit(
+        {a, b},
+        split_tabs::SplitTabVisualData(split_tabs::SplitTabLayout::kSideBySide),
+        split_tabs::SplitTabCreatedSource::kTabContextMenu);
+    ++import_->made.splits;
+  }
+}
+
+void ArclaPageHandler::AddImportedFolder(const arcla::FileItem& folder,
+                                         const std::string& space) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  // After the rows above the line; its holder first.
+  const int holder = MakeHolder(FirstLooseIndex(model));
+  if (holder < 0) {
+    return;
+  }
+  MarkValue(holder, arcla::kSpaceKey, space);
+  const tab_groups::TabGroupId group = model->AddToNewGroup({holder});
+  const std::u16string name = base::UTF8ToUTF16(folder.name);
+  const tab_groups::TabGroupColorId color = FolderColorOf(folder.color);
+  model->ChangeTabGroupVisuals(
+      group, tab_groups::TabGroupVisualData(name, color,
+                                            /*is_collapsed=*/false));
+  for (const arcla::FileItem& row : folder.items) {
+    AddImportedRow(row, space, group);
+  }
+  if (folder.collapsed) {
+    model->ChangeTabGroupVisuals(
+        group, tab_groups::TabGroupVisualData(name, color,
+                                              /*is_collapsed=*/true));
+  }
+  ++import_->made.folders;
+}
+
+void ArclaPageHandler::ImportNextSpace() {
+  if (!import_ || !import_->running) {
+    return;
+  }
+  if (import_->next >= import_->file.spaces.size()) {
+    FinishImport();
+    return;
+  }
+  const arcla::FileSpace& from = import_->file.spaces[import_->next++];
+  // A new space, after the ones there.
+  std::vector<arcla::Space> spaces = Spaces();
+  arcla::Space space{.id = arcla::NewSpaceId(),
+                     .name = from.name,
+                     .icon = from.icon,
+                     .color = from.color,
+                     .mode = from.mode,
+                     .archive_after = from.archive_after,
+                     .ai = from.ai};
+  const std::string id = space.id;
+  spaces.push_back(std::move(space));
+  arcla::SaveSpaces(browser_->GetProfile()->GetPrefs(), spaces);
+  ++import_->made.spaces;
+  if (import_->next == 1) {
+    imported_first_ = id;
+  }
+  for (const arcla::FileItem& row : from.pinned) {
+    if (row.type == arcla::FileItem::Type::kFolder) {
+      AddImportedFolder(row, id);
+    } else {
+      AddImportedRow(row, id, std::nullopt);
+    }
+  }
+  SendPinnedRows();
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(&ArclaPageHandler::ImportNextSpace,
+                                weak_factory_.GetWeakPtr()));
+}
+
+void ArclaPageHandler::FinishImport() {
+  TabStripModel* model = browser_->GetTabStripModel();
+  PrefService* prefs = browser_->GetProfile()->GetPrefs();
+  if (import_->file.spaces.empty()) {
+    imported_first_.clear();
+  }
+  // Favourites: one whose address is a favourite already is not added again.
+  std::set<std::string> have;
+  for (int i = 0; i < model->IndexOfFirstNonPinnedTab(); ++i) {
+    have.insert(model->GetWebContentsAt(i)->GetVisibleURL().spec());
+  }
+  for (const arcla::FileFavorite& favorite : import_->file.favorites) {
+    if (!have.insert(GURL(favorite.url).spec()).second) {
+      continue;
+    }
+    arcla::FileItem tab;
+    tab.url = favorite.url;
+    tab.title = favorite.title;
+    if (AddImportedTab(tab, Active(), model->IndexOfFirstNonPinnedTab(),
+                       /*pinned_row=*/false, std::nullopt,
+                       /*favorite=*/true)) {
+      ++import_->made.favorites;
+    }
+  }
+  // A new Arcla's own empty starting space is not wanted beside the ones
+  // from the file: its blank tab goes with it.
+  if (import_->made.spaces && StarterIsEmpty()) {
+    const std::string starter = arcla::StarterSpace(prefs);
+    SwitchSpace(imported_first_);
+    std::vector<tabs::TabHandle> blank;
+    for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
+      if (SpaceOf(model->GetWebContentsAt(i)) == starter) {
+        blank.push_back(model->GetTabAtIndex(i)->GetHandle());
+      }
+    }
+    for (const tabs::TabHandle& handle : blank) {
+      tabs::TabInterface* tab = handle.Get();
+      const int at = tab ? model->GetIndexOfTab(tab) : -1;
+      if (at >= 0 && at != model->active_index()) {
+        model->CloseWebContentsAt(at, TabCloseTypes::CLOSE_NONE);
+      }
+    }
+    DeleteSpace(starter);
+  }
+  arcla::ForgetStarterSpace(prefs);
+  SendPinnedRows();
+
+  const arcla::FileCounts made = import_->made;
+  const int skipped = import_->file.skipped;
+  import_.reset();
+  ArclaSheet* sheet = Sheet();
+  if (!sheet) {
+    return;
+  }
+  ArclaSheet::Content content;
+  content.title = "Spaces imported";
+  content.status_kind = "ok";
+  content.status_text = arcla::CountsText(made);
+  if (skipped) {
+    content.notes.push_back(
+        base::NumberToString(skipped) + (skipped == 1 ? " thing" : " things") +
+        " in the file could not be read and " +
+        (skipped == 1 ? "was" : "were") + " left out.");
+  }
+  if (imported_first_.empty()) {
+    content.buttons = {CloseButton()};
+  } else {
+    content.buttons = {
+        {.id = "show", .label = "Show my spaces", .primary = true}};
+  }
+  sheet->Show(std::move(content),
+              base::BindRepeating(&ArclaPageHandler::OnSpacesSheet,
+                                  weak_factory_.GetWeakPtr()));
+}
+
 void ArclaPageHandler::OnLink(const GURL& url,
                               content::WebContents* from,
                               const std::string& wanted) {
@@ -942,6 +1630,12 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
       return;
     case kSidebarBoost:
       page_->SidebarMenuChose("boost");
+      return;
+    case kSidebarExport:
+      ExportSpaces(std::string());
+      return;
+    case kSidebarImport:
+      ImportSpaces(std::string());
       return;
     case kLinksInPeek:
     case kLinksInTab:

@@ -11,6 +11,50 @@ import "url/mojom/url.mojom";
 
 // The tab on screen, as the top of the sidebar shows it: the buttons and the
 // address pill.
+// A sheet over the window (Export Spaces, Import Spaces): what it shows, top
+// to bottom. All of it is shown as text.
+struct SheetItem {
+  // One of a space's colours, or empty for no swatch.
+  string swatch;
+  string name;
+  string count;
+};
+
+struct SheetButton {
+  string id;
+  string label;
+  bool primary;
+};
+
+struct SheetContent {
+  string title;
+  // A line with a mark: "ok" or "warn"; empty for none.
+  string status_kind;
+  string status_text;
+  string file;
+  // A list: its heading, then its lines.
+  string section;
+  array<SheetItem> items;
+  array<string> paragraphs;
+  array<string> notes;
+  // Something is being done: a bar.
+  bool busy;
+  array<SheetButton> buttons;
+  // The colour of the window's space.
+  string color;
+};
+
+// Browser side of a sheet.
+interface SheetHandler {
+  // A button's id; empty for Esc.
+  Choose(string id);
+};
+
+// A sheet's page.
+interface SheetPage {
+  Show(SheetContent sheet);
+};
+
 // Boosts (docs/firefox-design.md, "Boosts") of the site of the page on
 // screen.
 struct Boost {
@@ -92,6 +136,9 @@ interface PageHandlerFactory {
   // For Little Arcla's bar (chrome://arcla/little.html).
   CreateLittleHandler(pending_remote<LittlePage> page,
                       pending_receiver<LittleHandler> handler);
+  // For a sheet over the window (chrome://arcla/sheet.html).
+  CreateSheetHandler(pending_remote<SheetPage> page,
+                     pending_receiver<SheetHandler> handler);
 };
 
 // What Little Arcla's bar shows.
@@ -383,6 +430,12 @@ interface PageHandler {
   // the page. False when the page cannot be zapped.
   StartZap() => (bool ok);
   EndZap();
+
+  // Export Spaces and Import Spaces (docs/firefox-design.md, "Spaces
+  // file"), as the sidebar's menu does them. `path` is for tests, with
+  // --arcla-test-files: the file, in place of the file dialog.
+  ExportSpaces(string path);
+  ImportSpaces(string path);
 };
 
 // The sidebar page.
