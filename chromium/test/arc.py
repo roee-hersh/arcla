@@ -435,6 +435,17 @@ def main():
         s["sidebar"].js(f"document.querySelector('.arcla-space-dot[title={json.dumps(name)}]').click()")
         return wait(state, lambda v: v["name"] == name, f"the space {name}")
 
+    def settled():
+        """The sidebar once it stands still: a space's rows are drawn a moment after its name."""
+        v = state()
+        for _ in range(40):
+            time.sleep(0.15)
+            again = state()
+            if again == v:
+                break
+            v = again
+        return v
+
     def open_folders():
         """Opens every closed folder of the space on screen, and says how its rows are then."""
         for _ in range(8):
@@ -593,14 +604,20 @@ def main():
         logins = [(o, u, unseal(mine, p).decode()) for o, u, p in logins]
         assert logins == [("https://login.example.com/", "me@example.com", "arc-secret-1")], [
             (o, u, len(p)) for o, u, p in logins]
+        asked = len(REQUESTS)
         start(profile=s["profile"], extra=["--restore-last-session"])
         browser = s["browser"]
         for name in ("Work", "Personal"):
-            now = space(name)
+            space(name)
+            now = settled()
             for key in ("above", "below", "favorites", "dots"):
                 assert now[key] == was[name][key], (name, key, now[key], was[name][key])
         time.sleep(1)
         assert no_sheet(), "no offer a second time"
+        # Tabs brought back by a restart wait unloaded too: only the ones that were on screen loaded.
+        time.sleep(5)
+        loaded = sorted(set(urllib.parse.unquote(r[3:]) for r in REQUESTS[asked:] if r.startswith("/p/")))
+        assert set(loaded) <= {"News", "Board"}, loaded
 
         step("9. A second import brings only what is new; what was closed here stays closed")
         s["sidebar"].js("[...document.querySelectorAll('#rows .row.tab')].find("

@@ -400,6 +400,25 @@ index 88f54cfd36..80583170ab 100644
      return browser_window;
    }
  
+diff --git a/chrome/browser/sessions/session_restore_delegate.cc b/chrome/browser/sessions/session_restore_delegate.cc
+index cf92997e44..fef8687fcf 100644
+--- a/chrome/browser/sessions/session_restore_delegate.cc
++++ b/chrome/browser/sessions/session_restore_delegate.cc
+@@ -99,6 +99,12 @@ void SessionRestoreDelegate::RestoreTabs(
+     CHECK(tab.contents());
+     web_contents_vector.push_back(tab.contents());
+   }
+-  performance_manager::policies::ScheduleLoadForRestoredTabs(
+-      std::move(web_contents_vector));
++  // Arcla: a tab brought back from the last session loads when it is first
++  // shown, as in the Firefox build and in Arc; Chromium would load them all,
++  // one after another, behind the one on screen. (The one on screen loads
++  // by being shown.)
++  if ((false)) {
++    performance_manager::policies::ScheduleLoadForRestoredTabs(
++        std::move(web_contents_vector));
++  }
+ }
 diff --git a/chrome/browser/sessions/session_service.cc b/chrome/browser/sessions/session_service.cc
 index 7948634953..810c900595 100644
 --- a/chrome/browser/sessions/session_service.cc
@@ -2691,6 +2710,54 @@ index 876df137b1..f6cc8e632c 100644
  }
  
  bool InfoBarContainer::ShouldHideInFullscreen() const {
+diff --git a/components/sessions/content/session_tab_helper.cc b/components/sessions/content/session_tab_helper.cc
+index b1926b65cd..b57b74338e 100644
+--- a/components/sessions/content/session_tab_helper.cc
++++ b/components/sessions/content/session_tab_helper.cc
+@@ -11,6 +11,7 @@
+ #include "components/sessions/core/serialized_user_agent_override.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_details.h"
++#include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/web_contents.h"
+ 
+ namespace sessions {
+@@ -112,6 +113,19 @@ void SessionTabHelper::NavigationEntryChanged(
+   delegate->UpdateTabNavigation(window_id(), session_id(), navigation);
+ }
+ 
++void SessionTabHelper::TitleWasSet(content::NavigationEntry* entry) {
++  SessionTabHelperDelegate* delegate = GetDelegate();
++  content::NavigationController& controller = web_contents()->GetController();
++  if (!delegate || !entry || entry != controller.GetLastCommittedEntry() ||
++      entry->IsInitialEntry()) {
++    return;
++  }
++  delegate->UpdateTabNavigation(
++      window_id(), session_id(),
++      ContentSerializedNavigationBuilder::FromNavigationEntry(
++          controller.GetLastCommittedEntryIndex(), entry));
++}
++
+ SessionTabHelperDelegate* SessionTabHelper::GetDelegate() {
+   return delegate_lookup_ ? delegate_lookup_.Run(web_contents()) : nullptr;
+ }
+diff --git a/components/sessions/content/session_tab_helper.h b/components/sessions/content/session_tab_helper.h
+index 8f260ba044..c952bfeb69 100644
+--- a/components/sessions/content/session_tab_helper.h
++++ b/components/sessions/content/session_tab_helper.h
+@@ -69,6 +69,11 @@ class SESSIONS_EXPORT SessionTabHelper
+   void NavigationEntriesDeleted() override;
+   void NavigationEntryChanged(
+       const content::EntryChangedDetails& change_details) override;
++  // Arcla: a page's title is saved when it has it. The browser saves it with
++  // the page's state, some seconds later, which is enough for it: it loads
++  // every tab of the last session again. Arcla's wait unloaded, and are
++  // rows that show the saved title.
++  void TitleWasSet(content::NavigationEntry* entry) override;
+ 
+  private:
+   friend class content::WebContentsUserData<SessionTabHelper>;
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
 index 0ec9775ff5..ec08713aaa 100644
 --- a/tools/gritsettings/resource_ids.spec
