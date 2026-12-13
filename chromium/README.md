@@ -13,7 +13,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `github.py`, `adblock.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `github.py`, `adblock.py`, `logins.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -229,8 +229,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   file, from a newer Arcla or over 20 MB are refused with the reason, and nothing changes. These messages are
   a sheet over the window (`ArclaSheet`: `chrome://arcla/sheet.html` in a see-through view, the Firefox
   build's `#arcla-arc` card, 400 wide on the dimmed window; Esc is Cancel). Differences from the Firefox
-  build: a folder inside a folder joins the outer one (Chromium's tab groups do not nest); a space that had
-  its own logins uses the browser's here, and the sheet says so (logins per space are not built yet);
+  build: a folder inside a folder joins the outer one (Chromium's tab groups do not nest);
   Appearance themes are not in this build, so `theme` is written as null and not read.
 - Keyboard shortcuts (`shortcuts.py`). One list (`chrome/browser/arcla/shortcuts.h`, the Firefox build's
   `SHORTCUTS`) names Arcla's shortcuts; the window's keys, Peek's keys and the editor come from it, and
@@ -328,3 +327,31 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   shipped unchanged, as a separate program beside the browser; this repository holds none of its
   files, its licence text is inside the package (`LICENSE.txt`), and its source is at
   <https://github.com/uBlockOrigin/uBOL-home>.
+- Logins per space (`logins.py`): each space's cookies and site storage are kept apart, as the
+  Firefox build keeps them in containers. Here a set of logins is a storage partition of the profile
+  (`chrome/browser/arcla/logins.h`; on disk `Storage/ext/arcla-logins-<id>`), and a tab is made in
+  its set's partition for good (the browser's "fixed storage partition", which a `<webview>` uses):
+  wherever its pages go, they stay signed in as that space. The first space, spaces from before
+  and spaces made by Import from Arc have the browser's own storage; a new space has a new set and
+  starts signed out. History, bookmarks, saved passwords, downloads and extensions are the
+  profile's, shared by all. A tab no page opened (New Tab, the command bar, a link from another
+  app, a new window's first tab, a Little Arcla) gets the logins of the window's space; a link
+  opened from a page, with or without `noopener`, and a Peek get the page's; a tab that comes back
+  (a restart, Reopen Closed Tab) keeps its own, saved with it in the session, and one from the
+  Archive has those of the space it comes back to; the AI
+  panel's chat and a GitHub folder's requests use their space's. The space's menu has the
+  **Logins** switch, Own | Shared, with the other spaces listed under Shared and the note under it;
+  changing it opens the space's tabs again in place with the other logins (same address and way
+  back, same pinned row, folder and split; the one on screen is loaded, the others wait), and Own
+  brings back the logins the space had before it shared. Favorites follow the logins: a space shows
+  the favorites made with its logins, and bringing up one of other logins goes to a space that has
+  them. Move to Space, and a Little Arcla sent to a space with other logins, open the tab again
+  with that space's. Deleting a space whose logins no other space uses asks first (a sheet) and
+  deletes them: its cookies at once, its folder on disk at the next start (the browser's own sweep
+  of storage nothing names, which is told to keep the sets the spaces have). The Spaces file
+  writes and reads each space's logins (`"own"`, `"firefox"`, `{"shareWith": i}`) and each
+  favourite's space. Differences from the Firefox build: the question before deleting is the
+  sheet, 400 wide, not the 300 wide box; a private window has no sets (everything in it is its
+  private session's); session storage (not cookies or local storage) of a tab with a space's own
+  logins is not brought back by a restart. Not checked by a test: the AI panel's chat (its
+  logins are set where it is made; no test signs in to a provider).

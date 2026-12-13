@@ -17,6 +17,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/arcla/logins.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/sessions/session_service.h"
 #include "chrome/browser/sessions/session_service_factory.h"
@@ -378,11 +379,16 @@ ArclaAiPanel::Chat* ArclaAiPanel::ChatOf(const arcla::Space& space,
   }
   Profile* profile = browser_view_->browser()->GetProfile();
   auto chat = std::make_unique<Chat>();
-  chat->contents =
-      content::WebContents::Create(content::WebContents::CreateParams(profile));
+  // The chat is signed in as the space is (arcla/logins.h).
+  chat->contents = content::WebContents::Create(
+      content::WebContents::CreateParams(
+          profile, arcla::LoginsSiteInstance(
+                       profile, space.logins,
+                       arcla::AiUrl(profile->GetPrefs(), *provider))));
   chat->contents->SetDelegate(this);
   chat->watch = std::make_unique<Watch>(chat->contents.get(), this);
   chat->provider = space.ai;
+  chat->logins = space.logins;
   Chat* raw = chat.get();
   chats_[space.id] = std::move(chat);
   if (load) {
@@ -421,10 +427,12 @@ void ArclaAiPanel::FollowSpace() {
     return nullptr;
   };
   const arcla::Space* active = find(active_id);
-  // Spaces that are gone, or whose provider changed, lose their chat.
+  // Spaces that are gone, or whose provider or logins changed, lose their
+  // chat.
   for (auto it = chats_.begin(); it != chats_.end();) {
     const arcla::Space* space = find(it->first);
-    if (!space || space->ai != it->second->provider) {
+    if (!space || space->ai != it->second->provider ||
+        space->logins != it->second->logins) {
       if (chat_view_->web_contents() == it->second->contents.get()) {
         chat_view_->SetWebContents(nullptr);
       }

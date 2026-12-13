@@ -1551,6 +1551,81 @@ button {
   width: 100%;
 }
 
+/* Logins: Own, or Shared with the other spaces listed (a dot of each space's
+ * colour, a tick on the ones whose logins this space uses). Shared alone
+ * shows the list and changes nothing. */
+#arcla-editor .logins .seg {
+  margin-bottom: 6px;
+}
+
+#arcla-editor:not([logins='shared']) .logins-shared {
+  display: none;
+}
+
+#arcla-editor .themes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 264px;
+  overflow-y: auto;
+}
+
+#arcla-editor .theme {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+#arcla-editor .theme:hover,
+#arcla-editor .theme.sel {
+  background: var(--panel-line);
+}
+
+#arcla-editor .theme .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#arcla-editor .theme .tick {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+#arcla-editor .theme.sel .tick {
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.5 12.2 2.8 8.5l1.1-1.1 2.6 2.6 5.6-5.6 1.1 1.1z'/%3E%3C/svg%3E") center / 14px no-repeat;
+}
+
+#arcla-editor .spaces .dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-inline: 2px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+}
+
+#arcla-editor .logins .note {
+  margin: 6px 2px 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--panel-dim);
+}
+
 #arcla-editor .pop-danger {
   appearance: none;
   width: 100%;

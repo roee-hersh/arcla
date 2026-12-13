@@ -359,6 +359,8 @@ def main():
         no_little()
         wait_main({"space": "Work", "selected": "Page G"}, "page G in Work")
         assert main_state()["below"][0] == "Page G", main_state()
+        # (A Little Arcla's page has the logins of the space the window was in when it opened, here Work's,
+        # so it moves there as it is. Into a space with other logins it is opened again: logins.py, Move to Space.)
         assert page.js("window.kept") == "still here", "the page was loaded again"
 
         step("12. After a restart: a Little Arcla open at quit comes back as one; the rules are kept")

@@ -34,6 +34,7 @@
 #include "base/uuid.h"
 #include "base/values.h"
 #include "chrome/browser/arcla/spaces.h"
+#include "chrome/browser/arcla/logins.h"
 #include "chrome/browser/arcla/tab_data.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser.h"
@@ -197,7 +198,8 @@ void ArclaPageHandler::GithubForget(const std::string& key) {
   update->Remove(key);
 }
 
-void ArclaPageHandler::GithubFetch(const std::string& url,
+void ArclaPageHandler::GithubFetch(const std::string& key,
+                                   const std::string& url,
                                    const std::string& accept,
                                    GithubFetchCallback callback) {
   const GURL target(url);
@@ -231,9 +233,20 @@ void ArclaPageHandler::GithubFetch(const std::string& url,
   loader->SetTimeoutDuration(base::Seconds(30));
   network::SimpleURLLoader* raw = loader.get();
   github_loaders_.push_back(std::move(loader));
+  // With the logins of the folder's space (arcla/logins.h): GitHub answers
+  // for whoever is signed in there.
+  std::string logins;
+  TabStripModel* model = browser_->GetTabStripModel();
+  for (int i = 0; i < model->count(); ++i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    if (arcla::TabData::IsHolder(contents) &&
+        arcla::TabData::Get(contents, arcla::kGithubFolderKey) == key) {
+      logins = LoginsOfSpace(SpaceOf(contents));
+      break;
+    }
+  }
   raw->DownloadToString(
-      browser_->GetProfile()
-          ->GetDefaultStoragePartition()
+      arcla::LoginsPartition(browser_->GetProfile(), logins)
           ->GetURLLoaderFactoryForBrowserProcess()
           .get(),
       base::BindOnce(&ArclaPageHandler::OnGithubAnswer,

@@ -51,6 +51,13 @@ struct Space {
   // The AI panel's provider here (arcla/ai.h): its id, "none" (no AI in
   // this space) or empty (not chosen yet).
   std::string ai;
+  // Its logins (arcla/logins.h): the id of a set of cookies and site storage;
+  // empty for the profile's own. Spaces with the same id are signed in
+  // together.
+  std::string logins;
+  // While it shares another space's: the set it had before, kept for going
+  // back to Own. Empty when it has none kept.
+  std::string own;
 };
 inline constexpr int kArchiveHours[] = {12, 24, 168, 720};
 bool IsArchiveHours(int hours);

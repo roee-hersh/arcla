@@ -6,7 +6,7 @@ restart.
 A window shows one space at a time: its name above the divider, its dot lit in the bottom row, its colour and
 Appearance on the window and the sidebar, and only its tabs as rows. The new space button makes a space with
 the next unused colour, goes to it and opens its menu (icon, name, colour, Appearance, Delete Space). Deleting
-a space gives its tabs to the space before it.
+a space gives its tabs to the space before it (asked first when its logins go with it).
 
 No real sites: the pages are data: URLs.
 """
@@ -56,7 +56,7 @@ def background(browser, hue, saturation, what, dark=False):
     w, h = browser.window_size()
     look = dark_background if dark else window_background
     check_pixels(browser, [((x, y), look(x + 0.5, y + 0.5, w, h, hue=hue, saturation=saturation), f"{what}, {where}")
-                           for where, (x, y) in {"under the rows": (128, 600), "above the page": (456, 18)}.items()])
+                           for where, (x, y) in {"under the rows": (128, 790), "above the page": (456, 18)}.items()])
 
 
 def editor(sidebar, js):
@@ -135,6 +135,8 @@ def main():
         sidebar.wait("document.querySelector('.row.tab[selected]')?.textContent.includes('Beta')", what="Beta on screen")
         sidebar.js("document.querySelector('.arcla-space-dot[title=Personal]').click()")
         wait_state(sidebar, "Personal", ["Personal*", "Work"], ["Gamma", "Alpha"], "Gamma first in Personal")
+        # (Work has its own logins, so the tab was opened again with Personal's: logins.py. It is a new row.)
+        gamma = sidebar.js("[...document.querySelectorAll('.row.tab')].find(e => e.textContent.includes('Gamma')).dataset.id")
         sidebar.js("arcla.spaces.moveTab(" + json.dumps(gamma) + ", arcla.spaces.spaces.find(s => s.name == 'Work').id)")
         wait_state(sidebar, "Personal", ["Personal*", "Work"], ["Alpha"], "Gamma back to Work")
         sidebar.js("document.querySelector('.arcla-space-dot[title=Work]').click()")
@@ -203,6 +205,13 @@ def main():
         wait_state(sidebar, "Work", ["Personal", "Work*"], ["Gamma", "Beta"], "in Work")
         sidebar.js("arcla.spaces.openEditor()")
         editor(sidebar, "e.querySelector('.pop-danger').click();")
+        # Work has its own logins, which go with it: asked first (logins.py checks what is said).
+        sheet = browser.page("chrome://arcla/sheet.html")
+        sheet.wait("[...document.querySelectorAll('#arcla-arc button')].some(b => b.textContent == 'Delete Space')",
+                   what="the question before deleting a space's logins")
+        sheet.js("[...document.querySelectorAll('#arcla-arc button')].find(b => b.textContent == 'Delete Space')"
+                 ".setAttribute('data-press', '')")
+        sheet.click("#arcla-arc button[data-press]")
         wait_state(sidebar, "Personal", ["Personal*"], ["Alpha", "Gamma", "Beta"], "Work deleted, its tabs in Personal")
         sidebar.js("arcla.spaces.openEditor()")
         assert editor(sidebar, "return !!e.querySelector('.pop-danger')") is False, "the last space can't go"

@@ -26,6 +26,9 @@ export class Spaces {
   private readonly dots_ =
       document.querySelector<HTMLElement>('#arcla-space-dots')!;
   private readonly editor_: HTMLElement;
+  // The space menu's Logins switch, and the tabs reloaded since it opened.
+  private loginsChoice_: 'own'|'shared' = 'own';
+  private reopened_ = 0;
   // A space just added: its menu opens once it is on screen.
   private editNew_ = false;
 
@@ -280,6 +283,67 @@ export class Spaces {
           label('Space'), row, label('Colour'), swatches, label('Appearance'),
           modes, label('Archive tabs after'), archive, hint, label('AI panel'),
           aiBox);
+      // Logins: Own, or Shared with the other spaces listed (a dot of each
+      // space's colour, a tick on the ones whose logins this space uses).
+      // Shared alone shows the list and changes nothing until a space is
+      // picked.
+      const others = this.spaces.filter(s => s.id !== space.id);
+      this.loginsChoice_ =
+          others.some(s => s.logins === space.logins) ? 'shared' : 'own';
+      this.reopened_ = 0;
+      if (others.length) {
+        const change = (like: string) => {
+          this.top_.handler.setSpaceLogins(space.id, like).then(result => {
+            this.reopened_ += result.reopened;
+            this.fillEditor_(false);
+          });
+        };
+        const choice = document.createElement('div');
+        choice.className = 'seg';
+        for (const [l, text] of [['own', 'Own'], ['shared', 'Shared']] as
+             const) {
+          const b = document.createElement('button');
+          b.dataset['logins'] = l;
+          b.textContent = text;
+          b.addEventListener('click', () => {
+            this.loginsChoice_ = l;
+            if (l === 'own') {
+              change('');
+            }
+            this.fillEditor_(false);
+          });
+          choice.append(b);
+        }
+        const list = document.createElement('div');
+        list.className = 'themes spaces';
+        for (const s of others) {
+          const b = document.createElement('button');
+          b.className = 'theme';
+          b.dataset['share'] = s.id;
+          b.title = s.name;
+          const dot = document.createElement('span');
+          dot.className = 'dot';
+          dot.style.background =
+              swatchOf(COLOURS.find(c => c.id === s.color) ?? COLOURS[0]!);
+          const name = document.createElement('span');
+          name.className = 'name';
+          name.textContent = s.icon ? `${s.icon} ${s.name}` : s.name;
+          const tick = document.createElement('span');
+          tick.className = 'tick';
+          b.append(dot, name, tick);
+          b.addEventListener('click', () => change(s.id));
+          list.append(b);
+        }
+        const shared = document.createElement('div');
+        shared.className = 'logins-shared';
+        shared.append(list);
+        const note = document.createElement('div');
+        note.className = 'note';
+        const logins = document.createElement('div');
+        logins.className = 'logins';
+        logins.append(label('Logins'), choice, shared, note);
+        this.editor_.append(logins);
+      }
       if (this.spaces.length > 1) {
         const del = document.createElement('button');
         del.className = 'pop-danger';
@@ -305,6 +369,29 @@ export class Spaces {
              this.editor_.querySelectorAll<HTMLElement>('[data-archive]')) {
       b.classList.toggle(
           'sel', b.dataset['archive'] === String(space.archiveAfter));
+    }
+    const sharers = this.spaces.filter(
+        s => s.id !== space.id && s.logins === space.logins);
+    this.editor_.setAttribute('logins', this.loginsChoice_);
+    for (const b of this.editor_.querySelectorAll<HTMLElement>('[data-logins]')) {
+      b.classList.toggle('sel', b.dataset['logins'] === this.loginsChoice_);
+    }
+    for (const b of this.editor_.querySelectorAll<HTMLElement>('[data-share]')) {
+      b.classList.toggle('sel', sharers.some(s => s.id === b.dataset['share']));
+    }
+    const note = this.editor_.querySelector<HTMLElement>('.logins .note');
+    if (note) {
+      note.textContent = this.loginsChoice_ === 'own' ?
+          'Sites in this space have their own cookies and sign-ins. History ' +
+              'and bookmarks are shared by all spaces.' :
+          sharers.length ?
+          `Signed in wherever ${sharers.map(s => s.name).join(', ')} ${
+              sharers.length > 1 ? 'are' : 'is'}.` :
+          'Choose the space whose logins this one uses.';
+      if (this.reopened_) {
+        note.textContent += ` ${this.reopened_} open ${
+            this.reopened_ === 1 ? 'tab' : 'tabs'} reloaded with these logins.`;
+      }
     }
   }
 }

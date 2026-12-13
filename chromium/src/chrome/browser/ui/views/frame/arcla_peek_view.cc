@@ -13,6 +13,7 @@
 #include "cc/paint/paint_flags.h"
 #include "cc/paint/paint_shader.h"
 #include "chrome/app/vector_icons/vector_icons.h"
+#include "chrome/browser/arcla/logins.h"
 #include "chrome/browser/arcla/shortcuts.h"
 #include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/arcla/tab_data.h"
@@ -349,8 +350,15 @@ ArclaPeekView* ArclaPeekView::For(BrowserWindowInterface* browser) {
 content::WebContents* ArclaPeekView::Open(const GURL& url,
                                           tabs::TabInterface* over,
                                           const content::Referrer& referrer) {
+  // Signed in as the page the link is on (arcla/logins.h).
+  Profile* const profile = browser_view_->browser()->GetProfile();
   content::WebContents::CreateParams params(
-      browser_view_->browser()->GetProfile());
+      profile, arcla::LoginsSiteInstance(
+                   profile,
+                   over && over->GetContents()
+                       ? arcla::LoginsOf(over->GetContents())
+                       : std::string(),
+                   url));
   std::unique_ptr<content::WebContents> contents =
       content::WebContents::Create(params);
   content::NavigationController::LoadURLParams load(url);

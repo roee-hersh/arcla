@@ -78,8 +78,9 @@ struct FileSpace {
   int archive_after = 12;
   // The AI panel's provider, "none" or empty.
   std::string ai;
-  // The space's logins in the file: its own (true), or the browser's or
-  // another space's.
+  // The space's logins in the file: those of an earlier space of the file
+  // (its place there; -1: not shared), else its own (true) or the browser's.
+  int share_with = -1;
   bool own_logins = false;
   std::vector<FileItem> pinned;
 };
@@ -87,6 +88,8 @@ struct FileSpace {
 struct FileFavorite {
   std::string url;
   std::string title;
+  // The place in the file of a space whose logins it has; -1: none said.
+  int space = -1;
 };
 
 struct SpacesFile {

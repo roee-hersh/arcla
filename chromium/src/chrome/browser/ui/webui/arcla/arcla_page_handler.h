@@ -141,6 +141,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void AddSpace() override;
   void UpdateSpace(arcla::mojom::SpacePtr space) override;
   void DeleteSpace(const std::string& space_id) override;
+  void SetSpaceLogins(const std::string& space_id,
+                      const std::string& like_space_id,
+                      SetSpaceLoginsCallback callback) override;
   void MoveTabToSpace(const std::string& tab_id,
                       const std::string& space_id) override;
   void MakeSplit(const std::string& onto, const std::string& other) override;
@@ -170,7 +173,8 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // GitHub folders (arcla_page_handler_github.cc).
   void GithubInit(GithubInitCallback callback) override;
   void GithubSave(const std::string& key, const std::string& state) override;
-  void GithubFetch(const std::string& url,
+  void GithubFetch(const std::string& key,
+                   const std::string& url,
                    const std::string& accept,
                    GithubFetchCallback callback) override;
   void GithubSetRows(const std::string& key,
@@ -231,6 +235,25 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // screen, never the only tabs left.
   void TidyHolders();
   bool tidy_queued_ = false;
+
+  void DeleteSpaceNow(const std::string& space_id);
+  // Logins per space (arcla_page_handler_logins.cc).
+  std::string LoginsOfSpace(const std::string& space_id) const;
+  // Keeps each tab's logins with it in the session.
+  void MarkLogins();
+  // Opens the tab again in its place with these logins: same address and
+  // way back, same row, folder and split, on screen if it was. The new tab,
+  // or null.
+  tabs::TabInterface* Reopen(tabs::TabInterface* tab,
+                             const std::string& logins);
+  // Every tab below the favorites has its space's logins: one that does not
+  // (its space's changed, it came to another space) is opened again. The
+  // number of rows that were.
+  int EnforceLogins();
+  void QueueEnforceLogins();
+  bool logins_queued_ = false;
+  std::set<int32_t> logins_failed_;
+  int reopened_ = 0;
   // The index of the window's tab with this tab service id, or -1.
   int IndexOf(const std::string& tab_id) const;
   // Marks a pinned row and saves the mark with the session.
@@ -536,6 +559,8 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
     size_t next = 0;
     bool running = false;
     arcla::FileCounts made;
+    // The spaces made, in the file's order.
+    std::vector<std::string> made_spaces;
   };
   std::unique_ptr<SpacesImport> import_;
   // The first space the last import made ("Show my spaces").

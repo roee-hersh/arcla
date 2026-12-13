@@ -408,8 +408,8 @@ export class Github {
     }
   }
 
-  private async fetch_(url: string): Promise<Answer> {
-    const {answer} = await this.top_.handler.githubFetch(url, ACCEPT);
+  private async fetch_(key: string, url: string): Promise<Answer> {
+    const {answer} = await this.top_.handler.githubFetch(key, url, ACCEPT);
     if (!answer.ok) {
       throw new Error('GitHub request failed');
     }
@@ -615,7 +615,7 @@ export class Github {
     }
   }
 
-  private async load_(st: GhState): Promise<Loaded> {
+  private async load_(key: string, st: GhState): Promise<Loaded> {
     if (st.kind !== 'issues' && !this.which_(st).length) {
       return {status: 'ok', items: []};
     }
@@ -623,7 +623,7 @@ export class Github {
       const url = new URL(
           st.kind === 'issues' ? '/issues/assigned' : '/pulls', this.base);
       url.searchParams.set('q', query);
-      const r = await this.fetch_(url.href);
+      const r = await this.fetch_(key, url.href);
       if (this.fromElsewhere_(r)) {
         throw new Error('GitHub sent the request on to another site');
       }
@@ -720,7 +720,7 @@ export class Github {
     st.lastAttempt = Date.now();
     let result: Loaded;
     try {
-      result = await this.load_(st);
+      result = await this.load_(key, st);
     } catch (e) {
       console.error('Arcla: could not refresh a GitHub folder', e);
       result = {status: 'failed', why: String((e as Error).message || e)};
@@ -856,7 +856,7 @@ export class Github {
       const url = new URL('/pulls', this.base);
       url.searchParams.set(
           'q', `is:pr is:merged archived:false sort:updated-desc repo:${repo}`);
-      const r = await this.fetch_(url.href);
+      const r = await this.fetch_(key, url.href);
       if (r.status !== 200 || this.fromElsewhere_(r) ||
           !this.gone_.has(handle)) {
         return;

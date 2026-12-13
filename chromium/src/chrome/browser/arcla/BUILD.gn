@@ -63,6 +63,28 @@ source_set("spaces") {
   ]
 }
 
+# Logins per space: a space's cookies and site storage, kept apart from the
+# other spaces' in a storage partition of the profile.
+source_set("logins") {
+  sources = [
+    "logins.cc",
+    "logins.h",
+  ]
+  public_deps = [
+    "//base",
+    "//content/public/browser",
+  ]
+  deps = [
+    ":spaces",
+    ":tab_data",
+    "//chrome/browser/profiles:profile",
+    "//chrome/common:constants",
+    "//components/prefs",
+    "//third_party/blink/public/common",
+    "//url",
+  ]
+}
+
 # Import from Arc: reading Arc's browser data (its Chromium profiles).
 source_set("arc_data") {
   sources = [

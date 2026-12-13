@@ -461,8 +461,8 @@ def main():
                  lambda t: t == "Sign in to GitHub", "the sign-in tab's row")
         check(js("!document.querySelector('.row.tab[selected]').hasAttribute('infolder')"),
               "the sign-in page is in the folder")
-        r = wait_for(lambda: rows("Pull requests"), lambda r: len(r["rows"]) == 3 and r["rows"][0][1] != "signin",
-                     "the folder filled after signing in", timeout=15)
+        r = wait_for(lambda: rows("Pull requests"), lambda r: len(r["rows"]) == 3 and all(x[1] == "open" for x in r["rows"]),
+                     "the folder filled after signing in, each row with its state", timeout=15)
         check([x[0] for x in r["rows"]] == ["Add the Mac preview script", "Fix sidebar width when it is resized",
                                            "Drop tabs into folders"], f"rows after signing in: {r}")
         check(all(x[1] == "open" for x in r["rows"]), f"states after signing in: {r}")

@@ -201,6 +201,8 @@ class ArclaAiPanel : public views::View,
     std::unique_ptr<content::WebContents> contents;
     std::unique_ptr<Watch> watch;
     std::string provider;
+    // The space's logins when it was made (arcla/logins.h).
+    std::string logins;
     // No question yet: Arcla's start shows over it.
     bool welcome = true;
     // The address strip, as GetState gives it.

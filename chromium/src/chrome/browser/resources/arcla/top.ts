@@ -32,8 +32,8 @@ export class Top {
   // The window's pinned rows or folder holders changed (the sidebar draws
   // them); a folder's name is to be typed.
   onTabMarks:
-      (pinned: string[], holders: string[],
-       spaces: Map<string, string>) => void = () => {};
+      (pinned: string[], holders: string[], spaces: Map<string, string>,
+       otherLogins: string[]) => void = () => {};
   // The spaces and the one this window shows.
   onSpaces: (spaces: Space[], activeId: string) => void = () => {};
   onEditFolder: (holder: string) => void = () => {};
@@ -80,11 +80,13 @@ export class Top {
     });
     this.router_.tabMarksChanged.addListener(
         (pinned: string[], holders: string[],
-         spaces: {[key: string]: string}|Map<string, string>) =>
+         spaces: {[key: string]: string}|Map<string, string>,
+         otherLogins: string[]) =>
             this.onTabMarks(
                 pinned, holders,
                 spaces instanceof Map ? spaces :
-                                        new Map(Object.entries(spaces))));
+                                        new Map(Object.entries(spaces)),
+                otherLogins));
     this.router_.miniPlayerChanged.addListener(
         (player: MiniPlayer|null) => this.onMiniPlayer(player));
     this.router_.spacesChanged.addListener(

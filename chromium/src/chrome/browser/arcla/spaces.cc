@@ -117,6 +117,21 @@ std::vector<Space> LoadSpaces(PrefService* prefs) {
     space.archive_after = hours && IsArchiveHours(*hours) ? *hours : 12;
     const std::string* ai = dict->FindString("ai");
     space.ai = ai ? Clip(*ai, 16) : "";
+    // (A set's id is part of a folder's name on disk: letters and digits.)
+    const auto set_id = [&](const char* key) {
+      const std::string* id = dict->FindString(key);
+      return id && id->size() <= 32 &&
+                     std::ranges::all_of(*id, [](char c) {
+                       return base::IsAsciiAlphaNumeric(c);
+                     })
+                 ? *id
+                 : std::string();
+    };
+    space.logins = set_id("logins");
+    space.own = set_id("ownLogins");
+    if (space.own == space.logins) {
+      space.own.clear();
+    }
     spaces.push_back(std::move(space));
   }
   if (spaces.empty()) {
@@ -126,7 +141,9 @@ std::vector<Space> LoadSpaces(PrefService* prefs) {
                       .color = "lavender",
                       .mode = "auto",
                       .archive_after = 12,
-                      .ai = ""});
+                      .ai = "",
+                      .logins = "",
+                      .own = ""});
     SaveSpaces(prefs, spaces);
     Starters()[prefs] = spaces[0].id;
   }
@@ -152,7 +169,9 @@ void SaveSpaces(PrefService* prefs, const std::vector<Space>& spaces) {
                     .Set("color", space.color)
                     .Set("mode", space.mode)
                     .Set("archiveAfter", space.archive_after)
-                    .Set("ai", space.ai));
+                    .Set("ai", space.ai)
+                    .Set("logins", space.logins)
+                    .Set("ownLogins", space.own));
   }
   prefs->SetList(kSpacesPref, std::move(list));
 }

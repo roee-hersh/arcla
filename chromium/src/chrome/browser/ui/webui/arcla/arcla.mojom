@@ -186,6 +186,10 @@ struct Space {
   // The AI panel's provider: "claude", "chatgpt", "gemini", "copilot",
   // "lechat"; "none" (no AI in this space); "" (chosen when first opened).
   string ai;
+  // Its logins: the id of a set of cookies and site storage ("" is the
+  // browser's own). Spaces with the same id are signed in together. Changed
+  // with SetSpaceLogins only.
+  string logins;
 };
 
 // A tab in the Archive (docs/firefox-design.md, "Auto-archive").
@@ -518,8 +522,14 @@ interface PageHandler {
   AddSpace();
   // The space's name, icon, colour or appearance changed (its menu).
   UpdateSpace(Space space);
-  // Its tabs go to the space before it (the next one for the first).
+  // Its tabs go to the space before it (the next one for the first) and
+  // open again with that space's logins; logins no space has any more are
+  // deleted.
   DeleteSpace(string space_id);
+  // The space's logins (its menu's Logins switch): those of `like_space_id`,
+  // or, with "", its own again (the ones it had before it shared, or new
+  // ones). Its open tabs open again in place; the answer is how many did.
+  SetSpaceLogins(string space_id, string like_space_id) => (int32 reopened);
   // The tab goes to that space: the first of its tabs below the line. The
   // window stays in its space.
   MoveTabToSpace(string tab_id, string space_id);
@@ -587,8 +597,9 @@ interface PageHandler {
                    map<string, string> folders);
   // Keeps a folder's state (JSON); empty forgets it.
   GithubSave(string key, string state);
-  // Asks the site, as the site itself. Only its lists are asked.
-  GithubFetch(string url, string accept) => (GithubAnswer answer);
+  // Asks the site, as the site itself, signed in as the folder's space is.
+  // Only its lists are asked.
+  GithubFetch(string key, string url, string accept) => (GithubAnswer answer);
   // The folder's tabs are made to match, in this order.
   GithubSetRows(string key, array<GithubRow> rows);
   // Not signed in: the site's sign-in page in a tab of its own.
@@ -606,8 +617,10 @@ interface Page {
   PageStateChanged(PageState state);
   // The window's pinned rows and folder holders (ids are tab handles), and
   // each tab's space (by tab handle).
+  // `other_logins`: the favorites made with other logins than those of the
+  // space on screen: they are not shown in it.
   TabMarksChanged(array<string> pinned_rows, array<string> holders,
-                  map<string, string> spaces);
+                  map<string, string> spaces, array<string> other_logins);
   // The spaces, in order, and the one this window shows. Sent at the start
   // and whenever either changes.
   SpacesChanged(array<Space> spaces, string active_id);

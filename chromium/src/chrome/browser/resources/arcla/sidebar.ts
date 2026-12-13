@@ -135,6 +135,9 @@ class Sidebar implements TabStripObserver {
   private holders_ = new Set<string>();
   // Each tab's space (by tab handle); the window shows one space's tabs.
   private tabSpaces_ = new Map<string, string>();
+  // Favorites follow the logins: those made with other logins than the
+  // space's on screen are not in it.
+  private otherLogins_ = new Set<string>();
   private readonly spaces_: Spaces;
   get spaces(): Spaces {
     return this.spaces_;
@@ -170,10 +173,11 @@ class Sidebar implements TabStripObserver {
   constructor(rows: HTMLElement, top: Top) {
     this.rows_ = rows;
     this.top_ = top;
-    top.onTabMarks = (pinned, holders, spaces) => {
+    top.onTabMarks = (pinned, holders, spaces, otherLogins) => {
       this.pinnedRows_ = new Set(pinned);
       this.holders_ = new Set(holders);
       this.tabSpaces_ = spaces;
+      this.otherLogins_ = new Set(otherLogins);
       this.queueDraw_();
     };
     this.spaces_ = new Spaces(top);
@@ -1112,7 +1116,8 @@ class Sidebar implements TabStripObserver {
   private draw_() {
     const favorites: Tab[] = [];
     this.tabs_(this.root_, true, favorites);
-    this.drawFavorites_(favorites);
+    this.drawFavorites_(
+        favorites.filter(tab => !this.otherLogins_.has(handleOf(tab.id))));
     // GitHub folders follow the tab on screen and the pages of the site.
     const all: Tab[] = [];
     this.tabs_(this.root_, false, all);

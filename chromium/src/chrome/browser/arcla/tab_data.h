@@ -31,6 +31,12 @@ inline constexpr char kGithubFolderKey[] = "arcla.gh.folder";
 inline constexpr char kGithubKey[] = "arcla.gh";
 inline constexpr char kGithubWasKey[] = "arcla.gh.was";
 
+// The tab's logins (arcla/logins.h), kept so that it comes back with them:
+// a set's id, or kOwnLoginsValue for the profile's own. A tab with no value
+// (one from before, one made for a space) has its space's.
+inline constexpr char kLoginsKey[] = "arcla.logins";
+inline constexpr char kOwnLoginsValue[] = "-";
+
 class TabData : public content::WebContentsUserData<TabData> {
  public:
   TabData(const TabData&) = delete;

@@ -401,10 +401,24 @@ index 88f54cfd36..80583170ab 100644
    }
  
 diff --git a/chrome/browser/sessions/session_restore_delegate.cc b/chrome/browser/sessions/session_restore_delegate.cc
-index cf92997e44..fef8687fcf 100644
+index cf92997e44..5508a1d08a 100644
 --- a/chrome/browser/sessions/session_restore_delegate.cc
 +++ b/chrome/browser/sessions/session_restore_delegate.cc
-@@ -99,6 +99,12 @@ void SessionRestoreDelegate::RestoreTabs(
+@@ -10,9 +10,13 @@
+ #include <utility>
+ 
+ #include "base/compiler_specific.h"
++#include "base/functional/bind.h"
++#include "base/location.h"
++#include "base/task/sequenced_task_runner.h"
+ #include "base/metrics/field_trial.h"
+ #include "base/strings/string_util.h"
+ #include "chrome/browser/performance_manager/public/background_tab_loading_policy.h"
++#include "chrome/browser/sessions/session_restore.h"
+ #include "chrome/browser/sessions/session_restore_stats_collector.h"
+ #include "chrome/common/url_constants.h"
+ #include "components/tab_groups/tab_group_id.h"
+@@ -99,6 +103,17 @@ void SessionRestoreDelegate::RestoreTabs(
      CHECK(tab.contents());
      web_contents_vector.push_back(tab.contents());
    }
@@ -418,6 +432,11 @@ index cf92997e44..fef8687fcf 100644
 +    performance_manager::policies::ScheduleLoadForRestoredTabs(
 +        std::move(web_contents_vector));
 +  }
++  // That loading done is what tells the browser the restore is over, which
++  // it waits for before it counts itself started (and runs what it keeps
++  // for after the start). Nothing is loading: it is over now.
++  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE, base::BindOnce(&SessionRestore::OnTabLoaderFinishedLoadingTabs));
  }
 diff --git a/chrome/browser/sessions/session_service.cc b/chrome/browser/sessions/session_service.cc
 index 7948634953..810c900595 100644
@@ -480,18 +499,19 @@ index 59f610ada3..4ca976829c 100644
            tabs::VerticalTabStripStateController::From(browser)) {
      command_storage_manager()->AppendRebuildCommand(
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index 8efc130eb6..9b0aa9ae58 100644
+index 8efc130eb6..79714ffeb1 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
-@@ -487,6 +487,7 @@ if (!is_android) {
+@@ -487,6 +487,8 @@ if (!is_android) {
      sources = [ "browser_tabrestore.cc" ]
      public_deps = [ ":browser_tabrestore" ]
      deps = [
++      "//chrome/browser/arcla:logins",
 +      "//chrome/browser/arcla:tab_data",
        ":browser_window_header",
        ":tab_ui_helper",
        "//base",
-@@ -547,6 +548,7 @@ if (!is_android) {
+@@ -547,6 +549,7 @@ if (!is_android) {
      sources = [ "browser_live_tab_context.cc" ]
      public_deps = [ ":browser_live_tab_context" ]
      deps = [
@@ -499,7 +519,7 @@ index 8efc130eb6..9b0aa9ae58 100644
        ":browser_commands",
        ":browser_init_state",
        ":browser_tab_strip",
-@@ -826,6 +828,7 @@ if (!is_android) {
+@@ -826,6 +829,7 @@ if (!is_android) {
      sources = [ "browser_commands.cc" ]
      public_deps = [ ":browser_commands" ]
      deps = [
@@ -579,19 +599,41 @@ index cfca5cf128..5701e64867 100644
            contextual_tasks::ContextualTasksPanelController::From(
                &browser_.get())) {
 diff --git a/chrome/browser/ui/browser_tabrestore.cc b/chrome/browser/ui/browser_tabrestore.cc
-index f2a9542aea..49c00b6ab4 100644
+index f2a9542aea..41023df829 100644
 --- a/chrome/browser/ui/browser_tabrestore.cc
 +++ b/chrome/browser/ui/browser_tabrestore.cc
-@@ -4,6 +4,8 @@
+@@ -4,6 +4,9 @@
  
  #include "chrome/browser/ui/browser_tabrestore.h"
  
++#include "chrome/browser/arcla/logins.h"
 +#include "chrome/browser/arcla/tab_data.h"
 +
  #include <map>
  #include <memory>
  #include <utility>
-@@ -84,6 +86,7 @@ std::unique_ptr<WebContents> CreateRestoredTab(
+@@ -71,7 +74,19 @@ std::unique_ptr<WebContents> CreateRestoredTab(
+   content::SessionStorageNamespaceHandleMap session_storage_namespace_map =
+       content::CreateMapWithDefaultSessionStorageNamespace(
+           browser->GetProfile(), session_storage_namespace);
+-  WebContents::CreateParams create_params(browser->GetProfile());
++  // Arcla: the tab comes back with its logins (arcla/logins.h).
++  WebContents::CreateParams create_params(
++      browser->GetProfile(),
++      arcla::LoginsSiteInstance(
++          browser->GetProfile(),
++          arcla::RestoredLogins(browser->GetProfile(), extra_data),
++          navigations.empty() ? GURL()
++                              : navigations[std::clamp(
++                                                selected_navigation, 0,
++                                                static_cast<int>(
++                                                    navigations.size()) -
++                                                    1)]
++                                    .virtual_url()));
+   create_params.initially_hidden = initially_hidden;
+   create_params.desired_renderer_state =
+       WebContents::CreateParams::kNoRendererProcess;
+@@ -84,6 +99,7 @@ std::unique_ptr<WebContents> CreateRestoredTab(
                                 extension_app_id);
  
    glic::RestoreGlicStateFromExtraData(web_contents.get(), extra_data);
@@ -651,11 +693,57 @@ index f36f7bd328..de7d4cf996 100644
    if (disposition == ui::mojom::WindowOpenDisposition::kNewSplitView &&
        !user_gesture) {
      disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
+diff --git a/chrome/browser/ui/navigator/BUILD.gn b/chrome/browser/ui/navigator/BUILD.gn
+index 29e1385322..1644038621 100644
+--- a/chrome/browser/ui/navigator/BUILD.gn
++++ b/chrome/browser/ui/navigator/BUILD.gn
+@@ -87,6 +87,7 @@ source_set("impl") {
+     ]
+ 
+     deps += [
++      "//chrome/browser/arcla:logins",
+       "//chrome/browser/apps/app_service",
+       "//chrome/browser/apps/link_capturing",
+       "//chrome/browser/ui:browser_init_state",
 diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
-index 3dd21b8a25..0ec6414b94 100644
+index 3dd21b8a25..2f8c75ff3c 100644
 --- a/chrome/browser/ui/navigator/browser_navigator.cc
 +++ b/chrome/browser/ui/navigator/browser_navigator.cc
-@@ -1117,9 +1117,9 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
+@@ -22,6 +22,7 @@
+ #include "base/trace_event/trace_event.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/apps/app_service/web_contents_app_id_utils.h"
++#include "chrome/browser/arcla/logins.h"
+ #include "chrome/browser/apps/link_capturing/link_capturing_tab_data.h"
+ #include "chrome/browser/browser_about_handler.h"
+ #include "chrome/browser/picture_in_picture/picture_in_picture_window_manager.h"
+@@ -584,6 +585,25 @@ std::unique_ptr<content::WebContents> CreateTargetContents(
+       params.opener ? params.opener->GetSiteInstance()
+                     : tab_util::GetSiteInstanceForNewTab(
+                           params.browser->GetProfile(), url);
++  // Arcla: logins per space. A tab a page did not open has the logins of
++  // the window's space; a link opened from a page has the page's (a page
++  // with an opener is where its opener is, above).
++  if (!params.opener &&
++      (params.browser->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL ||
++       arcla::IsLittleWindow(params.browser->GetSessionID().id()))) {
++    Profile* const profile = params.browser->GetProfile();
++    const std::string logins =
++        params.arcla_logins
++            ? *params.arcla_logins
++            : params.source_site_instance
++                  ? arcla::LoginsOfInstance(params.source_site_instance.get())
++                  : arcla::WindowLogins(profile,
++                                        params.browser->GetSessionID().id());
++    if (scoped_refptr<content::SiteInstance> with_logins =
++            arcla::LoginsSiteInstance(profile, logins, url)) {
++      initial_site_instance_for_new_contents = std::move(with_logins);
++    }
++  }
+ 
+   WebContents::CreateParams create_params(
+       params.browser->GetProfile(), initial_site_instance_for_new_contents);
+@@ -1117,9 +1137,9 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
                                       user_initiated);
    } else if (singleton_index == -1) {
      if (tab_to_insert) {
@@ -668,6 +756,21 @@ index 3dd21b8a25..0ec6414b94 100644
  
        // If some non-default value is set for the index, we should tell the
        // TabStripModel to respect it.
+diff --git a/chrome/browser/ui/navigator/browser_navigator_params.h b/chrome/browser/ui/navigator/browser_navigator_params.h
+index 2323487829..7cb33764d2 100644
+--- a/chrome/browser/ui/navigator/browser_navigator_params.h
++++ b/chrome/browser/ui/navigator/browser_navigator_params.h
+@@ -336,6 +336,10 @@ struct NavigateParams {
+   // an about:blank or a data url navigation.
+   scoped_refptr<content::SiteInstance> source_site_instance;
+ 
++  // Arcla: the logins a new tab made for this gets (arcla/logins.h), when it
++  // is not those of the page that opened it or of the window's space.
++  std::optional<std::string> arcla_logins;
++
+   // Optional URLLoaderFactory to facilitate blob URL loading.
+   scoped_refptr<network::SharedURLLoaderFactory> blob_url_loader_factory;
+ 
 diff --git a/chrome/browser/ui/sessions/session_service_browser_helper.cc b/chrome/browser/ui/sessions/session_service_browser_helper.cc
 index 18329efc8f..ccb4e4c958 100644
 --- a/chrome/browser/ui/sessions/session_service_browser_helper.cc
@@ -1014,7 +1117,7 @@ index b6de9f344d..2b1800810f 100644
    raw_ptr<ToolbarActionViewModel> popup_owner_ = nullptr;
    // Extension with an open context menu, if any.
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 70eb3d5ac8..473ad6919b 100644
+index 70eb3d5ac8..e9887717d7 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
 @@ -525,8 +525,38 @@ source_set("horizontal_tab_strip_region_view") {
@@ -1058,7 +1161,7 @@ index 70eb3d5ac8..473ad6919b 100644
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -552,6 +582,17 @@ source_set("vertical_tab_strip_region_view") {
+@@ -552,6 +582,18 @@ source_set("vertical_tab_strip_region_view") {
      ":frame_separator",
      ":safe_invoke",
      ":shadow",
@@ -1071,12 +1174,13 @@ index 70eb3d5ac8..473ad6919b 100644
 +    "//ui/views/controls/webview",
 +    "//components/url_formatter",
 +    "//chrome/browser/arcla:ai",
++    "//chrome/browser/arcla:logins",
 +    "//chrome/browser/arcla:spaces",
 +    "//chrome/browser/arcla:tab_data",
      "//chrome/app:generated_resources",
      "//chrome/browser/ui:browser_actions",
      "//chrome/browser/ui:browser_element_identifiers",
-@@ -753,6 +794,8 @@ source_set("browser_view") {
+@@ -753,6 +795,8 @@ source_set("browser_view") {
    sources = [ "browser_view.cc" ]
    public_deps = [ ":browser_view_header" ]
    deps = [
@@ -1085,7 +1189,7 @@ index 70eb3d5ac8..473ad6919b 100644
      ":app_menu_button",
      ":browser_frame_view",
      ":browser_native_widget",
-@@ -1229,11 +1272,20 @@ source_set("themed_background") {
+@@ -1229,11 +1273,20 @@ source_set("themed_background") {
  }
  
  source_set("themed_background_impl") {
@@ -1107,7 +1211,7 @@ index 70eb3d5ac8..473ad6919b 100644
      "//chrome/app/theme:theme_resources",
      "//chrome/browser/themes",
      "//chrome/browser/ui/color:color_headers",
-@@ -1731,6 +1783,7 @@ if (is_win) {
+@@ -1731,6 +1784,7 @@ if (is_win) {
      deps = [
        ":browser_frame_view_win",
        ":browser_view_layout_params",
@@ -1115,7 +1219,7 @@ index 70eb3d5ac8..473ad6919b 100644
        ":top_container_view",
        "//chrome/app/theme:theme_resources",
        "//chrome/browser/themes",
-@@ -1788,6 +1841,7 @@ if (is_win) {
+@@ -1788,6 +1842,7 @@ if (is_win) {
        ":frame",
        ":minimize_button_metrics_win",
        ":safe_invoke",
@@ -2488,6 +2592,43 @@ index 4503ab6e34..9da27d1a3a 100644
    map.AddWebUIConfig(std::make_unique<OrganizerPanelUIConfig>());
    map.AddWebUIConfig(
        std::make_unique<on_device_internals::OnDeviceInternalsUIConfig>());
+diff --git a/chrome/browser/web_applications/BUILD.gn b/chrome/browser/web_applications/BUILD.gn
+index 27ecd56699..2e3c386261 100644
+--- a/chrome/browser/web_applications/BUILD.gn
++++ b/chrome/browser/web_applications/BUILD.gn
+@@ -540,6 +540,7 @@ source_set("web_applications") {
+     ":features",
+     "//base",
+     "//base:i18n",
++    "//chrome/browser/arcla:logins",
+     "//build:branding_buildflags",
+     "//chrome/app/resources:platform_locale_settings",
+     "//chrome/app/theme:chrome_unscaled_resources",
+diff --git a/chrome/browser/web_applications/commands/garbage_collect_storage_partitions_command.cc b/chrome/browser/web_applications/commands/garbage_collect_storage_partitions_command.cc
+index d44d0186e9..d9881f19ce 100644
+--- a/chrome/browser/web_applications/commands/garbage_collect_storage_partitions_command.cc
++++ b/chrome/browser/web_applications/commands/garbage_collect_storage_partitions_command.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/web_applications/commands/garbage_collect_storage_partitions_command.h"
+ 
++#include "chrome/browser/arcla/logins.h"
++
+ #include <memory>
+ #include <string>
+ #include <unordered_set>
+@@ -74,6 +76,11 @@ void GarbageCollectStoragePartitionsCommand::DoGarbageCollection() {
+   // Get all paths from Web App system.
+   allowlist.merge(lock_->isolation_delegate().GetIsolatedStoragePaths());
+ 
++  // Arcla: the spaces' logins are kept.
++  for (base::FilePath& path : arcla::LoginsPathsInUse(profile_)) {
++    allowlist.insert(std::move(path));
++  }
++
+   base::ListValue* debug_paths =
+       GetMutableDebugValue().EnsureList("allow_list_paths");
+   for (const auto& path : allowlist) {
 diff --git a/chrome/chrome_paks.gni b/chrome/chrome_paks.gni
 index 631fbe8903..66ad724fa2 100644
 --- a/chrome/chrome_paks.gni
@@ -2758,6 +2899,22 @@ index 8f260ba044..c952bfeb69 100644
  
   private:
    friend class content::WebContentsUserData<SessionTabHelper>;
+diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+index 861b89ba9b..95b7ad8dc4 100644
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -5829,6 +5829,11 @@ FrameTree* WebContentsImpl::CreateNewWindow(
+       // as long as they preserve the guest's StoragePartition.
+       site_instance =
+           SiteInstance::CreateForGuest(GetBrowserContext(), partition_config);
++    } else if (source_site_instance->IsFixedStoragePartition()) {
++      // Arcla: so does a tab with a space's logins (a fixed storage
++      // partition): the link it opens is signed in as it is.
++      site_instance = SiteInstance::CreateForFixedStoragePartition(
++          GetBrowserContext(), GURL(url::kAboutBlankURL), partition_config);
+     } else {
+       site_instance = SiteInstance::Create(GetBrowserContext());
+     }
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
 index 0ec9775ff5..ec08713aaa 100644
 --- a/tools/gritsettings/resource_ids.spec

@@ -296,9 +296,12 @@ std::string WriteSpacesFile(const SpacesFile& file,
                       .Set("color", space.color)
                       .Set("appearance", space.mode)
                       .Set("theme", base::Value())
-                      // This build has no logins per space yet: every space
-                      // has the browser's own.
-                      .Set("logins", space.own_logins ? "own" : "firefox")
+                      .Set("logins",
+                           space.share_with >= 0
+                               ? base::Value(base::DictValue().Set(
+                                     "shareWith", space.share_with))
+                               : base::Value(space.own_logins ? "own"
+                                                              : "firefox"))
                       .Set("archiveAfterHours", space.archive_after)
                       .Set("aiPanel", space.ai)
                       .Set("pinned", std::move(pinned)));
@@ -308,7 +311,9 @@ std::string WriteSpacesFile(const SpacesFile& file,
     favorites.Append(base::DictValue()
                          .Set("url", favorite.url)
                          .Set("title", favorite.title)
-                         .Set("space", base::Value()));
+                         .Set("space", favorite.space >= 0
+                                           ? base::Value(favorite.space)
+                                           : base::Value()));
   }
   const base::DictValue out =
       base::DictValue()
@@ -386,8 +391,14 @@ base::expected<SpacesFile, std::string> ReadSpacesFile(std::string_view text) {
     space.ai = ai && (*ai == "none" || AiProviderOf(*ai)) ? *ai : "";
     const std::string* logins = s->FindString("logins");
     // Its own, unless it says the browser's or shares an earlier space's.
+    if (const base::DictValue* shared = s->FindDict("logins")) {
+      const int with = shared->FindInt("shareWith").value_or(-1);
+      if (with >= 0 && with < static_cast<int>(out.spaces.size())) {
+        space.share_with = with;
+      }
+    }
     space.own_logins =
-        !(logins && *logins == "firefox") && !s->FindDict("logins");
+        space.share_with < 0 && !(logins && *logins == "firefox");
     space.pinned = reader.Rows(s->Find("pinned"), 0);
     out.spaces.push_back(std::move(space));
   }
@@ -395,8 +406,14 @@ base::expected<SpacesFile, std::string> ReadSpacesFile(std::string_view text) {
     if (favorites->is_list()) {
       for (const base::Value& value : favorites->GetList()) {
         if (std::optional<FileItem> tab = reader.Tab(value)) {
+          const int space = value.GetDict().FindInt("space").value_or(-1);
           out.favorites.push_back(
-              {.url = std::move(tab->url), .title = std::move(tab->title)});
+              {.url = std::move(tab->url),
+               .title = std::move(tab->title),
+               .space = space >= 0 &&
+                                space < static_cast<int>(out.spaces.size())
+                            ? space
+                            : -1});
         }
       }
     } else {

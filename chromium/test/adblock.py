@@ -352,6 +352,32 @@ def main():
         check(not hits(), "the request reached the ad server")
         check(go(site) == "loaded", "the site's exception was lost by turning it off and on")
 
+        step("In a space with its own logins (its own cookies and site storage): blocked there too")
+        sb = s["sidebar"]
+        sb.js("arcla.top.handler.addSpace()")
+        sb.wait("arcla.spaces.spaces.length == 2 && arcla.spaces.spaces[1].logins != ''"
+                " && document.querySelector('#arcla-space-name').textContent == 'Space 2'", what="a second space")
+        hits()
+        there = cdp.Page(s["browser"].new_tab(other))
+        there.wait("document.readyState == 'complete' && !!document.body.dataset.ad", what="the page in the new space")
+        check(there.js("document.body.dataset.ad") == "blocked", "the ad's script ran in a space with its own logins")
+        check(not hits(), "the request reached the ad server from a space with its own logins")
+        wait_button(True, "the button in the new space")
+        there.send("Page.close")
+        time.sleep(0.5)
+        # The space goes again (its logins with it, which is asked about first).
+        sb.js("arcla.top.handler.deleteSpace(arcla.spaces.spaces[1].id)")
+        asked = s["browser"].page("chrome://arcla/sheet.html")
+        asked.wait("[...document.querySelectorAll('#arcla-arc button')].some(b => b.textContent == 'Delete Space')",
+                   what="the question before deleting the space's logins")
+        asked.js("[...document.querySelectorAll('#arcla-arc button')].find(b => b.textContent == 'Delete Space')"
+                 ".setAttribute('data-press', '')")
+        asked.click("#arcla-arc button[data-press]")
+        sb.wait("arcla.spaces.spaces.length == 1", what="the second space deleted")
+        time.sleep(1)
+        s["tab"].send("Page.bringToFront")
+        time.sleep(0.5)
+
         step("After a restart: still there and on, the button in place, the site's exception kept")
         stop()
         with open(os.path.join(s["profile"], "Default", "Preferences"), encoding="utf-8") as f:

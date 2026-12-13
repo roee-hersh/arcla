@@ -141,7 +141,8 @@ def the_file(site):
              ]},
         ],
         "favorites": [
-            {"url": f"{site}/p/Fav1", "title": "Fav1", "space": None},
+            # Fav1 with Work's logins (its own), Fav2 with the browser's (as Play has).
+            {"url": f"{site}/p/Fav1", "title": "Fav1", "space": 0},
             {"url": f"{site}/p/Fav2", "title": "Fav2", "space": None},
         ],
     }
@@ -304,7 +305,9 @@ def main():
         sheet_gone()
         work = ["Mail", "folder:Docs+", "  Spec", "  split:Left+Right", "  Deep", "split:One+Two"]
         v = wait(state, lambda v: v["dots"] == ["Work*", "Play"] and v["above"] == work, "Work as in the file")
-        assert v["name"] == "Work" and v["favorites"] == ["Fav1", "Fav2"] and v["below"] == [], v
+        assert v["name"] == "Work" and v["favorites"] == ["Fav1"] and v["below"] == [], v
+        logins = s["sidebar"].js("arcla.spaces.spaces.map(s => s.logins)")
+        assert logins[0] != "" and logins[1] == "", f"Work has logins of its own, Play the browser's: {logins}"
 
         step("5. No imported tab is loaded before it is clicked")
         time.sleep(1)
@@ -318,7 +321,7 @@ def main():
         step("6. The second space: its rows, and a closed folder stays closed")
         dot("Play")
         v = wait(state, lambda v: v["above"][:2] == ["Games", "folder:Closed"], "Play as in the file")
-        assert "Mail" not in v["above"] and v["favorites"] == ["Fav1", "Fav2"], v
+        assert "Mail" not in v["above"] and v["favorites"] == ["Fav2"], v  # favorites follow the logins
         dot("Work")
         wait(state, lambda v: v["above"] == work, "Work again")
 
@@ -351,7 +354,7 @@ def main():
         p = lambda t: tab(f"{site}/p/{t}", t)  # noqa: E731
         want = [
             {"name": "Work", "icon": "\U0001F4BC", "color": "mint", "appearance": "dark", "theme": None,
-             "logins": "firefox", "archiveAfterHours": 24, "aiPanel": "claude",
+             "logins": "own", "archiveAfterHours": 24, "aiPanel": "claude",
              "pinned": [
                  p("Mail"),
                  {"type": "folder", "name": "Docs", "color": "blue", "collapsed": False, "items": [
@@ -366,8 +369,9 @@ def main():
              ]},
         ]
         assert made["spaces"] == want, json.dumps(made["spaces"], indent=1)
-        assert made["favorites"] == [{"url": f"{site}/p/Fav1", "title": "Fav1", "space": None},
-                                     {"url": f"{site}/p/Fav2", "title": "Fav2", "space": None}], made["favorites"]
+        # (Each with the first space of the file that has its logins.)
+        assert made["favorites"] == [{"url": f"{site}/p/Fav1", "title": "Fav1", "space": 0},
+                                     {"url": f"{site}/p/Fav2", "title": "Fav2", "space": 1}], made["favorites"]
         assert "Note" not in text and "Loose" not in text, "only web pages above the line"
         # Writing the file loaded nothing. (Games was loaded when its space was shown.)
         assert not any(r in REQUESTS for r in ("/p/Left", "/p/Deep", "/p/One", "/p/Hidden")), REQUESTS
@@ -376,7 +380,7 @@ def main():
         import_file(out)
         v = sheet_with("Import Spaces")
         assert [i[1] for i in v["items"]] == ["\U0001F4BC Work (2)", "Play (2)", "Favourites"], v["items"]
-        assert v["notes"] == [], v  # no logins of their own, nothing left out
+        assert len(v["notes"]) == 1 and "own logins" in v["notes"][0], v  # Work's copy starts signed out
         press("Import")
         v = sheet_with("Spaces imported")
         assert v["status"] == ["ok", "2 spaces, 9 pinned tabs, 2 folders, 2 split views, 0 favourites"], v
@@ -385,7 +389,10 @@ def main():
         sheet_gone()
         v = wait(state, lambda v: v["dots"] == ["Work", "Play", "Work (2)*", "Play (2)"] and v["above"] == work,
                  "the copy of Work")
-        assert v["favorites"] == ["Fav1", "Fav2"] and v["below"] == [], v
+        # (The copy has new logins of its own, and no favourite was made with them.)
+        assert v["favorites"] == [] and v["below"] == [], v
+        logins = s["sidebar"].js("arcla.spaces.spaces.map(s => s.logins)")
+        assert logins[2] not in ("", logins[0]) and logins[1] == logins[3] == "", logins
         dot("Work")
         v = wait(state, lambda v: v["above"] == work + ["Note"], "Work as it was")
         assert v["below"][:1] == ["Loose"], v
@@ -398,7 +405,9 @@ def main():
         assert [d.rstrip("*") for d in v["dots"]] == ["Work", "Play", "Work (2)", "Play (2)"], v
         dot("Work (2)")
         v = wait(state, lambda v: v["above"] == work, "the copy's rows after a restart")
-        assert v["favorites"] == ["Fav1", "Fav2"], v
+        assert v["favorites"] == [], v
+        dot("Work")
+        v = wait(state, lambda v: v["name"] == "Work" and v["favorites"] == ["Fav1"], "Work's favourite after a restart")
         dot("Play (2)")
         wait(state, lambda v: v["above"][:2] == ["Games", "folder:Closed"], "the second copy's rows")
         stop()
@@ -417,7 +426,7 @@ def main():
         v = wait(state, lambda v: v["dots"] == ["Personal", "Work*", "Play"] and v["above"] == work, "Work beside Personal")
         dot("Personal")
         v = wait(state, lambda v: v["below"] == ["Mine"], "Personal as it was")
-        assert v["above"] == [] and v["favorites"] == ["Fav1", "Fav2"], v
+        assert v["above"] == [] and v["favorites"] == ["Fav2"], v
         print("ok", flush=True)
     finally:
         try:
