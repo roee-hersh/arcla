@@ -41,6 +41,8 @@ export class Top {
   onArchive: (tabs: ArchivedTab[]) => void = () => {};
   // The mini player's card (null: none).
   onMiniPlayer: (player: MiniPlayer|null) => void = () => {};
+  // What the feed of Arcla's releases offers (JSON) changed.
+  onUpdateOffer: (offer: string) => void = () => {};
   // The tab a Peek is open over ('' for none).
   onPeek: (over: string) => void = () => {};
   // An item of the sidebar's menu for the page to do: 'newTab', 'archive'.
@@ -87,6 +89,8 @@ export class Top {
                 spaces instanceof Map ? spaces :
                                         new Map(Object.entries(spaces)),
                 otherLogins));
+    this.router_.updateOfferChanged.addListener(
+        (offer: string) => this.onUpdateOffer(offer));
     this.router_.miniPlayerChanged.addListener(
         (player: MiniPlayer|null) => this.onMiniPlayer(player));
     this.router_.spacesChanged.addListener(

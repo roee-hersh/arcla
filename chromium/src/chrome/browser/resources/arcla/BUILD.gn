@@ -58,6 +58,7 @@ build_webui("build") {
     "boosts.ts",
     "github.ts",
     "mini.ts",
+    "update.ts",
     "sel.ts",
     "keys.ts",
     "sheet.ts",

@@ -13,7 +13,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `github.py`, `adblock.py`, `logins.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `github.py`, `adblock.py`, `logins.py`, `update.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -327,6 +327,21 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   shipped unchanged, as a separate program beside the browser; this repository holds none of its
   files, its licence text is inside the package (`LICENSE.txt`), and its source is at
   <https://github.com/uBlockOrigin/uBOL-home>.
+- Updates (`update.py`): the Firefox build's update card, fed the way its Mac build is. About 15 s
+  after each start and then every hour Arcla reads `update-chromium-win64.xml` beside the latest
+  release (`https://github.com/roee-hersh/arcla/releases/latest/download/`), without cookies, and
+  only once an hour whichever window gets there first; a failed read is tried again on the next
+  tick. A newer Arcla there (its version, `displayVersion`, compared with Arcla's own,
+  `chrome/browser/arcla/version.h`) shows the card above the bottom row: **New Arcla version**,
+  "Arcla 0.2.1" (with ", based on Chromium …" when that changes too), **Download** and **Later**.
+  Download opens the release's page in a tab (only a page of one of Arcla's releases); Later hides
+  the card in that window until the next start. What was offered is kept in the profile
+  (`arcla.update.offer`), so every window has the card, and after a restart it is back at once. A
+  private window neither reads the feed nor shows the card. The feed has the Firefox build's form
+  (`<updates><update displayVersion appVersion detailsURL …>`). Differences from the Firefox build's
+  Windows updates: nothing is downloaded or installed by Arcla itself; installing is by hand, as on
+  the Mac (Chromium's own updater is Google's and is not built). No release has the Chromium feed
+  yet: publishing a Chromium build is left to the owner.
 - Logins per space (`logins.py`): each space's cookies and site storage are kept apart, as the
   Firefox build keeps them in containers. Here a set of logins is a storage partition of the profile
   (`chrome/browser/arcla/logins.h`; on disk `Storage/ext/arcla-logins-<id>`), and a tab is made in

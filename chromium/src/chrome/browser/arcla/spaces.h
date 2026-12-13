@@ -35,6 +35,12 @@ inline constexpr char kPeekPinnedLinksPref[] = "arcla.peek.pinnedLinks";
 inline constexpr char kGithubBasePref[] = "arcla.github.base";
 inline constexpr char kGithubFoldersPref[] = "arcla.github.folders";
 inline constexpr char kGithubBaseSwitch[] = "arcla-github-base";
+// The update card (ui/webui/arcla/arcla_page_handler_update.cc): what the
+// last read of the feed offered (JSON), and when that read was.
+inline constexpr char kUpdateOfferPref[] = "arcla.update.offer";
+inline constexpr char kUpdateCheckedPref[] = "arcla.update.lastCheck";
+// A test's own feed, on this computer.
+inline constexpr char kUpdateFeedSwitch[] = "arcla-update-feed";
 
 struct Space {
   std::string id;

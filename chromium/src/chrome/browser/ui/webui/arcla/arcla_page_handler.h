@@ -173,6 +173,10 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // GitHub folders (arcla_page_handler_github.cc).
   void GithubInit(GithubInitCallback callback) override;
   void GithubSave(const std::string& key, const std::string& state) override;
+  void UpdateState(UpdateStateCallback callback) override;
+  void UpdateCheck(UpdateCheckCallback callback) override;
+  void UpdateOffer(const std::string& offer) override;
+  void UpdateOpen(const std::string& url) override;
   void GithubFetch(const std::string& key,
                    const std::string& url,
                    const std::string& accept,
@@ -563,6 +567,11 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
     std::vector<std::string> made_spaces;
   };
   std::unique_ptr<SpacesImport> import_;
+  // The update card: the feed being read, and its answer.
+  std::unique_ptr<network::SimpleURLLoader> update_loader_;
+  void OnUpdateFeed(UpdateCheckCallback callback,
+                    std::optional<std::string> body);
+  void SendUpdateOffer();
   // The first space the last import made ("Show my spaces").
   std::string imported_first_;
   scoped_refptr<ui::SelectFileDialog> file_dialog_;

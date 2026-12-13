@@ -82,6 +82,8 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(kGithubBasePref, "https://github.com");
   registry->RegisterDictionaryPref(kGithubFoldersPref);
   registry->RegisterBooleanPref(kAdblockInstalledPref, false);
+  registry->RegisterStringPref(kUpdateOfferPref, std::string());
+  registry->RegisterTimePref(kUpdateCheckedPref, base::Time());
 }
 
 namespace {

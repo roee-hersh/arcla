@@ -606,6 +606,18 @@ interface PageHandler {
   GithubSignIn(string key);
   // `kind`: "pulls" or "issues".
   NewGithubFolder(string kind);
+
+  // The update card (arcla_page_handler_update.cc). Arcla's version, the
+  // browser's, what the last read offered (JSON; empty: nothing), and
+  // whether a test gave its own feed.
+  UpdateState() => (string version, string engine, string offer,
+                    bool test_feed);
+  // Reads the feed of Arcla's releases if it is time; empty: not read.
+  UpdateCheck() => (string feed);
+  // What the feed offers, for every window.
+  UpdateOffer(string offer);
+  // Opens the page of one of Arcla's releases in a tab.
+  UpdateOpen(string url);
   ShowGithubMenu(string key, int32 x, int32 y, GithubMenu menu);
 };
 
@@ -613,6 +625,8 @@ interface PageHandler {
 interface Page {
   // The mini player's card; none when no tab plays off screen.
   MiniPlayerChanged(MiniPlayer? player);
+  // What the feed of Arcla's releases offers changed (JSON).
+  UpdateOfferChanged(string offer);
   // Sent once at the start and whenever anything in it changes.
   PageStateChanged(PageState state);
   // The window's pinned rows and folder holders (ids are tab handles), and

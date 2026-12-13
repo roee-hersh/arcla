@@ -653,6 +653,79 @@ button {
 
 /* Bottom row, 32 high, 8 from the bottom: menu, extensions and Archive left,
  * spaces centred, new space right. */
+/* ---------- Update card (docs/updates.md), above the bottom row ---------- */
+#arcla-update {
+  background: var(--arcla-glass-hover);
+  border-radius: var(--arcla-radius);
+  color: var(--arcla-fg);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  font-size: 12px;
+  gap: 8px;
+  margin: 0 8px 8px;
+  padding: 10px 10px 10px 12px;
+}
+
+#arcla-update[hidden] {
+  display: none;
+}
+
+#arcla-update .head {
+  align-items: center;
+  display: flex;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 6px;
+}
+
+#arcla-update .icon {
+  background: currentColor;
+  height: 16px;
+  mask: url(icons/downloads.svg) center / 14px no-repeat;
+  width: 16px;
+}
+
+#arcla-update .detail {
+  color: var(--arcla-fg-70);
+  line-height: 1.4;
+}
+
+#arcla-update .actions {
+  display: flex;
+  gap: 6px;
+}
+
+#arcla-update button {
+  appearance: none;
+  border: 0;
+  border-radius: 7px;
+  cursor: default;
+  font: inherit;
+  padding: 5px 8px;
+}
+
+#arcla-update .go {
+  background: var(--arcla-accent);
+  color: #fff;
+  flex: 1;
+  font-weight: 600;
+}
+
+#arcla-update .go:hover {
+  filter: brightness(1.1);
+}
+
+#arcla-update .later {
+  background: none;
+  color: var(--arcla-fg-70);
+}
+
+#arcla-update .later:hover {
+  background: var(--arcla-fg-08);
+  color: var(--arcla-fg);
+}
+
 /* ---------- Mini player (docs/firefox-design.md, "Mini player") ----------
  * Right above the bottom row; the tab list gets shorter by its height. */
 #arcla-miniplayer {

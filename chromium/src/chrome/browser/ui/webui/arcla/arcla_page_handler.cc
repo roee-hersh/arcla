@@ -116,6 +116,9 @@ ArclaPageHandler::ArclaPageHandler(
   prefs_.Add(arcla::kSpacesPref,
              base::BindRepeating(&ArclaPageHandler::OnSpacesPrefChanged,
                                  base::Unretained(this)));
+  prefs_.Add(arcla::kUpdateOfferPref,
+             base::BindRepeating(&ArclaPageHandler::SendUpdateOffer,
+                                 base::Unretained(this)));
   prefs_.Add(arcla::kBoostsPref,
              base::BindRepeating(&ArclaPageHandler::SendBoost,
                                  base::Unretained(this)));

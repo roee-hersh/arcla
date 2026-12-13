@@ -28,6 +28,7 @@ import {Github} from './github.js';
 import {Mini} from './mini.js';
 import {Spaces} from './spaces.js';
 import {BLANK, NEW_TAB, Top} from './top.js';
+import {Update} from './update.js';
 
 // A tab's id in the tab service is "number:type"; the page handler knows tabs
 // by the number (the browser's handle of the tab).
@@ -182,6 +183,7 @@ class Sidebar implements TabStripObserver {
     };
     this.spaces_ = new Spaces(top);
     new Mini(top);
+    new Update(top);
     this.boosts_ = new Boosts(top);
     this.github_ = new Github(top, () => this.queueDraw_());
     this.archive_ = new Archive(top, this.spaces_);
