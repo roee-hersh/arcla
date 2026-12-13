@@ -151,7 +151,7 @@ def main():
                 page.send("Page.bringToFront")
             page.wait("document.visibilityState == 'visible' && document.hasFocus()", what="the page focused")
             for kind in ("rawKeyDown", "keyUp"):
-                page.send("Input.dispatchKeyEvent", type=kind, key=name, code=code, windowsVirtualKeyCode=vk,
+                page.key_event(type=kind, key=name, code=code, windowsVirtualKeyCode=vk,
                           nativeVirtualKeyCode=vk, modifiers=(2 if ctrl else 0) | (1 if alt else 0))
 
         press("ArrowLeft", "ArrowLeft", 0x25, ctrl=True, alt=True)

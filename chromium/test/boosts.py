@@ -227,7 +227,7 @@ def main():
 
         def escape(page):
             for kind in ("rawKeyDown", "keyUp"):
-                page.send("Input.dispatchKeyEvent", type=kind, key="Escape", code="Escape",
+                page.key_event(type=kind, key="Escape", code="Escape",
                           windowsVirtualKeyCode=27, nativeVirtualKeyCode=27)
 
         def zap_bar():

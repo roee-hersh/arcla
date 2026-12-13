@@ -212,7 +212,7 @@ def main():
 
     def escape():
         for kind in ("rawKeyDown", "keyUp"):
-            s["sheet"].send("Input.dispatchKeyEvent", type=kind, key="Escape", code="Escape",
+            s["sheet"].key_event(type=kind, key="Escape", code="Escape",
                             windowsVirtualKeyCode=27, nativeVirtualKeyCode=27)
 
     def import_file(path):

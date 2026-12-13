@@ -52,10 +52,10 @@ def key(page, name, code, vk, ctrl=False, alt=False, text=None):
     # With the key's native code the browser sees it too (its shortcuts: Ctrl+T, Ctrl+L).
     down = dict(type="rawKeyDown", key=name, code=code, windowsVirtualKeyCode=vk, nativeVirtualKeyCode=vk,
                 modifiers=modifiers)
-    page.send("Input.dispatchKeyEvent", **down)
+    page.key_event(**down)
     if text:
-        page.send("Input.dispatchKeyEvent", type="char", text=text, key=name, modifiers=modifiers)
-    page.send("Input.dispatchKeyEvent", type="keyUp", key=name, code=code, windowsVirtualKeyCode=vk,
+        page.key_event(type="char", text=text, key=name, modifiers=modifiers)
+    page.key_event(type="keyUp", key=name, code=code, windowsVirtualKeyCode=vk,
               nativeVirtualKeyCode=vk, modifiers=modifiers)
 
 

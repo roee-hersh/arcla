@@ -319,7 +319,7 @@ def main():
         step("9. Quick search: Ctrl+Alt+N opens an empty Little Arcla, ready for an address")
         clicked = attach(other + "/clicked-deep-y", "the page on screen")
         for kind in ("rawKeyDown", "keyUp"):
-            clicked.send("Input.dispatchKeyEvent", type=kind, key="n", code="KeyN", windowsVirtualKeyCode=78,
+            clicked.key_event(type=kind, key="n", code="KeyN", windowsVirtualKeyCode=78,
                          nativeVirtualKeyCode=78, modifiers=3)
         bar = attach(LITTLE, "an empty Little Arcla")
         bar.wait("document.activeElement?.id == 'arcla-little-address'", what="the cursor in the address box")

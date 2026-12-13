@@ -60,7 +60,7 @@ def main():
             page.wait("document.visibilityState == 'visible' && document.hasFocus()",
                       what="the page on screen focused")
             for kind in ("rawKeyDown", "keyUp"):
-                page.send("Input.dispatchKeyEvent", type=kind, key=name, code=code, windowsVirtualKeyCode=vk,
+                page.key_event(type=kind, key=name, code=code, windowsVirtualKeyCode=vk,
                           nativeVirtualKeyCode=vk, modifiers=modifiers)
 
         def tab(shift=False, then=None):

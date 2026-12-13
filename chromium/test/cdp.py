@@ -18,6 +18,7 @@ import base64
 import ctypes
 import json
 import os
+import select
 import shutil
 import socket
 import struct
@@ -124,7 +125,29 @@ class Page:
                 if "error" in message:
                     raise RuntimeError(f"{method}: {message['error']}")
                 return message.get("result", {})
-            self.events.append(message)
+            if "id" not in message:
+                self.events.append(message)
+
+    def key_event(self, **params):
+        """Input.dispatchKeyEvent. A key the browser takes as its own shortcut before the page sees it
+        (Ctrl+T opening a tab) may never be answered, though the browser acted on it: so this waits for
+        the answer only a short while, and a late one is set aside like an event."""
+        self.next_id += 1
+        wanted = self.next_id
+        self.ws.send(json.dumps({"id": wanted, "method": "Input.dispatchKeyEvent", "params": params}))
+        end = time.time() + 2
+        while True:
+            if not self.ws.buf:
+                left = end - time.time()
+                if left <= 0 or not select.select([self.ws.sock], [], [], left)[0]:
+                    return {}
+            message = json.loads(self.ws.recv())
+            if message.get("id") == wanted:
+                if "error" in message:
+                    raise RuntimeError(f"Input.dispatchKeyEvent: {message['error']}")
+                return message.get("result", {})
+            if "id" not in message:
+                self.events.append(message)
 
     def js(self, expression, await_promise=True):
         """The value of a JavaScript expression in the page (JSON-serializable)."""

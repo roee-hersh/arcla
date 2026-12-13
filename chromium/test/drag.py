@@ -103,7 +103,7 @@ def main():
         assert sidebar.js(pin) == "none", "over the Pin slot the row is drawn in its place"
         shot = sidebar.js("document.querySelector('#arcla-divider').style.transform")
         assert shot == "translateY(34px)", shot
-        sidebar.send("Input.dispatchKeyEvent", type="rawKeyDown", key="Escape", code="Escape",
+        sidebar.key_event(type="rawKeyDown", key="Escape", code="Escape",
                      windowsVirtualKeyCode=27)
         sidebar.wait("!document.querySelector('#rows').hasAttribute('dragging')", what="the drag over")
         mouse(sidebar, "mouseReleased", 120, divider[1] + divider[3] / 2, 0)

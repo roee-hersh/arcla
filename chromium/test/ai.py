@@ -138,7 +138,7 @@ def make_handler(fake):
 def key(page, name, code, vk, ctrl=False, alt=False):
     modifiers = (2 if ctrl else 0) | (1 if alt else 0)
     for kind in ("rawKeyDown", "keyUp"):
-        page.send("Input.dispatchKeyEvent", type=kind, key=name, code=code, windowsVirtualKeyCode=vk,
+        page.key_event(type=kind, key=name, code=code, windowsVirtualKeyCode=vk,
                   nativeVirtualKeyCode=vk, modifiers=modifiers)
 
 

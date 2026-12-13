@@ -143,7 +143,7 @@ def main():
         if mods & SHIFT and len(key) == 1:
             key = key.upper()
         for kind in ("rawKeyDown", "keyUp"):
-            page.send("Input.dispatchKeyEvent", type=kind, key=key, code=code, windowsVirtualKeyCode=vk,
+            page.key_event(type=kind, key=key, code=code, windowsVirtualKeyCode=vk,
                       nativeVirtualKeyCode=vk, modifiers=mods)
 
     def press(name, mods=0):
