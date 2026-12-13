@@ -8,6 +8,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `args.gn` | build settings |
 | `scripts/fetch.ps1` | fetch depot_tools and the pinned source into `C:\cr` |
 | `scripts/build.ps1` | hooks, `gn gen`, build |
+| `scripts/package.ps1` | the Windows release files: the installer, the update feed, their SHA-256 |
 | `ublock.conf`, `scripts/ublock.ps1` | the ad blocker's package: pinned, downloaded, checked, put beside the program |
 | `patches/arcla.patch` | changes to Chromium's own files |
 | `src/` | Arcla's new files, copied into the tree |
@@ -342,6 +343,19 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   Windows updates: nothing is downloaded or installed by Arcla itself; installing is by hand, as on
   the Mac (Chromium's own updater is Google's and is not built). No release has the Chromium feed
   yet: publishing a Chromium build is left to the owner.
+- Installer (`scripts/package.ps1`): builds Chromium's own installer (`mini_installer`) with Arcla in it and
+  writes the release files to `C:\cr\release`: `Arcla-<version>-chromium-windows-setup.exe`,
+  `update-chromium-win64.xml` (the feed above: Arcla's version, Chromium's as `appVersion`, the release's
+  page) and `SHA256SUMS-chromium.txt` (`-NoBuild`: from the last build). It uploads nothing. The installer installs for the person who runs
+  it, without an administrator, into `%LOCALAPPDATA%\Arcla Chromium\Application`, with Start menu and
+  desktop shortcuts named Arcla and an entry in Installed apps; the ad blocker's package goes beside
+  `chrome.dll` (`<version>\arcla\`), where Arcla looks for it. Its Windows ids (the program's ids for
+  links and PDF files, its Active Setup id, its notification activator) are Arcla's own, so it does not
+  clash with an installed Chromium. Differences from the Firefox build's installer: Chromium's
+  installer has no pages to click through (it installs at once), and the elevation service's ids, used
+  only by an installation for every user of the computer, are still Chromium's. Not checked by a test:
+  running the installer (it would register Arcla with Windows); what it packs is checked
+  against the file list.
 - Logins per space (`logins.py`): each space's cookies and site storage are kept apart, as the
   Firefox build keeps them in containers. Here a set of logins is a storage partition of the profile
   (`chrome/browser/arcla/logins.h`; on disk `Storage/ext/arcla-logins-<id>`), and a tab is made in

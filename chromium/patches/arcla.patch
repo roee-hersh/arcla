@@ -2686,7 +2686,7 @@ index 0ef7979f77..6565d78cbe 100644
      "organizer-panel.top-chrome";
  inline constexpr char kChromeUIOrganizerPanelURL[] =
 diff --git a/chrome/install_static/chromium_install_modes.h b/chrome/install_static/chromium_install_modes.h
-index a6d969df56..59f2756183 100644
+index a6d969df56..f1530fe83e 100644
 --- a/chrome/install_static/chromium_install_modes.h
 +++ b/chrome/install_static/chromium_install_modes.h
 @@ -21,7 +21,7 @@ inline constexpr wchar_t kCompanyPathName[] = L"";
@@ -2698,7 +2698,7 @@ index a6d969df56..59f2756183 100644
  
  // The brand-specific safe browsing client name.
  inline constexpr char kSafeBrowsingName[] = "chromium";
-@@ -54,15 +54,15 @@ inline constexpr auto kInstallModes = std::to_array<InstallConstants>({
+@@ -54,23 +54,23 @@ inline constexpr auto kInstallModes = std::to_array<InstallConstants>({
          .logo_suffix = L"",  // No logo suffix for the primary install mode.
          .app_guid =
              L"",  // Empty app_guid since no integration with Google Update.
@@ -2719,8 +2719,38 @@ index a6d969df56..59f2756183 100644
 -            L"Chromium PDF Document",  // PDF ProgID description.
 +            L"Arcla PDF Document",  // PDF ProgID description.
          .active_setup_guid =
-             L"{7D2B3E1D-D096-4594-9D8F-A6667F12E0AC}",  // Active Setup
+-            L"{7D2B3E1D-D096-4594-9D8F-A6667F12E0AC}",  // Active Setup
++            L"{11021C0F-CF5D-4B6A-A147-DA02F2BFA6E3}",  // Active Setup
                                                          // GUID.
+-        .toast_activator_clsid = {0x635EFA6F,
+-                                  0x08D6,
+-                                  0x4EC9,
+-                                  {0xBD, 0x14, 0x8A, 0x0F, 0xDE, 0x97, 0x51,
+-                                   0x59}},  // Toast Activator CLSID.
++        .toast_activator_clsid = {0xE123725D,
++                                  0x0A1A,
++                                  0x4710,
++                                  {0x87, 0xDF, 0xC1, 0x34, 0xBC, 0xAB, 0x5C,
++                                   0x2F}},  // Toast Activator CLSID.
+         .elevator_clsid = {0xD133B120,
+                            0x6DB4,
+                            0x4D6B,
+diff --git a/chrome/installer/mini_installer/chrome.release b/chrome/installer/mini_installer/chrome.release
+index 33e8546206..ea1bef0253 100644
+--- a/chrome/installer/mini_installer/chrome.release
++++ b/chrome/installer/mini_installer/chrome.release
+@@ -16,6 +16,11 @@ chrome_proxy.exe: %(ChromeDir)s\
+ #
+ *.*.*.*.manifest: %(VersionDir)s\
+ #
++# Arcla's ad blocker, beside chrome.dll (chromium/scripts/ublock.ps1).
++#
++arcla\ublock.crx: %(VersionDir)s\arcla\
++arcla\ublock.json: %(VersionDir)s\arcla\
++#
+ # Chrome version dir entries, sorted alphabetically.
+ #
+ chrome.dll: %(VersionDir)s\
 diff --git a/chrome/renderer/chrome_render_frame_observer.cc b/chrome/renderer/chrome_render_frame_observer.cc
 index 0cd3d2a1fb..9a5a1fbf3c 100644
 --- a/chrome/renderer/chrome_render_frame_observer.cc
