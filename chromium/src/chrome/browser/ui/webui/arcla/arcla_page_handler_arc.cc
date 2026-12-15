@@ -792,10 +792,22 @@ void ArclaPageHandler::OnArcPasswords(int added, bool failed) {
   if (!arc_) {
     return;
   }
-  FinishArcStep(arc_->passwords_step, !failed,
-                failed ? "Passwords: " + base::NumberToString(added) +
-                             " imported, some could not be read"
-                       : Count(added, "password"));
+  const int locked = arc_->data->passwords_app_bound();
+  if (locked && !added) {
+    FinishArcStep(arc_->passwords_step, false,
+                  "Passwords: Arc locks them to itself",
+                  "Only Arc can read them. Arc can save them to a file "
+                  "(Passwords, Export); import it at "
+                  "chrome://password-manager/settings.");
+  } else {
+    FinishArcStep(
+        arc_->passwords_step, !failed && !locked,
+        (failed ? "Passwords: " + base::NumberToString(added) +
+                      " imported, some could not be read"
+                : Count(added, "password")) +
+            (locked ? ", " + base::NumberToString(locked) + " locked by Arc"
+                    : ""));
+  }
   ArcCookiesStep();
 }
 

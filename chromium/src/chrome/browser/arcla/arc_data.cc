@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <optional>
 #include <set>
 #include <string_view>
@@ -287,7 +288,13 @@ ArcLogins ReadArcLogins(const base::FilePath& user_data,
     if (!login.blocked) {
       std::vector<uint8_t> plain;
       const base::span<const uint8_t> blob = rows.ColumnBlob(5);
-      if (blob.empty() || Decrypt(blob, key, plain) != Decrypted::kOk) {
+      const Decrypted decrypted =
+          blob.empty() ? Decrypted::kUnreadable : Decrypt(blob, key, plain);
+      if (decrypted == Decrypted::kAppBound) {
+        ++out.app_bound;
+        continue;
+      }
+      if (decrypted != Decrypted::kOk) {
         ++out.unreadable;
         continue;
       }
@@ -301,6 +308,93 @@ ArcLogins ReadArcLogins(const base::FilePath& user_data,
     out.logins.push_back(std::move(login));
   }
   out.ok = rows.Succeeded();
+  return out;
+}
+
+ArcAddress::ArcAddress() = default;
+ArcAddress::ArcAddress(const ArcAddress&) = default;
+ArcAddress::ArcAddress(ArcAddress&&) = default;
+ArcAddress& ArcAddress::operator=(ArcAddress&&) = default;
+ArcAddress::~ArcAddress() = default;
+
+ArcAutofill::ArcAutofill() = default;
+ArcAutofill::ArcAutofill(ArcAutofill&&) = default;
+ArcAutofill& ArcAutofill::operator=(ArcAutofill&&) = default;
+ArcAutofill::~ArcAutofill() = default;
+
+ArcAutofill ReadArcAutofill(const base::FilePath& user_data,
+                            const std::string& profile) {
+  ArcAutofill out;
+  Copy copy;
+  const Copy::Result opened = copy.Open(
+      ProfileDir(user_data, profile).Append(FILE_PATH_LITERAL("Web Data")));
+  if (opened == Copy::Result::kMissing) {
+    out.ok = true;
+    return out;
+  }
+  if (opened != Copy::Result::kOpen) {
+    return out;
+  }
+  sql::Database& db = copy.db();
+  bool ok = true;
+  // Words typed into fields (dates in seconds).
+  if (db.DoesTableExist("autofill")) {
+    sql::Statement rows(db.GetUniqueStatement(
+        "SELECT name, value, date_created, date_last_used FROM autofill "
+        "ORDER BY date_last_used DESC LIMIT 100000"));
+    while (rows.Step()) {
+      ArcFormEntry entry;
+      entry.name = rows.ColumnString16(0);
+      entry.value = rows.ColumnString16(1);
+      if (entry.name.empty() || entry.value.empty() ||
+          entry.value.size() > 1024) {
+        continue;
+      }
+      entry.created = base::Time::FromTimeT(rows.ColumnInt64(2));
+      entry.last_used = base::Time::FromTimeT(rows.ColumnInt64(3));
+      out.entries.push_back(std::move(entry));
+    }
+    ok &= rows.Succeeded();
+  }
+  // Saved addresses: one row each, its parts as (type, value) tokens.
+  if (db.DoesTableExist("addresses") &&
+      db.DoesTableExist("address_type_tokens")) {
+    std::map<std::string, size_t> index;
+    sql::Statement rows(db.GetUniqueStatement(
+        "SELECT guid, use_count, use_date, date_modified FROM addresses "
+        "LIMIT 1000"));
+    while (rows.Step()) {
+      ArcAddress address;
+      address.guid = rows.ColumnString(0);
+      if (address.guid.empty() || index.contains(address.guid)) {
+        continue;
+      }
+      address.use_count = rows.ColumnInt(1);
+      address.use_date = base::Time::FromTimeT(rows.ColumnInt64(2));
+      address.modified = base::Time::FromTimeT(rows.ColumnInt64(3));
+      index[address.guid] = out.addresses.size();
+      out.addresses.push_back(std::move(address));
+    }
+    ok &= rows.Succeeded();
+    sql::Statement tokens(db.GetUniqueStatement(
+        "SELECT guid, type, value, verification_status "
+        "FROM address_type_tokens"));
+    while (tokens.Step()) {
+      const auto found = index.find(tokens.ColumnString(0));
+      if (found == index.end()) {
+        continue;
+      }
+      ArcAddress::Token token;
+      token.type = tokens.ColumnInt(1);
+      token.value = tokens.ColumnString16(2);
+      token.status = tokens.ColumnInt(3);
+      if (!token.value.empty() && token.value.size() <= 1024) {
+        out.addresses[found->second].tokens.push_back(std::move(token));
+      }
+    }
+    ok &= tokens.Succeeded();
+  }
+  out.ok = ok;
   return out;
 }
 

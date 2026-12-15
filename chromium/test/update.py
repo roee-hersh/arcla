@@ -22,6 +22,7 @@ import argparse
 import http.server
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -116,7 +117,10 @@ def main():
         FEED.update(body=feed("9.9.9", "0"), status=200)
         sidebar = start()
         engine = sidebar.js("arcla.top.handler.updateState().then(r => r.engine)")
-        assert engine and engine.count(".") == 3, engine
+        # The Chromium release it is built on (upstream.conf), not the program's version with Arcla's two digits.
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "upstream.conf")) as f:
+            upstream = re.search(r"^CHROMIUM_VERSION=(\S+)", f.read(), re.M).group(1)
+        assert engine == upstream, (engine, upstream)
         stop()
         READS.clear()
         FEED.update(body=feed("9.9.9", engine))

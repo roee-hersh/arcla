@@ -43,6 +43,19 @@ class ArclaArcData : public password_manager::PasswordStoreConsumer {
   // The passwords added; `failed` when some could not be read.
   using PasswordsDone = base::OnceCallback<void(int added, bool failed)>;
   void ImportPasswords(PasswordsDone done);
+  // Of the last ImportPasswords: those the browser locks to itself (app-bound
+  // encryption), which no other program can read. Not counted as failed.
+  int passwords_app_bound() const { return logins_app_bound_; }
+
+  // Words typed into forms and saved addresses (Import from Chrome). What is
+  // here is kept: an address here already (the same one) is not added again.
+  struct Autofill {
+    int entries = 0;
+    int addresses = 0;
+    bool failed = false;
+  };
+  using AutofillDone = base::OnceCallback<void(Autofill)>;
+  void ImportAutofill(AutofillDone done);
 
   struct Cookies {
     int added = 0;
@@ -71,6 +84,7 @@ class ArclaArcData : public password_manager::PasswordStoreConsumer {
  private:
   void OnHistoryRead(HistoryDone done, std::vector<arcla::ArcPages> read);
   void OnLoginsRead(std::vector<arcla::ArcLogins> read);
+  void OnAutofillRead(AutofillDone done, std::vector<arcla::ArcAutofill> read);
   void OnCookiesRead(CookiesDone done, std::vector<arcla::ArcCookies> read);
   void OnCookiesHere(CookiesDone done,
                      std::vector<arcla::ArcCookie> cookies,
@@ -86,6 +100,7 @@ class ArclaArcData : public password_manager::PasswordStoreConsumer {
   // Passwords read from Arc, until the ones here are known.
   std::vector<arcla::ArcLogin> logins_;
   bool logins_failed_ = false;
+  int logins_app_bound_ = 0;
   PasswordsDone passwords_done_;
   base::WeakPtrFactory<ArclaArcData> weak_factory_{this};
 };

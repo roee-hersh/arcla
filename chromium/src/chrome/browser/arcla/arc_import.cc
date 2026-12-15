@@ -609,6 +609,61 @@ std::vector<std::string> ArcProfiles(const base::FilePath& user_data) {
   return out;
 }
 
+base::FilePath FindChrome() {
+  base::FilePath user_data =
+      base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(
+          kChromeFolderSwitch);
+  if (user_data.empty()) {
+#if BUILDFLAG(IS_WIN)
+    base::FilePath local;
+    if (base::PathService::Get(base::DIR_LOCAL_APP_DATA, &local)) {
+      user_data = local.Append(FILE_PATH_LITERAL("Google"))
+                      .Append(FILE_PATH_LITERAL("Chrome"))
+                      .Append(FILE_PATH_LITERAL("User Data"));
+    }
+#elif BUILDFLAG(IS_MAC)
+    base::FilePath support;
+    if (base::PathService::Get(base::DIR_APP_DATA, &support)) {
+      user_data = support.Append(FILE_PATH_LITERAL("Google"))
+                      .Append(FILE_PATH_LITERAL("Chrome"));
+    }
+#endif
+  }
+  return !user_data.empty() && base::DirectoryExists(user_data)
+             ? user_data
+             : base::FilePath();
+}
+
+std::vector<ChromeProfile> ChromeProfiles(const base::FilePath& user_data) {
+  std::vector<ChromeProfile> out;
+  std::string text;
+  const base::DictValue* cache = nullptr;
+  std::optional<base::Value> state;
+  if (base::ReadFileToStringWithMaxSize(
+          user_data.Append(FILE_PATH_LITERAL("Local State")), &text,
+          kMaxSidebarBytes)) {
+    state = base::JSONReader::Read(text, base::JSON_PARSE_RFC);
+    cache = state && state->is_dict()
+                ? state->GetDict().FindDictByDottedPath("profile.info_cache")
+                : nullptr;
+  }
+  for (const std::string& folder : ArcProfiles(user_data)) {
+    if (!base::DirectoryExists(user_data.AppendASCII(folder))) {
+      continue;
+    }
+    const base::DictValue* info = cache ? cache->FindDict(folder) : nullptr;
+    const std::string* name = info ? info->FindString("name") : nullptr;
+    out.push_back({.folder = folder,
+                   .name = name && !name->empty() && name->size() <= 200
+                               ? *name
+                               : folder});
+  }
+  std::ranges::stable_partition(out, [](const ChromeProfile& profile) {
+    return profile.folder == kDefaultProfile;
+  });
+  return out;
+}
+
 std::optional<ArcState> LoadArcState(const base::FilePath& profile_dir) {
   std::string text;
   if (!base::ReadFileToStringWithMaxSize(profile_dir.Append(kArcStateFile),

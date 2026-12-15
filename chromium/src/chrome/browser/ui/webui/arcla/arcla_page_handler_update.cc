@@ -94,13 +94,14 @@ GURL Feed() {
   return GURL(kFeed);
 }
 
+
 }  // namespace
 
 void ArclaPageHandler::UpdateState(UpdateStateCallback callback) {
   RunStarted();
   Profile* profile = browser_->GetProfile();
   std::move(callback).Run(
-      arcla::kArclaVersion, std::string(version_info::GetVersionNumber()),
+      arcla::kArclaVersion, arcla::ChromiumVersion(),
       profile->IsOffTheRecord()
           ? std::string()
           : profile->GetPrefs()->GetString(arcla::kUpdateOfferPref),

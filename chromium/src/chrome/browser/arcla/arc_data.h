@@ -75,11 +75,54 @@ struct ArcLogins {
   // False when the passwords could not be read at all.
   bool ok = false;
   std::vector<ArcLogin> logins;
+  // Locked to the browser that saved them (Chromium's app-bound encryption,
+  // Chrome's since 2025): only that browser can read them.
+  int app_bound = 0;
   // Passwords that could not be decrypted.
   int unreadable = 0;
 };
 ArcLogins ReadArcLogins(const base::FilePath& user_data,
                         const std::string& profile);
+
+// What a Chromium browser fills in forms with (its Web Data): the words typed
+// into fields, by field name, and the saved addresses. Import from Chrome.
+struct ArcFormEntry {
+  std::u16string name;
+  std::u16string value;
+  base::Time created;
+  base::Time last_used;
+};
+struct ArcAddress {
+  ArcAddress();
+  ArcAddress(const ArcAddress&);
+  ArcAddress(ArcAddress&&);
+  ArcAddress& operator=(ArcAddress&&);
+  ~ArcAddress();
+
+  std::string guid;
+  // (Chromium's autofill::FieldType number, value, verification status.)
+  struct Token {
+    int type = 0;
+    std::u16string value;
+    int status = 0;
+  };
+  std::vector<Token> tokens;
+  int use_count = 0;
+  base::Time use_date;
+  base::Time modified;
+};
+struct ArcAutofill {
+  ArcAutofill();
+  ArcAutofill(ArcAutofill&&);
+  ArcAutofill& operator=(ArcAutofill&&);
+  ~ArcAutofill();
+
+  bool ok = false;
+  std::vector<ArcFormEntry> entries;
+  std::vector<ArcAddress> addresses;
+};
+ArcAutofill ReadArcAutofill(const base::FilePath& user_data,
+                            const std::string& profile);
 
 // A cookie of Arc's.
 struct ArcCookie {

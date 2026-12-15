@@ -5,7 +5,9 @@
 
 #include "chrome/browser/ui/webui/arcla/arcla_arc_data.h"
 
+#include <algorithm>
 #include <memory>
+#include <optional>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -16,11 +18,21 @@
 #include "base/functional/callback_helpers.h"
 #include "base/memory/ref_counted.h"
 #include "base/strings/string_util.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/task/thread_pool.h"
+#include "chrome/browser/autofill/personal_data_manager_factory.h"
 #include "chrome/browser/favicon/favicon_service_factory.h"
 #include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/password_manager/factories/profile_password_store_factory.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/webdata_services/web_data_service_factory.h"
+#include "components/autofill/core/browser/data_manager/addresses/address_data_manager.h"
+#include "components/autofill/core/browser/data_manager/personal_data_manager.h"
+#include "components/autofill/core/browser/data_model/addresses/autofill_profile.h"
+#include "components/autofill/core/browser/data_model/addresses/autofill_structured_address_component.h"
+#include "components/autofill/core/browser/field_types.h"
+#include "components/autofill/core/browser/webdata/autocomplete/autocomplete_entry.h"
+#include "components/autofill/core/browser/webdata/autofill_webdata_service.h"
 #include "components/favicon/core/favicon_service.h"
 #include "components/favicon_base/favicon_types.h"
 #include "components/history/core/browser/history_service.h"
@@ -121,6 +133,105 @@ void ArclaArcData::OnHistoryRead(HistoryDone done,
   std::move(done).Run(service ? static_cast<int>(rows.size()) : 0, failed);
 }
 
+void ArclaArcData::ImportAutofill(AutofillDone done) {
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, kReading,
+      base::BindOnce(&ReadEach<arcla::ArcAutofill>, &arcla::ReadArcAutofill,
+                     user_data_, profiles_),
+      base::BindOnce(&ArclaArcData::OnAutofillRead, weak_factory_.GetWeakPtr(),
+                     std::move(done)));
+}
+
+void ArclaArcData::OnAutofillRead(AutofillDone done,
+                                  std::vector<arcla::ArcAutofill> read) {
+  Autofill result;
+  std::vector<autofill::AutocompleteEntry> entries;
+  std::vector<autofill::AutofillProfile> addresses;
+  for (arcla::ArcAutofill& autofill : read) {
+    result.failed |= !autofill.ok;
+    for (arcla::ArcFormEntry& entry : autofill.entries) {
+      entries.emplace_back(
+          autofill::AutocompleteKey(std::move(entry.name),
+                                    std::move(entry.value)),
+          entry.created, entry.last_used);
+    }
+    for (const arcla::ArcAddress& from : autofill.addresses) {
+      std::u16string country;
+      for (const arcla::ArcAddress::Token& token : from.tokens) {
+        if (token.type == autofill::ADDRESS_HOME_COUNTRY) {
+          country = token.value;
+        }
+      }
+      autofill::AutofillProfile address(
+          from.guid, autofill::AutofillProfile::RecordType::kLocalOrSyncable,
+          autofill::AddressCountryCode(base::UTF16ToUTF8(country)));
+      bool any = false;
+      for (const arcla::ArcAddress::Token& token : from.tokens) {
+        const std::optional<autofill::FieldType> type =
+            autofill::ToSafeFieldType(token.type);
+        if (!type ||
+            !autofill::AutofillProfile::kDatabaseStoredTypes.contains(*type)) {
+          continue;
+        }
+        const std::optional<autofill::VerificationStatus> status =
+            autofill::ToSafeVerificationStatus(token.status);
+        address.SetRawInfoWithVerificationStatus(
+            *type, token.value,
+            status.value_or(autofill::VerificationStatus::kObserved));
+        any = true;
+      }
+      if (!any || !address.FinalizeAfterImport()) {
+        continue;
+      }
+      address.usage_history().set_use_count(
+          static_cast<size_t>(std::max(from.use_count, 1)));
+      if (!from.use_date.is_null()) {
+        address.usage_history().set_use_date(from.use_date);
+      }
+      if (!from.modified.is_null()) {
+        address.usage_history().set_modification_date(from.modified);
+      }
+      addresses.push_back(std::move(address));
+    }
+  }
+  if (!entries.empty()) {
+    scoped_refptr<autofill::AutofillWebDataService> web_data =
+        WebDataServiceFactory::GetAutofillWebDataForProfile(
+            profile_, ServiceAccessType::EXPLICIT_ACCESS);
+    if (web_data) {
+      result.entries = static_cast<int>(entries.size());
+      web_data->UpdateAutocompleteEntries(entries);
+    } else {
+      result.failed = true;
+    }
+  }
+  if (!addresses.empty()) {
+    autofill::PersonalDataManager* data =
+        autofill::PersonalDataManagerFactory::GetForBrowserContext(profile_);
+    if (data) {
+      autofill::AddressDataManager& manager = data->address_data_manager();
+      for (const autofill::AutofillProfile& address : addresses) {
+        // Imported before (Chrome's own id), or the same address already.
+        if (manager.GetProfileByGUID(address.guid())) {
+          continue;
+        }
+        bool same = false;
+        for (const autofill::AutofillProfile* here : manager.GetProfiles()) {
+          same |= here->Compare(address) == 0;
+        }
+        if (same) {
+          continue;
+        }
+        manager.AddProfile(address);
+        ++result.addresses;
+      }
+    } else {
+      result.failed = true;
+    }
+  }
+  std::move(done).Run(result);
+}
+
 void ArclaArcData::ImportPasswords(PasswordsDone done) {
   passwords_done_ = std::move(done);
   base::ThreadPool::PostTaskAndReplyWithResult(
@@ -133,8 +244,10 @@ void ArclaArcData::ImportPasswords(PasswordsDone done) {
 void ArclaArcData::OnLoginsRead(std::vector<arcla::ArcLogins> read) {
   logins_.clear();
   logins_failed_ = false;
+  logins_app_bound_ = 0;
   for (arcla::ArcLogins& logins : read) {
     logins_failed_ |= !logins.ok || logins.unreadable > 0;
+    logins_app_bound_ += logins.app_bound;
     for (arcla::ArcLogin& login : logins.logins) {
       logins_.push_back(std::move(login));
     }

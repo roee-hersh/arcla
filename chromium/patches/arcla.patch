@@ -1,3 +1,13 @@
+diff --git a/chrome/VERSION b/chrome/VERSION
+index fe9cea4977..79d9464dbe 100644
+--- a/chrome/VERSION
++++ b/chrome/VERSION
+@@ -1,4 +1,4 @@
+ MAJOR=159
+ MINOR=0
+ BUILD=8154
+-PATCH=59
++PATCH=5901
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
 index 0756115e09..69447e2bfe 100644
 --- a/chrome/app/chrome_command_ids.h
@@ -1227,6 +1237,48 @@ index 70eb3d5ac8..e9887717d7 100644
        "//chrome/app:chrome_dll_resources",
        "//chrome/app:command_ids",
        "//chrome/browser/themes",
+diff --git a/chrome/browser/ui/views/frame/app_menu_button.cc b/chrome/browser/ui/views/frame/app_menu_button.cc
+index 47c1558ad8..e108a090ab 100644
+--- a/chrome/browser/ui/views/frame/app_menu_button.cc
++++ b/chrome/browser/ui/views/frame/app_menu_button.cc
+@@ -22,6 +22,8 @@
+ #include "chrome/browser/ui/views/app_menu/action_app_menu.h"
+ #include "chrome/browser/ui/views/chrome_typography.h"
+ #include "chrome/browser/ui/views/frame/app_menu_button_observer.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/frame/top_container_view.h"
+ #include "chrome/browser/ui/views/interaction/browser_elements_views.h"
+ #include "chrome/browser/ui/views/toolbar/app_menu.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_ink_drop_util.h"
+@@ -58,10 +60,24 @@ views::BubbleAnchor AppMenuButton::GetAnchor() {
+   // in certain cases (e.g. content-fullscreen). In this case, use the fallback
+   // anchor instead.
+   auto* const elements = BrowserElementsViews::From(this);
+-  CHECK(elements);
+-  auto* const element = elements->GetElement(kFallbackPopupAnchorElementId);
+-  CHECK(element);
+-  return views::BubbleAnchor(element);
++  auto* const element =
++      elements ? elements->GetElement(kFallbackPopupAnchorElementId) : nullptr;
++  if (element) {
++    return views::BubbleAnchor(element);
++  }
++  // Arcla: the button is hidden under the sidebar, and at a start after a
++  // crash the "restore pages" bubble asks for it before the window has its
++  // fallback anchor. Chromium stopped here (a crash at every start); the bubble
++  // hangs from the window's top edge instead, at the right, as in Chrome.
++  if (GetWidget()) {
++    if (BrowserView* browser_view = BrowserView::GetBrowserViewForNativeWindow(
++            GetWidget()->GetNativeWindow())) {
++      if (views::View* top = browser_view->top_container()) {
++        return views::BubbleAnchor(top);
++      }
++    }
++  }
++  return views::BubbleAnchor(this);
+ }
+ 
+ bool AppMenuButton::IsDrawn() const {
 diff --git a/chrome/browser/ui/views/frame/browser_frame_view_win.cc b/chrome/browser/ui/views/frame/browser_frame_view_win.cc
 index 8bcc77c6b9..529cd150af 100644
 --- a/chrome/browser/ui/views/frame/browser_frame_view_win.cc

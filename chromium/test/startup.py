@@ -7,6 +7,7 @@ No real sites: the page is a data: URL.
 """
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -65,6 +66,34 @@ def main():
         assert version.js("document.title") == "About Version"
 
         shot = browser.screenshot(os.path.join(args.out, "startup-window.png"))
+    finally:
+        cdp.quit(proc, browser, profile, keep_profile=True)
+
+    step("6. A start after a crash opens the window, with Chromium's restore bubble over the page")
+    # (Chromium anchors that bubble to its menu button, hidden in Arcla: it stopped there, at every start.)
+    preferences = os.path.join(profile, "Default", "Preferences")
+    with open(preferences, encoding="utf-8") as f:
+        prefs = json.load(f)
+    prefs.setdefault("profile", {})["exit_type"] = "Crashed"
+    with open(preferences, "w", encoding="utf-8") as f:
+        json.dump(prefs, f)
+    proc, browser, profile = cdp.launch(args.binary, profile=profile, as_a_person=True)
+    try:
+        sidebar = browser.page("chrome://arcla/")
+        sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar after a crash")
+        end = time.time() + 10
+        while time.time() < end and not any("Restore" in w for w in browser.windows()):
+            time.sleep(0.2)
+        assert proc.poll() is None, f"the browser stopped, code {proc.poll()}"
+        assert any("Restore" in w for w in browser.windows()), browser.windows()
+        # The bubble is at the window's top right, as in Chrome, not somewhere off it (it has no menu button to
+        # point at). A bubble's window takes in its shadow: 16 px of it may stand out.
+        rects = dict(browser.window_rects())
+        bubble = next(r for t, r in rects.items() if "Restore" in t)
+        main = next(r for t, r in rects.items() if t.endswith("- Arcla"))
+        assert main[0] - 16 <= bubble[0] and bubble[2] <= main[2] + 16, rects
+        assert main[1] - 16 <= bubble[1] <= main[1] + 80 and bubble[3] <= main[3] + 16, rects
+        assert bubble[0] > (main[0] + main[2]) / 2, rects
         print(f"startup test passed; screenshot in {shot}")
     finally:
         cdp.quit(proc, browser, profile)

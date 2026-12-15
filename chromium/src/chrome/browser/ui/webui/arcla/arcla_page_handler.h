@@ -544,6 +544,41 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void OnArcCookies(ArclaArcData::Cookies cookies);
   void ArcStepsDone();
   void ShowArcResult();
+
+  // Import from Chrome (arcla_page_handler_chrome.cc): Chrome's browser data,
+  // read as Arc's is. The steps are the Arc import's kind.
+  struct ChromeImport {
+    ChromeImport();
+    ~ChromeImport();
+    base::FilePath user_data;
+    std::vector<arcla::ChromeProfile> profiles;
+    std::vector<ArcImport::Step> steps;
+    int autofill_step = -1;
+    int passwords_step = -1;
+    int history_step = -1;
+    int cookies_step = -1;
+    // Passwords Chrome locks to itself: the result offers its password file.
+    int passwords_locked = 0;
+    std::unique_ptr<ArclaArcData> data;
+    bool running = false;
+    bool stop = false;
+    bool done = false;
+  };
+  void ImportFromChrome();
+  void ShowChromeChooser(std::unique_ptr<ChromeImport> read);
+  void OnChromeSheet(const std::string& button);
+  void RunChromeImport(std::vector<std::string> folders);
+  void StartChromeStep(int step);
+  void FinishChromeStep(int step,
+                        bool ok,
+                        std::string text,
+                        std::string note = std::string());
+  void ShowChromeProgress();
+  void ChromeAutofillStep();
+  void ChromePasswordsStep();
+  void ChromeHistoryStep();
+  void ChromeCookiesStep();
+  void ShowChromeResult();
   // Rows of Arc's, at the end of the space's rows above the line (or below
   // it, or in a folder). A folder inside `folder_name`'s folder becomes its
   // own, right after.
@@ -556,6 +591,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                     const std::string& space,
                     const std::string& label);
   std::unique_ptr<ArcImport> arc_;
+  std::unique_ptr<ChromeImport> chrome_;
   // Whether Arc is on the computer, once known.
   std::optional<bool> arc_found_;
   struct SpacesImport {

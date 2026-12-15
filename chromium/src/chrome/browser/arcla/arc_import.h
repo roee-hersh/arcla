@@ -128,6 +128,20 @@ std::string NearestColour(const std::optional<std::array<int, 3>>& rgb);
 // Blocking. The Arc profiles that hold browser data: their folder names.
 std::vector<std::string> ArcProfiles(const base::FilePath& user_data);
 
+// Import from Chrome: Google Chrome's "User Data" folder, laid out as Arc's
+// (%LOCALAPPDATA%\Google\Chrome\User Data; on a Mac ~/Library/Application
+// Support/Google/Chrome). Chrome's files are only ever read.
+inline constexpr char kChromeFolderSwitch[] = "arcla-chrome-folder";
+// Blocking. Empty when there is no Chrome.
+base::FilePath FindChrome();
+// Blocking. Chrome's profiles: folder and the name Chrome shows, first the
+// folder "Default".
+struct ChromeProfile {
+  std::string folder;
+  std::string name;
+};
+std::vector<ChromeProfile> ChromeProfiles(const base::FilePath& user_data);
+
 // What was imported before: the Arc ids brought over (or chosen to leave),
 // and what Arc's spaces and folders became here.
 struct ArcState {

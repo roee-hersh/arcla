@@ -146,6 +146,8 @@ def main():
         selected = "document.querySelector('.row.tab[selected] .title')?.textContent"
 
         def press(name, code, vk, ctrl=False, alt=False):
+            # The rows are drawn again as a space slides in: wait for the selected one's title.
+            sidebar.wait(f"!!({selected})", what="the selected tab's row")
             page = browser.page(page_url(sidebar.js(selected)))
             if not page.js("document.hasFocus()"):
                 page.send("Page.bringToFront")
@@ -182,7 +184,7 @@ def main():
             before = sidebar.js(selected)
             press("Tab", "Tab", 9, ctrl=True)
             browser.window_key_up(0x11)
-            sidebar.wait(f"{selected} != {json.dumps(before)}", what=f"Ctrl+Tab from {before}")
+            sidebar.wait(f"!!({selected}) && {selected} != {json.dumps(before)}", what=f"Ctrl+Tab from {before}")
             seen.add(sidebar.js(selected))
             assert sidebar.js("document.querySelector('#arcla-space-name').textContent") == "Work"
         assert seen == {"Gamma", "Beta"}, seen

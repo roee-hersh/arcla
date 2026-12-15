@@ -31,6 +31,7 @@ source_set("arcla") {
     "arcla_arc_data.h",
     "arcla_page_handler.cc",
     "arcla_page_handler_arc.cc",
+    "arcla_page_handler_chrome.cc",
     "arcla_page_handler_github.cc",
     "arcla_page_handler_logins.cc",
     "arcla_page_handler_update.cc",
@@ -65,7 +66,10 @@ source_set("arcla") {
   deps = [
     "//chrome/browser/arcla:adblock_constants",
     "//components/version_info",
+    "//chrome/browser/autofill",
     "//chrome/browser/favicon",
+    "//chrome/browser/webdata_services",
+    "//components/autofill/core/browser",
     "//chrome/browser/history",
     "//chrome/browser/password_manager/factories",
     "//components/favicon/content",

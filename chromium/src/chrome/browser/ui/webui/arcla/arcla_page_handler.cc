@@ -45,7 +45,6 @@
 #include "base/task/thread_pool.h"
 #include "chrome/browser/arcla/boosts.h"
 #include "chrome/common/chrome_paths.h"
-#include "components/version_info/version_info.h"
 #include "ui/shell_dialogs/select_file_policy.h"
 #include "ui/shell_dialogs/selected_file_info.h"
 #include "chrome/browser/ui/webui/arcla/arcla_mini_player.h"
@@ -53,6 +52,7 @@
 #include "chrome/browser/arcla/logins.h"
 #include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/arcla/tab_data.h"
+#include "chrome/browser/arcla/version.h"
 #include "components/prefs/pref_service.h"
 #include "ui/color/color_provider_key.h"
 #include "ui/views/widget/widget.h"
@@ -548,6 +548,7 @@ enum MenuCommand {
   kSidebarLinks,
   kSidebarBoost,
   kSidebarArc,
+  kSidebarChrome,
   kSidebarExport,
   kSidebarImport,
   kSidebarShortcuts,
@@ -750,6 +751,7 @@ void ArclaPageHandler::ShowSidebarMenu(int32_t x, int32_t y) {
     menu_model_->SetEnabledAt(menu_model_->GetItemCount() - 1,
                               arc_found_.value_or(false));
     FindArcSoon(/*offer=*/false);
+    menu_model_->AddItem(kSidebarChrome, u"Import from Chrome\u2026");
     menu_model_->AddItem(kSidebarExport, u"Export Spaces\u2026");
     menu_model_->AddItem(kSidebarImport, u"Import Spaces\u2026");
   }
@@ -1266,7 +1268,7 @@ void ArclaPageHandler::WriteSpaces(const base::FilePath& path) {
   const arcla::SpacesFile file = GatherSpacesFile();
   std::string text = arcla::WriteSpacesFile(
       file,
-      "Arcla (Chromium " + std::string(version_info::GetVersionNumber()) + ")",
+      "Arcla (Chromium " + arcla::ChromiumVersion() + ")",
       base::Time::Now());
   base::ThreadPool::PostTaskAndReplyWithResult(
       FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_BLOCKING},
@@ -1830,6 +1832,9 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
       return;
     case kSidebarArc:
       ImportFromArc();
+      return;
+    case kSidebarChrome:
+      ImportFromChrome();
       return;
     case kSidebarExport:
       ExportSpaces(std::string());

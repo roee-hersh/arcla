@@ -14,7 +14,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `github.py`, `adblock.py`, `logins.py`, `update.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `update.py` (driver: `cdp.py`) |
 
 ## Status
 
@@ -282,6 +282,20 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   twice). When the sidebar file cannot be read the rest can still be imported ("Import the rest").
   Differences from the Firefox build: passwords are Windows only (as there), cookies too for now (a
   Mac keeps Arc's key in its Keychain, which is not read yet).
+- Import from Chrome (`chrome.py`): **Import from Chrome…** in the sidebar's menu, under Import from Arc, as the
+  Firefox build imported from Chrome. Chrome's profiles are listed by the names Chrome gives them (the first
+  ticked), then what to bring: **Form fill** (the words typed into forms, by field, and saved addresses with
+  all their parts), **Saved passwords**, **History** and **Stay signed in to sites (cookies)**. Chrome's files
+  are read as Arc's are (copies, never the files; `chrome/browser/arcla/arc_data.h`); `--arcla-chrome-folder`
+  names another folder (the tests always name one, so the user's own Chrome is never read). What is here is
+  kept: an address imported before (Chrome's own id) or the same as one here is not added again. Chrome locks
+  its passwords and cookies to itself (app-bound encryption, Chrome's since 2025): no other program can read
+  them, and the step says so ("1 locked by Chrome"). For passwords the result then offers **Import a password
+  file…**, which opens Chromium's password page where the file Chrome exports (Password Manager › Settings ›
+  Export passwords) is imported. Signed-in sessions cannot come over from such a Chrome: sites are signed in
+  to again. Differences from the Firefox build: Chrome's locked passwords come through its file (Firefox
+  could read them only before Chrome locked them); payment cards are not read (Chrome keeps their numbers
+  locked too, or with Google).
 - GitHub folders (`github.py`): **New GitHub folder** in the sidebar's menu (Pull requests, Issues
   assigned to me) makes a folder whose rows are your open pull requests or issues, newest change
   first. The reading of GitHub's answers is the Firefox build's, in `resources/arcla/github.ts`: the
@@ -356,6 +370,13 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   only by an installation for every user of the computer, are still Chromium's. Not checked by a test:
   running the installer (it would register Arcla with Windows); what it packs is checked
   against the file list.
+  The program's version is Chromium's with two digits more, one per Arcla release on that Chromium
+  (159.0.8154.5901; `upstream.conf`): the installer installs only a newer version, and over the same one does
+  nothing. The pages and the Spaces file still name the Chromium release (159.0.8154.59). Chromium's developer
+  checks (`dcheck_always_on`) are off, as in Chrome: one of them closed the browser at a passkey sign-in.
+- A start after a crash (`startup.py`): Chromium's **Restore pages?** bubble hangs from the window's top right,
+  as in Chrome. Chromium anchors it to its menu button, hidden here, and stopped there: every start after a
+  crash crashed again.
 - Logins per space (`logins.py`): each space's cookies and site storage are kept apart, as the
   Firefox build keeps them in containers. Here a set of logins is a storage partition of the profile
   (`chrome/browser/arcla/logins.h`; on disk `Storage/ext/arcla-logins-<id>`), and a tab is made in

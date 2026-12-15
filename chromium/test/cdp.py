@@ -281,6 +281,10 @@ class Browser:
         """Titles of all the browser's visible top-level windows."""
         return _window_titles(self.pid)
 
+    def window_rects(self):
+        """(title, (left, top, right, bottom)) of each visible top-level window, on the screen."""
+        return _window_titles(self.pid, with_rects=True)
+
     def window_size(self):
         """(width, height) of the window's client area, in physical pixels."""
         rect = ctypes.wintypes.RECT()
@@ -371,6 +375,12 @@ def launch(binary, args=(), size=(1440, 900), profile=None, as_a_person=False, r
             if any(str(a).startswith("--arcla-arc-folder") for a in args)
             else (f"--arcla-arc-folder={os.path.join(profile, 'no-arc')}",)
         ),
+        # Nor Chrome's (Import from Chrome), unless a test names a folder.
+        *(
+            ()
+            if any(str(a).startswith("--arcla-chrome-folder") for a in args)
+            else (f"--arcla-chrome-folder={os.path.join(profile, 'no-chrome')}",)
+        ),
         *args,
     ]
     proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -443,7 +453,7 @@ def _find_window(pid):
     return found[0]
 
 
-def _window_titles(pid):
+def _window_titles(pid, with_rects=False):
     user32 = ctypes.windll.user32
     titles = []
 
@@ -457,7 +467,9 @@ def _window_titles(pid):
             if name.value.startswith("Chrome_WidgetWin_1"):
                 title = ctypes.create_unicode_buffer(512)
                 user32.GetWindowTextW(hwnd, title, 512)
-                titles.append(title.value)
+                rect = ctypes.wintypes.RECT()
+                user32.GetWindowRect(hwnd, ctypes.byref(rect))
+                titles.append((title.value, (rect.left, rect.top, rect.right, rect.bottom)) if with_rects else title.value)
         return True
 
     user32.EnumWindows(each, 0)
