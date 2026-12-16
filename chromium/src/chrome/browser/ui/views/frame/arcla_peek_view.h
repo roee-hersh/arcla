@@ -146,6 +146,8 @@ class ArclaPeekView : public views::View,
 
   void Show(std::unique_ptr<content::WebContents> contents,
             tabs::TabInterface* over);
+  // Gives a page in Peek the dialogs and form filling a tab's page has.
+  void AttachHelpers(content::WebContents* contents);
   // Drops the page (or hands it on) and hides at once.
   std::unique_ptr<content::WebContents> TakeContents();
   void UpdateBar();

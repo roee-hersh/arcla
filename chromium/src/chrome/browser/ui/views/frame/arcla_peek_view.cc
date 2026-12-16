@@ -18,13 +18,18 @@
 #include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/arcla/tab_data.h"
 #include "chrome/browser/favicon/favicon_utils.h"
+#include "chrome/browser/password_manager/chrome_password_manager_client.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/autofill/autofill_client_provider.h"
+#include "chrome/browser/ui/autofill/autofill_client_provider_factory.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/arcla_window_background.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/multi_contents_view.h"
+#include "chrome/browser/ui/web_modal/browser_window_modal_dialog_delegate.h"
+#include "components/web_modal/web_contents_modal_dialog_manager.h"
 #include "components/favicon/content/content_favicon_driver.h"
 #include "components/input/native_web_keyboard_event.h"
 #include "components/prefs/pref_service.h"
@@ -385,6 +390,7 @@ void ArclaPeekView::Show(std::unique_ptr<content::WebContents> contents,
   TakeContents();
   ++generation_;
   favicon::CreateContentFaviconDriverForWebContents(contents.get());
+  AttachHelpers(contents.get());
   contents_ = std::move(contents);
   contents_->SetDelegate(this);
   Observe(contents_.get());
@@ -409,6 +415,29 @@ void ArclaPeekView::Show(std::unique_ptr<content::WebContents> contents,
   web_view_->RequestFocus();
   contents_->Focus();
   Changed();
+}
+
+// What a page in Peek needs of what a tab's page gets (tab_features.cc): the
+// passkey window and other dialogs over the page (with no dialog manager a
+// passkey request waits forever), and filling saved passwords and addresses.
+// A page that came from a tab has them already; each Create is a no-op then,
+// and when the page becomes a tab again the tab sets the dialog delegate.
+void ArclaPeekView::AttachHelpers(content::WebContents* contents) {
+  // Without a delegate a dialog would have nowhere to show (and crash), so
+  // no manager then: the request fails as before instead.
+  if (BrowserWindowModalDialogDelegate* const dialogs =
+          BrowserWindowModalDialogDelegate::From(browser_view_->browser())) {
+    web_modal::WebContentsModalDialogManager::CreateForWebContents(contents);
+    web_modal::WebContentsModalDialogManager::FromWebContents(contents)
+        ->SetDelegate(dialogs);
+  }
+  Profile* const profile = browser_view_->browser()->GetProfile();
+  autofill::AutofillClientProvider& autofill_client_provider =
+      autofill::AutofillClientProviderFactory::GetForProfile(profile);
+  autofill_client_provider.CreateClientForWebContents(contents);
+  if (!autofill_client_provider.uses_platform_autofill()) {
+    ChromePasswordManagerClient::CreateForWebContents(contents);
+  }
 }
 
 std::unique_ptr<content::WebContents> ArclaPeekView::TakeContents() {

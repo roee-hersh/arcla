@@ -149,7 +149,9 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   (140 ms). Open as Tab (or Ctrl+Enter) makes its page a tab right under the one it came from (a favorite's: the
   first below the line), the same page with its history, nothing reloaded; Open in Split View makes a split with
   that tab, the Peek on the right. No split button over a favorite. A Peek open when the window closes or the
-  browser quits comes back as a tab.
+  browser quits comes back as a tab. A page in Peek has what a tab's page has for signing in: saved passwords
+  and addresses fill, and a passkey (Windows Hello) and other dialogs show over it; without them a passkey
+  request waited forever. Not checked by a test: it needs Windows Hello.
 - AI panel (`ai.py`): a card at the right of the page, as in the Firefox build: 400 wide (320 to 640, by
   dragging the gap at its left, kept), corners 16, 8 from the page and the window's edges, with the Firefox
   build's shadow and, in dark spaces, its edge line. Arcla's header has the provider chip (its menu: the five
@@ -353,7 +355,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   only once an hour whichever window gets there first; a failed read is tried again on the next
   tick. A newer Arcla there (its version, `displayVersion`, compared with Arcla's own,
   `chrome/browser/arcla/version.h`) shows the card above the bottom row: **New Arcla version**,
-  "Arcla 0.2.1" (with ", based on Chromium …" when that changes too), **Download** and **Later**.
+  "Arcla 0.2.2" (with ", based on Chromium …" when that changes too), **Download** and **Later**.
   Download opens the release's page in a tab (only a page of one of Arcla's releases); Later hides
   the card in that window until the next start. What was offered is kept in the profile
   (`arcla.update.offer`), so every window has the card, and after a restart it is back at once. A
@@ -376,9 +378,12 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   running the installer (it would register Arcla with Windows); what it packs is checked
   against the file list.
   The program's version is Chromium's with two digits more, one per Arcla release on that Chromium
-  (159.0.8154.5902; `upstream.conf`): the installer installs only a newer version, and over the same one does
+  (159.0.8154.5903; `upstream.conf`): the installer installs only a newer version, and over the same one does
   nothing. The pages and the Spaces file still name the Chromium release (159.0.8154.59). Chromium's developer
   checks (`dcheck_always_on`) are off, as in Chrome: one of them closed the browser at a passkey sign-in.
+  Passkeys go to Windows Hello, a security key or a phone, never to Google Password Manager (its PIN
+  window): that needs Chrome's own Google sign-in, which Google allows only in Chrome
+  (`chrome_authenticator_request_delegate.cc`). Not checked by a test: it needs Windows Hello.
 - A start after a crash (`startup.py`): Chromium's **Restore pages?** bubble hangs from the window's top right,
   as in Chrome. Chromium anchors it to its menu button, hidden here, and stopped there: every start after a
   crash crashed again.

@@ -1,5 +1,5 @@
 diff --git a/chrome/VERSION b/chrome/VERSION
-index fe9cea4977..8845d9a3b1 100644
+index fe9cea4977..632e905d15 100644
 --- a/chrome/VERSION
 +++ b/chrome/VERSION
 @@ -1,4 +1,4 @@
@@ -7,7 +7,7 @@ index fe9cea4977..8845d9a3b1 100644
  MINOR=0
  BUILD=8154
 -PATCH=59
-+PATCH=5902
++PATCH=5903
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
 index 0756115e09..69447e2bfe 100644
 --- a/chrome/app/chrome_command_ids.h
@@ -2747,6 +2747,22 @@ index d44d0186e9..d9881f19ce 100644
    base::ListValue* debug_paths =
        GetMutableDebugValue().EnsureList("allow_list_paths");
    for (const auto& path : allowlist) {
+diff --git a/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc b/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
+index 0c2fe5124a..e68767053d 100644
+--- a/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
++++ b/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
+@@ -698,6 +698,11 @@ void ChromeAuthenticatorRequestDelegate::ConfigureDiscoveries(
+   }
+ 
+   // Configure the enclave authenticator.
++  // Arcla: never. Google Password Manager passkeys (the "Google Password
++  // Manager PIN" window) need Chrome's own Google sign-in, which Google
++  // allows only in Chrome, so here they could only fail. Passkeys go to
++  // Windows Hello, a security key or a phone instead.
++  browser_provided_passkeys_available = false;
+   if (browser_provided_passkeys_available && !IsVirtualEnvironmentEnabled() &&
+       request_source == RequestSource::kWebAuthentication) {
+     // Creating credentials in GPM can be disabled by policy, but get() is
 diff --git a/chrome/chrome_paks.gni b/chrome/chrome_paks.gni
 index 631fbe8903..66ad724fa2 100644
 --- a/chrome/chrome_paks.gni
