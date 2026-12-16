@@ -376,7 +376,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   running the installer (it would register Arcla with Windows); what it packs is checked
   against the file list.
   The program's version is Chromium's with two digits more, one per Arcla release on that Chromium
-  (159.0.8154.5901; `upstream.conf`): the installer installs only a newer version, and over the same one does
+  (159.0.8154.5902; `upstream.conf`): the installer installs only a newer version, and over the same one does
   nothing. The pages and the Spaces file still name the Chromium release (159.0.8154.59). Chromium's developer
   checks (`dcheck_always_on`) are off, as in Chrome: one of them closed the browser at a passkey sign-in.
 - A start after a crash (`startup.py`): Chromium's **Restore pages?** bubble hangs from the window's top right,
