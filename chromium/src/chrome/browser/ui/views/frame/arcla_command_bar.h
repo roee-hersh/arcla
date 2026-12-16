@@ -59,6 +59,12 @@ class ArclaCommandBar : public views::WebView,
   // Opens the bar for the tab on screen: centred for a blank tab, over the
   // pill with the tab's address otherwise.
   void ShowForActiveTab();
+  // Ctrl+T and the sidebar's New Tab, as in Arc: centred over the page on
+  // screen, which stays; what is chosen opens in a new tab, Esc leaves all
+  // as it was. Over a blank tab, as ShowForActiveTab.
+  void ShowForNewTab();
+  // Opened by ShowForNewTab and still open.
+  bool for_new_tab() const { return new_tab_; }
   void Show(bool centered, const std::string& text);
   // Closes it; `refocus_page` gives the keyboard back to the page.
   void Hide(bool refocus_page);
@@ -93,6 +99,7 @@ class ArclaCommandBar : public views::WebView,
   // The tab the bar was opened for (compared only; empty once it closes).
   base::WeakPtr<content::WebContents> opened_for_;
   bool centered_ = true;
+  bool new_tab_ = false;
   int box_height_ = 0;
   // Open() waiting for the page to be ready.
   std::optional<std::pair<bool, std::string>> pending_;

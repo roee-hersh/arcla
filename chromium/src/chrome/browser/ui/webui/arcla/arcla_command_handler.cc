@@ -260,6 +260,8 @@ void ArclaCommandHandler::Choose(const std::string& text,
                    metrics::OmniboxEventProto::OTHER, &match,
                    /*alternate_nav_url=*/nullptr);
   }
+  // Opened for a new tab (Ctrl+T): what is chosen opens in one.
+  const bool new_tab = bar_ && bar_->for_new_tab();
   controller_->Stop(AutocompleteStopReason::kInteraction);
   if (bar_) {
     bar_->Hide(/*refocus_page=*/true);
@@ -269,7 +271,7 @@ void ArclaCommandHandler::Choose(const std::string& text,
   }
   // With a Peek open, its page goes there (Ctrl+L edits its address).
   ArclaPeekView* peek = ArclaPeekView::For(browser_);
-  if (!in_new_tab && peek && peek->IsOpen()) {
+  if (!in_new_tab && !new_tab && peek && peek->IsOpen()) {
     peek->contents()->GetController().LoadURL(
         match.destination_url, content::Referrer(), match.transition,
         std::string());
@@ -280,8 +282,9 @@ void ArclaCommandHandler::Choose(const std::string& text,
     params.disposition = ui::mojom::WindowOpenDisposition::kSwitchToTab;
   } else {
     params.disposition =
-        in_new_tab ? ui::mojom::WindowOpenDisposition::kNewForegroundTab
-                   : ui::mojom::WindowOpenDisposition::kCurrentTab;
+        in_new_tab || new_tab
+            ? ui::mojom::WindowOpenDisposition::kNewForegroundTab
+            : ui::mojom::WindowOpenDisposition::kCurrentTab;
   }
   // The window is on screen already; it is not brought to the front.
   params.window_action = NavigateParams::WindowAction::kNoAction;

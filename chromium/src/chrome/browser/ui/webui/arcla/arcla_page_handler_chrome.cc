@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/task/thread_pool.h"
@@ -27,6 +28,7 @@
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/views/frame/arcla_sheet.h"
 #include "chrome/browser/ui/webui/arcla/arcla_page_handler.h"
+#include "components/prefs/pref_service.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
 #include "url/gurl.h"
@@ -61,6 +63,57 @@ void ArclaPageHandler::ImportFromChrome() {
       }),
       base::BindOnce(&ArclaPageHandler::ShowChromeChooser,
                      weak_factory_.GetWeakPtr()));
+}
+
+void ArclaPageHandler::FindChromeSoon() {
+  if (!browser_->GetProfile()->GetPrefs()->GetBoolean(
+          arcla::kChromeOfferPref)) {
+    return;
+  }
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      base::BindOnce([] {
+        const base::FilePath user_data = arcla::FindChrome();
+        return !user_data.empty() && !arcla::ChromeProfiles(user_data).empty();
+      }),
+      base::BindOnce(&ArclaPageHandler::OnChromeFound,
+                     weak_factory_.GetWeakPtr()));
+}
+
+void ArclaPageHandler::OnChromeFound(bool found) {
+  PrefService* prefs = browser_->GetProfile()->GetPrefs();
+  ArclaSheet* sheet = Sheet();
+  // Another sheet first (an update, Arc): Chrome waits for the next start.
+  if (!found || !prefs->GetBoolean(arcla::kChromeOfferPref) || !sheet ||
+      sheet->IsOpen() || chrome_) {
+    return;
+  }
+  prefs->SetBoolean(arcla::kChromeOfferPref, false);
+  ShowChromeOffer();
+}
+
+// The offer at a start, as Arc's (and as Firefox offers it on its first).
+void ArclaPageHandler::ShowChromeOffer() {
+  ArclaSheet* sheet = Sheet();
+  if (!sheet || sheet->IsOpen()) {
+    return;
+  }
+  ArclaSheet::Content content;
+  content.logo = true;
+  content.title = "Moving from Chrome?";
+  content.paragraphs = {
+      "Bring what Chrome knows: what you typed into forms, saved addresses "
+      "and history. Passwords Chrome keeps locked to itself come through "
+      "its own password file, and Arcla shows you how.",
+      "Chrome stays as it is. Nothing is changed or deleted there."};
+  content.buttons = {
+      {.id = "chrome-later", .label = "Not now"},
+      {.id = "chrome-start", .label = "Import from Chrome\u2026",
+       .primary = true}};
+  content.cancel = "chrome-later";
+  sheet->Show(std::move(content),
+              base::BindRepeating(&ArclaPageHandler::OnChromeSheet,
+                                  weak_factory_.GetWeakPtr()));
 }
 
 void ArclaPageHandler::ShowChromeChooser(std::unique_ptr<ChromeImport> read) {
@@ -128,6 +181,10 @@ void ArclaPageHandler::ShowChromeChooser(std::unique_ptr<ChromeImport> read) {
 void ArclaPageHandler::OnChromeSheet(const std::string& button) {
   ArclaSheet* sheet = Sheet();
   if (!sheet) {
+    return;
+  }
+  if (button == "chrome-start") {
+    ImportFromChrome();
     return;
   }
   if (chrome_ && chrome_->running) {

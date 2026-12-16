@@ -79,6 +79,7 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(kActiveSpacePref, std::string());
   registry->RegisterBooleanPref(kPeekPinnedLinksPref, true);
   registry->RegisterBooleanPref(kArcOfferPref, true);
+  registry->RegisterBooleanPref(kChromeOfferPref, true);
   registry->RegisterStringPref(kGithubBasePref, "https://github.com");
   registry->RegisterDictionaryPref(kGithubFoldersPref);
   registry->RegisterBooleanPref(kAdblockInstalledPref, false);

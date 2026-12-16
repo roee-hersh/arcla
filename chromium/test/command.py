@@ -3,7 +3,8 @@ address"), against the Firefox build 0.1.6's numbers.
 
     py -3 command.py C:/cr/chromium/src/out/Arcla/chrome.exe --out DIR
 
-Ctrl+T opens a blank tab with the bar in the middle of the page; Ctrl+L and a click on the address pill open
+Ctrl+T opens the bar in the middle of the page on screen, as in Arc: no tab is made until something is
+chosen, which opens in a new tab, and Esc leaves all as it was. Ctrl+L and a click on the address pill open
 it over the pill with the address. What is typed lists searches and pages, open tabs as "Switch to Tab".
 
 No real sites: the pages come from a server on this computer (127.0.0.1); every other name fails to resolve.
@@ -144,7 +145,7 @@ def main():
         assert bar.js(HIDDEN), "the bar is not shown until asked for"
         page = browser.page(url("Album list"))
 
-        step("1. Ctrl+T: a blank tab, no row for it, and the bar in the middle of the page with nothing in it")
+        step("1. Ctrl+T: the bar in the middle of the page on screen, with nothing in it; no tab is made")
         # Keys reach the browser's shortcuts only from a page with the keyboard (no real keyboard is used).
         if not page.js("document.hasFocus()"):
             page.send("Page.bringToFront")
@@ -160,8 +161,11 @@ def main():
         assert bar.js("document.documentElement.getAttribute('mode')") == "centered"
         assert bar.js("document.activeElement.id") == "input"
         assert bar.js("document.querySelector('#input').value") == ""
-        # The blank tab is no row: the bar stands for it. No row is selected.
-        sidebar.wait("!document.querySelector('.row.tab[selected]')", what="no row selected")
+        # The page stays on screen and selected; no blank tab.
+        blank = lambda: [t for t in browser.targets() if t.get("url") in ("chrome://newtab/", "chrome://arcla/blank.html")]
+        assert not blank(), browser.targets()
+        assert sidebar.js("document.querySelector('.row.tab[selected] .title')?.textContent") == "Album list"
+        assert page.js("document.visibilityState") == "visible"
         assert sidebar.js(f"{titles}.length") == 3, sidebar.js(titles)
 
         step("2. The box: 640 wide, 160 under the page's top, white to its edge, on a large dark shadow")
@@ -184,11 +188,12 @@ def main():
         step("3. Typed text lists a search first, then the open tabs that match as Switch to Tab")
         type_in(bar, "al")
         bar.wait(f"(() => {{ const r = {ROWS}; return r.length >= 4 && r[0][0] == 'search'; }})()",
-                 what="a search and three tabs")
+                 what="a search, the two other tabs and the page")
         rows = bar.js(ROWS)
         assert rows[0] == ["search", "al", "Search with Google"], rows[0]
+        # (Not the tab on screen, which the bar is over: switching to it would change nothing.)
         tabs = sorted(r[1] for r in rows if r[0] == "tab")
-        assert tabs == sorted(TITLES), rows
+        assert tabs == sorted(t for t in TITLES if t != "Album list"), rows
         assert all(r[2] == "Switch to Tab" for r in rows if r[0] == "tab"), rows
         assert bar.js("document.querySelector('.result[data-kind=tab] .title b').textContent") == "Al"
 
@@ -210,7 +215,7 @@ def main():
         time.sleep(0.5)
         browser.screenshot(os.path.join(args.out, "command-centred.png"))
 
-        step("5. Down and Enter on a tab: that tab is on screen, the bar is closed, the blank tab gone")
+        step("5. Down and Enter on a tab: that tab is on screen, the bar is closed, no tab added")
         index = bar.js(f"{ROWS}.findIndex(r => r[1] == 'Alpine trip')")
         for _ in range(index):
             key(bar, "ArrowDown", "ArrowDown", 40)
@@ -219,7 +224,8 @@ def main():
         sidebar.wait("document.querySelector('.row.tab[selected] .title').textContent == 'Alpine trip'",
                      what="Alpine trip on screen")
         sidebar.wait(f"JSON.stringify({titles}) == {json.dumps(json.dumps(TITLES[::-1], separators=(',', ':')))}",
-                     what="the three tabs, and no blank one")
+                     what="the three tabs, and no other")
+        assert not blank(), browser.targets()
 
         step("6. Ctrl+L on a page: the bar over the pill, the whole address in it, selected")
         page = browser.page(url("Alpine trip"))
@@ -254,26 +260,23 @@ def main():
                      what="Delta in the tab that was on screen")
         assert sidebar.js(f"{titles}.length") == 3, sidebar.js(titles)
 
-        step("9. A blank tab left for another closes; one a page loads in is a row")
+        step("9. Ctrl+T then Esc leaves all as it was; an address chosen opens in a new tab, the page stays")
+        page = browser.page(url("Delta"))
         key(page, "t", "KeyT", 84, ctrl=True)
         bar.wait(SHOWN, what="the bar shown")
-        blank = lambda: [t for t in browser.targets() if t.get("url") in ("chrome://newtab/", "chrome://arcla/blank.html")]
-        assert len(blank()) == 1, browser.targets()
+        assert bar.js("document.documentElement.getAttribute('mode')") == "centered"
         key(bar, "Escape", "Escape", 27)
         bar.wait(HIDDEN, what="the bar closed")
-        sidebar.js("[...document.querySelectorAll('.row.tab')].find(e => e.textContent.includes('Album list')).click()")
-        sidebar.wait("document.querySelector('.row.tab[selected] .title')?.textContent == 'Album list'",
-                     what="Album list on screen")
-        end = time.time() + 5
-        while blank() and time.time() < end:
-            time.sleep(0.1)
-        assert not blank(), "the blank tab that was left is closed"
-        page = browser.page(url("Album list"))
+        page.wait("document.hasFocus()", what="the page focused again")
+        assert sidebar.js("document.querySelector('.row.tab[selected] .title')?.textContent") == "Delta"
+        assert sidebar.js(f"{titles}.length") == 3 and not blank(), (sidebar.js(titles), browser.targets())
         key(page, "t", "KeyT", 84, ctrl=True)
         bar.wait(SHOWN, what="the bar shown")
         type_in(bar, url("Echo"))
         key(bar, "Enter", "Enter", 13)
-        sidebar.wait(f"{titles}.includes('Echo')", what="the tab a page loaded in, a row")
+        bar.wait(HIDDEN, what="the bar closed")
+        sidebar.wait(f"{titles}.includes('Echo') && {titles}.includes('Delta')", what="Echo in a new tab, Delta kept")
+        sidebar.wait("document.querySelector('.row.tab[selected] .title')?.textContent == 'Echo'", what="Echo on screen")
         assert sidebar.js(f"{titles}.length") == 4, sidebar.js(titles)
 
         step("10. A click on the page closes the bar")

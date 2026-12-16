@@ -284,9 +284,13 @@ ArclaPeekView::~ArclaPeekView() {
   }
 }
 
+// Another site as Arc counts it: another registrable domain, so
+// mail.google.com and accounts.google.com (a sign-in) are one site.
 // static
 bool ArclaPeekView::OtherSite(const GURL& from, const GURL& to) {
-  return SiteOf(from) != SiteOf(to);
+  return !net::registry_controlled_domains::SameDomainOrHost(
+      from, to,
+      net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
 }
 
 // static

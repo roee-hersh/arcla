@@ -113,6 +113,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                           int32_t width,
                           int32_t height) override;
   void EditAddress() override;
+  void NewTabBar() override;
   void ToggleSidebar() override;
   void ToggleAi() override;
   void PressAdblock(int32_t x,
@@ -518,8 +519,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // Looks for Arc (the menu's line is greyed without it); `offer`: a new
   // Arcla's first window offers the import when it is there.
   static std::unique_ptr<ArcRead> ReadArc(const base::FilePath& profile_dir);
-  void FindArcSoon(bool offer);
-  void OnArcFound(bool offer, bool found);
+  // `chrome_next`: then, when Arc was not offered, Chrome is (once).
+  void FindArcSoon(bool offer, bool chrome_next = false);
+  void OnArcFound(bool offer, bool chrome_next, bool found);
   void ShowArcOffer();
   void OnArcRead(std::unique_ptr<ArcRead> read);
   void ShowArcChooser();
@@ -565,6 +567,10 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
     bool done = false;
   };
   void ImportFromChrome();
+  // At a start: with Chrome on the computer, Arcla offers it once.
+  void FindChromeSoon();
+  void OnChromeFound(bool found);
+  void ShowChromeOffer();
   void ShowChromeChooser(std::unique_ptr<ChromeImport> read);
   void OnChromeSheet(const std::string& button);
   void RunChromeImport(std::vector<std::string> folders);

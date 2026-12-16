@@ -65,6 +65,9 @@ def write_pages(root, port):
         "second.html": ("Second", "<h1>Second</h1>"),
         "same.html": ("Same", "<h1>Same</h1>"),
         "inside.html": ("Inside", "<h1>Inside</h1>"),
+        # Gmail and its sign-in: two hosts, one site (example.com).
+        "mail.html": ("Mail", f"<a id=signin style='{link}' href='http://accounts.example.com:{port}/signin.html'>Sign in</a>"),
+        "signin.html": ("Sign in", "<h1>Sign in</h1>"),
     }
     for name, (title, body) in pages.items():
         with open(os.path.join(root, name), "w") as f:
@@ -231,7 +234,7 @@ def main():
         sidebar.js(f"arcla.top.handler.separateSplit({json.dumps(tab_id(sidebar, 'Origin').split(':')[0])})")
         wait_rows(sidebar, ["|", "Origin", "Second", "Peeked"], "apart again")
 
-        step("9. From a favorite: a plain click to another site opens in Peek, to the same site in place")
+        step("9. From a favorite: a plain click to another site opens in Peek, to the same site (any of its hosts) in place")
         sidebar.js(f"arcla.sidebar.setFavorite({json.dumps(tab_id(sidebar, 'Origin'))}, true)")
         wait_rows(sidebar, ["|", "Second", "Peeked"], "Origin a favorite")
         sidebar.js("document.querySelector('#favs .fav').click()")
@@ -249,6 +252,18 @@ def main():
         click(origin, "#same")
         origin.wait("document.title == 'Same'", what="the same site in place")
         assert f"{same}/same.html" in urls(browser)
+        # Another host of the same site (mail. to accounts., as a Gmail sign-in) is the same site: in place.
+        port = same.rsplit(":", 1)[1]
+        origin.send("Page.navigate", url=f"http://mail.example.com:{port}/mail.html")
+        origin = browser.page(f"http://mail.example.com:{port}/mail.html", timeout=10)
+        origin.wait("document.title == 'Mail'", what="the mail page")
+        click(origin, "#signin")
+        origin.wait("document.title == 'Sign in'", what="the sign-in in place, not in Peek")
+        assert sidebar.js(f"{OUTLINED}.length") == 0, "a Peek opened for the same site"
+        assert len([u for u in urls(browser) if u.endswith("/signin.html")]) == 1, urls(browser)
+        origin.js("history.go(-2)")
+        origin = browser.page(f"{same}/same.html", timeout=10)
+        origin.wait("document.title == 'Same'", what="back on Same")
 
         step("10. A Peek open when the window closes comes back as a tab")
         origin = browser.page(f"{same}/same.html")

@@ -81,7 +81,14 @@ def main():
 
         step("4. The command bar on a blank tab: a dark box, light text")
         bar = browser.page("chrome://arcla/command.html")
-        key(page, "t", "KeyT", 84, ctrl=True)
+        # A blank tab (Ctrl+T itself makes none: its bar is over the page on screen), then Ctrl+L on it.
+        browser.new_tab("chrome://arcla/blank.html")
+        page = browser.page("chrome://arcla/blank.html")
+        page.wait("document.readyState == 'complete'", what="the blank tab")
+        if not page.js("document.hasFocus()"):
+            page.send("Page.bringToFront")
+        page.wait("document.hasFocus()", what="the blank tab has the keyboard")
+        key(page, "l", "KeyL", 76, ctrl=True)
         bar.wait(SHOWN, what="the bar shown")
         assert bar.js("document.documentElement.getAttribute('arcla-mode')") == "dark"
         assert bar.js("getComputedStyle(document.querySelector('#box')).backgroundColor") == "rgb(42, 42, 48)"

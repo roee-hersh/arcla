@@ -107,21 +107,22 @@ def main():
         first = browser.page(page_url("First"))
         assert first.js("document.visibilityState") == "visible"
 
-        step("6. New Tab opens a blank tab with the command bar over it (no row); a row's close button closes it")
+        step("6. New Tab opens the command bar over the page on screen (no tab made, as in Arc); a row's close button closes it")
         sidebar.click(".row.newtab")
         bar = browser.page("chrome://arcla/command.html")
         bar.wait("document.visibilityState == 'visible' && document.documentElement.getAttribute('mode') == 'centered'",
                  what="the command bar, centred")
-        sidebar.wait("!document.querySelector('.row.tab[selected]')", what="the blank tab on screen, no row for it")
+        assert sidebar.js("document.querySelector('.row.tab[selected] .title')?.textContent") == "First"
         assert sorted(titles(sidebar)) == ["First", "Second"], titles(sidebar)
         blank = lambda: [t for t in browser.targets() if t.get("url") in ("chrome://newtab/", "chrome://arcla/blank.html")]
-        end = time.time() + 10
-        while not blank() and time.time() < end:
-            time.sleep(0.1)
-        assert len(blank()) == 1, browser.targets()
         time.sleep(0.5)
-        sidebar.click(".row.tab:not([selected])")  # leaving the blank tab closes it
-        sidebar.wait("!!document.querySelector('.row.tab[selected]')", what="a row selected again")
+        assert not blank(), browser.targets()
+        bar.js("document.querySelector('#input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
+        bar.wait("document.visibilityState == 'hidden'",
+                 what="the bar closed by Esc", timeout=5)
+        sidebar.click(".row.tab:not([selected])")
+        sidebar.wait("document.querySelector('.row.tab[selected] .title')?.textContent == 'Second'",
+                     what="Second selected")
         sidebar.click(".row.tab[selected] .close")
         sidebar.wait("document.querySelectorAll('.row.tab').length == 1", what="one tab row left")
         browser.new_tab(page_url("Second"))
@@ -166,6 +167,30 @@ def main():
         assert browser.hit(256 + 200, 18) == "caption", browser.hit(256 + 200, 18)
         assert browser.hit(int(row[0] + 60), int(row[1] + 16)) == "client"
         assert browser.hit(256 + 200, 300) == "client"
+
+        step("10. The sidebar's edge drags it wider than Chromium's 400, up to half the window")
+        import ctypes
+        import ctypes.wintypes
+        user32 = ctypes.windll.user32
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.SendMessageW.argtypes = [ctypes.wintypes.HWND, ctypes.c_uint, ctypes.wintypes.WPARAM,
+                                        ctypes.wintypes.LPARAM]
+        hwnd, y = browser.window(), client[1] // 2
+
+        def drag_edge(x, to_x):
+            at = lambda px: (y << 16) | (px & 0xFFFF)
+            user32.SendMessageW(hwnd, 0x0200, 0, at(x))
+            user32.SendMessageW(hwnd, 0x0201, 0x0001, at(x))
+            for i in range(1, 11):
+                user32.SendMessageW(hwnd, 0x0200, 0x0001, at(x + (to_x - x) * i // 10))
+            user32.SendMessageW(hwnd, 0x0202, 0, at(to_x))
+
+        drag_edge(253, 560)
+        sidebar.wait("innerWidth > 500", what="the sidebar past 400 wide", timeout=5)
+        drag_edge(sidebar.js("innerWidth") - 3, 900)
+        half = client[0] // 2
+        sidebar.wait(f"innerWidth >= {half - 16} && innerWidth <= {half}", what="the sidebar stopping at half the window", timeout=5)
+        browser.screenshot(os.path.join(args.out, "smoke-wide-sidebar.png"))
 
         print(f"smoke test passed; screenshot in {shot}")
     finally:

@@ -50,7 +50,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - the space's name row, the divider with Clear, the New Tab row, tab rows with a letter tile for pages without an
   icon of their own, the bottom row (menu, extensions, archive, the space's dot, new space);
 - the window's own buttons at 40 x 28, 4 from the top, 8 from the right, drawn in the space's text colour;
-- the sidebar's edge resizes it;
+- the sidebar's edge resizes it, up to half the window (Chromium's tab strip stops at 400; `smoke.py`);
 - favorites (the browser's pinned tabs) as tiles, pinned rows above the divider, both kept through a restart and
   when a closed tab is reopened (`pins.py`); a new tab, from anywhere, is the first row under New Tab; the tab's
   menu (right click) with Add to Favorites, Pin, Move to New Folder, Remove from Folder, Reload, Close Tab;
@@ -58,9 +58,12 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   typed, a click opens or closes it (the tab on screen stays in sight), rows in it are 16 further in, it stays
   when its last tab leaves (each folder keeps a hidden blank "holder" tab, as in the Firefox build), and its menu
   has Rename Folder, Ungroup Tabs, Delete Folder (`folders.py`, restart included);
-- the command bar (`command.py`): a new tab is blank (`chrome://arcla/blank.html`), and Ctrl+T, Ctrl+L, the New
-  Tab row and a click on the pill open Arcla's own bar, a WebUI page over the window, in the middle of a blank
-  tab (640 wide, 160 under the page's top) or exactly over the pill; its rows come from Chromium's own
+- the command bar (`command.py`): Ctrl+T and the New Tab row open Arcla's own bar, a WebUI page over the window,
+  in the middle of the page on screen (640 wide, 160 under the page's top), as in Arc: no tab is made until
+  something is chosen, which opens in a new tab (an open tab chosen is switched to), and Esc leaves all as it
+  was; with no page on screen, a blank tab (`chrome://arcla/blank.html`) has the bar over it. Ctrl+L and a
+  click on the pill open it exactly over the pill. Differences from the Firefox build: there, Ctrl+T opened a
+  blank tab under the bar; its rows come from Chromium's own
   suggestions (history, open tabs as "Switch to Tab", the search engine), drawn to the Firefox build's numbers;
 - a blank new tab is no row (the bar over it stands for it) until a page loads in it, and it closes when you
   leave it (`command.py`, `smoke.py`);
@@ -138,7 +141,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   as Tab and Close (28 x 28, white at 62% under the pointer, 12% in a dark space). The tab it came from stays
   selected, with a dashed outline in the space's accent, and no row is added; the pill shows the Peek's site, and
   Back, Forward, Reload and Ctrl+L act on it. From a favorite, a pinned row or a tab in a folder, a plain click
-  on a link to another site opens in Peek too (a link to the same site opens in place), and so does a link such
+  on a link to another site opens in Peek too (a link to the same site opens in place; a site is its
+  domain, as in Arc: mail.google.com and accounts.google.com are one, so a sign-in stays in the tab), and so does a link such
   a tab sends to a new tab or window; the sidebar's menu (a right-click where there is no row) has "Links in
   pinned tabs and favorites": Open in Peek or Open in a new tab. Inside Peek, links open in it and Shift+click
   opens another Peek in its place. Esc, a click on the dimmed page, Close, Ctrl+W or another tab close it
@@ -283,7 +287,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   Differences from the Firefox build: passwords are Windows only (as there), cookies too for now (a
   Mac keeps Arc's key in its Keychain, which is not read yet).
 - Import from Chrome (`chrome.py`): **Import from Chrome…** in the sidebar's menu, under Import from Arc, as the
-  Firefox build imported from Chrome. Chrome's profiles are listed by the names Chrome gives them (the first
+  Firefox build imported from Chrome. At a start, with Chrome on the computer, Arcla offers it once ("Moving
+  from Chrome?"; after Arc's offer, at the next start, when that one was shown). Chrome's profiles are listed by the names Chrome gives them (the first
   ticked), then what to bring: **Form fill** (the words typed into forms, by field, and saved addresses with
   all their parts), **Saved passwords**, **History** and **Stay signed in to sites (cookies)**. Chrome's files
   are read as Arc's are (copies, never the files; `chrome/browser/arcla/arc_data.h`); `--arcla-chrome-folder`

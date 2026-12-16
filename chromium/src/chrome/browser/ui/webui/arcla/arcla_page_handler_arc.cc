@@ -134,20 +134,24 @@ std::unique_ptr<ArclaPageHandler::ArcRead> ArclaPageHandler::ReadArc(
   return read;
 }
 
-void ArclaPageHandler::FindArcSoon(bool offer) {
+void ArclaPageHandler::FindArcSoon(bool offer, bool chrome_next) {
   base::ThreadPool::PostTaskAndReplyWithResult(
       FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
       base::BindOnce([] { return arcla::FindArc().has_value(); }),
       base::BindOnce(&ArclaPageHandler::OnArcFound, weak_factory_.GetWeakPtr(),
-                     offer));
+                     offer, chrome_next));
 }
 
-void ArclaPageHandler::OnArcFound(bool offer, bool found) {
+void ArclaPageHandler::OnArcFound(bool offer, bool chrome_next, bool found) {
   arc_found_ = found;
   PrefService* prefs = browser_->GetProfile()->GetPrefs();
   if (offer && found && prefs->GetBoolean(arcla::kArcOfferPref)) {
     prefs->SetBoolean(arcla::kArcOfferPref, false);
     ShowArcOffer();
+    return;  // Chrome waits for the next start.
+  }
+  if (chrome_next) {
+    FindChromeSoon();
   }
 }
 

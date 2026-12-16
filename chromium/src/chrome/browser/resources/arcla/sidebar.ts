@@ -1783,10 +1783,10 @@ class Sidebar implements TabStripObserver {
     return row;
   }
 
-  // The new tab is blank; the command bar opens over it, as for Ctrl+T.
-  private async openNewTab_() {
-    await this.service_.createTabAt(null, null);
-    this.top_.handler.editAddress();
+  // As Ctrl+T: the command bar over the page on screen (a blank tab only
+  // when there is none).
+  private openNewTab_() {
+    this.top_.handler.newTabBar();
   }
 }
 

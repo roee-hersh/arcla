@@ -363,11 +363,16 @@ def launch(binary, args=(), size=(1440, 900), profile=None, as_a_person=False, r
         (
             "--proxy-server=http://127.0.0.1:9"
             if as_a_person
-            else "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost"
+            # (*.example.com is this computer: sites under one domain, as mail. and accounts.google.com.)
+            else "--host-resolver-rules=MAP *.example.com 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1,"
+            " EXCLUDE localhost"
         ),
         # (size None: the windows open at the sizes the browser gives them.)
         *((f"--window-size={size[0]},{size[1]}", "--window-position=40,40") if size else ()),
         "--force-device-scale-factor=1",
+        # A test window under another one (the user's own browser, say) still draws: Windows would
+        # have its pages hidden, and a hidden page draws nothing.
+        "--disable-backgrounding-occluded-windows",
         *(() if route_links else ("--arcla-links-as-tabs",)),
         # No Arc to import from, whatever is on this computer, unless a test names a folder.
         *(

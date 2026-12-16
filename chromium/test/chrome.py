@@ -7,7 +7,7 @@ unless a test names one).
 The made-up Chrome has two profiles (Default "Person 1", "Profile 1" "Work"), a key protected for this
 Windows account as Chrome's is, words typed into forms and a saved address (Web Data), two passwords (one
 encrypted with the key, one locked to Chrome by app-bound encryption, "v20") and a history page. It checks:
-the menu's Import from Chrome... line; the chooser (profiles, the first ticked; what to bring); the
+the offer at the start and the menu's Import from Chrome... line; the chooser (profiles, the first ticked; what to bring); the
 import's steps and what they say about the locked password; the result's "Import a password file..."
 opening Chrome's password page in a tab; and, read back from Arcla's own files, the form entries, the
 address with its parts, the password (decrypted with Arcla's key) and the history page; a second import
@@ -154,8 +154,12 @@ def main():
                 user32.PostMessageW(root_, 0x0100, vk, 0)
                 time.sleep(0.25)
 
-        step("1. The sidebar's menu has Import from Chrome...: the chooser")
-        from_menu()
+        step("1. At the start, with Chrome on the computer: the offer, whose button opens the chooser")
+        v = sheet_with("Moving from Chrome?")
+        assert v["buttons"] == ["Not now", "Import from Chrome\u2026*"], v["buttons"]
+        time.sleep(0.3)
+        browser.screenshot(os.path.join(args.out, "chrome-offer.png"))
+        press("Import from Chrome\u2026")
         v = sheet_with("Import from Chrome")
         want = [["Person 1", "", True, False], ["Work", "", False, False],
                 ["Form fill: what you typed into forms, saved addresses", "", True, False],
@@ -184,7 +188,7 @@ def main():
              lambda urls: any(u.startswith("chrome://password-manager/settings") for u in urls), "the password page")
         wait(sheet, lambda v: not v["shown"], "the sheet closed")
 
-        step("4. A second import, form fill alone: the address is not added again")
+        step("4. A second import from the menu, form fill alone: the address is not added again")
         from_menu()
         sheet_with("Import from Chrome")
         for name in ("Saved passwords", "History", "Stay signed in to sites (cookies)"):

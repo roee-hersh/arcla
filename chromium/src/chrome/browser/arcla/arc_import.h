@@ -132,6 +132,9 @@ std::vector<std::string> ArcProfiles(const base::FilePath& user_data);
 // (%LOCALAPPDATA%\Google\Chrome\User Data; on a Mac ~/Library/Application
 // Support/Google/Chrome). Chrome's files are only ever read.
 inline constexpr char kChromeFolderSwitch[] = "arcla-chrome-folder";
+// Whether Arcla still offers to bring Chrome over (once, at a start; an
+// Arcla made before the offer existed offers it too).
+inline constexpr char kChromeOfferPref[] = "arcla.chrome.offer";
 // Blocking. Empty when there is no Chrome.
 base::FilePath FindChrome();
 // Blocking. Chrome's profiles: folder and the name Chrome shows, first the

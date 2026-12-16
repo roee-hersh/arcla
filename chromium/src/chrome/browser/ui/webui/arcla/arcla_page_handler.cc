@@ -200,7 +200,8 @@ ArclaPageHandler::ArclaPageHandler(
   if (!browser_->GetProfile()->IsOffTheRecord()) {
     PrefService* prefs = browser_->GetProfile()->GetPrefs();
     FindArcSoon(!arcla::StarterSpace(prefs).empty() &&
-                prefs->GetBoolean(arcla::kArcOfferPref));
+                prefs->GetBoolean(arcla::kArcOfferPref),
+                /*chrome_next=*/true);
   }
   // The command bar's page loads now, so it opens at once the first time.
   if (BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_)) {
@@ -332,6 +333,19 @@ void ArclaPageHandler::EditAddress() {
       bar->ShowForActiveTab();
     }
   }
+}
+
+void ArclaPageHandler::NewTabBar() {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  if (view && view->ArclaShowNewTabBar()) {
+    return;
+  }
+  // No tab on screen: a blank one, with the bar over it.
+  NavigateParams params(browser_, GURL(chrome::kChromeUIArclaBlankURL),
+                        ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
+  params.disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
+  Navigate(&params);
+  EditAddress();
 }
 
 void ArclaPageHandler::ResizeSidebar(int32_t amount, bool done) {
