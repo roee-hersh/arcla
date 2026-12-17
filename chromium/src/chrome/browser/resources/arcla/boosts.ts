@@ -318,6 +318,11 @@ export class Boosts {
     });
   }
 
+  // The page on screen can have Boosts (a web site, not a private window).
+  get canOpen(): boolean {
+    return !!this.boost_?.canOpen;
+  }
+
   open() {
     const boost = this.boost_;
     if (!boost || !boost.canOpen) {

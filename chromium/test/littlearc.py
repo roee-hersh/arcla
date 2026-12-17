@@ -208,7 +208,7 @@ def main():
             wait_main({"space": name}, f"the {name} space")
 
         # A second space, Work.
-        sidebar.js("document.querySelector('#arcla-add-space').click()")
+        sidebar.js("document.querySelector('#arcla-add-space').click(); document.querySelector('#arcla-add-menu [data-item=space]').click()")
         sidebar.wait("document.querySelector('#arcla-editor').matches(':popover-open')", what="the new space's menu")
         sidebar.js("(() => { const i = document.querySelector('#arcla-sp-name'); i.value = 'Work';"
                    "i.dispatchEvent(new Event('input')); document.querySelector('#arcla-editor').hidePopover(); })()")

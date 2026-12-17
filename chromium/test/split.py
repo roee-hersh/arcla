@@ -251,6 +251,34 @@ def main():
         sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")
         wait_rows(sidebar, ["split:Alpha+Delta", "|", "Gamma"], "the split again")
 
+        step("10. The + menu's New Split, as in Arc: the tab on screen and a new blank half, the bar over it")
+        menu_open = "document.querySelector('#arcla-add-menu').matches(':popover-open')"
+        item = "document.querySelector('#arcla-add-menu [data-item=split]')"
+        x, y, rw, rh = rect(sidebar, tab_row("Gamma"))
+        press(sidebar, x + rw / 2, y + rh / 2)
+        mouse(sidebar, "mouseReleased", x + rw / 2, y + rh / 2, 0)
+        sidebar.wait(f"{SELECTED} == 'Gamma'", what="Gamma on screen")
+        sidebar.click("#arcla-add-space")
+        sidebar.wait(menu_open, what="the + menu")
+        assert sidebar.js(f"{item}.getAttribute('aria-disabled')") is None, "New Split greyed for a single tab"
+        sidebar.click("#arcla-add-menu [data-item=split]")
+        bar = browser.page("chrome://arcla/command.html")
+        bar.wait("document.visibilityState == 'visible' && document.activeElement?.id == 'input'",
+                 what="the command bar over the new half, with the keyboard")
+        # The blank half is no row until a page loads in it (as a blank tab).
+        wait_rows(sidebar, ["split:Alpha+Delta", "|", "split:Gamma"], "Gamma in a split")
+        blank = browser.page("chrome://arcla/blank.html")
+        assert blank.js("document.visibilityState") == "visible", "the blank half is not on screen"
+        browser.screenshot(os.path.join(args.out, "split-new.png"))
+        blank.send("Page.navigate", url=page_url("Epsilon"))
+        wait_rows(sidebar, ["split:Alpha+Delta", "|", "split:Gamma+Epsilon"], "Epsilon in the right half")
+        sidebar.wait(f"{SELECTED} == 'Epsilon'", what="Epsilon on screen")
+        # In a split already: New Split is greyed.
+        sidebar.click("#arcla-add-space")
+        sidebar.wait(menu_open, what="the + menu")
+        assert sidebar.js(f"{item}.getAttribute('aria-disabled')") == "true", "New Split not greyed in a split"
+        sidebar.js("document.querySelector('#arcla-add-menu').hidePopover()")
+
         print(f"split test passed; screenshots in {args.out}")
     finally:
         if not kept:

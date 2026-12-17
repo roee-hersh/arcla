@@ -182,6 +182,19 @@ def main():
                 raise AssertionError(f"timed out waiting for: {what}; last: {i}")
             time.sleep(1)
 
+    def new_window(pid, before, what, width, height, timeout=10):
+        """A new window of the browser's at least `width` x `height`: a menu or a panel, not the small
+        tooltip window that a pointer resting on a button brings."""
+        end = time.time() + timeout
+        while True:
+            big = {h: r for h, r in popups(pid).items()
+                   if h not in before and r[2] - r[0] >= width and r[3] - r[1] >= height}
+            if big:
+                return next(iter(big.items()))
+            if time.time() > end:
+                raise AssertionError(f"timed out waiting for: {what}")
+            time.sleep(0.1)
+
     def menu_click(hwnd, x, y):
         """A left click at (x, y) of one of the browser's popup windows, sent to it as messages."""
         user32.SendMessageW.restype = ctypes.c_ssize_t
@@ -198,11 +211,18 @@ def main():
         extension)."""
         pid = s["browser"].pid
         button = button_on_screen(s["browser"], s["sidebar"], "#arcla-extensions-btn")
-        before = popups(pid)
-        s["sidebar"].click("#arcla-extensions-btn")
-        root, box = new_popup(pid, before, "the extensions menu")
-        near_button(button, box, "the extensions menu")
-        time.sleep(0.8)  # it fades in, and takes no clicks until it has
+        # A bubble closes when the window's activation changes (as just after a private window
+        # closed): one that closed by itself is opened again.
+        for attempt in range(3):
+            before = popups(pid)
+            s["sidebar"].click("#arcla-extensions-btn")
+            root, box = new_window(pid, before, "the extensions menu", 300, 150)
+            near_button(button, box, "the extensions menu")
+            time.sleep(0.8)  # it fades in, and takes no clicks until it has
+            if root in popups(pid):
+                break
+            print("  (the extensions menu closed by itself; opened again)", flush=True)
+            time.sleep(0.5)
         end = time.time() + 5
         while True:
             time.sleep(0.3)
@@ -270,9 +290,16 @@ def main():
     def sidebar_menu(*vks, picture=None):
         """The sidebar's right-click menu, the keys given, and closed."""
         pid = s["browser"].pid
-        before = popups(pid)
-        s["sidebar"].js("arcla.top.handler.showSidebarMenu(120, 400)")
-        root, _ = new_popup(pid, before, "the sidebar's menu")
+        for attempt in range(3):
+            before = popups(pid)
+            s["sidebar"].js("arcla.top.handler.showSidebarMenu(120, 400)")
+            try:
+                root, _ = new_popup(pid, before, "the sidebar's menu", timeout=5 if attempt < 2 else 10)
+                break
+            except AssertionError:
+                if attempt == 2:
+                    raise
+                print("  (the sidebar's menu did not open; asked again)", flush=True)
         time.sleep(0.4)
         # Up from nothing is the last line, Keyboard Shortcuts...; the one above it is the ad blocker's.
         keys(root, *vks[:-1]) if vks else None
@@ -343,7 +370,7 @@ def main():
         before = popups(pid)
         # Its name, at the card's left (the icon and the name are the button that runs the extension).
         menu_click(menu, card[0] + 80, card[1] + 28)
-        root, box = new_popup(pid, before, "the extension's panel")
+        root, box = new_window(pid, before, "the extension's panel", 200, 150)
         wait_for(lambda: menu in popups(pid), lambda v: not v, "the extensions menu to close")
         panel = s["browser"].page(f"chrome-extension://{ID}/popup.html")
         panel.wait("document.readyState == 'complete' && !document.body.classList.contains('loading')",
@@ -457,7 +484,7 @@ def main():
         before = popups(pid)
         # The 'more' (three dots) button, 31 in from the card's right, half way down.
         menu_click(menu, card[2] - 31, (card[1] + card[3]) // 2)
-        root, _ = new_popup(pid, before, "the row's menu")
+        root, _ = new_window(pid, before, "the row's menu", 150, 150)
         time.sleep(0.5)
         grab(root, "row-menu")
         # Its lines are Chromium's: the extension's name, Site permissions, Manage site permissions, Pin
@@ -465,15 +492,18 @@ def main():
         # before it removes; Enter is its "Remove".
         before_dialog = popups(pid)
         keys(root, *[VK_DOWN] * 6, VK_RETURN)
-        dialog, _ = new_popup(pid, before_dialog, "the question before removing")
+        dialog, _ = new_window(pid, before_dialog, "the question before removing", 200, 100)
         time.sleep(0.8)
         grab(dialog, "remove-question")
         keys(dialog, VK_RETURN)
         wait_for(lambda: dialog in popups(pid), lambda v: not v, "the question to close")
         check(wait_state(None, "the extension removed") is None, "still installed after Remove")
         for leftover in (menu, root):
-            if leftover in popups(pid):
-                keys(leftover, VK_ESCAPE)
+            for _ in range(3):
+                if leftover in popups(pid):
+                    keys(leftover, VK_ESCAPE)
+                    time.sleep(0.3)
+        time.sleep(0.5)
         hits()
         check(go(other) == "loaded", "still blocking after being removed")
         sidebar_menu(VK_UP, VK_UP, picture="menu-removed")

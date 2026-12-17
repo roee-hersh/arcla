@@ -61,9 +61,9 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - the command bar (`command.py`): Ctrl+T and the New Tab row open Arcla's own bar, a WebUI page over the window,
   in the middle of the page on screen (640 wide, 160 under the page's top), as in Arc: no tab is made until
   something is chosen, which opens in a new tab (an open tab chosen is switched to), and Esc leaves all as it
-  was; with no page on screen, a blank tab (`chrome://arcla/blank.html`) has the bar over it. In the middle,
-  as in Arc, the page behind it is dimmed (a quarter black; the sidebar is not), and a click there closes it.
-  Ctrl+L and a click on the pill open it exactly over the pill, with nothing dimmed. Differences from the Firefox build: there, Ctrl+T opened a
+  was; with no page on screen, a blank tab (`chrome://arcla/blank.html`) has the bar over it. As in Arc,
+  nothing behind it is dimmed: the box floats on a large soft shadow, and a click on the page closes it.
+  Ctrl+L and a click on the pill open it exactly over the pill. Differences from the Firefox build: there, Ctrl+T opened a
   blank tab under the bar; its rows come from Chromium's own
   suggestions (history, open tabs as "Switch to Tab", the search engine), drawn to the Firefox build's numbers;
 - a blank new tab is no row (the bar over it stands for it) until a page loads in it, and it closes when you
@@ -90,7 +90,9 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   the divider, its dot lit in the bottom row, its colour and Appearance on the window and the sidebar, and only
   its tabs. A dot goes to its space and to the tab used there last (a space with none gets a blank tab). The name and the tabs
   slide in from the new space's side (0.26 s, as in the Firefox build). The
-  new space button makes "Space N" with the next unused colour, goes to it and opens its menu: icon, name,
+  bottom row's "+" opens Arc's menu over it (the keys: Up, Down, Enter, Esc): New Space, New Folder | New
+  Boost (greyed where the page can have none) | New Split, New Tab (Ctrl+T); Arc's New Easel is left out, as
+  Arcla has no Easels. New Space makes "Space N" with the next unused colour, goes to it and opens its menu: icon, name,
   colour (the Firefox build's eight), Appearance (Auto, Light, Dark) and Delete Space, which gives its tabs to
   the space before it. Spaces are the profile's (`arcla.spaces`); each tab's space is kept with the session,
   so a restart brings the window back to the same space with the same tabs. The tab's menu has **Move to
@@ -131,7 +133,9 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   its tab; its row stays in the list, fainter): dropped, it makes a split with the page that was on screen (or,
   for that tab itself, the space's tab used before it), in that half, in the other tab's place. Either half
   drags the whole row: above the line both are pinned, Pin, Move to New Folder, Remove from Folder and Move to
-  Space take both. The tab's menu has Add Split View (with the tab on screen) and Separate Split View;
+  Space take both. The tab's menu has Add Split View (with the tab on screen) and Separate Split View; the
+  "+" menu's New Split, as in Arc, splits the tab on screen with a new blank tab, the command bar over it (the
+  blank half is a row once a page loads in it; greyed for a tab in a split already);
   separating or closing one half leaves the tabs in place. Favorites, a third tab and a tab already in a split
   are refused. A split is kept through a restart.
 
@@ -356,7 +360,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   only once an hour whichever window gets there first; a failed read is tried again on the next
   tick. A newer Arcla there (its version, `displayVersion`, compared with Arcla's own,
   `chrome/browser/arcla/version.h`) shows the card above the bottom row: **New Arcla version**,
-  "Arcla 0.2.3" (with ", based on Chromium …" when that changes too), **Download** and **Later**.
+  "Arcla 0.2.4" (with ", based on Chromium …" when that changes too), **Download** and **Later**.
   Download opens the release's page in a tab (only a page of one of Arcla's releases); Later hides
   the card in that window until the next start. What was offered is kept in the profile
   (`arcla.update.offer`), so every window has the card, and after a restart it is back at once. A
@@ -379,7 +383,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   running the installer (it would register Arcla with Windows); what it packs is checked
   against the file list.
   The program's version is Chromium's with two digits more, one per Arcla release on that Chromium
-  (159.0.8154.5904; `upstream.conf`): the installer installs only a newer version, and over the same one does
+  (159.0.8154.5905; `upstream.conf`): the installer installs only a newer version, and over the same one does
   nothing. The pages and the Spaces file still name the Chromium release (159.0.8154.59). Chromium's developer
   checks (`dcheck_always_on`) are off, as in Chrome: one of them closed the browser at a passkey sign-in.
   Passkeys go to Windows Hello, a security key or a phone, never to Google Password Manager (its PIN

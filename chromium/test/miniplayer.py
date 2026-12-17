@@ -249,6 +249,8 @@ def main():
 
         step("5. The card stays through a switch to another space")
         click("#arcla-add-space")
+        sidebar.wait("document.querySelector('#arcla-add-menu').matches(':popover-open')", what="the + menu")
+        click("#arcla-add-menu [data-item=space]")
         s = wait_state(lambda s: s["space"] == "Space 2" and s["shown"], "the card in Space 2")
         sidebar.js("document.querySelector('#arcla-editor').hidePopover()")
         assert s["title"] == "Test song", s

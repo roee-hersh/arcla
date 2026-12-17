@@ -62,12 +62,15 @@ export class Spaces {
         this.fillEditor_(false);
       }
     };
-    document.querySelector('#arcla-add-space')!.addEventListener('click', () => {
-      this.editNew_ = true;
-      top.handler.addSpace();
-    });
     document.querySelector('#arcla-space-more')!.addEventListener(
         'click', () => this.openEditor());
+  }
+
+  // New Space (the "+" menu): a space is added, and its menu opens once it is
+  // on screen.
+  newSpace() {
+    this.editNew_ = true;
+    this.top_.handler.addSpace();
   }
 
   get active(): Space|undefined {

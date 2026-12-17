@@ -25,6 +25,7 @@ build_webui("build") {
     "icons/arrow-down-12.svg",
     "icons/arrow-left.svg",
     "icons/back.svg",
+    "icons/boost.svg",
     "icons/check.svg",
     "icons/close.svg",
     "icons/defaultFavicon.svg",
@@ -37,12 +38,15 @@ build_webui("build") {
     "icons/history.svg",
     "icons/link.svg",
     "icons/menu.svg",
+    "icons/new-space.svg",
+    "icons/new-tab.svg",
     "icons/more.svg",
     "icons/plus.svg",
     "icons/reload.svg",
     "icons/search-glass.svg",
     "icons/security.svg",
     "icons/sparkle.svg",
+    "icons/split.svg",
     "icons/settings.svg",
     "icons/sidebar-expanded.svg",
     "icons/tab-audio-muted-small.svg",
@@ -51,6 +55,7 @@ build_webui("build") {
   ]
 
   ts_files = [
+    "add_menu.ts",
     "ai.ts",
     "command.ts",
     "little.ts",

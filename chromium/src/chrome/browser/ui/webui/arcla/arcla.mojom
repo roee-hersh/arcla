@@ -502,6 +502,10 @@ interface PageHandler {
   EditAddress();
   // The sidebar's New Tab: as Ctrl+T.
   NewTabBar();
+  // The "+" menu's New Split, as in Arc: the tab on screen split with a new
+  // blank tab beside it, which has the command bar over it. Nothing for a
+  // favorite, a folder's holder or a tab in a split already.
+  NewSplit();
   // The sidebar button: hides the sidebar, or shows it again.
   ToggleSidebar();
   // The AI button: opens this space's AI panel, or closes it.

@@ -4,8 +4,8 @@ restart.
     py -3 spaces.py C:/cr/chromium/src/out/Arcla/chrome.exe --out DIR
 
 A window shows one space at a time: its name above the divider, its dot lit in the bottom row, its colour and
-Appearance on the window and the sidebar, and only its tabs as rows. The new space button makes a space with
-the next unused colour, goes to it and opens its menu (icon, name, colour, Appearance, Delete Space). Deleting
+Appearance on the window and the sidebar, and only its tabs as rows. The "+" button opens Arc's menu (New Space, New Folder, New Boost, New Split, New Tab); New Space
+makes a space with the next unused colour, goes to it and opens its menu (icon, name, colour, Appearance, Delete Space). Deleting
 a space gives its tabs to the space before it (asked first when its logins go with it).
 
 No real sites: the pages are data: URLs.
@@ -80,8 +80,36 @@ def main():
         wait_state(sidebar, "Personal", ["Personal*"], ["Alpha"], "the first space")
         background(browser, 258, 72, "lavender")
 
-        step("2. The new space button: Space 2, the next colour (rose), its menu open, no rows yet")
-        sidebar.js("document.querySelector('#arcla-add-space').click()")
+        step("2a. The + button opens Arc's menu over it: New Space, New Folder | New Boost | New Split, New Tab")
+        menu_open = "document.querySelector('#arcla-add-menu').matches(':popover-open')"
+        sidebar.click("#arcla-add-space")
+        sidebar.wait(menu_open, what="the + menu")
+        items = sidebar.js("[...document.querySelectorAll('#arcla-add-menu .item')].map(i => [i.dataset.item,"
+                           " i.querySelector('.label').textContent, i.querySelector('.keys')?.textContent ?? '',"
+                           " i.getAttribute('aria-disabled') == 'true'])")
+        assert [i[1] for i in items] == ["New Space", "New Folder", "New Boost", "New Split", "New Tab"], items
+        assert sidebar.js("document.querySelectorAll('#arcla-add-menu .sep').length") == 2
+        assert items[4][2] == "Ctrl+T", items
+        # A data: page can have no Boosts, so New Boost is greyed; the rest can be chosen.
+        assert [i[3] for i in items] == [False, False, True, False, False], items
+        box, button = sidebar.rect("#arcla-add-menu"), sidebar.rect("#arcla-add-space")
+        assert box[1] + box[3] <= button[1] and abs((box[0] + box[2]) - (button[0] + button[2])) <= 1, \
+            ("over the button, its right edge at the button's", box, button)
+        assert sidebar.js("document.activeElement?.dataset.item") == "space", "the first line has the keyboard"
+        time.sleep(0.3)
+        browser.screenshot(os.path.join(args.out, "spaces-plus-menu.png"))
+        sidebar.key_event(type="rawKeyDown", key="Escape", code="Escape", windowsVirtualKeyCode=27,
+                          nativeVirtualKeyCode=27)
+        sidebar.key_event(type="keyUp", key="Escape", code="Escape", windowsVirtualKeyCode=27,
+                          nativeVirtualKeyCode=27)
+        sidebar.wait(f"!{menu_open}", what="Esc closes it")
+        wait_state(sidebar, "Personal", ["Personal*"], ["Alpha"], "nothing made")
+
+        step("2. New Space: Space 2, the next colour (rose), its menu open, no rows yet")
+        sidebar.click("#arcla-add-space")
+        sidebar.wait(menu_open, what="the + menu")
+        sidebar.click("#arcla-add-menu [data-item=space]")
+        sidebar.wait(f"!{menu_open}", what="the + menu closed")
         wait_state(sidebar, "Space 2", ["Personal", "Space 2*"], [], "the new space")
         sidebar.wait("document.querySelector('#arcla-editor').matches(':popover-open')", what="its menu")
         assert editor(sidebar, "return e.querySelector('.swatch.sel')?.dataset.color") == "rose"

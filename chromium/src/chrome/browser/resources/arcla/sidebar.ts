@@ -21,6 +21,7 @@ import {TabAlertState, TabNetworkState} from '/tab_strip_api/tabs.mojom-webui.js
 import {TabStripObservation} from '/tab_strip_api/tab_strip_observation.js';
 import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
 
+import {AddMenu} from './add_menu.js';
 import {Archive} from './archive.js';
 import {COLOURS, followLook, lookOf} from './look.js';
 import {Boosts} from './boosts.js';
@@ -185,6 +186,7 @@ class Sidebar implements TabStripObserver {
     new Mini(top);
     new Update(top);
     this.boosts_ = new Boosts(top);
+    new AddMenu(top, this.spaces_, this.boosts_);
     this.github_ = new Github(top, () => this.queueDraw_());
     this.archive_ = new Archive(top, this.spaces_);
     this.spaces_.onChange = () => {

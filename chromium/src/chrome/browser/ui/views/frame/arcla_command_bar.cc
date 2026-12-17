@@ -251,16 +251,10 @@ gfx::Rect ArclaCommandBar::BoxBounds() const {
 
 void ArclaCommandBar::Reposition() {
   const gfx::Rect box = BoxBounds();
-  // Centred, it covers the page on screen, which is dimmed behind it as in
-  // Arc (the page draws that, command.css) and a click on which closes it;
-  // the box is always inside. Over the pill, the box with room for its
-  // shadow.
+  // The box with room round it for its shadow; as in Arc, nothing behind it
+  // is dimmed.
   gfx::Rect bounds = box;
-  if (centered_) {
-    bounds = PageBounds();
-  } else {
-    bounds.Outset(kMargin);
-  }
+  bounds.Outset(kMargin);
   bounds.Intersect(parent()->GetLocalBounds());
   SetBoundsRect(bounds);
   if (client_) {

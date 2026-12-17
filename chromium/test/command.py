@@ -174,13 +174,12 @@ def main():
         assert sidebar.js(f"{titles}.length") == 3, sidebar.js(titles)
 
         step("2. The box: 640 wide, 160 under the page's top, white to its edge, on a large dark shadow; "
-             "the page round it dimmed, as in Arc")
-        # A quarter black over the white page (255 x 0.75); the sidebar is not dimmed.
-        dim = (191, 191, 191)
-        check_pixels(browser, [((800, 700), dim, "the page round the box, dimmed"),
-                               ((270, 700), dim, "the page's left side, dimmed"),
-                               ((1420, 700), dim, "the page's right side, dimmed")])
-        check_pixels(browser, [((120, 400), sidebar_before, "the sidebar, not dimmed")])
+             "nothing round it dimmed, as in Arc")
+        # Out of the shadow's reach the page and the sidebar are as they were.
+        check_pixels(browser, [((800, 700), white, "the page round the box, not dimmed"),
+                               ((270, 700), white, "the page's left side, not dimmed"),
+                               ((1420, 700), white, "the page's right side, not dimmed"),
+                               ((120, 400), sidebar_before, "the sidebar, not dimmed")])
         check_pixels(browser, [
             ((524, 222), white, "the box's left edge (no drawn line)"), ((1163, 222), white, "its right edge"),
             ((800, 196), white, "its top edge"), ((800, 247), white, "its bottom edge"),
@@ -299,14 +298,13 @@ def main():
         bar.wait(HIDDEN, what="the bar closed by the click")
         page.wait("document.hasFocus()", what="the page focused")
 
-        step("11. Ctrl+T: a click on the dimmed page closes the bar, and the dimming goes with it")
+        step("11. Ctrl+T in the middle: a click on the page closes the bar too, and opens no tab")
         key(page, "t", "KeyT", 84, ctrl=True)
         bar.wait(SHOWN, what="the bar shown")
-        check_pixels(browser, [((800, 700), (191, 191, 191), "the page, dimmed")])
+        check_pixels(browser, [((800, 700), white, "the page, not dimmed")])
         browser.window_click(800, 700)
         bar.wait(HIDDEN, what="the bar closed by the click")
         page.wait("document.hasFocus()", what="the page focused")
-        check_pixels(browser, [((800, 700), white, "the page, no longer dimmed")])
         assert sidebar.js(f"{titles}.length") == 4 and not blank(), (sidebar.js(titles), browser.targets())
 
         print(f"command test passed; screenshots in {args.out}")

@@ -114,6 +114,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                           int32_t height) override;
   void EditAddress() override;
   void NewTabBar() override;
+  void NewSplit() override;
   void ToggleSidebar() override;
   void ToggleAi() override;
   void ShowTabMenu(const std::string& tab_id, int32_t x, int32_t y) override;

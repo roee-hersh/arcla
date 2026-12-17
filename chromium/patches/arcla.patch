@@ -1,5 +1,5 @@
 diff --git a/chrome/VERSION b/chrome/VERSION
-index fe9cea4977..05b21463d0 100644
+index fe9cea4977..4cd45c8b24 100644
 --- a/chrome/VERSION
 +++ b/chrome/VERSION
 @@ -1,4 +1,4 @@
@@ -7,7 +7,7 @@ index fe9cea4977..05b21463d0 100644
  MINOR=0
  BUILD=8154
 -PATCH=59
-+PATCH=5904
++PATCH=5905
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
 index 0756115e09..69447e2bfe 100644
 --- a/chrome/app/chrome_command_ids.h
@@ -1369,7 +1369,7 @@ index 8bcc77c6b9..529cd150af 100644
                                         WindowTopY(), preferred_size.width(),
                                         height);
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 0dabb77645..9a3e94a9df 100644
+index 0dabb77645..87a0afa903 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -4,6 +4,18 @@
@@ -1492,7 +1492,20 @@ index 0dabb77645..9a3e94a9df 100644
  #if !BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_CHROMEOS)
    // The Browser associated with this browser window must become the active
    // browser at the time |Show()| is called. This is the natural behavior under
-@@ -2418,6 +2503,13 @@ PinnedToolbarActions* BrowserView::GetPinnedToolbarActions() {
+@@ -2290,6 +2375,12 @@ bool BrowserView::IsFullscreen() const {
+ }
+ 
+ void BrowserView::RestoreFocus() {
++  // Arcla: with the command bar open (as over a new split's blank half, made
++  // while the window was not active), it keeps the keyboard.
++  if (arcla_command_bar_ && arcla_command_bar_->GetVisible()) {
++    arcla_command_bar_->RequestFocus();
++    return;
++  }
+   WebContents* selected_web_contents = GetActiveWebContents();
+   if (selected_web_contents) {
+     selected_web_contents->RestoreFocus();
+@@ -2418,6 +2509,13 @@ PinnedToolbarActions* BrowserView::GetPinnedToolbarActions() {
  }
  
  void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
@@ -1506,7 +1519,7 @@ index 0dabb77645..9a3e94a9df 100644
    // On Windows, changing focus to the location bar causes the browser window to
    // become active. This can steal focus if the user has another window open
    // already. On Chrome OS, changing focus makes a view believe it has a focus
-@@ -3146,6 +3238,14 @@ bool BrowserView::IsToolbarVisible() const {
+@@ -3146,6 +3244,14 @@ bool BrowserView::IsToolbarVisible() const {
    }
  #endif
  
@@ -1521,7 +1534,7 @@ index 0dabb77645..9a3e94a9df 100644
    // It's possible to reach here before we've been notified of being added to a
    // widget, so |toolbar_| is still null.  Return false in this case so callers
    // don't assume they can access the toolbar yet.
-@@ -3303,6 +3403,38 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
+@@ -3303,6 +3409,38 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
      return content::KeyboardEventProcessingResult::NOT_HANDLED;
    }
  
@@ -1560,7 +1573,7 @@ index 0dabb77645..9a3e94a9df 100644
    ui::Accelerator accelerator =
        ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
  
-@@ -4670,6 +4802,13 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
+@@ -4670,6 +4808,13 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
      return views::CloseRequestResult::kCannotClose;
    }
  
@@ -1574,7 +1587,7 @@ index 0dabb77645..9a3e94a9df 100644
    // Give beforeunload handlers, the user, or policy the chance to cancel the
    // close before we hide the window below.
    if (!UnloadController::From(browser_)->HandleBeforeClose()) {
-@@ -4814,6 +4953,26 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4814,6 +4959,26 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
        }
        return HTCLIENT;
      } else {
@@ -1601,7 +1614,7 @@ index 0dabb77645..9a3e94a9df 100644
        gfx::Point test_point2(point);
        if (ConvertedHitTest(parent(), top_container_, &test_point2) &&
            top_container_->IsPositionInWindowCaption(test_point2)) {
-@@ -5080,6 +5239,11 @@ void BrowserView::AddedToWidget() {
+@@ -5080,6 +5245,11 @@ void BrowserView::AddedToWidget() {
  
    views::ClientView::AddedToWidget();
  
@@ -1613,7 +1626,7 @@ index 0dabb77645..9a3e94a9df 100644
  #if BUILDFLAG(IS_WIN)
    // Register for screen capture exclusion updates. This is specific to
    // Document PiP windows, which are fully-fledged BrowserViews.
-@@ -5154,6 +5318,12 @@ void BrowserView::AddedToWidget() {
+@@ -5154,6 +5324,12 @@ void BrowserView::AddedToWidget() {
  #endif
  
    LoadAccelerators();
@@ -1626,7 +1639,7 @@ index 0dabb77645..9a3e94a9df 100644
  
    // ImmersiveModeController may depend on the presence of a Widget, so it
    // is initialized here.
-@@ -5283,6 +5453,10 @@ void BrowserView::AddedToWidget() {
+@@ -5283,6 +5459,10 @@ void BrowserView::AddedToWidget() {
  
  void BrowserView::RemovedFromWidget() {
    CHECK(GetFocusManager());
@@ -1637,7 +1650,7 @@ index 0dabb77645..9a3e94a9df 100644
  #if BUILDFLAG(IS_WIN)
    pip_exclusion_observer_.reset();
  #endif
-@@ -5360,6 +5534,12 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
+@@ -5360,6 +5540,12 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
    }
  #endif
  
@@ -1650,7 +1663,7 @@ index 0dabb77645..9a3e94a9df 100644
    int command_id;
    // Though AcceleratorManager should not send unknown |accelerator| to us, it's
    // still possible the command cannot be executed now.
-@@ -5369,6 +5549,14 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
+@@ -5369,6 +5555,14 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
  
    UpdateAcceleratorMetrics(accelerator, command_id);
  
@@ -1665,7 +1678,7 @@ index 0dabb77645..9a3e94a9df 100644
    if (command_id == IDC_CLEAR_BROWSING_DATA) {
      views::ElementTrackerViews::GetInstance()->NotifyCustomEvent(
          browsing_data_important_sites_util::
-@@ -5766,6 +5954,17 @@ void BrowserView::RequestFullscreen(bool fullscreen, int64_t display_id) {
+@@ -5766,6 +5960,17 @@ void BrowserView::RequestFullscreen(bool fullscreen, int64_t display_id) {
  #endif  // BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_CHROMEOS)
  }
  
@@ -1683,7 +1696,7 @@ index 0dabb77645..9a3e94a9df 100644
  void BrowserView::LoadAccelerators() {
    views::FocusManager* focus_manager = GetFocusManager();
    CHECK(focus_manager, base::NotFatalUntil::M162);
-@@ -5777,8 +5976,16 @@ void BrowserView::LoadAccelerators() {
+@@ -5777,8 +5982,16 @@ void BrowserView::LoadAccelerators() {
        browser_->GetProfile()->IsOffTheRecord() &&
        browser_->GetProfile()->GetOTRProfileID().IsCaptivePortal();
  #endif
@@ -1700,7 +1713,7 @@ index 0dabb77645..9a3e94a9df 100644
      // In app mode, only allow accelerators of allowlisted commands to pass
      // through.
      if (is_app_mode &&
-@@ -5812,6 +6019,15 @@ void BrowserView::LoadAccelerators() {
+@@ -5812,6 +6025,15 @@ void BrowserView::LoadAccelerators() {
      focus_manager->RegisterAccelerator(
          accelerator, ui::AcceleratorManager::kNormalPriority, this);
    }

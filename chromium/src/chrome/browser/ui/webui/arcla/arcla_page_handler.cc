@@ -74,6 +74,7 @@
 #include "chrome/browser/ui/views/toolbar/app_menu.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/tabs/tab_strip_model_delegate.h"
 #include "chrome/browser/ui/views/frame/arcla_ai_panel.h"
 #include "chrome/browser/ui/views/frame/arcla_boosts.h"
 #include "chrome/browser/ui/views/frame/arcla_sheet.h"
@@ -312,6 +313,28 @@ void ArclaPageHandler::NewTabBar() {
                         ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
   params.disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
   Navigate(&params);
+  EditAddress();
+}
+
+void ArclaPageHandler::NewSplit() {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int active = model->active_index();
+  if (active < 0 || model->IsTabPinned(active) ||
+      arcla::TabData::IsHolder(model->GetWebContentsAt(active)) ||
+      model->GetSplitForTab(active).has_value()) {
+    return;
+  }
+  // As Chromium's own NewSplitTab, with Arcla's blank tab for the new half
+  // (it is a row once a page loads in it).
+  model->delegate()->AddTabAt(GURL(chrome::kChromeUIArclaBlankURL), active + 1,
+                              /*foreground=*/true,
+                              model->GetTabGroupForTab(active),
+                              /*pinned=*/false);
+  model->AddToNewSplit(
+      {active},
+      split_tabs::SplitTabVisualData(split_tabs::SplitTabLayout::kSideBySide),
+      split_tabs::SplitTabCreatedSource::kToolbarButton);
+  model->ActivateTabAt(active + 1);
   EditAddress();
 }
 

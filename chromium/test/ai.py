@@ -550,7 +550,7 @@ def main():
         chat.js("window.kept = 42")  # the chat was started again in steps 10 and 11
 
         step("13. A second space has its own provider and chat; the panel follows the space")
-        sidebar.js("document.querySelector('#arcla-add-space').click()")
+        sidebar.js("document.querySelector('#arcla-add-space').click(); document.querySelector('#arcla-add-menu [data-item=space]').click()")
         sidebar.wait("document.querySelector('#arcla-space-name').textContent == 'Space 2'", what="Space 2")
         sidebar.wait(f"!{BUTTON}.checked", what="closed in the new space")
         sidebar.js("arcla.top.handler.toggleAi()")
