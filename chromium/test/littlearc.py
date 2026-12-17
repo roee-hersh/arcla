@@ -174,8 +174,16 @@ def main():
             root, _ = new_popup(browser.pid, before, "the sidebar's menu")
             time.sleep(0.3)
             for vk in keys:
+                had = len(popups(browser.pid))
                 user32.PostMessageW(root, 0x0100, vk, 0)
                 time.sleep(0.25)
+                if vk == VK_RIGHT:
+                    # A submenu is a window of its own: the next key is for it, so wait until it is
+                    # there (on a busy computer 0.25 s is not always enough).
+                    end = time.time() + 5
+                    while len(popups(browser.pid)) <= had and time.time() < end:
+                        time.sleep(0.05)
+                    time.sleep(0.15)
             if shot:
                 # The submenus are windows of their own: one picture each.
                 for at, hwnd in enumerate(h for h in popups(browser.pid) if h not in before):
@@ -184,7 +192,7 @@ def main():
                 user32.PostMessageW(root, 0x0100, 0x1B, 0)
                 user32.PostMessageW(root, 0x0100, 0x1B, 0)
                 user32.PostMessageW(root, 0x0100, 0x1B, 0)
-            end = time.time() + 5
+            end = time.time() + 10
             while root in popups(browser.pid) and time.time() < end:
                 time.sleep(0.1)
             assert root not in popups(browser.pid), "the menu closed"

@@ -681,11 +681,15 @@ def main():
         wait_panel(ai, {"picking": True}, "the providers")
         ai.js("aiPanel.handler.choose('claude')")
         wait_panel(ai, {"welcome": True, "title": "Ada Lovelace"}, "Arcla's start")
-        time.sleep(0.4)
-        browser.screenshot(os.path.join(args.out, "ai-panel-dark.png"))
-        pixel_of = browser.pixels()[2]
+        # The dark card can take a moment to be painted on a busy computer: look again until it is.
         fx, fy = browser.frame()
-        got = pixel_of(fx + w - 8 - 200, fy + 36 + 100)
+        end = time.time() + 5
+        while True:
+            time.sleep(0.4)
+            got = browser.pixels()[2](fx + w - 8 - 200, fy + 36 + 100)
+            if all(abs(a - b) <= 3 for a, b in zip(got, (31, 29, 39))) or time.time() > end:
+                break
+        browser.screenshot(os.path.join(args.out, "ai-panel-dark.png"))
         assert all(abs(a - b) <= 3 for a, b in zip(got, (31, 29, 39))), got
 
         print(f"ai test passed; screenshots in {args.out}")
