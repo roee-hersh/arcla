@@ -61,8 +61,9 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - the command bar (`command.py`): Ctrl+T and the New Tab row open Arcla's own bar, a WebUI page over the window,
   in the middle of the page on screen (640 wide, 160 under the page's top), as in Arc: no tab is made until
   something is chosen, which opens in a new tab (an open tab chosen is switched to), and Esc leaves all as it
-  was; with no page on screen, a blank tab (`chrome://arcla/blank.html`) has the bar over it. Ctrl+L and a
-  click on the pill open it exactly over the pill. Differences from the Firefox build: there, Ctrl+T opened a
+  was; with no page on screen, a blank tab (`chrome://arcla/blank.html`) has the bar over it. In the middle,
+  as in Arc, the page behind it is dimmed (a quarter black; the sidebar is not), and a click there closes it.
+  Ctrl+L and a click on the pill open it exactly over the pill, with nothing dimmed. Differences from the Firefox build: there, Ctrl+T opened a
   blank tab under the bar; its rows come from Chromium's own
   suggestions (history, open tabs as "Switch to Tab", the search engine), drawn to the Firefox build's numbers;
 - a blank new tab is no row (the bar over it stands for it) until a page loads in it, and it closes when you
@@ -332,19 +333,19 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   for extensions that come with it (`chrome/browser/extensions/arcla_adblock_loader.cc`): an ordinary
   extension from the store, which the Extensions page can turn off or remove and which updates
   itself from the store. Arcla records that it installed it (`arcla.adblock.installed`), so removed
-  it stays removed; still installed, a newer one in a newer Arcla replaces an older one. Its button
-  (its own toolbar icon, drawn by the browser, grey where it is off) is in the sidebar's top row
-  just before the AI button, and after the buttons left in the corner when the sidebar is hidden;
-  it opens the extension's own panel under it, whose slider turns filtering off for the site, and
-  its right-click menu is Chromium's for an extension. **Block Ads and Trackers** in the sidebar's
+  it stays removed; still installed, a newer one in a newer Arcla replaces an older one. As in Arc,
+  it has no button of its own by the address: it is in the extensions menu (the bottom row's
+  extensions button) like any extension, where its row opens the extension's own panel at the
+  button, whose slider turns filtering off for the site, and its "⋮" is Chromium's menu for an
+  extension (Remove from Arcla among it). **Block Ads and Trackers** in the sidebar's
   menu, ticked while it is on, turns it off and on as the Extensions page does; removed, the line
   says so and is greyed. Like every extension it does not run in private windows unless allowed
   there. It downloads nothing by itself: its lists are inside it and come with its updates.
   Differences from the Firefox build: the extension is uBlock Origin Lite, which filters with the
   browser's own rule engine from the lists inside it and has fewer controls than uBlock Origin; a
   new profile's very first page, loaded in the about four seconds the
-  installation takes, is not filtered; the button's menu has Chromium's "Pin to toolbar", which
-  has no toolbar to pin to. Not checked by a test: a newer package replacing an older one (there
+  installation takes, is not filtered; the extensions menu has Chromium's pin buttons, which have
+  no toolbar to pin to. Not checked by a test: a newer package replacing an older one (there
   is only one version to test with). Licence: uBlock Origin Lite is under the GPL version 3 and is
   shipped unchanged, as a separate program beside the browser; this repository holds none of its
   files, its licence text is inside the package (`LICENSE.txt`), and its source is at
@@ -355,7 +356,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   only once an hour whichever window gets there first; a failed read is tried again on the next
   tick. A newer Arcla there (its version, `displayVersion`, compared with Arcla's own,
   `chrome/browser/arcla/version.h`) shows the card above the bottom row: **New Arcla version**,
-  "Arcla 0.2.2" (with ", based on Chromium …" when that changes too), **Download** and **Later**.
+  "Arcla 0.2.3" (with ", based on Chromium …" when that changes too), **Download** and **Later**.
   Download opens the release's page in a tab (only a page of one of Arcla's releases); Later hides
   the card in that window until the next start. What was offered is kept in the profile
   (`arcla.update.offer`), so every window has the card, and after a restart it is back at once. A
@@ -378,7 +379,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   running the installer (it would register Arcla with Windows); what it packs is checked
   against the file list.
   The program's version is Chromium's with two digits more, one per Arcla release on that Chromium
-  (159.0.8154.5903; `upstream.conf`): the installer installs only a newer version, and over the same one does
+  (159.0.8154.5904; `upstream.conf`): the installer installs only a newer version, and over the same one does
   nothing. The pages and the Spaces file still name the Chromium release (159.0.8154.59). Chromium's developer
   checks (`dcheck_always_on`) are off, as in Chrome: one of them closed the browser at a passkey sign-in.
   Passkeys go to Windows Hello, a security key or a phone, never to Google Password Manager (its PIN

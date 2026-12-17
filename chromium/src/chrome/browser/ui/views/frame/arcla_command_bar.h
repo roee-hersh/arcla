@@ -92,6 +92,8 @@ class ArclaCommandBar : public views::WebView,
 
  private:
   void Reposition();
+  // The page area (the tab on screen), in the parent's coordinates.
+  gfx::Rect PageBounds() const;
   gfx::Rect BoxBounds() const;
 
   const raw_ptr<BrowserView> browser_view_;

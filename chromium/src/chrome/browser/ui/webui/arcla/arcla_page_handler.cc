@@ -163,10 +163,7 @@ ArclaPageHandler::ArclaPageHandler(
         &ArclaPageHandler::SendAi, base::Unretained(this)));
   }
   SendAi();
-  adblock_ = std::make_unique<ArclaAdblock>(
-      browser_, base::BindRepeating(&ArclaPageHandler::SendAdblock,
-                                    base::Unretained(this)));
-  SendAdblock();
+  adblock_ = std::make_unique<ArclaAdblock>(browser_);
   mini_player_ = std::make_unique<ArclaMiniPlayer>(
       browser_, base::BindRepeating(&ArclaPageHandler::SendMiniPlayer,
                                     base::Unretained(this)));
@@ -290,36 +287,6 @@ void ArclaPageHandler::ToggleAi() {
   if (ArclaAiPanel* panel = ArclaAiPanel::For(browser_)) {
     panel->Toggle();
   }
-}
-
-void ArclaPageHandler::PressAdblock(int32_t x,
-                                    int32_t y,
-                                    int32_t width,
-                                    int32_t height) {
-  adblock_->Press(gfx::Rect(x, y, width, height));
-}
-
-void ArclaPageHandler::ShowAdblockMenu(int32_t x,
-                                       int32_t y,
-                                       int32_t width,
-                                       int32_t height) {
-  adblock_->ShowMenu(gfx::Rect(x, y, width, height));
-}
-
-void ArclaPageHandler::SendAdblock() {
-  if (!adblock_) {
-    return;
-  }
-  ArclaAdblock::Button button = adblock_->button();
-  if (adblock_sent_ && *adblock_sent_ == button) {
-    return;
-  }
-  if (BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
-      view && view->arcla_sidebar_region()) {
-    view->arcla_sidebar_region()->ArclaSetAdblockShown(button.shown);
-  }
-  page_->AdblockChanged(button.shown, button.icon, button.title);
-  adblock_sent_ = std::move(button);
 }
 
 void ArclaPageHandler::SendAi() {
@@ -3467,8 +3434,6 @@ void ArclaPageHandler::Send() {
                         level == security_state::DANGEROUS;
   }
   page_->PageStateChanged(std::move(state));
-  // (The ad blocker's icon is the one for the page on screen.)
-  SendAdblock();
 }
 
 void ArclaPageHandler::SendMiniPlayer() {

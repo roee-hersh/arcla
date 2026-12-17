@@ -8,16 +8,17 @@ BINARY is a built Arcla with the package beside it (out/Arcla/arcla/ublock.crx a
 there by chromium/scripts/build.ps1).
 
 On a new profile: uBlock Origin Lite is installed and on without anything being done, as an ordinary
-extension from the store (it can be turned off, removed and updated), no tab opened for it; its button
-is in the sidebar's top row just before the AI button, and after the sidebar's buttons when the sidebar
-is hidden. A test page whose script comes from an ad server (ad-balancer.net, in the lists inside the
-extension) gets no script, and the request never reaches the server. The button opens the extension's own
-panel under it; the panel's switch for the site lets the same request through on that site and nowhere
+extension from the store (it can be turned off, removed and updated), no tab opened for it. As in Arc
+it has no button of its own by the address (nor in the window's corner when the sidebar is hidden): it
+is in the extensions menu (the bottom row's extensions button) like any extension. A test page whose
+script comes from an ad server (ad-balancer.net, in the lists inside the extension) gets no script, and
+the request never reaches the server. Its row in the extensions menu opens the extension's own panel at
+the button; the panel's switch for the site lets the same request through on that site and nowhere
 else. "Block Ads and Trackers" in the sidebar's right-click menu turns it off everywhere and on again.
-After a restart it is still there, with the site's exception. Removed from its button's right-click
-menu, it stays removed after a restart, and the menu says so. A profile that existed before gets it
-on its first start with an Arcla that has it. A private window has no button: like every extension, it
-does not run there unless allowed on the Extensions page.
+After a restart it is still there, with the site's exception. Removed from its row's three-dots menu, it stays
+removed after a restart, and the menu says so. A profile that existed before gets it on its first
+start with an Arcla that has it. Like every extension, it does not run in a private window unless
+allowed there on the Extensions page.
 
 The lists are the ones inside the extension: nothing is downloaded. Every name, ad-balancer.net included,
 is this computer (--host-resolver-rules), served by a server of its own on 127.0.0.1. The real mouse and
@@ -38,7 +39,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import cdp  # noqa: E402
-from menus import popups, new_popup  # noqa: E402
+from menus import popups, new_popup, button_on_screen, near_button  # noqa: E402
 
 with open(os.path.join(os.path.dirname(HERE), "ublock.conf"), encoding="utf-8") as _f:
     UBLOCK = dict(re.findall(r"^(UBLOCK_\w+)=(\S+)", _f.read(), re.M))
@@ -93,15 +94,16 @@ class Pages(http.server.BaseHTTPRequestHandler):
         pass
 
 
-# The button and the buttons beside it, in the sidebar page.
-BUTTON = """(() => {
+# The sidebar's top row: no button of the ad blocker's (by id, or any other button the row did not have
+# before it came), and where the AI and sidebar buttons are.
+TOP_ROW = """(() => {
   const box = id => { const e = document.getElementById(id);
     if (!e || e.hidden) return null; const r = e.getBoundingClientRect();
     return r.width ? [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] : null; };
-  const b = document.getElementById('adblock-button');
-  return {shown: !!b && !b.hidden, box: box('adblock-button'), ai: box('ai-button'),
-          sidebar: box('sidebar-button'), reload: box('reload'), title: b ? b.title : '',
-          icon: b ? b.style.backgroundImage.slice(0, 27) : '', width: innerWidth};
+  const shown = [...document.querySelectorAll('#toprow > button')]
+      .filter(b => !b.hidden && b.getBoundingClientRect().width).map(b => b.id);
+  return {adblock: !!document.getElementById('adblock-button'), shown, ai: box('ai-button'),
+          sidebar: box('sidebar-button'), width: innerWidth};
 })()"""
 
 # What the Extensions page knows about it (its own API, asked from that page).
@@ -165,12 +167,66 @@ def main():
     def stop(keep=True):
         cdp.quit(s["proc"], s["browser"], s["profile"], keep_profile=keep)
 
-    def button():
-        return s["sidebar"].js(BUTTON)
+    def top_row():
+        return s["sidebar"].js(TOP_ROW)
 
-    def wait_button(shown, what, timeout=30):
-        return wait_for(button, lambda b: b["shown"] == shown and (not shown or b["icon"].startswith('url("data:image/png')),
-                        what, timeout)
+    def wait_state(want, what, timeout=30):
+        """Waits until the Extensions page says the extension is `want` (ENABLED, DISABLED, or None for
+        not installed), asking it once a second."""
+        end = time.time() + timeout
+        while True:
+            i = info()
+            if (i["state"] if i else None) == want:
+                return i
+            if time.time() > end:
+                raise AssertionError(f"timed out waiting for: {what}; last: {i}")
+            time.sleep(1)
+
+    def menu_click(hwnd, x, y):
+        """A left click at (x, y) of one of the browser's popup windows, sent to it as messages."""
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.SendMessageW.argtypes = [ctypes.wintypes.HWND, ctypes.c_uint, ctypes.wintypes.WPARAM,
+                                        ctypes.wintypes.LPARAM]
+        at = (y << 16) | (x & 0xFFFF)
+        for message, held in ((0x0200, 0), (0x0201, 0x0001), (0x0202, 0)):
+            user32.SendMessageW(hwnd, message, held, at)
+
+    def extensions_menu():
+        """Opens the extensions menu from the bottom row's button: (its window, the extension's card in it
+        as (left, top, right, bottom) of the window, the button on the screen). The card is the only
+        light blue box in the menu (Chromium draws the extensions there as cards; this one is the only
+        extension)."""
+        pid = s["browser"].pid
+        button = button_on_screen(s["browser"], s["sidebar"], "#arcla-extensions-btn")
+        before = popups(pid)
+        s["sidebar"].click("#arcla-extensions-btn")
+        root, box = new_popup(pid, before, "the extensions menu")
+        near_button(button, box, "the extensions menu")
+        time.sleep(0.8)  # it fades in, and takes no clicks until it has
+        end = time.time() + 5
+        while True:
+            time.sleep(0.3)
+            width, height, data = cdp._grab_window(root)
+            px = lambda x, y: tuple(data[(y * width + x) * 4:(y * width + x) * 4 + 3][::-1])
+            card = lambda c: sum(c) > 600 and c[2] > c[0] + 4 and c != (255, 255, 255)
+
+            def longest(points):
+                """The longest run of consecutive numbers in `points` (text's bluish edges make short ones)."""
+                best, run = [], []
+                for p in points:
+                    run = run + [p] if run and p == run[-1] + 1 else [p]
+                    best = run if len(run) > len(best) else best
+                return best
+
+            ys = longest([y for y in range(height) if card(px(width // 2, y))])
+            if len(ys) > 40:
+                # (Along its top edge, clear of the icon, the name and the switch.)
+                xs = longest([x for x in range(width) if card(px(x, ys[0] + 4))])
+                if len(xs) > width // 2:
+                    return root, (xs[0], ys[0], xs[-1], ys[-1]), button
+            if time.time() > end:
+                grab(root, "extensions-menu-no-card")
+                raise AssertionError("no extension's card in the extensions menu")
 
     def go(url):
         s["tab"].js("window.__old = true")
@@ -242,8 +298,7 @@ def main():
         start()
 
         step("A new profile: uBlock Origin Lite is there and on, without anything installed by hand")
-        b = wait_button(True, "the ad blocker's button (the extension installed and on)")
-        i = info()
+        i = wait_state("ENABLED", "the extension installed and on")
         check(i is not None, "the Extensions page does not know the extension")
         if i:
             check(i["name"] == "uBlock Origin Lite" and i["version"] == UBLOCK["UBLOCK_VERSION"], f"which one: {i}")
@@ -257,28 +312,22 @@ def main():
         check(tabs() == ["Ad test"], f"a tab was opened for it: {tabs()}")
         check(not extension_pages(), f"a page of the extension is open: {extension_pages()}")
 
-        step("Its button is in the sidebar's top row, just before the AI button")
-        b = wait_button(True, "the button")
-        check(b["box"] and b["box"][1:] == [4, 28, 28], f"not 28 x 28 at y 4: {b}")
-        check(b["ai"] and b["sidebar"], f"no AI or sidebar button: {b}")
-        if b["box"] and b["ai"] and b["sidebar"]:
-            check(b["box"][0] + 28 + 2 == b["ai"][0], f"not 2 before the AI button: {b}")
-            check(b["ai"][0] < b["sidebar"][0] and b["box"][0] > b["reload"][0] + 28, f"the row's order: {b}")
-        check(b["title"].startswith("uBlock Origin Lite"), f"its tooltip: {b['title']!r}")
-        shot("button")
-        # The sidebar hidden: after the last of the buttons left in the window's corner.
+        step("As in Arc, no button of its own by the address, nor in the corner with the sidebar hidden")
+        b = top_row()
+        check(not b["adblock"], f"the sidebar has an ad blocker's button: {b}")
+        check(b["shown"] == ["back", "forward", "reload", "ai-button", "sidebar-button"], f"the top row's buttons: {b}")
+        if b["ai"] and b["sidebar"]:
+            check(b["ai"][0] + 28 + 2 == b["sidebar"][0], f"the AI button not 2 before the sidebar button: {b}")
+        shot("top-row")
+        # The sidebar hidden: the corner keeps only the sidebar and AI buttons (70 wide, as with no ad blocker).
         s["sidebar"].click("#sidebar-button")
-        h = wait_for(button, lambda v: v["width"] <= 100, "the sidebar hidden")
+        wait_for(top_row, lambda v: v["width"] <= 100, "the sidebar hidden")
         time.sleep(0.5)
-        h = button()
-        check(h["shown"] and h["box"] and h["ai"] and h["sidebar"], f"hidden: a button is missing: {h}")
-        if h["box"] and h["ai"] and h["sidebar"]:
-            check(h["sidebar"][0] < h["ai"][0] < h["box"][0], f"hidden: not after the AI and sidebar buttons: {h}")
-            check(h["box"][0] == h["ai"][0] + 28 + 2 and h["box"][1:] == [4, 28, 28], f"hidden: where it is: {h}")
-            check(h["box"][0] + 28 <= h["width"], f"hidden: cut off by the corner's edge: {h}")
-        shot("button-sidebar-hidden")
+        h = top_row()
+        check(h["shown"] == ["ai-button", "sidebar-button"] and h["width"] == 70, f"hidden: the corner: {h}")
+        shot("sidebar-hidden")
         s["sidebar"].click("#sidebar-button")
-        wait_for(button, lambda v: v["width"] > 100, "the sidebar back")
+        wait_for(top_row, lambda v: v["width"] > 100, "the sidebar back")
         time.sleep(0.5)
 
         step("A page with an ad: the ad server's script is blocked and never requested")
@@ -287,24 +336,24 @@ def main():
         check(not hits(), "the request reached the ad server")
         shot("blocked")
 
-        step("Its button opens uBlock Origin Lite's panel under it")
+        step("The extensions menu lists it; its row opens uBlock Origin Lite's panel at the button")
         pid = s["browser"].pid
+        menu, card, ext_button = extensions_menu()
+        grab(menu, "extensions-menu")
         before = popups(pid)
-        x, y, w, hh = s["sidebar"].rect("#adblock-button")
-        window = s["browser"].window()
-        origin = ctypes.wintypes.POINT(0, 0)
-        user32.ClientToScreen(window, ctypes.byref(origin))
-        s["sidebar"].click("#adblock-button")
+        # Its name, at the card's left (the icon and the name are the button that runs the extension).
+        menu_click(menu, card[0] + 80, card[1] + 28)
         root, box = new_popup(pid, before, "the extension's panel")
+        wait_for(lambda: menu in popups(pid), lambda v: not v, "the extensions menu to close")
         panel = s["browser"].page(f"chrome-extension://{ID}/popup.html")
         panel.wait("document.readyState == 'complete' && !document.body.classList.contains('loading')",
                    what="the panel drawn")
         time.sleep(0.8)
         check(panel.js("document.querySelector('#hostname').textContent.replace(/\\u00ad/g, '')") == SITE,
               "the panel is not for the page on screen: " + repr(panel.js("document.querySelector('#hostname').textContent")))
-        # Under the button, starting at its left (the bubble's own shadow is a few pixels of the window).
-        check(abs(box[0] - (origin.x + x)) <= 12, f"the panel's left {box[0]} is not at the button's {origin.x + x}")
-        check(abs(box[1] - (origin.y + y + hh)) <= 12, f"the panel's top {box[1]} is not under the button, {origin.y + y + hh}")
+        # At the extensions button, starting at its left (the bubble's own shadow is a few pixels of the window).
+        near_button(ext_button, box, "the extension's panel")
+        check(abs(box[0] - ext_button[0]) <= 48, f"the panel's left {box[0]} is not at the button's {ext_button[0]}")
         grab(root, "panel")
         level = panel.js("document.querySelector('.filteringModeSlider').dataset.level")
         check(level in ("1", "2", "3"), f"the panel says it is not filtering here: level {level}")
@@ -321,8 +370,9 @@ def main():
         check((AD_HOST, "/ads/banner.js") in hits(), "the request did not reach the ad server")
         if root in popups(pid):
             keys(root, VK_ESCAPE)
+        if root in popups(pid):
             # (or it goes when the page takes the keyboard)
-            s["sidebar"].click("#adblock-button") if root in popups(pid) else None
+            s["browser"].window_click(800, 600)
         wait_for(lambda: root in popups(pid), lambda v: not v, "the panel to close")
         shot("allowed")
         check(go(other) == "blocked", "the other site's ad is not blocked")
@@ -333,18 +383,16 @@ def main():
         step('The sidebar\'s right-click menu: "Block Ads and Trackers" is ticked; unticked, nothing is blocked')
         sidebar_menu(VK_UP, VK_UP, picture="menu-ticked")
         sidebar_menu(VK_UP, VK_UP, VK_RETURN)
-        wait_button(False, "the button to go with the extension turned off")
-        i = info()
+        i = wait_state("DISABLED", "the extension turned off, as its switch on the Extensions page does")
         check(i and i["state"] == "DISABLED", f"not turned off as its switch on the Extensions page does: {i}")
         check(go(other) == "loaded", "still blocking while turned off")
         check((AD_HOST, "/ads/banner.js") in hits(), "the request did not reach the ad server")
         sidebar_menu(VK_UP, VK_UP, picture="menu-unticked")
         shot("off")
 
-        step("Ticked again: it blocks again, and its button is back")
+        step("Ticked again: it blocks again")
         sidebar_menu(VK_UP, VK_UP, VK_RETURN)
-        wait_button(True, "the button back")
-        i = info()
+        i = wait_state("ENABLED", "the extension on again")
         check(i and i["state"] == "ENABLED", f"not on again: {i}")
         time.sleep(1)
         hits()
@@ -362,7 +410,6 @@ def main():
         there.wait("document.readyState == 'complete' && !!document.body.dataset.ad", what="the page in the new space")
         check(there.js("document.body.dataset.ad") == "blocked", "the ad's script ran in a space with its own logins")
         check(not hits(), "the request reached the ad server from a space with its own logins")
-        wait_button(True, "the button in the new space")
         there.send("Page.close")
         time.sleep(0.5)
         # The space goes again (its logins with it, which is asked about first).
@@ -378,40 +425,41 @@ def main():
         s["tab"].send("Page.bringToFront")
         time.sleep(0.5)
 
-        step("After a restart: still there and on, the button in place, the site's exception kept")
+        step("After a restart: still there and on, still no button by the address, the site's exception kept")
         stop()
         with open(os.path.join(s["profile"], "Default", "Preferences"), encoding="utf-8") as f:
             saved = json.load(f).get("arcla", {}).get("adblock", {})
         check(saved.get("installed") is True, f"Arcla did not record that it installed it: {saved}")
         start(s["profile"], first=other)
-        b = wait_button(True, "the button after a restart")
-        check(b["box"] and b["ai"] and b["box"][0] + 30 == b["ai"][0], f"where the button is: {b}")
+        wait_state("ENABLED", "the extension on after a restart")
+        check(not top_row()["adblock"], f"a button after a restart: {top_row()}")
         hits()
         check(go(other) == "blocked", "not blocking after a restart")
         check(not hits(), "the request reached the ad server")
         check(go(site) == "loaded", "the site's exception was lost by the restart")
         check(not extension_pages(), f"a page of the extension is open: {extension_pages()}")
 
-        step("A private window: no button; like every extension, it is not let into private windows")
+        step("A private window: like every extension, it is not let in, so nothing is blocked there")
         stop()
         start(s["profile"], extra=["--incognito"], first=other)
         time.sleep(3)
-        b = button()
-        check(not b["shown"], f"its button is in a private window: {b}")
+        hits()
+        check(go(other) == "loaded", "the ad's script was blocked in a private window")
+        check(not top_row()["adblock"], f"a button in a private window: {top_row()}")
         stop()
         start(s["profile"], first=other)
-        wait_button(True, "the button, back in an ordinary window")
+        wait_state("ENABLED", "the extension, back in an ordinary window")
+        hits()
 
-        step("Its button's right-click menu is the extension's own; removed there, it is gone")
+        step("Its row's 'more' (three dots) button in the extensions menu is the extension's own menu; removed there, it is gone")
         pid = s["browser"].pid
+        menu, card, _ = extensions_menu()
         before = popups(pid)
-        x, y, w, hh = s["sidebar"].rect("#adblock-button")
-        for kind in ("mousePressed", "mouseReleased"):
-            s["sidebar"].send("Input.dispatchMouseEvent", type=kind, x=x + w / 2, y=y + hh / 2,
-                              button="right", clickCount=1)
-        root, _ = new_popup(pid, before, "the button's menu")
+        # The 'more' (three dots) button, 31 in from the card's right, half way down.
+        menu_click(menu, card[2] - 31, (card[1] + card[3]) // 2)
+        root, _ = new_popup(pid, before, "the row's menu")
         time.sleep(0.5)
-        grab(root, "button-menu")
+        grab(root, "row-menu")
         # Its lines are Chromium's: the extension's name, Site permissions, Manage site permissions, Pin
         # to toolbar, Options, Remove from Arcla, Manage extension, View web permissions. Remove asks
         # before it removes; Enter is its "Remove".
@@ -422,8 +470,10 @@ def main():
         grab(dialog, "remove-question")
         keys(dialog, VK_RETURN)
         wait_for(lambda: dialog in popups(pid), lambda v: not v, "the question to close")
-        wait_button(False, "the button to go with the extension removed")
-        check(info() is None, "still installed after Remove")
+        check(wait_state(None, "the extension removed") is None, "still installed after Remove")
+        for leftover in (menu, root):
+            if leftover in popups(pid):
+                keys(leftover, VK_ESCAPE)
         hits()
         check(go(other) == "loaded", "still blocking after being removed")
         sidebar_menu(VK_UP, VK_UP, picture="menu-removed")
@@ -432,8 +482,6 @@ def main():
         stop()
         start(s["profile"], first=other)
         time.sleep(6)  # (a new profile has it after about four seconds)
-        b = button()
-        check(not b["shown"], f"its button is back: {b}")
         check(info() is None, "installed again after a restart")
         check(go(other) == "loaded", "blocking again after a restart")
         # The line is greyed: Up from nothing is Keyboard Shortcuts..., one more Up passes over it to
@@ -444,14 +492,11 @@ def main():
         step("A profile from before gets it on its first start with an Arcla that has it")
         start(None, extra=["--arcla-no-adblock"], first=other)
         time.sleep(6)
-        b = button()
-        check(not b["shown"], f"a button without the package: {b}")
         check(info() is None, "installed without the package")
         check(go(other) == "loaded", "blocking without the package")
         stop()
         start(s["profile"], first=other)
-        wait_button(True, "the button in the older profile")
-        i = info()
+        i = wait_state("ENABLED", "the extension in the older profile")
         check(i and i["state"] == "ENABLED" and i["version"] == UBLOCK["UBLOCK_VERSION"], f"what it got: {i}")
         hits()
         check(go(other) == "blocked", "not blocking in the older profile")

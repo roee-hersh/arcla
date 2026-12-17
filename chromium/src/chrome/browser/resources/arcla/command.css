@@ -37,6 +37,14 @@ body {
   overflow: hidden;
 }
 
+/* Centred, the page fills the page on screen (ArclaCommandBar::Reposition)
+ * and dims it, as Arc does behind its command bar. */
+:root[mode='centered'] body {
+  background: rgb(0 0 0 / 0.25);
+  /* The page's own corners (kArclaPageCornerRadius). */
+  border-radius: 10px;
+}
+
 body {
   cursor: default;
   font-family: system-ui;

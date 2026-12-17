@@ -221,16 +221,21 @@ bool ArclaCommandBar::HandleContextMenu(
   return true;
 }
 
+gfx::Rect ArclaCommandBar::PageBounds() const {
+  gfx::Rect page = parent()->GetLocalBounds();
+  if (views::View* contents = browser_view_->contents_container()) {
+    page = contents->bounds();
+    if (contents->parent() != parent()) {
+      page = views::View::ConvertRectToTarget(contents->parent(), parent(),
+                                              page);
+    }
+  }
+  return page;
+}
+
 gfx::Rect ArclaCommandBar::BoxBounds() const {
   if (centered_) {
-    gfx::Rect page = parent()->GetLocalBounds();
-    if (views::View* contents = browser_view_->contents_container()) {
-      page = contents->bounds();
-      if (contents->parent() != parent()) {
-        page = views::View::ConvertRectToTarget(contents->parent(), parent(),
-                                                page);
-      }
-    }
+    const gfx::Rect page = PageBounds();
     const int width = std::max(0, std::min(kCenteredWidth, page.width() - 48));
     return gfx::Rect(page.x() + (page.width() - width) / 2,
                      page.y() + kCenteredTop, width, box_height_);
@@ -246,8 +251,16 @@ gfx::Rect ArclaCommandBar::BoxBounds() const {
 
 void ArclaCommandBar::Reposition() {
   const gfx::Rect box = BoxBounds();
+  // Centred, it covers the page on screen, which is dimmed behind it as in
+  // Arc (the page draws that, command.css) and a click on which closes it;
+  // the box is always inside. Over the pill, the box with room for its
+  // shadow.
   gfx::Rect bounds = box;
-  bounds.Outset(kMargin);
+  if (centered_) {
+    bounds = PageBounds();
+  } else {
+    bounds.Outset(kMargin);
+  }
   bounds.Intersect(parent()->GetLocalBounds());
   SetBoundsRect(bounds);
   if (client_) {
