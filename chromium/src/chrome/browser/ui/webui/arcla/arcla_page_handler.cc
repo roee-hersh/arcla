@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -16,6 +17,7 @@
 #include "base/functional/bind.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
+#include "base/uuid.h"
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
@@ -544,6 +546,8 @@ enum MenuCommand {
   kDeleteFolder,
   kAddSplit,
   kSeparateSplit,
+  kNewFolderInside,
+  kMoveOutOfFolder,
   // The sidebar's own menu.
   kSidebarNewTab = 2000,
   kSidebarNewFolder,
@@ -697,6 +701,11 @@ void ArclaPageHandler::ShowFolderMenu(const std::string& tab_id,
   menu_tab_ = model->GetTabAtIndex(index)->GetHandle();
   menu_model_ = std::make_unique<ui::SimpleMenuModel>(this);
   menu_model_->AddItem(kRenameFolder, u"Rename Folder");
+  // Folders inside folders, as in Arc.
+  menu_model_->AddItem(kNewFolderInside, u"New Folder Inside");
+  if (ParentFolder(*model->GetTabGroupForTab(index))) {
+    menu_model_->AddItem(kMoveOutOfFolder, u"Move Out of Folder");
+  }
   menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
   menu_model_->AddItem(kUngroupFolder, u"Ungroup Tabs");
   menu_model_->AddItem(kDeleteFolder, u"Delete Folder");
@@ -1035,29 +1044,6 @@ ArclaSheet::Button CloseButton() {
   return {.id = "close", .label = "Close", .primary = true};
 }
 
-// A folder inside a folder is not one here: its rows join the outer
-// folder's, where it was.
-void GatherRows(std::vector<arcla::FileItem>& from,
-                std::vector<arcla::FileItem>& out) {
-  for (arcla::FileItem& item : from) {
-    if (item.type == arcla::FileItem::Type::kFolder) {
-      GatherRows(item.items, out);
-    } else {
-      out.push_back(std::move(item));
-    }
-  }
-}
-
-void FlattenFolders(std::vector<arcla::FileItem>& rows) {
-  for (arcla::FileItem& row : rows) {
-    if (row.type == arcla::FileItem::Type::kFolder) {
-      std::vector<arcla::FileItem> flat;
-      GatherRows(row.items, flat);
-      row.items = std::move(flat);
-    }
-  }
-}
-
 }  // namespace
 
 ArclaSheet* ArclaPageHandler::Sheet() {
@@ -1216,6 +1202,37 @@ arcla::SpacesFile ArclaPageHandler::GatherSpacesFile() {
            .space = with == logins_place.end() ? -1 : with->second});
     }
   }
+  // A folder as it is written: its rows, then the folders in it.
+  std::function<arcla::FileItem(const tab_groups::TabGroupId&, int)>
+      folder_item = [&](const tab_groups::TabGroupId& group, int depth) {
+        const tab_groups::TabGroupVisualData* visual =
+            model->group_model()->GetTabGroup(group)->visual_data();
+        arcla::FileItem folder;
+        folder.type = arcla::FileItem::Type::kFolder;
+        folder.name = base::UTF16ToUTF8(visual->title());
+        folder.color = FolderColorName(visual->color());
+        folder.collapsed = visual->is_collapsed();
+        const gfx::Range range =
+            model->group_model()->GetTabGroup(group)->ListTabs();
+        for (int j = static_cast<int>(range.start());
+             j < static_cast<int>(range.end());) {
+          if (arcla::TabData::IsHolder(model->GetWebContentsAt(j))) {
+            ++j;
+            continue;
+          }
+          if (std::optional<arcla::FileItem> row = row_at(j)) {
+            folder.items.push_back(std::move(*row));
+          }
+        }
+        if (depth < 16) {
+          for (const tab_groups::TabGroupId& child : ChildFolders(group)) {
+            if (!IsGithubFolder(child) && !IsInFolder(group, child)) {
+              folder.items.push_back(folder_item(child, depth + 1));
+            }
+          }
+        }
+        return folder;
+      };
   // The rows above the line, in the window's order: pinned rows and folders.
   for (int i = first; i < model->count();) {
     content::WebContents* contents = model->GetWebContentsAt(i);
@@ -1223,34 +1240,22 @@ arcla::SpacesFile ArclaPageHandler::GatherSpacesFile() {
         model->GetTabGroupForTab(i);
     if (group) {
       const std::vector<int> indices = FolderTabs(model, *group);
-      // A GitHub folder holds what GitHub puts in it: it is not written.
-      if (IsGithubFolder(*group)) {
-        i = indices.empty() ? i + 1 : std::max(indices.back() + 1, i + 1);
+      const int end = indices.empty() ? i + 1 : indices.back() + 1;
+      const std::optional<tab_groups::TabGroupId> parent =
+          ParentFolder(*group);
+      // A GitHub folder holds what GitHub puts in it: it is not written. A
+      // folder inside another is written in that one.
+      if (IsGithubFolder(*group) ||
+          (parent && !IsInFolder(*parent, *group))) {
+        i = std::max(end, i + 1);
         continue;
       }
-      const tab_groups::TabGroupVisualData* visual =
-          model->group_model()->GetTabGroup(*group)->visual_data();
-      arcla::FileItem folder;
-      folder.type = arcla::FileItem::Type::kFolder;
-      folder.name = base::UTF16ToUTF8(visual->title());
-      folder.color = FolderColorName(visual->color());
-      folder.collapsed = visual->is_collapsed();
-      std::string space = SpaceOf(contents);
-      const int end = indices.empty() ? i + 1 : indices.back() + 1;
-      for (int j = i; j < end;) {
-        content::WebContents* inside = model->GetWebContentsAt(j);
-        if (arcla::TabData::IsHolder(inside)) {
-          // The folder is in its holder's space.
-          space = SpaceOf(inside);
-          ++j;
-          continue;
-        }
-        if (std::optional<arcla::FileItem> row = row_at(j)) {
-          folder.items.push_back(std::move(*row));
-        }
-      }
+      // The folder is in its holder's space.
+      const int holder = HolderIndex(*group);
+      const std::string space =
+          SpaceOf(model->GetWebContentsAt(holder >= 0 ? holder : i));
       if (std::vector<arcla::FileItem>* rows = rows_of(space)) {
-        rows->push_back(std::move(folder));
+        rows->push_back(folder_item(*group, 0));
       }
       i = std::max(end, i + 1);
       continue;
@@ -1375,7 +1380,6 @@ void ArclaPageHandler::OnSpacesRead(
   for (arcla::FileSpace& space : import_->file.spaces) {
     space.name = arcla::FreeSpaceName(space.name, taken);
     own_logins |= space.own_logins;
-    FlattenFolders(space.pinned);
     const arcla::FileCounts counts = arcla::CountRows(space.pinned);
     std::string count = base::NumberToString(counts.tabs) + " pinned";
     if (counts.folders) {
@@ -1546,22 +1550,41 @@ void ArclaPageHandler::AddImportedRow(
 std::optional<tab_groups::TabGroupId> ArclaPageHandler::AddImportedFolder(
     const arcla::FileItem& folder,
     const std::string& space,
-    arcla::FileCounts& made) {
+    arcla::FileCounts& made,
+    std::optional<tab_groups::TabGroupId> parent,
+    int depth) {
   TabStripModel* model = browser_->GetTabStripModel();
-  // After the rows above the line; its holder first.
-  const int holder = MakeHolder(FirstLooseIndex(model));
+  if (parent && (!model->group_model() ||
+                 !model->group_model()->ContainsTabGroup(*parent))) {
+    parent.reset();
+  }
+  // After the rows above the line, or last in the folder it is in; its
+  // holder first.
+  const int holder =
+      MakeHolder(parent ? FolderEnd(*parent) : FirstLooseIndex(model));
   if (holder < 0) {
     return std::nullopt;
   }
   MarkValue(holder, arcla::kSpaceKey, space);
+  if (parent) {
+    MarkValue(holder, arcla::kParentKey, FolderKey(*parent));
+  }
   const tab_groups::TabGroupId group = model->AddToNewGroup({holder});
   const std::u16string name = base::UTF8ToUTF16(folder.name);
   const tab_groups::TabGroupColorId color = FolderColorOf(folder.color);
   model->ChangeTabGroupVisuals(
       group, tab_groups::TabGroupVisualData(name, color,
                                             /*is_collapsed=*/false));
+  // Its rows, then the folders in it (as the sidebar shows them).
   for (const arcla::FileItem& row : folder.items) {
-    AddImportedRow(row, space, group, made);
+    if (row.type != arcla::FileItem::Type::kFolder) {
+      AddImportedRow(row, space, group, made);
+    }
+  }
+  for (const arcla::FileItem& row : folder.items) {
+    if (row.type == arcla::FileItem::Type::kFolder && depth < 16) {
+      AddImportedFolder(row, space, made, group, depth + 1);
+    }
   }
   if (folder.collapsed) {
     model->ChangeTabGroupVisuals(
@@ -1926,6 +1949,12 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
     case kClose:
       model->CloseWebContentsAt(index, TabCloseTypes::CLOSE_USER_GESTURE);
       break;
+    case kNewFolderInside:
+      NewFolderIn(id);
+      break;
+    case kMoveOutOfFolder:
+      NestFolder(id, std::string());
+      break;
     case kRenameFolder:
       if (group) {
         SetFolderOpen(id, true);
@@ -1938,7 +1967,17 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
       break;
     case kUngroupFolder:
       // Its tabs stay, as pinned rows where the folder was; the folder goes.
+      // The folders in it are now in the folder it was in, if any.
       if (group) {
+        const std::optional<tab_groups::TabGroupId> parent =
+            ParentFolder(*group);
+        const std::string parent_key =
+            parent ? FolderKey(*parent) : std::string();
+        for (const tab_groups::TabGroupId& child : ChildFolders(*group)) {
+          if (const int at = HolderIndex(child); at >= 0) {
+            MarkValue(at, arcla::kParentKey, parent_key);
+          }
+        }
         std::vector<tabs::TabInterface*> holders;
         std::vector<int> real;
         for (int i : FolderTabs(model, *group)) {
@@ -1957,11 +1996,22 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
       }
       break;
     case kDeleteFolder:
-      // The folder and everything in it.
+      // The folder and everything in it, the folders in it too.
       if (group) {
+        std::vector<tab_groups::TabGroupId> folders = {*group};
+        for (size_t f = 0; f < folders.size() && f < 256; ++f) {
+          for (const tab_groups::TabGroupId& child :
+               ChildFolders(folders[f])) {
+            if (!std::ranges::contains(folders, child)) {
+              folders.push_back(child);
+            }
+          }
+        }
         std::vector<tabs::TabInterface*> tabs;
-        for (int i : FolderTabs(model, *group)) {
-          tabs.push_back(model->GetTabAtIndex(i));
+        for (const tab_groups::TabGroupId& each : folders) {
+          for (int i : FolderTabs(model, each)) {
+            tabs.push_back(model->GetTabAtIndex(i));
+          }
         }
         for (tabs::TabInterface* each : tabs) {
           model->CloseWebContentsAt(model->GetIndexOfTab(each),
@@ -2055,9 +2105,15 @@ void ArclaPageHandler::MoveTabOne(const std::string& tab_id,
     return;
   }
   if (arcla::TabData::IsHolder(model->GetWebContentsAt(index))) {
-    // A folder (given by its holder) moves as a whole, above the divider.
+    // A folder (given by its holder) moves as a whole, above the divider:
+    // into another folder, or out of the one it is in.
     if (place == "pinned") {
+      if (model->GetTabGroupForTab(index).has_value()) {
+        MarkValue(index, arcla::kParentKey, std::string());
+      }
       MoveFolder(index, before.empty() ? -1 : IndexOf(before));
+    } else if (place == "folder") {
+      NestFolder(tab_id, folder);
     }
     return;
   }
@@ -2195,7 +2251,7 @@ void ArclaPageHandler::MoveFolder(int holder, int before) {
   if (before >= 0 && !model->IsTabPinned(before)) {
     if (const std::optional<tab_groups::TabGroupId> other =
             model->GetTabGroupForTab(before)) {
-      if (*other == *group) {
+      if (*other == *group || IsInFolder(*other, *group)) {
         return;
       }
       before = static_cast<int>(
@@ -2212,7 +2268,259 @@ void ArclaPageHandler::MoveFolder(int holder, int before) {
   if (to != start) {
     model->MoveGroupTo(*group, to);
   }
+  // The folders in it follow it.
+  ArrangeFolders();
   SendPinnedRows();
+}
+
+int ArclaPageHandler::HolderIndex(const tab_groups::TabGroupId& group) const {
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (!model->group_model() ||
+      !model->group_model()->ContainsTabGroup(group)) {
+    return -1;
+  }
+  for (int i : FolderTabs(model, group)) {
+    if (arcla::TabData::IsHolder(model->GetWebContentsAt(i))) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+std::string ArclaPageHandler::FolderKey(const tab_groups::TabGroupId& group) {
+  const int holder = HolderIndex(group);
+  if (holder < 0) {
+    return std::string();
+  }
+  std::string key = arcla::TabData::Get(
+      browser_->GetTabStripModel()->GetWebContentsAt(holder),
+      arcla::kFolderIdKey);
+  if (key.empty()) {
+    key = base::Uuid::GenerateRandomV4().AsLowercaseString();
+    MarkValue(holder, arcla::kFolderIdKey, key);
+  }
+  return key;
+}
+
+std::optional<tab_groups::TabGroupId> ArclaPageHandler::ParentFolder(
+    const tab_groups::TabGroupId& group) const {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int holder = HolderIndex(group);
+  if (holder < 0) {
+    return std::nullopt;
+  }
+  content::WebContents* contents = model->GetWebContentsAt(holder);
+  const std::string key = arcla::TabData::Get(contents, arcla::kParentKey);
+  if (key.empty()) {
+    return std::nullopt;
+  }
+  const std::string space = SpaceOf(contents);
+  for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
+    content::WebContents* other = model->GetWebContentsAt(i);
+    if (!arcla::TabData::IsHolder(other) ||
+        arcla::TabData::Get(other, arcla::kFolderIdKey) != key ||
+        SpaceOf(other) != space) {
+      continue;
+    }
+    const std::optional<tab_groups::TabGroupId> found =
+        model->GetTabGroupForTab(i);
+    if (found && *found != group && !IsGithubFolder(*found)) {
+      return found;
+    }
+  }
+  return std::nullopt;
+}
+
+std::vector<tab_groups::TabGroupId> ArclaPageHandler::ChildFolders(
+    const tab_groups::TabGroupId& group) const {
+  TabStripModel* model = browser_->GetTabStripModel();
+  std::vector<tab_groups::TabGroupId> children;
+  // In the window's order.
+  for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
+    const std::optional<tab_groups::TabGroupId> each =
+        model->GetTabGroupForTab(i);
+    if (each && *each != group && !std::ranges::contains(children, *each) &&
+        arcla::TabData::IsHolder(model->GetWebContentsAt(i)) &&
+        ParentFolder(*each) == group) {
+      children.push_back(*each);
+    }
+  }
+  std::sort(children.begin(), children.end(),
+            [model](const tab_groups::TabGroupId& a,
+                    const tab_groups::TabGroupId& b) {
+              return model->group_model()->GetTabGroup(a)->ListTabs().start() <
+                     model->group_model()->GetTabGroup(b)->ListTabs().start();
+            });
+  return children;
+}
+
+bool ArclaPageHandler::IsInFolder(const tab_groups::TabGroupId& group,
+                                  const tab_groups::TabGroupId& ancestor) const {
+  std::optional<tab_groups::TabGroupId> at = group;
+  // (Never more than this deep; a loop of marks ends too.)
+  for (int depth = 0; at && depth < 32; ++depth) {
+    if (*at == ancestor) {
+      return true;
+    }
+    at = ParentFolder(*at);
+  }
+  return false;
+}
+
+int ArclaPageHandler::FolderEnd(const tab_groups::TabGroupId& group) const {
+  TabStripModel* model = browser_->GetTabStripModel();
+  std::vector<tab_groups::TabGroupId> folders = {group};
+  int end = 0;
+  for (size_t f = 0; f < folders.size() && f < 256; ++f) {
+    end = std::max(end, static_cast<int>(model->group_model()
+                                             ->GetTabGroup(folders[f])
+                                             ->ListTabs()
+                                             .end()));
+    for (const tab_groups::TabGroupId& child : ChildFolders(folders[f])) {
+      if (!std::ranges::contains(folders, child)) {
+        folders.push_back(child);
+      }
+    }
+  }
+  return end;
+}
+
+void ArclaPageHandler::ArrangeFolders() {
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (!model->group_model()) {
+    return;
+  }
+  // The folders in no other one (or in a loop of marks), in the window's
+  // order.
+  std::vector<tab_groups::TabGroupId> top;
+  for (int i = model->IndexOfFirstNonPinnedTab(); i < model->count(); ++i) {
+    const std::optional<tab_groups::TabGroupId> group =
+        model->GetTabGroupForTab(i);
+    if (!group || std::ranges::contains(top, *group)) {
+      continue;
+    }
+    const std::optional<tab_groups::TabGroupId> parent = ParentFolder(*group);
+    if (!parent || IsInFolder(*parent, *group)) {
+      top.push_back(*group);
+    }
+  }
+  for (const tab_groups::TabGroupId& group : top) {
+    if (model->group_model()->ContainsTabGroup(group)) {
+      ArrangeIn(group, 0);
+    }
+  }
+}
+
+void ArclaPageHandler::ArrangeIn(const tab_groups::TabGroupId& group,
+                                 int depth) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (depth > 16) {
+    return;
+  }
+  int at = static_cast<int>(
+      model->group_model()->GetTabGroup(group)->ListTabs().end());
+  for (const tab_groups::TabGroupId& child : ChildFolders(group)) {
+    if (IsInFolder(group, child)) {
+      continue;
+    }
+    const gfx::Range range =
+        model->group_model()->GetTabGroup(child)->ListTabs();
+    const int start = static_cast<int>(range.start());
+    const int to = start < at ? at - static_cast<int>(range.length()) : at;
+    if (to != start) {
+      model->MoveGroupTo(child, to);
+    }
+    ArrangeIn(child, depth + 1);
+    at = FolderEnd(child);
+  }
+}
+
+void ArclaPageHandler::NestFolder(const std::string& holder_id,
+                                  const std::string& parent_id) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int index = IndexOf(holder_id);
+  const std::optional<tab_groups::TabGroupId> group =
+      index < 0 ? std::nullopt : model->GetTabGroupForTab(index);
+  const int holder = group ? HolderIndex(*group) : -1;
+  if (holder < 0 || IsGithubFolder(*group)) {
+    return;
+  }
+  if (parent_id.empty()) {
+    // Out of the folder it is in: into the pinned section, right after that
+    // folder (and the folders that one is in).
+    std::optional<tab_groups::TabGroupId> top = ParentFolder(*group);
+    if (!top) {
+      return;
+    }
+    for (int depth = 0; depth < 32; ++depth) {
+      const std::optional<tab_groups::TabGroupId> up = ParentFolder(*top);
+      if (!up || *up == *group) {
+        break;
+      }
+      top = up;
+    }
+    MarkValue(holder, arcla::kParentKey, std::string());
+    const gfx::Range range =
+        model->group_model()->GetTabGroup(*group)->ListTabs();
+    const int end = FolderEnd(*top);
+    const int start = static_cast<int>(range.start());
+    const int to = start < end ? end - static_cast<int>(range.length()) : end;
+    if (to != start) {
+      model->MoveGroupTo(*group, to);
+    }
+    ArrangeFolders();
+    SendPinnedRows();
+    return;
+  }
+  const int parent_index = IndexOf(parent_id);
+  const std::optional<tab_groups::TabGroupId> parent =
+      parent_index < 0 ? std::nullopt
+                       : model->GetTabGroupForTab(parent_index);
+  const int parent_holder = parent ? HolderIndex(*parent) : -1;
+  if (parent_holder < 0 || IsGithubFolder(*parent) ||
+      IsInFolder(*parent, *group) ||
+      SpaceOf(model->GetWebContentsAt(holder)) !=
+          SpaceOf(model->GetWebContentsAt(parent_holder))) {
+    return;
+  }
+  if (ParentFolder(*group) != parent) {
+    // Last in it, after what is in it already.
+    const int end = FolderEnd(*parent);
+    const gfx::Range range =
+        model->group_model()->GetTabGroup(*group)->ListTabs();
+    const int start = static_cast<int>(range.start());
+    MarkValue(holder, arcla::kParentKey, FolderKey(*parent));
+    const int to = start < end ? end - static_cast<int>(range.length()) : end;
+    if (to != start) {
+      model->MoveGroupTo(*group, to);
+    }
+  }
+  ArrangeFolders();
+  // The folder it went into opens, to show it there.
+  if (const int at = HolderIndex(*parent); at >= 0) {
+    SetFolderOpen(IdOf(model->GetTabAtIndex(at)), true);
+  }
+  SendPinnedRows();
+}
+
+void ArclaPageHandler::NewFolderIn(const std::string& holder_id) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int index = IndexOf(holder_id);
+  const std::optional<tab_groups::TabGroupId> parent =
+      index < 0 ? std::nullopt : model->GetTabGroupForTab(index);
+  const int parent_holder = parent ? HolderIndex(*parent) : -1;
+  if (parent_holder < 0 || IsGithubFolder(*parent)) {
+    return;
+  }
+  const std::string key = FolderKey(*parent);
+  SetFolderOpen(IdOf(model->GetTabAtIndex(parent_holder)), true);
+  // Last in it, after what is in it already.
+  const int at = MakeHolder(FolderEnd(*parent));
+  if (at < 0) {
+    return;
+  }
+  MarkValue(at, arcla::kParentKey, key);
+  MakeFolder({at});
 }
 
 void ArclaPageHandler::RemoveFromFolderOne(const std::string& tab_id) {
@@ -2314,6 +2622,8 @@ void ArclaPageHandler::TidyHolders() {
       model->CloseWebContentsAt(i, TabCloseTypes::CLOSE_NONE);
     }
   }
+  // A folder inside another comes right after it.
+  ArrangeFolders();
   // A holder is never on screen: the tab next to it is, or a new tab when
   // only holders are left.
   const int active = model->active_index();
@@ -2365,8 +2675,26 @@ void ArclaPageHandler::SendPinnedRows() {
       holders.push_back(IdOf(model->GetTabAtIndex(i)));
     }
   }
+  // Folders inside folders: each one's holder to its folder's holder.
+  base::flat_map<std::string, std::string> parents;
+  if (model->group_model()) {
+    for (const tab_groups::TabGroupId& group :
+         model->group_model()->ListTabGroups()) {
+      const std::optional<tab_groups::TabGroupId> parent = ParentFolder(group);
+      if (!parent || IsInFolder(*parent, group)) {
+        continue;
+      }
+      const int child_at = HolderIndex(group);
+      const int parent_at = HolderIndex(*parent);
+      if (child_at >= 0 && parent_at >= 0) {
+        parents[IdOf(model->GetTabAtIndex(child_at))] =
+            IdOf(model->GetTabAtIndex(parent_at));
+      }
+    }
+  }
   page_->TabMarksChanged(std::move(pinned), std::move(holders),
-                         std::move(spaces), std::move(other_logins));
+                         std::move(spaces), std::move(other_logins),
+                         std::move(parents));
   SendGithubMarks();
 }
 

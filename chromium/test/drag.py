@@ -216,6 +216,27 @@ def main():
         sidebar.wait("![...document.querySelectorAll('#rows > *')].some(e => e.style.transform)",
                      what="no row left moved")
 
+        step("12. A folder dropped on another folder's name row goes into it; dragged above the divider, out again")
+        sidebar.js("document.querySelector('#arcla-new-folder').click()")
+        type_name(sidebar, "Inner")
+        wait_rows(sidebar, ["folder:Inner+", "Gamma", "folder:Work+", "  Alpha", "|"], "the folder Inner")
+        inner = row_rect(sidebar, "Inner")
+        gamma = row_rect(sidebar, "Gamma")
+        work = row_rect(sidebar, "Work")
+        # With Inner lifted the rows under it close up by its place.
+        drag(sidebar, "Inner", work[1] + work[3] / 2 - (gamma[1] - inner[1]))
+        wait_rows(sidebar, ["Gamma", "folder:Work+", "  Alpha", "  folder:Inner+", "|"], "Inner in Work")
+        sidebar.wait("![...document.querySelectorAll('#rows > *')].some(e => e.style.transform)",
+                     what="no row left moved")
+        x = sidebar.js("[...document.querySelectorAll('.row.folder')].find(e => e.textContent.includes('Inner'))"
+                       ".querySelector('.icon').getBoundingClientRect().x")
+        assert x == 34, x
+        divider = sidebar.rect("#arcla-divider")
+        drag(sidebar, "Inner", divider[1] + 3)
+        wait_rows(sidebar, ["Gamma", "folder:Work+", "  Alpha", "folder:Inner+", "|"], "Inner out of Work")
+        sidebar.wait("![...document.querySelectorAll('#rows > *')].some(e => e.style.transform)",
+                     what="no row left moved")
+
         browser.screenshot(os.path.join(args.out, "drag-window.png"))
         print(f"drag test passed; screenshots in {args.out}")
     finally:

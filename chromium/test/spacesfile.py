@@ -10,8 +10,8 @@ It checks: the two lines at the end of the sidebar's menu; files that are not JS
 Spaces file or from a newer Arcla are refused with a sheet that says why, and change nothing; a file
 with two spaces, folders (one inside another), split views, favourites and a bad address shows what
 it holds before anything is done, and Esc cancels; Import builds the spaces after the ones there, a
-new profile's empty starting space goes, the rows are in the file's order with their folders and
-splits, a closed folder stays closed, and no imported tab is loaded before it is clicked; Export
+new profile's empty starting space goes, the rows are in the file's order with their folders (one
+inside another) and splits, a closed folder stays closed, and no imported tab is loaded before it is clicked; Export
 writes the spaces with what each has above the line (web pages only) and the favourites, and says
 what it wrote; the written file imported again adds numbered copies and no second favourite;
 everything is there after a restart; in a profile that has tabs the starting space stays.
@@ -67,9 +67,9 @@ STATE = """
 (() => {
   const title = e => e.querySelector('.title').textContent;
   const rows = [...document.querySelectorAll('#rows > *')].map(e => {
-    const inside = e.hasAttribute('infolder') ? '  ' : '';
+    const inside = '  '.repeat(Number(e.dataset.depth || (e.hasAttribute('infolder') ? 1 : 0)));
     return e.id == 'arcla-divider' ? '|' :
-      e.matches('.row.folder') ? 'folder:' + title(e) + (e.hasAttribute('open') ? '+' : '') :
+      e.matches('.row.folder') ? inside + 'folder:' + title(e) + (e.hasAttribute('open') ? '+' : '') :
       e.matches('.row.split') ? inside + 'split:' + [...e.querySelectorAll('.row.tab .title')].map(t => t.textContent).join('+') :
       e.matches('.row.tab') ? inside + title(e) : null;
   }).filter(x => x !== null);
@@ -273,7 +273,7 @@ def main():
         assert v["file"] == "Arcla Spaces test.json", v
         assert v["section"] == "Spaces", v
         assert v["items"] == [
-            [True, "\U0001F4BC Work", "7 pinned · 1 folder · 2 splits"],
+            [True, "\U0001F4BC Work", "7 pinned · 2 folders · 2 splits"],
             [True, "Play", "2 pinned · 1 folder"],
             [False, "Favourites", "2"],
         ], v["items"]
@@ -296,14 +296,15 @@ def main():
         sheet_with("Import Spaces")
         press("Import")
         v = sheet_with("Spaces imported")
-        assert v["status"] == ["ok", "2 spaces, 9 pinned tabs, 2 folders, 2 split views, 2 favourites"], v
+        assert v["status"] == ["ok", "2 spaces, 9 pinned tabs, 3 folders, 2 split views, 2 favourites"], v
         assert v["notes"] == ["1 thing in the file could not be read and was left out."], v
         assert v["buttons"] == ["Show my spaces*"], v
         time.sleep(0.4)
         browser.screenshot(os.path.join(args.out, "spacesfile-imported.png"))
         press("Show my spaces")
         sheet_gone()
-        work = ["Mail", "folder:Docs+", "  Spec", "  split:Left+Right", "  Deep", "split:One+Two"]
+        # Inner is inside Docs, and closed, as in the file.
+        work = ["Mail", "folder:Docs+", "  Spec", "  split:Left+Right", "  folder:Inner", "split:One+Two"]
         v = wait(state, lambda v: v["dots"] == ["Work*", "Play"] and v["above"] == work, "Work as in the file")
         assert v["name"] == "Work" and v["favorites"] == ["Fav1"] and v["below"] == [], v
         logins = s["sidebar"].js("arcla.spaces.spaces.map(s => s.logins)")
@@ -338,7 +339,7 @@ def main():
         out = (files + "/out.json").replace("\\", "/")
         export_file(out)
         v = sheet_with("Spaces exported")
-        assert v["status"] == ["ok", "2 spaces, 9 pinned tabs, 2 folders, 2 split views, 2 favourites"], v
+        assert v["status"] == ["ok", "2 spaces, 9 pinned tabs, 3 folders, 2 split views, 2 favourites"], v
         assert v["file"] == "out.json" and v["buttons"] == ["Close*"], v
         assert len(v["paragraphs"]) == 1 and v["paragraphs"][0].startswith(
             "Addresses and names only: no cookies, passwords or history."), v
@@ -358,7 +359,8 @@ def main():
              "pinned": [
                  p("Mail"),
                  {"type": "folder", "name": "Docs", "color": "blue", "collapsed": False, "items": [
-                     p("Spec"), {"type": "split", "tabs": [p("Left"), p("Right")]}, p("Deep")]},
+                     p("Spec"), {"type": "split", "tabs": [p("Left"), p("Right")]},
+                     {"type": "folder", "name": "Inner", "color": "red", "collapsed": True, "items": [p("Deep")]}]},
                  {"type": "split", "tabs": [p("One"), p("Two")]},
              ]},
             {"name": "Play", "icon": "", "color": "peach", "appearance": "auto", "theme": None,
@@ -383,7 +385,7 @@ def main():
         assert len(v["notes"]) == 1 and "own logins" in v["notes"][0], v  # Work's copy starts signed out
         press("Import")
         v = sheet_with("Spaces imported")
-        assert v["status"] == ["ok", "2 spaces, 9 pinned tabs, 2 folders, 2 split views, 0 favourites"], v
+        assert v["status"] == ["ok", "2 spaces, 9 pinned tabs, 3 folders, 2 split views, 0 favourites"], v
         assert v["notes"] == [], v
         press("Show my spaces")
         sheet_gone()

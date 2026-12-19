@@ -496,6 +496,14 @@ interface PageHandler {
   RenameFolder(string tab_id, string name);
   SetFolderOpen(string tab_id, bool open);
   ShowFolderMenu(string tab_id, int32 x, int32 y);
+  // Folders inside folders: the folder (by its holder) goes into the folder
+  // whose holder is `parent_id`, after what is in it; with `parent_id` empty
+  // it comes out to the pinned section, right after the folder it was in.
+  // Nothing for a GitHub folder, either way, or into itself or a folder in it.
+  NestFolder(string holder_id, string parent_id);
+  // A new empty folder in the folder whose holder this is, its name to be
+  // typed.
+  NewFolderIn(string holder_id);
   // The tab's menu, at (x, y) of the sidebar.
   ShowTabMenu(string tab_id, int32 x, int32 y);
   // The pill was clicked: the command bar opens over it with the address.
@@ -631,11 +639,13 @@ interface Page {
   // Sent once at the start and whenever anything in it changes.
   PageStateChanged(PageState state);
   // The window's pinned rows and folder holders (ids are tab handles), and
-  // each tab's space (by tab handle).
+  // each tab's space (by tab handle). `parents`: a folder inside another
+  // folder, by its holder, to that folder's holder.
   // `other_logins`: the favorites made with other logins than those of the
   // space on screen: they are not shown in it.
   TabMarksChanged(array<string> pinned_rows, array<string> holders,
-                  map<string, string> spaces, array<string> other_logins);
+                  map<string, string> spaces, array<string> other_logins,
+                  map<string, string> parents);
   // The spaces, in order, and the one this window shows. Sent at the start
   // and whenever either changes.
   SpacesChanged(array<Space> spaces, string active_id);

@@ -23,6 +23,12 @@ inline constexpr char kSpaceKey[] = "arcla.space";
 // counted. The browser ends a tab group when its last tab leaves, and a folder
 // stays until it is deleted (as in Arc), so every folder keeps one.
 inline constexpr char kHolderKey[] = "arcla.holder";
+// Folders inside folders, as Arc's: a folder's own key, on its holder; and on
+// the holder of a folder inside another folder, that folder's key. A folder
+// inside another one comes right after it (and after the folders before it
+// in there) in the window's tabs.
+inline constexpr char kFolderIdKey[] = "arcla.folder";
+inline constexpr char kParentKey[] = "arcla.parent";
 // GitHub folders (docs/firefox-design.md, "A GitHub folder"): the folder's
 // key, on its holder and on each of its rows; a row's pull request
 // ("owner/name#12"); and, on a row taken out of its folder, the pull request

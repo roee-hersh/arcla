@@ -131,6 +131,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void ShowFolderMenu(const std::string& tab_id,
                       int32_t x,
                       int32_t y) override;
+  void NestFolder(const std::string& holder_id,
+                  const std::string& parent_id) override;
+  void NewFolderIn(const std::string& holder_id) override;
   void SwitchSpace(const std::string& space_id) override;
   void AddSpace() override;
   void UpdateSpace(arcla::mojom::SpacePtr space) override;
@@ -260,6 +263,27 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void Mark(int index, const char* key, bool on);
   void MarkValue(int index, const char* key, const std::string& value);
   void MoveFolder(int holder, int before);
+
+  // Folders inside folders.
+  // The folder's holder, as an index; -1 if it has none.
+  int HolderIndex(const tab_groups::TabGroupId& group) const;
+  // The folder's key (kFolderIdKey), given it now if it has none.
+  std::string FolderKey(const tab_groups::TabGroupId& group);
+  // The folder this one is in, if it is in one (in this window and space).
+  std::optional<tab_groups::TabGroupId> ParentFolder(
+      const tab_groups::TabGroupId& group) const;
+  // The folders right in this one, in the window's order.
+  std::vector<tab_groups::TabGroupId> ChildFolders(
+      const tab_groups::TabGroupId& group) const;
+  // Whether `group` is `ancestor` or in it, at any depth.
+  bool IsInFolder(const tab_groups::TabGroupId& group,
+                  const tab_groups::TabGroupId& ancestor) const;
+  // Where the folder and those in it end: one past their last tab.
+  int FolderEnd(const tab_groups::TabGroupId& group) const;
+  // Puts every folder that is in another right after it (and after the
+  // folders before it in there), in the window's tabs.
+  void ArrangeFolders();
+  void ArrangeIn(const tab_groups::TabGroupId& group, int depth);
 
   // Spaces.
   int WindowId() const;
@@ -449,10 +473,14 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                       arcla::FileCounts& made,
                       bool loose = false);
   // The folder made, after the rows above the line.
+  // A folder and what is in it, the folders in it too; inside `parent` when
+  // given.
   std::optional<tab_groups::TabGroupId> AddImportedFolder(
       const arcla::FileItem& folder,
       const std::string& space,
-      arcla::FileCounts& made);
+      arcla::FileCounts& made,
+      std::optional<tab_groups::TabGroupId> parent = std::nullopt,
+      int depth = 0);
   // A new Arcla's own empty starting space goes, and the window goes to
   // `go_to`.
   void DropEmptyStarter(const std::string& go_to);
@@ -586,7 +614,8 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                     const std::string& folder_name);
   void AddArcFolder(const arcla::ArcItem& folder,
                     const std::string& space,
-                    const std::string& label);
+                    const std::string& label,
+                    std::optional<tab_groups::TabGroupId> parent);
   std::unique_ptr<ArcImport> arc_;
   std::unique_ptr<ChromeImport> chrome_;
   // Whether Arc is on the computer, once known.

@@ -59,7 +59,7 @@ Its Chromium counterpart is the C++ patch set.
 | Spaces, switcher, swipe, shortcuts | In the sidebar page; tabs of other spaces hidden through the tab model | Same |
 | Space look: colours | Same CSS variables | Same |
 | Space look: themes | Chrome Web Store themes, not Firefox themes | Differs: other theme catalogue |
-| Folders, nested later | Sidebar page | Same |
+| Folders, folders inside folders | Sidebar page | Same (nested folders are Chromium-only so far) |
 | Split view | Chromium's side-by-side contents view, driven from the sidebar | Same |
 | Auto-archive and the Archive | Service plus sidebar page | Same |
 | GitHub folder | Same requests, in the space's logins | Same |

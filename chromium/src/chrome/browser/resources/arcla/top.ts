@@ -33,7 +33,8 @@ export class Top {
   // them); a folder's name is to be typed.
   onTabMarks:
       (pinned: string[], holders: string[], spaces: Map<string, string>,
-       otherLogins: string[]) => void = () => {};
+       otherLogins: string[], parents: Map<string, string>) => void =
+          () => {};
   // The spaces and the one this window shows.
   onSpaces: (spaces: Space[], activeId: string) => void = () => {};
   onEditFolder: (holder: string) => void = () => {};
@@ -83,12 +84,15 @@ export class Top {
     this.router_.tabMarksChanged.addListener(
         (pinned: string[], holders: string[],
          spaces: {[key: string]: string}|Map<string, string>,
-         otherLogins: string[]) =>
+         otherLogins: string[],
+         parents: {[key: string]: string}|Map<string, string>) =>
             this.onTabMarks(
                 pinned, holders,
                 spaces instanceof Map ? spaces :
                                         new Map(Object.entries(spaces)),
-                otherLogins));
+                otherLogins,
+                parents instanceof Map ? parents :
+                                         new Map(Object.entries(parents))));
     this.router_.updateOfferChanged.addListener(
         (offer: string) => this.onUpdateOffer(offer));
     this.router_.miniPlayerChanged.addListener(

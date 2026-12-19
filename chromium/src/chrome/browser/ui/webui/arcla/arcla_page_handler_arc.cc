@@ -580,8 +580,8 @@ void ArclaPageHandler::PlaceArcRows(
       break;
     }
     if (item.type == arcla::ArcItem::Type::kFolder) {
-      if (folder_name.empty()) {
-        AddArcFolder(item, space, item.title);
+      if (!group) {
+        AddArcFolder(item, space, item.title, std::nullopt);
       } else {
         later.push_back(&item);
       }
@@ -601,14 +601,16 @@ void ArclaPageHandler::PlaceArcRows(
     }
   }
   for (const arcla::ArcItem* sub : later) {
-    AddArcFolder(*sub, space,
-                 Clip(folder_name + " \u203A " + sub->title, 200));
+    // A folder inside a folder, as in Arc.
+    AddArcFolder(*sub, space, Clip(sub->title, 200), group);
   }
 }
 
-void ArclaPageHandler::AddArcFolder(const arcla::ArcItem& folder,
-                                    const std::string& space,
-                                    const std::string& label) {
+void ArclaPageHandler::AddArcFolder(
+    const arcla::ArcItem& folder,
+    const std::string& space,
+    const std::string& label,
+    std::optional<tab_groups::TabGroupId> parent) {
   TabStripModel* model = browser_->GetTabStripModel();
   arcla::ArcState& state = arc_->state;
   // One imported before: what is new in it goes into it, if it is still
@@ -629,7 +631,7 @@ void ArclaPageHandler::AddArcFolder(const arcla::ArcItem& folder,
   file.color = "grey";
   file.collapsed = false;
   const std::optional<tab_groups::TabGroupId> group =
-      AddImportedFolder(file, space, arc_->made);
+      AddImportedFolder(file, space, arc_->made, parent);
   if (!group) {
     return;
   }

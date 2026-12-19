@@ -37,6 +37,11 @@ function handleOf(id: string): string {
   return id.split(':')[0]!;
 }
 
+// How many folders a row of the list is in (0 for one in none).
+function depthOf(row: HTMLElement): number {
+  return Number(row.dataset['depth'] ?? 0) || 0;
+}
+
 // Where a dragged tab goes, as the browser is told (ArclaPageHandler::MoveTab).
 interface Drop {
   place: 'favorite'|'pinned'|'folder'|'loose';
@@ -135,6 +140,8 @@ class Sidebar implements TabStripObserver {
   // The window's pinned rows and folder holders, as the browser keeps them.
   private pinnedRows_ = new Set<string>();
   private holders_ = new Set<string>();
+  // Folders inside folders: a folder's holder to its folder's holder.
+  private parents_ = new Map<string, string>();
   // Each tab's space (by tab handle); the window shows one space's tabs.
   private tabSpaces_ = new Map<string, string>();
   // Favorites follow the logins: those made with other logins than the
@@ -175,9 +182,10 @@ class Sidebar implements TabStripObserver {
   constructor(rows: HTMLElement, top: Top) {
     this.rows_ = rows;
     this.top_ = top;
-    top.onTabMarks = (pinned, holders, spaces, otherLogins) => {
+    top.onTabMarks = (pinned, holders, spaces, otherLogins, parents) => {
       this.pinnedRows_ = new Set(pinned);
       this.holders_ = new Set(holders);
+      this.parents_ = parents;
       this.tabSpaces_ = spaces;
       this.otherLogins_ = new Set(otherLogins);
       this.queueDraw_();
@@ -322,9 +330,11 @@ class Sidebar implements TabStripObserver {
         drag.tileRects = drag.tiles.map(t => t.getBoundingClientRect());
         this.favs_.toggleAttribute('dragging', true);
       } else if (drag.kind === 'folder') {
-        // The folder's rows go with it: one block, as tall as all of them.
+        // The folder's rows go with it (and the folders in it): one block,
+        // as tall as all of them.
+        const depth = depthOf(drag.row);
         for (let i = drag.from + 1; i < drag.items.length &&
-             drag.items[i]!.hasAttribute('infolder'); ++i) {
+             depthOf(drag.items[i]!) > depth; ++i) {
           drag.members.push(drag.items[i]!);
           drag.items[i]!.toggleAttribute('carried', true);
         }
@@ -441,11 +451,18 @@ class Sidebar implements TabStripObserver {
     }
     if (!overFavorites) {
       // A folder's name row under the middle of the dragged row: into it,
-      // first.
-      const middle = want + drag.pitch / 2;
-      const overFolder = drag.kind === 'folder' ? -1 : others.findIndex((item, j) =>
-          item.classList.contains('folder') && !item.dataset['ghkey'] &&
-          middle > closedTop(j) + 6 && middle < closedTop(j) + drag.pitch - 6);
+      // first. A folder goes into another one so too, by its name row (not
+      // a GitHub folder, either way).
+      const isFolderDrag = drag.kind === 'folder';
+      const middle = want +
+          (isFolderDrag ? drag.row.offsetHeight : drag.pitch) / 2;
+      const overFolder =
+          (isFolderDrag && drag.row.dataset['ghkey']) ? -1 :
+          others.findIndex((item, j) =>
+              item.classList.contains('folder') && !item.dataset['ghkey'] &&
+              middle > closedTop(j) + 6 &&
+              middle < closedTop(j) +
+                      (isFolderDrag ? item.offsetHeight : drag.pitch) - 6);
       if (overFolder >= 0) {
         slot = overFolder + 1;
       } else {
@@ -491,9 +508,16 @@ class Sidebar implements TabStripObserver {
           }
         }
       }
-      drop = drag.kind === 'folder' ?
-          this.folderDropAt_(others[slot!]) :
-          this.dropAt_(others, slot!, divider, overFolder >= 0);
+      if (drag.kind === 'folder' && overFolder >= 0) {
+        const target = others[overFolder]!;
+        target.toggleAttribute('droptarget', true);
+        drop = {place: 'folder', folder: target.dataset['holder'] ?? '',
+                before: ''};
+      } else {
+        drop = drag.kind === 'folder' ?
+            this.folderDropAt_(others[slot!]) :
+            this.dropAt_(others, slot!, divider, overFolder >= 0);
+      }
     }
 
     // The rows part: those after the dragged one close up, those from the
@@ -531,6 +555,13 @@ class Sidebar implements TabStripObserver {
       return;
     }
     drag.row.toggleAttribute('infolder', drop.place === 'folder');
+    // As deep as it would be there.
+    const into = drop.place === 'folder' ?
+        [...this.folderById_.values()].find(
+            folder => folder.dataset['holder'] === drop.folder) :
+        undefined;
+    drag.row.style.setProperty(
+        '--arcla-depth', String(into ? depthOf(into) + 1 : 0));
     // Over the favorites it is drawn as its tile there instead.
     drag.row.toggleAttribute('asfavorite', overFavorites);
     drag.row.style.transform =
@@ -665,6 +696,7 @@ class Sidebar implements TabStripObserver {
       }
       drag.row.toggleAttribute(
           'infolder', drag.row.dataset['wasInFolder'] === 'true');
+      drag.row.style.setProperty('--arcla-depth', String(depthOf(drag.row)));
       drag.row.removeAttribute('asfavorite');
       this.divider_.removeAttribute('pinning');
       for (const folder of this.folderById_.values()) {
@@ -804,6 +836,13 @@ class Sidebar implements TabStripObserver {
       folder?.toggleAttribute('droptarget', true);
       return folder?.dataset['holder'] ?? '';
     };
+    // Right before a folder inside a folder: last in the folder that one is
+    // in (its own rows come before the folders in it).
+    if (isFolder(next) && next!.hasAttribute('infolder')) {
+      const parent = [...this.folderById_.values()].find(
+          folder => folder.dataset['holder'] === next!.dataset['parent']);
+      return {place: 'folder', folder: mark(parent ?? null), before: ''};
+    }
     if (next?.hasAttribute('infolder')) {
       return {place: 'folder', folder: mark(folderOf(k)), before: tabHandle(next)};
     }
@@ -889,6 +928,8 @@ class Sidebar implements TabStripObserver {
       if (drag.kind === 'row') {
         drag.row.toggleAttribute(
             'infolder', drag.row.dataset['wasInFolder'] === 'true');
+        drag.row.style.setProperty(
+            '--arcla-depth', String(depthOf(drag.row)));
         drag.row.removeAttribute('asfavorite');
       }
       this.dragClear_();
@@ -1202,9 +1243,15 @@ class Sidebar implements TabStripObserver {
     // Rows are kept and changed in place: a row that is redrawn from nothing
     // while the mouse is down on it never gets its click.
     const seen = new Set<string>();
+    const setDepth = (row: HTMLElement, depth: number) => {
+      row.dataset['depth'] = String(depth);
+      row.style.setProperty('--arcla-depth', String(depth));
+    };
     const rows: HTMLElement[] = [];
     const halves = new Map<HTMLElement, number>();
-    const add = (tab: Tab, isPinned: boolean, inFolder = false) => {
+    // `depth`: how many folders the row is in.
+    const add = (tab: Tab, isPinned: boolean, depth = 0) => {
+      const inFolder = depth > 0;
       let row = this.rowById_.get(tab.id);
       if (!row) {
         row = this.row_(tab.id);
@@ -1216,6 +1263,7 @@ class Sidebar implements TabStripObserver {
       row.toggleAttribute('half', !!split);
       if (!split) {
         row.toggleAttribute('infolder', inFolder);
+        setDepth(row, depth);
         rows.push(row);
         return;
       }
@@ -1234,6 +1282,7 @@ class Sidebar implements TabStripObserver {
       if (place === 0) {
         box.dataset['id'] = tab.id;
         box.toggleAttribute('infolder', inFolder);
+        setDepth(box, depth);
         box.toggleAttribute('pinned', isPinned);
         rows.push(box);
       }
@@ -1245,34 +1294,109 @@ class Sidebar implements TabStripObserver {
           half => half.hasAttribute('selected')));
     };
     let firstPinned: string|null = null;
+    // Folders inside folders (as in Arc): each folder's holder, and the
+    // folders right in each one, by its holder. One whose folder is not shown
+    // (or that is in a loop of them) is shown on its own.
+    const holderOf = new Map<Container, string>();
+    const byHolder = new Map<string, Container>();
+    for (const item of above) {
+      if ('folder' in item) {
+        const tabs: Tab[] = [];
+        this.tabs_(item.folder, false, tabs);
+        const holder = tabs.find(isHolder);
+        if (holder) {
+          holderOf.set(item.folder, handleOf(holder.id));
+          byHolder.set(handleOf(holder.id), item.folder);
+        }
+      }
+    }
+    const parentOf = (folder: Container): string|null => {
+      const holder = holderOf.get(folder);
+      const parent = holder ? this.parents_.get(holder) : undefined;
+      if (!parent || !byHolder.has(parent)) {
+        return null;
+      }
+      // Not in a loop.
+      const met = new Set([holder!]);
+      for (let at: string|undefined = parent; at;
+           at = this.parents_.get(at)) {
+        if (met.has(at) || met.size > 32) {
+          return null;
+        }
+        met.add(at);
+      }
+      return parent;
+    };
+    const childrenOf = new Map<string, Container[]>();
+    for (const item of above) {
+      if ('folder' in item) {
+        const parent = parentOf(item.folder);
+        if (parent) {
+          childrenOf.set(
+              parent, [...(childrenOf.get(parent) ?? []), item.folder]);
+        }
+      }
+    }
+    const hasActive = (folder: Container, depth = 0): boolean => {
+      const tabs: Tab[] = [];
+      this.tabs_(folder, false, tabs);
+      return tabs.some(tab => tab.isActive && !isHolder(tab)) ||
+          (depth < 32 &&
+           (childrenOf.get(holderOf.get(folder) ?? '') ?? [])
+               .some(child => hasActive(child, depth + 1)));
+    };
+    // `shown`: the folders it is in are open. A closed folder still shows the
+    // tab on screen, as Firefox keeps it (and the folders it is in).
+    const drawFolder = (folder: Container, depth: number, shown: boolean) => {
+      if (depth > 32 || (!shown && !hasActive(folder))) {
+        return;
+      }
+      const tabs: Tab[] = [];
+      this.tabs_(folder, false, tabs);
+      const holder = tabs.find(isHolder) ?? tabs[0];
+      const real = tabs.filter(tab => !isHolder(tab));
+      const data = folder.data.tabGroup!;
+      const open = !data.data.isCollapsed;
+      const row = this.folderRow_(data.id, data.data.title, open, holder);
+      row.toggleAttribute('infolder', depth > 0);
+      const parent = parentOf(folder);
+      if (parent) {
+        row.dataset['parent'] = parent;
+      } else {
+        delete row.dataset['parent'];
+      }
+      setDepth(row, depth);
+      rows.push(row);
+      seen.add(data.id);
+      const inside = open && shown;
+      // A GitHub folder that is not signed in has one row, which opens the
+      // site's sign-in page.
+      const gh = holder ? this.github_.folder(handleOf(holder.id)) : null;
+      if (gh?.signedOut && inside) {
+        const signIn = this.signInRow_(gh.key);
+        setDepth(signIn, depth + 1);
+        rows.push(signIn);
+        seen.add('signin ' + gh.key);
+      }
+      for (const tab of real) {
+        if (inside || tab.isActive) {
+          add(tab, true, depth + 1);
+        }
+      }
+      firstPinned ??= real[0]?.id ?? null;
+      for (const child of childrenOf.get(holderOf.get(folder) ?? '') ?? []) {
+        drawFolder(child, depth + 1, inside);
+      }
+    };
     for (const item of above) {
       if ('tab' in item) {
         add(item.tab, true);
         firstPinned ??= item.tab.id;
         continue;
       }
-      const tabs: Tab[] = [];
-      this.tabs_(item.folder, false, tabs);
-      const holder = tabs.find(isHolder) ?? tabs[0];
-      const real = tabs.filter(tab => !isHolder(tab));
-      const data = item.folder.data.tabGroup!;
-      const open = !data.data.isCollapsed;
-      rows.push(this.folderRow_(data.id, data.data.title, open, holder));
-      seen.add(data.id);
-      // A GitHub folder that is not signed in has one row, which opens the
-      // site's sign-in page.
-      const gh = holder ? this.github_.folder(handleOf(holder.id)) : null;
-      if (gh?.signedOut && open) {
-        rows.push(this.signInRow_(gh.key));
-        seen.add('signin ' + gh.key);
+      if (!parentOf(item.folder)) {
+        drawFolder(item.folder, 0, true);
       }
-      // A closed folder still shows the tab on screen, as Firefox keeps it.
-      for (const tab of real) {
-        if (open || tab.isActive) {
-          add(tab, true, true);
-        }
-      }
-      firstPinned ??= real[0]?.id ?? null;
     }
     // The divider and New Tab are always there, right above the first
     // unpinned row; Clear shows when there is something to clear.
@@ -1566,6 +1690,20 @@ class Sidebar implements TabStripObserver {
 
   removeFromFolder(id: string) {
     this.top_.handler.removeFromFolder(handleOf(id));
+  }
+
+  // Folders inside folders, by their holders (a folder row's data-holder);
+  // as the folder menu's New Folder Inside and Move Out of Folder do.
+  nestFolder(holder: string, parent: string) {
+    this.top_.handler.nestFolder(holder, parent);
+  }
+
+  newFolderIn(holder: string) {
+    this.top_.handler.newFolderIn(holder);
+  }
+
+  moveTab(id: string, place: string, folder: string, before: string) {
+    this.top_.handler.moveTab(handleOf(id), place, folder, before);
   }
 
   // What depends on sizes: titles that do not fit fade out, and a list longer

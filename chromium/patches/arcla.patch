@@ -1,5 +1,5 @@
 diff --git a/chrome/VERSION b/chrome/VERSION
-index fe9cea4977..4cd45c8b24 100644
+index fe9cea4977..25192c7fe8 100644
 --- a/chrome/VERSION
 +++ b/chrome/VERSION
 @@ -1,4 +1,4 @@
@@ -7,7 +7,7 @@ index fe9cea4977..4cd45c8b24 100644
  MINOR=0
  BUILD=8154
 -PATCH=59
-+PATCH=5905
++PATCH=5906
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
 index 0756115e09..69447e2bfe 100644
 --- a/chrome/app/chrome_command_ids.h

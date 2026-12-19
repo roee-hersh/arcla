@@ -9,8 +9,8 @@ Little Arc window first, two profiles) and Chromium's Local State. The browser i
 
 It checks: a new Arcla offers the import once; the chooser lists Arc's spaces with their counts,
 Favourites and Today's unpinned tabs (off); the import makes the spaces with their names, icons,
-nearest colours and Appearance, pinned rows in Arc's order, folders closed (one inside another made
-its own, an empty one kept), a split of three as a split and a row, today's tabs below the line and
+nearest colours and Appearance, pinned rows in Arc's order, folders closed (one inside another kept
+inside it, as in Arc; an empty one kept), a split of three as a split and a row, today's tabs below the line and
 the favourites once each; the new Arcla's empty space goes; nothing is loaded before it is clicked;
 what cannot come over is counted; Show my spaces goes to the first; the menu's line; the same after
 a restart; a second import brings only what is new and leaves what was closed here closed; a
@@ -82,9 +82,9 @@ STATE = """
 (() => {
   const title = e => e.querySelector('.title').textContent;
   const rows = [...document.querySelectorAll('#rows > *')].map(e => {
-    const inside = e.hasAttribute('infolder') ? '  ' : '';
+    const inside = '  '.repeat(Number(e.dataset.depth || (e.hasAttribute('infolder') ? 1 : 0)));
     return e.id == 'arcla-divider' ? '|' :
-      e.matches('.row.folder') ? 'folder:' + title(e) + (e.hasAttribute('open') ? '+' : '') :
+      e.matches('.row.folder') ? inside + 'folder:' + title(e) + (e.hasAttribute('open') ? '+' : '') :
       e.matches('.row.split') ? inside + 'split:' + [...e.querySelectorAll('.row.tab .title')].map(t => t.textContent).join('+') :
       e.matches('.row.tab') ? inside + title(e) : null;
   }).filter(x => x !== null);
@@ -539,8 +539,7 @@ def main():
             "f-reading", "f-later", "f-empty"}, saved
 
         step("5. Pinned rows in Arc's order, folders closed, a split of three as two and a row, today's tabs")
-        assert v["above"] == ["News", "folder:Reading", "folder:Reading \u203A Later", "split:Left+Right", "Third",
-                              "folder:Empty"], v["above"]
+        assert v["above"] == ["News", "folder:Reading", "split:Left+Right", "Third", "folder:Empty"], v["above"]
         assert v["below"] == ["Today one", "Today two"], v["below"]
         assert v["favorites"] == ["Mail", "Calendar", "Music"], v["favorites"]
         # Arc's icons on tabs that have not loaded: Mail's own, the same for the other pages of its site;
@@ -551,7 +550,8 @@ def main():
         time.sleep(0.5)
         browser.screenshot(os.path.join(args.out, "arc-personal.png"))
         v = open_folders()
-        assert v["above"] == ["News", "folder:Reading+", "  My Paper", "folder:Reading \u203A Later+", "  Novel",
+        # Later is inside Reading, as in Arc.
+        assert v["above"] == ["News", "folder:Reading+", "  My Paper", "  folder:Later+", "    Novel",
                               "split:Left+Right", "Third", "folder:Empty+"], v["above"]
         space("Work")
         v = wait(state, lambda v: v["mode"] == "dark", "Work is dark")
@@ -652,7 +652,7 @@ def main():
         press("Show my spaces")
         sheet_gone()
         v = wait(state, lambda v: v["name"] == "Personal", "Personal on screen")
-        assert v["above"] == ["folder:Reading+", "  My Paper", "folder:Reading \u203A Later+", "  Novel",
+        assert v["above"] == ["folder:Reading+", "  My Paper", "  folder:Later+", "    Novel",
                               "split:Left+Right", "Third", "folder:Empty+", "New one"], v["above"]
         assert v["below"] == ["Today one", "Today two"] and v["dots"] == ["Personal*", "Work"], v
         assert v["favorites"] == ["Mail", "Calendar", "Music"], v["favorites"]
