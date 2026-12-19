@@ -6,6 +6,7 @@
 #include "chrome/browser/ui/webui/arcla/arcla_command_handler.h"
 
 #include "chrome/browser/arcla/spaces.h"
+#include "chrome/browser/ui/webui/arcla/arcla_space_history.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/prefs/pref_service.h"
 
@@ -155,9 +156,39 @@ void ArclaCommandHandler::OnResultChanged(AutocompleteController* controller,
   }
   std::vector<arcla::mojom::SuggestionPtr> list;
   rows_.clear();
+  // History per space (arcla_space_history.h): what this space may suggest
+  // from the pages and searches of before.
+  const arcla::SpaceHistory* history =
+      arcla::SpaceHistory::For(browser_->GetProfile());
+  const std::string space = arcla::ActiveSpace(browser_->GetSessionID().id());
+  auto from_elsewhere = [&](const AutocompleteMatch& match) {
+    if (!history || match.has_tab_match.value_or(false)) {
+      return false;
+    }
+    switch (match.type) {
+      case omnibox::AutocompleteMatchType::kHistoryUrl:
+      case omnibox::AutocompleteMatchType::kHistoryTitle:
+      case omnibox::AutocompleteMatchType::kHistoryBody:
+      case omnibox::AutocompleteMatchType::kHistoryKeyword:
+      case omnibox::AutocompleteMatchType::kNavsuggestPersonalized:
+      case omnibox::AutocompleteMatchType::kHistoryCluster:
+      case omnibox::AutocompleteMatchType::kHistoryEmbeddings:
+      case omnibox::AutocompleteMatchType::kHistoryEmbeddingsAnswer:
+        return !history->AllowsPage(space, match.destination_url);
+      case omnibox::AutocompleteMatchType::kSearchHistory:
+      case omnibox::AutocompleteMatchType::kSearchSuggestPersonalized:
+        return !history->AllowsSearch(space, match.contents);
+      default:
+        return false;
+    }
+  };
   int place = 0;
   for (const AutocompleteMatch& match : controller_->result()) {
-    rows_.push_back({.match = place++, .ai_kind = "", .ai_text = u""});
+    const int index = place++;
+    if (from_elsewhere(match)) {
+      continue;
+    }
+    rows_.push_back({.match = index, .ai_kind = "", .ai_text = u""});
     auto row = arcla::mojom::Suggestion::New();
     row->url = match.destination_url;
     if (AutocompleteMatch::IsSearchType(match.type)) {

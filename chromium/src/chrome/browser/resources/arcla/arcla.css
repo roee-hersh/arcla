@@ -1566,6 +1566,11 @@ button {
   white-space: nowrap;
 }
 
+/* History's hint, before the Logins part. */
+#arcla-editor .history-hint {
+  margin-bottom: 12px;
+}
+
 #arcla-link-editor .hint,
 #arcla-editor .hint {
   color: var(--panel-dim);

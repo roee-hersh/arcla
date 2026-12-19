@@ -282,10 +282,24 @@ export class Spaces {
       const aiBox = document.createElement('div');
       aiBox.className = 'select';
       aiBox.append(ai);
+      // History per space (as Arc's profiles keep it apart): shared, or this
+      // space's own.
+      const history = document.createElement('div');
+      history.className = 'seg history';
+      for (const [value, text] of [['', 'Shared'], ['own', 'This Space Only']] as
+           const) {
+        const b = document.createElement('button');
+        b.dataset['history'] = value;
+        b.textContent = text;
+        b.addEventListener('click', () => update({history: value}));
+        history.append(b);
+      }
+      const historyHint = document.createElement('div');
+      historyHint.className = 'hint history-hint';
       this.editor_.replaceChildren(
           label('Space'), row, label('Colour'), swatches, label('Appearance'),
           modes, label('Archive tabs after'), archive, hint, label('AI panel'),
-          aiBox);
+          aiBox, label('History'), history, historyHint);
       // Logins: Own, or Shared with the other spaces listed (a dot of each
       // space's colour, a tick on the ones whose logins this space uses).
       // Shared alone shows the list and changes nothing until a space is
@@ -373,6 +387,19 @@ export class Spaces {
       b.classList.toggle(
           'sel', b.dataset['archive'] === String(space.archiveAfter));
     }
+    for (const b of
+             this.editor_.querySelectorAll<HTMLElement>('[data-history]')) {
+      b.classList.toggle('sel', b.dataset['history'] === space.history);
+    }
+    const historyHint =
+        this.editor_.querySelector<HTMLElement>('.history-hint');
+    if (historyHint) {
+      historyHint.textContent = space.history === 'own' ?
+          'The address bar here suggests only pages visited in this space, ' +
+              'and other spaces do not suggest them.' :
+          'The address bar suggests pages visited in any space that shares ' +
+              'its history.';
+    }
     const sharers = this.spaces.filter(
         s => s.id !== space.id && s.logins === space.logins);
     this.editor_.setAttribute('logins', this.loginsChoice_);
@@ -385,8 +412,8 @@ export class Spaces {
     const note = this.editor_.querySelector<HTMLElement>('.logins .note');
     if (note) {
       note.textContent = this.loginsChoice_ === 'own' ?
-          'Sites in this space have their own cookies and sign-ins. History ' +
-              'and bookmarks are shared by all spaces.' :
+          'Sites in this space have their own cookies and sign-ins. ' +
+              'Bookmarks are shared by all spaces.' :
           sharers.length ?
           `Signed in wherever ${sharers.map(s => s.name).join(', ')} ${
               sharers.length > 1 ? 'are' : 'is'}.` :

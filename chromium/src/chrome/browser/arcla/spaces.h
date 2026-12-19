@@ -64,6 +64,10 @@ struct Space {
   // While it shares another space's: the set it had before, kept for going
   // back to Own. Empty when it has none kept.
   std::string own;
+  // Its history (arcla/space_history.h): "own" (the address bar suggests
+  // only pages visited in this space, and other spaces do not suggest them),
+  // or empty for shared with the other spaces.
+  std::string history;
 };
 inline constexpr int kArchiveHours[] = {12, 24, 168, 720};
 bool IsArchiveHours(int hours);

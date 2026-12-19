@@ -25,6 +25,8 @@ source_set("arcla") {
     "arcla_little_handler.h",
     "arcla_sheet_handler.cc",
     "arcla_sheet_handler.h",
+    "arcla_space_history.cc",
+    "arcla_space_history.h",
     "arcla_mini_player.cc",
     "arcla_mini_player.h",
     "arcla_arc_data.cc",

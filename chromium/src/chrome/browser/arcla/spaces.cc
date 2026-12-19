@@ -135,6 +135,8 @@ std::vector<Space> LoadSpaces(PrefService* prefs) {
     if (space.own == space.logins) {
       space.own.clear();
     }
+    const std::string* history = dict->FindString("history");
+    space.history = history && *history == "own" ? "own" : "";
     spaces.push_back(std::move(space));
   }
   if (spaces.empty()) {
@@ -146,7 +148,8 @@ std::vector<Space> LoadSpaces(PrefService* prefs) {
                       .archive_after = 12,
                       .ai = "",
                       .logins = "",
-                      .own = ""});
+                      .own = "",
+                      .history = ""});
     SaveSpaces(prefs, spaces);
     Starters()[prefs] = spaces[0].id;
   }
@@ -174,7 +177,8 @@ void SaveSpaces(PrefService* prefs, const std::vector<Space>& spaces) {
                     .Set("archiveAfter", space.archive_after)
                     .Set("ai", space.ai)
                     .Set("logins", space.logins)
-                    .Set("ownLogins", space.own));
+                    .Set("ownLogins", space.own)
+                    .Set("history", space.history));
   }
   prefs->SetList(kSpacesPref, std::move(list));
 }

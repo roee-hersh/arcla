@@ -65,6 +65,7 @@ Its Chromium counterpart is the C++ patch set.
 | GitHub folder | Same requests, in the space's logins | Same |
 | Import from Arc | Easier: Arc is Chromium, same cookie and password storage | Same |
 | Spaces file: export and import | Same format, version 1 | Same; a file from the Firefox build opens |
+| History per space | Space's menu; address bar suggestions kept to the space | Chromium-only so far |
 | Logins per space | **Hard.** Chromium has no containers. Each space with its own logins gets its own storage partition, by patch (as Brave's Containers do) | Same for the person, if the patch holds; see Risks |
 | Sync | **Differs.** Chrome Sync is Google's and closed to other browsers; Firefox Sync is not available | Needs a decision; see Open questions |
 | Peek | A page view floating over the tab, placed by the overlay | Same |

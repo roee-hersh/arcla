@@ -237,6 +237,12 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void TidyHolders();
   bool tidy_queued_ = false;
 
+  // History per space (arcla_space_history.h): every tab's pages, as they
+  // are visited, by the tab's handle.
+  class VisitWatcher;
+  void WatchVisits();
+  std::map<int32_t, std::unique_ptr<VisitWatcher>> visit_watchers_;
+
   void DeleteSpaceNow(const std::string& space_id);
   // Logins per space (arcla_page_handler_logins.cc).
   std::string LoginsOfSpace(const std::string& space_id) const;

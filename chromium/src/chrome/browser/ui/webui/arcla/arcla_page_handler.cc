@@ -5,6 +5,8 @@
 
 #include "chrome/browser/ui/webui/arcla/arcla_page_handler.h"
 
+#include "chrome/browser/ui/webui/arcla/arcla_space_history.h"
+
 #include <utility>
 
 #include <algorithm>
@@ -212,9 +214,62 @@ ArclaPageHandler::ArclaPageHandler(
       view->arcla_sidebar_region()->ArclaToggleHidden();
     }
   }
+  WatchVisits();
+}
+
+// A tab's pages, kept with its space as they are visited (the whole chain of
+// redirects), for history per space. Not in a private window.
+class ArclaPageHandler::VisitWatcher : public content::WebContentsObserver {
+ public:
+  explicit VisitWatcher(content::WebContents* contents)
+      : content::WebContentsObserver(contents) {}
+
+  void Watch(content::WebContents* contents) {
+    if (web_contents() != contents) {
+      Observe(contents);
+    }
+  }
+
+  // content::WebContentsObserver:
+  void DidFinishNavigation(content::NavigationHandle* handle) override {
+    if (!handle->IsInPrimaryMainFrame() || !handle->HasCommitted() ||
+        handle->IsSameDocument() || handle->IsErrorPage()) {
+      return;
+    }
+    arcla::SpaceHistory* history = arcla::SpaceHistory::For(
+        Profile::FromBrowserContext(web_contents()->GetBrowserContext()));
+    if (!history) {
+      return;
+    }
+    const std::string space = ArclaPageHandler::SpaceOf(web_contents());
+    for (const GURL& url : handle->GetRedirectChain()) {
+      history->Visited(space, url);
+    }
+  }
+};
+
+void ArclaPageHandler::WatchVisits() {
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (browser_->GetProfile()->IsOffTheRecord()) {
+    return;
+  }
+  std::map<int32_t, std::unique_ptr<VisitWatcher>> watchers;
+  for (int i = 0; i < model->count(); ++i) {
+    tabs::TabInterface* tab = model->GetTabAtIndex(i);
+    const int32_t handle = tab->GetHandle().raw_value();
+    auto it = visit_watchers_.find(handle);
+    std::unique_ptr<VisitWatcher> watcher =
+        it == visit_watchers_.end()
+            ? std::make_unique<VisitWatcher>(tab->GetContents())
+            : std::move(it->second);
+    watcher->Watch(tab->GetContents());
+    watchers[handle] = std::move(watcher);
+  }
+  visit_watchers_ = std::move(watchers);
 }
 
 ArclaPageHandler::~ArclaPageHandler() {
+  visit_watchers_.clear();
   menu_runner_.reset();
   adblock_.reset();
   if (file_dialog_) {
@@ -2707,6 +2762,10 @@ void ArclaPageHandler::OnTabStripModelChanged(
     MarkLogins();
     QueueEnforceLogins();
   }
+  if (change.type() != TabStripModelChange::kMoved &&
+      change.type() != TabStripModelChange::kSelectionOnly) {
+    WatchVisits();
+  }
   if (selection.active_tab_changed()) {
     Follow();
     // A favorite of other logins brought on screen (Ctrl+Tab) takes the
@@ -2821,7 +2880,7 @@ void ArclaPageHandler::SendSpaces() {
     list.push_back(arcla::mojom::Space::New(space.id, space.name, space.icon,
                                             space.color, space.mode,
                                             space.archive_after, space.ai,
-                                            space.logins));
+                                            space.logins, space.history));
   }
   page_->SpacesChanged(std::move(list), Active());
 }
@@ -3019,6 +3078,7 @@ void ArclaPageHandler::UpdateSpace(arcla::mojom::SpacePtr changed) {
         arcla::AiProviderOf(changed->ai)) {
       space.ai = changed->ai;
     }
+    space.history = changed->history == "own" ? "own" : "";
   }
   // (Checked again, names and icons clipped, as they are read back.)
   arcla::SaveSpaces(browser_->GetProfile()->GetPrefs(), spaces);

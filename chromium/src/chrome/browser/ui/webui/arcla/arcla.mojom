@@ -190,6 +190,9 @@ struct Space {
   // browser's own). Spaces with the same id are signed in together. Changed
   // with SetSpaceLogins only.
   string logins;
+  // Its history: "own" (the address bar suggests only pages visited in this
+  // space, and the other spaces do not suggest them) or "" (shared).
+  string history;
 };
 
 // A tab in the Archive (docs/firefox-design.md, "Auto-archive").
