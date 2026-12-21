@@ -81,7 +81,9 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - a blank new tab is no row (the bar over it stands for it) until a page loads in it, and it closes when you
   leave it (`command.py`, `smoke.py`);
 - hiding the sidebar (`hide.py`): the sidebar button or Ctrl+S leaves only the button, the page takes the
-  window's width, the command bar opens in the middle of the page; a new window always has its sidebar;
+  window's width, the command bar opens in the middle of the page; a new window always has its sidebar.
+  With a favorite open it no longer closes the browser: Chromium's pinned-tab layout, under the sidebar
+  page, divided by 0 when the strip shrank to Arcla's 8 px, narrower than one pinned tab;
 - Ctrl+Tab in the order tabs were used (`recent.py`): the tab used last, and with Ctrl held each Tab one further
   back (Shift+Tab forward); the tabs walked past do not count as used, and a folder's holder is never gone to;
 - loading and sound on rows (`marks.py`): a spinner in the icon's place while a page loads; a tab playing sound

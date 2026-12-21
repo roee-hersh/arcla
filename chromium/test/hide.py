@@ -10,12 +10,14 @@ No real sites: the pages are data: URLs.
 """
 
 import argparse
+import json
 import os
 import sys
 import time
 
 import cdp
 from command import key
+from pins import tab_id, wait_state
 
 INSIDE = (1440, 900)
 OUTSIDE = cdp.outside(INSIDE)
@@ -78,7 +80,20 @@ def main():
         assert sidebar.rect("#sidebar-button") == SHOWN_BUTTON, sidebar.rect("#sidebar-button")
         assert sidebar.rect("#pill") == [8, 38, 240, 36], sidebar.rect("#pill")
 
-        step("4. Ctrl+S hides it; a restart brings the window back with its sidebar")
+        step("4. With a favorite, hiding and showing again and again keeps the browser up")
+        # A favorite is one of Chromium's own pinned tabs. Its hidden strip shrinks to 8 px with the
+        # sidebar, narrower than a pinned tab, and the pinned tabs' layout divided by 0 on the way.
+        sidebar.js(f"arcla.sidebar.setFavorite({json.dumps(tab_id(sidebar, 'Alpha'))}, true)")
+        wait_state(sidebar, {"favorites": ["Alpha"], "pinned": [], "below": []}, "Alpha a favorite")
+        for _ in range(5):
+            key(page, "s", "KeyS", 83, ctrl=True)
+            page.wait(f"innerWidth == {INSIDE[0] - 16}", what="hidden")
+            assert proc.poll() is None, "the browser closed hiding the sidebar"
+            key(page, "s", "KeyS", 83, ctrl=True)
+            page.wait(f"innerWidth == {INSIDE[0] - 256 - 8}", what="shown")
+            assert proc.poll() is None, "the browser closed showing the sidebar"
+
+        step("5. Ctrl+S hides it; a restart brings the window back with its sidebar")
         key(page, "s", "KeyS", 83, ctrl=True)
         page.wait(f"innerWidth == {INSIDE[0] - 16}", what="hidden again")
         time.sleep(3)  # the session and the window's state are written every few seconds
