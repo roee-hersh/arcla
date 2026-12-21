@@ -99,13 +99,16 @@ void ArclaSheet::Close() {
     // Nothing of this sheet is left in the page for the next one to open on.
     client_->ShowSheet(Content());
   }
-  SetVisible(false);
-  GetWebContents()->WasHidden();
+  // The page has the keyboard before this hides: hiding the view that has
+  // it would move it on as Tab does, to the page's first link (a site's
+  // "Skip to content" then shows).
   if (had_focus) {
     if (content::WebContents* page = browser_view_->GetActiveWebContents()) {
       page->Focus();
     }
   }
+  SetVisible(false);
+  GetWebContents()->WasHidden();
 }
 
 void ArclaSheet::Choose(const std::string& id,

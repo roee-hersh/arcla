@@ -160,13 +160,16 @@ void ArclaCommandBar::Hide(bool refocus_page) {
   const bool had_focus = HasFocus();
   opened_for_.reset();
   new_tab_ = false;
-  SetVisible(false);
-  GetWebContents()->WasHidden();
+  // The page has the keyboard before this hides: hiding the view that has
+  // it would move it on as Tab does, to the page's first link (a site's
+  // "Skip to content" then shows).
   if (refocus_page || had_focus) {
     if (content::WebContents* page = browser_view_->GetActiveWebContents()) {
       page->Focus();
     }
   }
+  SetVisible(false);
+  GetWebContents()->WasHidden();
 }
 
 void ArclaCommandBar::SetBoxHeight(int height) {

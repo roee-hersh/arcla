@@ -38,7 +38,8 @@ class Pages(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         name = self.path.strip("/").removesuffix(".html").replace("-", " ")
-        body = f"<!doctype html><title>{name}</title><h1>{name}</h1>".encode()
+        # A link first, as sites have "Skip to content": it must not get the keyboard when the bar closes.
+        body = f"<!doctype html><title>{name}</title><a href='#main'>Skip</a><h1 id=main>{name}</h1>".encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -259,10 +260,11 @@ def main():
         close([bar.rect("#input")[0] - bar.rect("#box")[0]], [12], "where the text starts (as in the pill, 20)")
         browser.screenshot(os.path.join(args.out, "command-anchored.png"))
 
-        step("7. Escape closes it and the page has the keyboard again")
+        step("7. Escape closes it and the page has the keyboard again, not on its first link")
         key(bar, "Escape", "Escape", 27)
         bar.wait(HIDDEN, what="the bar closed")
         page.wait("document.hasFocus()", what="the page focused")
+        assert page.js("document.activeElement === document.body"), page.js("document.activeElement.outerHTML")
 
         step("8. The pill opens it too; an address typed and Enter goes there in the same tab")
         sidebar.click("#pill")

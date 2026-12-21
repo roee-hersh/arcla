@@ -226,13 +226,16 @@ void ArclaAiSelection::Hide() {
     return;
   }
   const bool had_focus = HasFocus();
-  SetVisible(false);
-  GetWebContents()->WasHidden();
+  // The page has the keyboard before this hides: hiding the view that has
+  // it would move it on as Tab does, to the page's first link (a site's
+  // "Skip to content" then shows).
   if (had_focus) {
     if (content::WebContents* page = browser_view_->GetActiveWebContents()) {
       page->Focus();
     }
   }
+  SetVisible(false);
+  GetWebContents()->WasHidden();
 }
 
 void ArclaAiSelection::Act(const std::string& kind) {

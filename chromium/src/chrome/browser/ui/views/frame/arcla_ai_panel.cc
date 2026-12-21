@@ -314,15 +314,19 @@ void ArclaAiPanel::SetOpen(bool open) {
   }
   arcla::SetAiOpen(WindowId(), std::move(now));
   SaveOpen();
+  // Closing, the page has the keyboard before the panel hides: hiding the
+  // view that has it would move it on as Tab does, to the page's first link.
+  if (!open) {
+    if (content::WebContents* page = browser_view_->GetActiveWebContents()) {
+      page->Focus();
+    }
+  }
   FollowSpace();
   if (open) {
     ui_view_->RequestFocus();
     if (client_) {
       client_->FocusInput();
     }
-  } else if (content::WebContents* page =
-                 browser_view_->GetActiveWebContents()) {
-    page->Focus();
   }
 }
 
