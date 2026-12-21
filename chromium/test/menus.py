@@ -143,7 +143,8 @@ def main():
                               "default_icon": "icon.png"}}, f)
     with open(os.path.join(extension, "popup.html"), "w") as f:
         f.write("<!doctype html><title>Panel</title><body style='width:200px;height:120px'>Panel")
-    cdp._write_png(os.path.join(extension, "icon.png"), 16, 16, bytes([200, 40, 40, 255]) * 256)
+    # Black, as some logos are: drawn light in a dark space.
+    cdp._write_png(os.path.join(extension, "icon.png"), 16, 16, bytes([20, 20, 20, 255]) * 256)
     # Pinned, as Chromium's extensions menu pins it: the id of an unpacked extension is from its folder.
     ext_id = "".join(chr(ord("a") + int(c, 16)) for c in
                      hashlib.sha256(os.path.realpath(extension).encode()).hexdigest()[:32])
@@ -176,6 +177,8 @@ def main():
         assert sidebar.js("[...document.querySelectorAll('.pill-extension')].map(b => b.title)") == [
             "Arcla Test Extension"]
         assert sidebar.js("document.querySelector('.pill-extension img').src").startswith("data:image/png;base64,")
+        sidebar.wait("document.querySelector('.pill-extension').hasAttribute('arcla-dark-icon')",
+                     what="the black icon marked dark")
         pill, button = sidebar.rect("#pill"), sidebar.rect(".pill-extension")
         assert button[0] + button[2] <= pill[0] + pill[2] and button[2] == button[3] == 24, (pill, button)
         button = button_on_screen(browser, sidebar, ".pill-extension")

@@ -202,96 +202,90 @@ button {
   background: var(--arcla-glass-hover);
 }
 
-/* Boosts (docs/firefox-design.md, "Boosts"). The lightning at the end of the
- * pill: on hover for a web page, always (in the accent) when the site has
- * Boosts on. */
-#arcla-boost-btn {
-  appearance: none;
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-  color: var(--arcla-muted);
-  height: 24px;
-  inset-inline-end: 6px;
-  margin-top: -12px;
-  opacity: 0;
-  padding: 0;
-  position: absolute;
-  top: 50%;
-  width: 24px;
-  z-index: 2;
-}
-
-#arcla-boost-btn::before {
-  background: currentColor;
-  content: '';
-  inset: 0;
-  mask: url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M9.2 1 3 9.1h4.3L6.4 15l6.6-8.6H8.6z%27/%3E%3C/svg%3E') center / 14px no-repeat;
-  position: absolute;
-}
-
-#arcla-boost-btn:hover {
-  background: var(--arcla-glass-hover);
-  color: var(--arcla-fg);
-}
-
-#arcla-boost-btn[disabled] {
-  pointer-events: none;
-}
-
-#pill:hover #arcla-boost-btn,
-#arcla-boost-btn:focus-visible {
-  opacity: 1;
-}
-
-#pill[arcla-boosted] {
-  padding-inline-end: 34px;
-}
-
-#pill[arcla-boosted] #arcla-boost-btn {
-  color: var(--arcla-accent);
-  opacity: 1;
-}
-
-/* Pinned extensions at the end of the pill, as in Arc; left of the Boosts
- * button where it can show. */
-#pill-extensions {
+/* The pill's buttons, as in Arc: one row at its end, alike (the pinned
+ * extensions, Copy link, the Boosts bolt), there for any web page. */
+#pill-buttons {
+  align-items: center;
   display: flex;
   flex: none;
-  gap: 2px;
+  gap: 4px;
   margin-inline: auto -6px;
   padding-inline-start: 6px;
+}
+
+#pill-buttons:not(:has(.pill-btn:not([hidden]))) {
+  display: none;
+}
+
+#pill-extensions {
+  display: contents;
 }
 
 #pill-extensions[hidden] {
   display: none;
 }
 
-#pill:not([arcla-boosted]):has(#arcla-boost-btn:not([hidden])) #pill-extensions {
-  margin-inline-end: 22px;
-}
-
-.pill-extension {
+.pill-btn {
   align-items: center;
   appearance: none;
   background: transparent;
   border: 0;
   border-radius: 6px;
+  color: var(--arcla-fg);
   display: flex;
+  flex: none;
   height: 24px;
   justify-content: center;
   padding: 0;
+  position: relative;
   width: 24px;
 }
 
-.pill-extension:hover,
-.pill-extension:focus-visible {
-  background: var(--arcla-glass-hover);
+.pill-btn[hidden] {
+  display: none;
 }
 
-.pill-extension img {
+.pill-btn:hover,
+.pill-btn:focus-visible {
+  background: var(--arcla-glass-hover);
+  color: var(--arcla-fg);
+}
+
+.pill-btn img {
   height: 16px;
   width: 16px;
+}
+
+/* A dark, colourless extension icon (a black logo) is drawn light in a dark
+ * space, where it would not be seen. */
+:root[arcla-mode='dark'] .pill-btn[arcla-dark-icon] img {
+  filter: invert(1);
+}
+
+#arcla-copy-btn::before,
+#arcla-boost-btn::before {
+  background: currentColor;
+  content: '';
+  inset: 0;
+  position: absolute;
+}
+
+#arcla-copy-btn::before {
+  mask: url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27 fill=%27none%27 stroke=%27black%27 stroke-width=%271.5%27 stroke-linecap=%27round%27%3E%3Cpath d=%27M6.3 9.7l3.4-3.4M7.2 4.4l.9-.9a2.7 2.7 0 0 1 3.8 3.8l-.9.9M8.8 11.6l-.9.9a2.7 2.7 0 0 1-3.8-3.8l.9-.9%27/%3E%3C/svg%3E') center / 16px no-repeat;
+}
+
+/* Boosts (docs/firefox-design.md, "Boosts"): the bolt, in the accent when the
+ * site has Boosts on. */
+#arcla-boost-btn::before {
+  mask: url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M9.2 1 3 9.1h4.3L6.4 15l6.6-8.6H8.6z%27/%3E%3C/svg%3E') center / 14px no-repeat;
+}
+
+#arcla-boost-btn[disabled] {
+  pointer-events: none;
+}
+
+#pill[arcla-boosted] #arcla-boost-btn {
+  color: var(--arcla-accent);
 }
 
 #pill-text {

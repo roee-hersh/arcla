@@ -115,6 +115,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                           int32_t y,
                           int32_t width,
                           int32_t height) override;
+  void CopyLink() override;
   void RunExtension(const std::string& id,
                     int32_t x,
                     int32_t y,

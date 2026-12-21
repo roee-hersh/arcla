@@ -537,6 +537,9 @@ interface PageHandler {
   // A pinned extension's button in the pill, at (x, y, width, height): the
   // extension acts on the page, its panel opening under the button.
   RunExtension(string id, int32 x, int32 y, int32 width, int32 height);
+  // The pill's Copy link: the page's address on the clipboard, as the Copy
+  // URL shortcut does it ("Copied link").
+  CopyLink();
 
   // Spaces. The window shows one space's tabs; favorites are in every space.
   // Goes to the space: its tab used last, or a blank one.

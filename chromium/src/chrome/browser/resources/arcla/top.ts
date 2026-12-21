@@ -28,6 +28,32 @@ export const NEW_TAB = new Set([
   'chrome://new-tab-page/',
 ]);
 
+// An icon that is mostly dark and without colour (a black logo): drawn light
+// in a dark space. (Its pixels can be read: it is a data: URL.)
+function darkIcon(img: HTMLImageElement): boolean {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 16;
+  const context = canvas.getContext('2d', {willReadFrequently: true});
+  if (!context) {
+    return false;
+  }
+  context.drawImage(img, 0, 0, 16, 16);
+  const data = context.getImageData(0, 0, 16, 16).data;
+  let seen = 0;
+  let light = 0;
+  let colour = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3]! < 128) {
+      continue;
+    }
+    const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
+    seen++;
+    light += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    colour += (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+  }
+  return seen > 0 && light / seen < 0.3 && colour / seen < 0.15;
+}
+
 export class Top {
   readonly handler = new PageHandlerRemote();
   // The window's pinned rows or folder holders changed (the sidebar draws
@@ -68,6 +94,8 @@ export class Top {
   private readonly reload_ =
       document.querySelector<HTMLButtonElement>('#reload')!;
   private readonly pill_ = document.querySelector<HTMLElement>('#pill')!;
+  private readonly copy_ =
+      document.querySelector<HTMLButtonElement>('#arcla-copy-btn')!;
   private readonly pillText_ =
       document.querySelector<HTMLElement>('#pill-text')!;
   private state_: PageState|null = null;
@@ -168,17 +196,22 @@ export class Top {
     extensionsButton?.addEventListener(
         'click',
         () => this.handler.showExtensionsMenu(...at(extensionsButton)));
-    // A pinned extension's button in the pill is not a click on the pill.
-    const extensions = document.querySelector('#pill-extensions')!;
+    // The pill's buttons (pinned extensions, Copy link, Boosts): a press on
+    // one is not a click on the pill.
+    const pillButtons = document.querySelector('#pill-buttons')!;
     for (const type of ['mousedown', 'pointerdown', 'keydown']) {
-      extensions.addEventListener(type, e => e.stopPropagation());
+      pillButtons.addEventListener(type, e => e.stopPropagation());
     }
-    extensions.addEventListener('click', e => {
+    document.querySelector('#pill-extensions')!.addEventListener('click', e => {
       e.stopPropagation();
       const button = (e.target as Element).closest<HTMLElement>('button');
       if (button?.dataset['id']) {
         this.handler.runExtension(button.dataset['id'], ...at(button));
       }
+    });
+    this.copy_.addEventListener('click', e => {
+      e.stopPropagation();
+      this.handler.copyLink();
     });
     // The address is edited in the command bar, opened over the pill.
     this.pill_.addEventListener('click', () => this.handler.editAddress());
@@ -237,7 +270,7 @@ export class Top {
     const box = document.querySelector<HTMLElement>('#pill-extensions')!;
     box.replaceChildren(...buttons.map(b => {
       const button = document.createElement('button');
-      button.className = 'pill-extension';
+      button.className = 'pill-btn pill-extension';
       button.dataset['id'] = b.id;
       button.title = b.name;
       button.setAttribute('aria-label', b.name);
@@ -245,6 +278,10 @@ export class Top {
       icon.alt = '';
       // (A data: URL the browser made from the extension's icon.)
       if (b.icon.startsWith('data:image/png;base64,')) {
+        icon.addEventListener(
+            'load',
+            () => button.toggleAttribute('arcla-dark-icon', darkIcon(icon)),
+            {once: true});
         icon.src = b.icon;
       }
       button.append(icon);
@@ -272,6 +309,8 @@ export class Top {
       this.pillText_.textContent = shown;
     }
     this.pill_.setAttribute('arcla-pill', text);
+    // Copy link, for a page with an address to share.
+    this.copy_.hidden = !/^(https?|file):/.test(state.url);
   }
 
   // The site's name only: no scheme, www., path or icon. Never a title, since

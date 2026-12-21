@@ -79,6 +79,7 @@
 #include "ui/gfx/image/image_skia_rep.h"
 #include "chrome/browser/ui/views/extensions/extensions_toolbar_button.h"
 #include "chrome/browser/ui/views/extensions/extensions_toolbar_desktop.h"
+#include "chrome/browser/ui/views/frame/arcla_keys.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_action_view.h"
 #include "chrome/browser/ui/views/toolbar/app_menu.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
@@ -3900,6 +3901,12 @@ void ArclaPageHandler::SendExtensions() {
     extensions_sent_.push_back(button.Clone());
   }
   page_->ExtensionsChanged(std::move(buttons));
+}
+
+void ArclaPageHandler::CopyLink() {
+  if (BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_)) {
+    arcla_keys::CopyLink(view);
+  }
 }
 
 void ArclaPageHandler::RunExtension(const std::string& id,

@@ -83,7 +83,9 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - the bottom row's menu and extensions buttons (`menus.py`) open Chromium's own app menu and extensions menu
   at the button (where the Firefox build opens Firefox's); with no extensions, the Extensions page. An
   extension pinned there (Chromium's pin button in that menu) has its button at the end of the address
-  pill, as in Arc: its icon and badge for the page on screen, and its panel opening under it;
+  pill, as in Arc: its icon and badge for the page on screen (a dark, colourless icon drawn light in a
+  dark space), and its panel opening under it. Beside them, alike, Copy link (`boosts.py`) and the
+  Boosts bolt, there for any web page;
 
 - dragging (`drag.py`): a tab row is lifted and follows the pointer while the other rows part live; let go
   below the divider it is a loose tab there, above it a pinned row, on a folder (its name row or between its
@@ -217,8 +219,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   string; the menu lists at most 60 rules; nothing follows sync yet. Tests start the browser with
   `--arcla-links-as-tabs`, which keeps an address on the command line a tab (they open their first page
   that way).
-- Boosts (`boosts.py`): the ⚡ at the end of the pill (on hover for a web page; always, in the space's
-  accent, when the site has Boosts that are on) and **Boost This Site…** in the sidebar's menu open the
+- Boosts (`boosts.py`): the ⚡ at the end of the pill (there for a web page; in the space's accent
+  when the site has Boosts that are on) and **Boost This Site…** in the sidebar's menu open the
   card under the pill: On/Off for all of the site's Boosts, **Zap something**, the list of zaps (↺ brings
   one back), Font (Page, Sans, Serif, Mono, Rounded), Tint (none, then Arcla's colours), CSS applied as it
   is typed, and **Remove all Boosts**. Zap closes the card and puts the bar over the page; hovering

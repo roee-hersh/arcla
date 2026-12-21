@@ -7,7 +7,8 @@ Two sites come from servers on this PC (127.0.0.1 on two ports, so two origins) 
 page; "localhost" on the first port is a third. Nothing is fetched from the internet.
 
 It checks: no bolt on one of the browser's own pages, and Boost This Site... off there; on a web page
-the bolt is there on hover and not lit, and the card opens under the pill from it and from the
+the bolt is there (with Copy link, which puts the address on a test clipboard) and not lit, and
+the card opens under the pill from it and from the
 sidebar's menu; Zap closes the card, shows the bar and outlines the element under the pointer; a click
 removes an element (and does not follow a link); Esc on the page, Esc in the sidebar and Done end it
 and bring the card back; zaps stay after a reload, and the other sites keep the elements; a zap comes
@@ -24,6 +25,7 @@ import http.server
 import json
 import os
 import sys
+import tempfile
 import threading
 import time
 
@@ -161,11 +163,13 @@ def main():
     INNER[0] = site_a + "/"
 
     state = {}
+    clip = os.path.join(tempfile.mkdtemp(prefix="arcla-clip-"), "clipboard.txt")
 
     def start(profile=None, extra=(), first="chrome://newtab/"):
         # (Without an address the window opens on a new tab, one of the browser's own pages.)
         pages = [] if first.startswith("chrome:") else [first]
-        proc, browser, profile = cdp.launch(args.binary, args=[*extra, *pages], profile=profile)
+        proc, browser, profile = cdp.launch(args.binary, args=[*extra, *pages, f"--arcla-test-clipboard={clip}"],
+                                            profile=profile)
         sidebar = browser.page("chrome://arcla/")
         sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar")
         tab = browser.page(first)
@@ -301,14 +305,23 @@ def main():
         step("1. One of the browser's own pages has no Boosts: no bolt, and Boost This Site... is off")
         p = pill()
         assert p["hidden"] and not p["lit"], p
+        assert sidebar().js("document.querySelector('#arcla-copy-btn').hidden"), "no Copy link for a new tab"
         menu(*[VK_DOWN] * 6, VK_RETURN)
         time.sleep(0.4)
         assert not card()["open"], "the card opened for a page that cannot have Boosts"
 
-        step("2. A web page: the bolt is there on hover, not lit; the card opens under the pill, empty")
+        step("2. A web page: the bolt is there, not lit, beside Copy link; the card opens under the pill, empty")
         go(site_a + "/")
         p = pill()
-        assert not p["hidden"] and not p["disabled"] and not p["lit"] and p["opacity"] == "0", p
+        assert not p["hidden"] and not p["disabled"] and not p["lit"] and p["opacity"] == "1", p
+        copy = sidebar().rect("#arcla-copy-btn")
+        assert copy[2:] == [24, 24] and copy[0] + 24 + 4 == p["box"][0] and copy[1] == p["box"][1], (copy, p)
+        click("#arcla-copy-btn")
+        end = time.time() + 5
+        while not (os.path.exists(clip) and open(clip).read()) and time.time() < end:
+            time.sleep(0.1)
+        assert open(clip).read() == site_a + "/", "Copy link put the address on the clipboard"
+        assert not sidebar().js("document.querySelector('#pill').matches(':focus')"), "the pill was not opened"
         assert p["title"] == "Boost this site", p
         c = open_card()
         p = pill()
