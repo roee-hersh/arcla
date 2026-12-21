@@ -104,7 +104,7 @@ def main():
 
         step("3. Rows in a folder are 16 further in; the folder's own row is like any row")
         folder = sidebar.rect(".row.folder")
-        assert folder[0] == 8 and folder[2:] == [240, 32], folder
+        assert folder[0] == 8 and folder[2:] == [240, cdp.ROW], folder
         assert sidebar.rect(".row.folder .icon")[0] == 18
         beta = "[...document.querySelectorAll('.row.tab')].find(e => e.textContent.includes('Beta'))"
         icon = sidebar.js(f"(() => {{ const b = {beta}.querySelector('.icon:not([hidden])').getBoundingClientRect(); return [b.x, b.width]; }})()")

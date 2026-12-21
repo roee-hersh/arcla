@@ -85,7 +85,7 @@ def main():
 
         step("3. Rows are to the design: 32 high, 8 from the sides, icon 16, selected row white at 70%")
         x, y, w, h = sidebar.rect(".row.tab")
-        assert (x, h) == (8, 32), (x, y, w, h)
+        assert (x, h) == (8, cdp.ROW), (x, y, w, h)
         assert w == width - 16, (w, width)
         icon = sidebar.rect(".row.tab .icon:not([hidden])")
         assert icon[2:] == [16, 16] and icon[0] == 18, icon

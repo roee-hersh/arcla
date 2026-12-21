@@ -286,8 +286,8 @@ def main():
 
         step("1. Closed: a button in the sidebar's top row, before the sidebar button; no panel")
         sidebar.wait(f"{BUTTON}.shown", what="the AI button")
-        # (A Mac: the window's buttons are at the row's left, and the AI button is the row's last.)
-        ai_at, sidebar_at = ([220, 4, 28, 28], [190, 4, 28, 28]) if cdp.MAC else ([190, 4, 28, 28], [220, 4, 28, 28])
+        # (A Mac, as Arc there: the sidebar button right after the window's buttons, then this one.)
+        ai_at, sidebar_at = ([108, 4, 28, 28], [78, 4, 28, 28]) if cdp.MAC else ([190, 4, 28, 28], [220, 4, 28, 28])
         assert sidebar.rect("#ai-button") == ai_at, sidebar.rect("#ai-button")
         assert sidebar.rect("#sidebar-button") == sidebar_at, sidebar.rect("#sidebar-button")
         assert not sidebar.js(BUTTON)["checked"]

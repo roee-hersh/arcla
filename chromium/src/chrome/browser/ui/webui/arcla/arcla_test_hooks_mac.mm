@@ -10,6 +10,7 @@
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <string>
 #include <string_view>
@@ -258,9 +259,22 @@ void ShotOfChild(NSWindow* window, Reply reply) API_AVAILABLE(macos(14.4)) {
   }];
 }
 
+// The mouse events posted here and not handled yet: IgnoreRealMouse lets
+// these through and no other.
+NSMutableArray<NSEvent*>* Posted() {
+  static NSMutableArray<NSEvent*>* posted = [[NSMutableArray alloc] init];
+  return posted;
+}
+
 // Events go to the application's queue with the window's number: they reach
 // the window as a person's would, whatever is in front on the screen.
 void Post(NSEvent* event) {
+  if (event.type == NSEventTypeMouseMoved ||
+      event.type == NSEventTypeLeftMouseDown ||
+      event.type == NSEventTypeLeftMouseUp ||
+      event.type == NSEventTypeLeftMouseDragged) {
+    [Posted() addObject:event];
+  }
   [NSApp postEvent:event atStart:NO];
 }
 
@@ -302,6 +316,42 @@ void ReplyWhenHandled(Reply reply) {
                            subtype:kHandled
                              data1:next
                              data2:0]);
+}
+
+// A test's mouse is CDP's and this file's alone: the real pointer, wherever it
+// is, must not move into a test's window, end a drag the test is making (a
+// sidebar grown under the pointer has the system send a move with no button
+// down), or hover anything. An event posted here is known by its type and
+// time (the queue keeps neither the event number it was made with nor
+// every bit of its time).
+void IgnoreRealMouse() {
+  static id monitor = [NSEvent
+      addLocalMonitorForEventsMatchingMask:
+          NSEventMaskMouseMoved | NSEventMaskMouseEntered |
+          NSEventMaskMouseExited | NSEventMaskLeftMouseDown |
+          NSEventMaskLeftMouseUp | NSEventMaskLeftMouseDragged |
+          NSEventMaskRightMouseDown | NSEventMaskRightMouseUp |
+          NSEventMaskRightMouseDragged | NSEventMaskOtherMouseDown |
+          NSEventMaskOtherMouseUp | NSEventMaskOtherMouseDragged |
+          NSEventMaskScrollWheel | NSEventMaskCursorUpdate
+                                   handler:^NSEvent*(NSEvent* event) {
+                                     NSMutableArray<NSEvent*>* posted =
+                                         Posted();
+                                     for (NSUInteger i = 0; i < posted.count;
+                                          ++i) {
+                                       NSEvent* ours = posted[i];
+                                       if (ours == event ||
+                                           (ours.type == event.type &&
+                                            std::abs(ours.timestamp -
+                                                     event.timestamp) <
+                                                1e-6)) {
+                                         [posted removeObjectAtIndex:i];
+                                         return event;
+                                       }
+                                     }
+                                     return nil;
+                                   }];
+  (void)monitor;
 }
 
 void Click(NSWindow* window, int x, int y) {
@@ -626,6 +676,7 @@ void Handle(const std::string& path, Reply reply) {
 void AddTo(content::WebUIDataSource* source) {
   if (base::CommandLine::ForCurrentProcess()->HasSwitch(kSwitch)) {
     WatchMenus();
+    IgnoreRealMouse();
     source->SetRequestFilter(base::BindRepeating(&ShouldHandle),
                              base::BindRepeating(&Handle));
   }

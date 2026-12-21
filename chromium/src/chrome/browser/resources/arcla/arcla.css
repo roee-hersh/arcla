@@ -1327,19 +1327,69 @@ button {
   }
 }
 
-/* A Mac (docs/firefox-design.md): the window's own buttons are at the top left,
- * so the row's are at its right end, the AI panel's after the sidebar's. */
+/* A Mac (docs/chromium-mac.md), as Arc is there: the window's own buttons at
+ * the top left, the sidebar's button right after them (with the AI panel's),
+ * and Back, Forward and Reload at the row's right end. Hidden, the sidebar's
+ * corner keeps the first two where they were. */
 html[arcla-mac] #toprow {
   padding-inline-start: 78px;
+}
+
+html[arcla-mac] #sidebar-button {
+  order: -3;
+}
+
+html[arcla-mac] #ai-button {
+  margin-inline: 2px 0;
+  order: -2;
 }
 
 html[arcla-mac] #toprow > .grow {
   order: -1;
 }
 
-html[arcla-mac] #ai-button {
-  margin-inline: 2px 0;
-  order: 1;
+/* As in Arc on a Mac: a folder's icon is filled in the space's colour and its
+ * name is bold; a tab's ✕ and the divider's Clear show only under the pointer
+ * (they keep their place); titles are a little heavier. */
+html[arcla-mac] .row.folder:not([github]) .icon.mask {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.5 4.2c0-.9.7-1.6 1.6-1.6h2.7c.4 0 .8.2 1.1.5l.8.9h5.2c.9 0 1.6.7 1.6 1.6v6.2c0 .9-.7 1.6-1.6 1.6H3.1c-.9 0-1.6-.7-1.6-1.6z'/%3E%3C/svg%3E");
+  color: var(--arcla-accent);
+}
+
+html[arcla-mac] .row.folder[open]:not([github]) .icon.mask {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.5 11.2V4.2c0-.9.7-1.6 1.6-1.6h2.7c.4 0 .8.2 1.1.5l.8.9h3.8c.9 0 1.6.7 1.6 1.6v.7H4.3c-.7 0-1.3.4-1.5 1.1z'/%3E%3Cpath d='M3.9 7.3h10.4c.6 0 1 .6.8 1.1l-1.4 4c-.2.6-.7.9-1.3.9H2.4c-.6 0-1-.6-.8-1.1l1.4-4c.2-.6.5-.9.9-.9z'/%3E%3C/svg%3E");
+}
+
+html[arcla-mac] .row.folder .title {
+  font-weight: 600;
+}
+
+html[arcla-mac] .row.tab .title {
+  font-weight: 500;
+}
+
+/* Arc's sizes on a Mac: 15 point text in rows 41 apart, the space's name 13. */
+html[arcla-mac] body {
+  font-size: 15px;
+}
+
+html[arcla-mac] #rows .row:not(.split *),
+html[arcla-mac] .row.newtab {
+  height: 39px;
+}
+
+html[arcla-mac] #arcla-space-name {
+  font-size: 13px;
+}
+
+/* (A row halved over another for a split keeps its 41 in the list.) */
+html[arcla-mac] #rows > .row.tab[dragging][halved] {
+  margin-block: 1px 12px;
+}
+
+html[arcla-mac] .row.tab[selected]:not(:hover) .close,
+html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
+  visibility: hidden;
 }
 
 /* Hidden, the corner kept is as wide as the window's buttons and these two. */

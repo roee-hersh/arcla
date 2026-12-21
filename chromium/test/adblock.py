@@ -339,7 +339,7 @@ def main():
         check(not b["adblock"], f"the sidebar has an ad blocker's button: {b}")
         check(b["shown"] == ["back", "forward", "reload", "ai-button", "sidebar-button"], f"the top row's buttons: {b}")
         if b["ai"] and b["sidebar"]:
-            # (A Mac: the AI button is the row's last, 2 after the sidebar button.)
+            # (A Mac: the AI button 2 after the sidebar button, after the window's buttons.)
             first, second = (b["sidebar"], b["ai"]) if cdp.MAC else (b["ai"], b["sidebar"])
             check(first[0] + 28 + 2 == second[0], f"the AI and sidebar buttons not 2 apart: {b}")
         shot("top-row")

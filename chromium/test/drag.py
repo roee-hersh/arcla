@@ -84,7 +84,7 @@ def main():
           return {lifted: t('Alpha').hasAttribute('dragging'), gamma: t('Gamma').style.transform,
                   beta: t('Beta').style.transform, newtab: document.querySelector('#rows > :nth-child(2)').style.transform};
         })()""")
-        assert state == {"lifted": True, "gamma": "translateY(34px)", "beta": "translateY(34px)", "newtab": ""}, state
+        assert state == {"lifted": True, "gamma": f"translateY({cdp.ROW_STEP}px)", "beta": f"translateY({cdp.ROW_STEP}px)", "newtab": ""}, state
         pin = "getComputedStyle(document.querySelector('#arcla-divider'), '::after').content"
         assert sidebar.js(pin) == '"Pin"', sidebar.js(pin)
         browser.screenshot(os.path.join(args.out, "drag-lifted.png"))
@@ -102,7 +102,7 @@ def main():
         press_and_move(sidebar, "Beta", divider[1] + divider[3] / 2)
         assert sidebar.js(pin) == "none", "over the Pin slot the row is drawn in its place"
         shot = sidebar.js("document.querySelector('#arcla-divider').style.transform")
-        assert shot == "translateY(34px)", shot
+        assert shot == f"translateY({cdp.ROW_STEP}px)", shot
         sidebar.key_event(type="rawKeyDown", key="Escape", code="Escape",
                      windowsVirtualKeyCode=27)
         sidebar.wait("!document.querySelector('#rows').hasAttribute('dragging')", what="the drag over")
@@ -127,7 +127,9 @@ def main():
 
         step("6. Between a folder's rows, into the folder at that place; out of it, below the divider")
         gamma = row_rect(sidebar, "Gamma")
-        drag(sidebar, "Alpha", gamma[1] + 6)
+        # On a Mac (rows 39 high) the pointer goes into Gamma's top edge: 6 down, Alpha would stay
+        # below it.
+        drag(sidebar, "Alpha", gamma[1] + (2 if cdp.MAC else 6))
         wait_rows(sidebar, ["folder:Work+", "  Alpha", "  Gamma", "Beta", "|"], "Alpha first in Work")
         divider = sidebar.rect("#arcla-divider")
         drag(sidebar, "Gamma", divider[1] + 70)
@@ -209,7 +211,7 @@ def main():
                              "[...document.querySelectorAll('.row.tab')].find(e => "
                              "e.querySelector('.title').textContent == 'Gamma').style.transform]")
         assert carried[0] == carried[1] and carried[0].startswith("translateY("), carried
-        assert carried[2] == "translateY(-68px)", carried
+        assert carried[2] == f"translateY({-2 * cdp.ROW_STEP}px)", carried
         browser.screenshot(os.path.join(args.out, "drag-folder.png"))
         mouse(sidebar, "mouseReleased", x0, divider[1] + 3, 0)
         wait_rows(sidebar, ["Gamma", "folder:Work+", "  Alpha", "|"], "Work under Gamma")

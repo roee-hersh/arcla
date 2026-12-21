@@ -22,7 +22,7 @@ OUTSIDE = cdp.outside(INSIDE)
 # The sidebar's button, hidden and shown: on a Mac after the window's own buttons, and in the top row's
 # right end before the AI panel's (docs/chromium-mac.md).
 BUTTON = [78, 4, 28, 28] if cdp.MAC else [8, 4, 28, 28]
-SHOWN_BUTTON = [190, 4, 28, 28] if cdp.MAC else [220, 4, 28, 28]
+SHOWN_BUTTON = [78, 4, 28, 28] if cdp.MAC else [220, 4, 28, 28]
 
 
 def step(text):

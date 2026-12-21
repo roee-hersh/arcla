@@ -448,7 +448,7 @@ def main():
                   "return [getComputedStyle(e).color == want, "
                   "getComputedStyle(e.querySelector('.icon')).backgroundColor == want, "
                   "e.querySelector('.icon').getBoundingClientRect().x, b.height, !!e.querySelector('.close')]; })()")
-        check(look == [True, True, 34, 32, False], f"the sign-in row's look: {look}")
+        check(look == [True, True, 34, cdp.ROW, False], f"the sign-in row's look: {look}")
         above = js(f"{folder_js('Pull requests')}.getBoundingClientRect().bottom <= "
                    "document.querySelector('#arcla-divider').getBoundingClientRect().top")
         check(above, "the new folder is not above the divider")

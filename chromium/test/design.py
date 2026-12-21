@@ -81,10 +81,10 @@ def design():
     d = {
         # On a Mac the window's own buttons are at the row's left, and the sidebar's are at its right end
         # (docs/chromium-mac.md), the AI panel's last.
-        "back": [106, 4, 28, 28] if cdp.MAC else [8, 4, 28, 28],
-        "forward": [134, 4, 28, 28] if cdp.MAC else [36, 4, 28, 28],
-        "reload": [162, 4, 28, 28] if cdp.MAC else [64, 4, 28, 28],
-        "sidebar button": [190, 4, 28, 28] if cdp.MAC else [220, 4, 28, 28],
+        "back": [164, 4, 28, 28] if cdp.MAC else [8, 4, 28, 28],
+        "forward": [192, 4, 28, 28] if cdp.MAC else [36, 4, 28, 28],
+        "reload": [220, 4, 28, 28] if cdp.MAC else [64, 4, 28, 28],
+        "sidebar button": [78, 4, 28, 28] if cdp.MAC else [220, 4, 28, 28],
         "address pill": [8, 38, 240, 36],
         "menu button": [8, 862, 28, 28],
         "extensions button": [36, 862, 28, 28],
@@ -100,14 +100,16 @@ def design():
     y += 28 + 1
     d["divider"] = [8, y, 240, 18]
     y += 18
-    d["new tab row"] = [8, y, 240, 32]
-    d["new tab icon"] = [18, y + 8, 16, 16]
-    y += 34
+    # (A Mac has Arc's sizes there: rows 39 high, 41 apart.)
+    row = 39 if cdp.MAC else 32
+    d["new tab row"] = [8, y, 240, row]
+    d["new tab icon"] = [18, y + (row - 16) / 2, 16, 16]
+    y += row + 2
     for name in TABS:
-        d[f"{name} row"] = [8, y, 240, 32]
-        d[f"{name} icon"] = [18, y + 8, 16, 16]
-        y += 34
-    d["close on selected"] = [222, d[f"{SELECTED} row"][1] + 6, 20, 20]
+        d[f"{name} row"] = [8, y, 240, row]
+        d[f"{name} icon"] = [18, y + (row - 16) / 2, 16, 16]
+        y += row + 2
+    d["close on selected"] = [222, d[f"{SELECTED} row"][1] + (row - 20) / 2, 20, 20]
     return d
 
 
@@ -118,9 +120,9 @@ TEXT_X = {"divider line": 18, "space name text": 18, "new tab text": 42, "addres
 # As the Firefox build 0.1.6 computes them for the lavender space (measured 2026-12-06).
 STYLES = {
     "text colour": "rgb(43, 34, 63)",          # hsl(258 29% 19%)
-    "text size": "13px",
+    "text size": "15px" if cdp.MAC else "13px",
     "muted colour": "rgb(78, 69, 104)",        # hsl(258 20% 34%)
-    "space name size": "12px / 600",
+    "space name size": "13px / 600" if cdp.MAC else "12px / 600",
     "selected row": "rgba(255, 255, 255, 0.7)",
     "row radius": "8px",
     "pill": "rgba(255, 255, 255, 0.22) / 10px",

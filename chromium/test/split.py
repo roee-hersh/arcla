@@ -130,7 +130,7 @@ def main():
         wait_rows(sidebar, ["|", "split:Alpha+Gamma", "Beta"], "the split in Alpha's place")
         sidebar.wait(f"{SELECTED} == 'Gamma'", what="Gamma on screen")
         box = rect(sidebar, "document.querySelector('.row.split')")
-        assert abs(box[2] - 240) <= 1 and abs(box[3] - 32) <= 1, box
+        assert abs(box[2] - 240) <= 1 and abs(box[3] - cdp.ROW) <= 1, box
         alpha = browser.page("data:text/html,<title>Alpha")
         gamma = browser.page("data:text/html,<title>Gamma")
         card = w - 256 - 8

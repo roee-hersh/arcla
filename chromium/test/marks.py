@@ -108,7 +108,7 @@ def main():
                   icons: [...e.querySelectorAll('img.icon, span.icon:not(.spinner)')].map(x => x.hidden),
                   title: r(e.querySelector('.title'))[0]};
         })()""")
-        assert loading["spinner"] == [19, 9, 14, 14], loading
+        assert loading["spinner"] == [19, (cdp.ROW - 14) / 2, 14, 14], loading
         assert loading["icons"] == [True, True], loading
         assert loading["title"] == 42, loading
         sidebar.wait(f"{row('Slow page')}?.querySelector('.spinner').hidden === true", what="the spinner gone")
@@ -123,7 +123,7 @@ def main():
                   b(e.querySelector('.sound')).width, b(e.querySelector('.sound')).height,
                   b(e.querySelector('.title')).x];
         }})()""")
-        assert geometry == [42, 6, 20, 20, 64], geometry
+        assert geometry == [42, (cdp.ROW - 20) / 2, 20, 20, 64], geometry
         assert sidebar.js(f"{row('Song page')}.querySelector('.sound').title") == "Mute tab"
         assert sidebar.js(f"{row('Plain page')}.querySelector('.sound').hidden") is True
         browser.screenshot(os.path.join(args.out, "marks-window.png"))

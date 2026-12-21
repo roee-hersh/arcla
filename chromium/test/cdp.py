@@ -116,7 +116,10 @@ TOP = 8 if MAC else 36
 STRIP_Y = 4 if MAC else 18
 # A point of the sidebar's top row with no button under it (on a Mac, between the window's buttons and
 # Back).
-SIDEBAR_GRIP = (92, 18) if MAC else (128, 18)
+SIDEBAR_GRIP = (150, 18) if MAC else (128, 18)
+# A sidebar row's height, and how far apart rows are (a Mac has Arc's sizes there: docs/chromium-mac.md).
+ROW = 39 if MAC else 32
+ROW_STEP = ROW + 2
 
 
 def outside(inside):

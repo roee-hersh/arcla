@@ -52,6 +52,20 @@ More that follows from it:
 | Icon (`brand.py`) | `chromium.ico` | `app.icns` |
 | `fetch`, `build`, `ublock` scripts | `.ps1` | `.sh` |
 
+## How it looks on a Mac
+
+As Arc does on a Mac (`arcla.css`, `html[arcla-mac]`): the system's three window buttons at the sidebar's
+top left, the sidebar button right after them and the AI panel's button after it, and Back, Forward and
+Reload at the row's right end; with the sidebar hidden, its corner keeps those two buttons in the same
+places. A folder's icon is filled in the space's colour and its name is bold; a tab's title is a little
+heavier (500), and the sidebar has Arc's sizes there: text 15 points (the space's name 13), rows 39
+high and 41 apart; the open tab's ✕ and the divider's **Clear** show only under the pointer, keeping their
+place.
+
+The tests run the browser at one pixel a point (`--force-device-scale-factor=1`), so that what they
+measure is whole pixels: their windows look blurred on a Retina display. Started normally, Arcla draws at
+the display's own two pixels a point.
+
 ## The tests on a Mac
 
 The same scripts run on both, `python3 <script>.py <path to Arcla.app/Contents/MacOS/Arcla>`. Where Windows
@@ -59,7 +73,10 @@ is driven with window messages, a Mac is driven through a hook the browser has o
 `--arcla-test-hooks` (`arcla_test_hooks_mac.mm`; `cdp.launch` adds it): `chrome://arcla/test/...`, asked from
 one of Arcla's own pages. It lists the windows, copies one (no Screen Recording permission: the browser's
 own windows), says what is under a point, and sends clicks, drags and keys to a window through the
-application's own queue; nothing moves the real mouse or reaches another app. The system's menus take no
+application's own queue; nothing moves the real mouse or reaches another app. The other way round, the
+real mouse does not reach a test's window: with the switch on, the browser drops every mouse event but
+the ones the hook posted (a sidebar grown under the real pointer would otherwise get a move with no
+button down, which ends the test's drag). The system's menus take no
 events but a person's, so the keys a test sends to an open menu are done to the menu itself (the arrows,
 Enter, Esc), and with the switch on the browser goes on answering the tests while a menu is open
 (`menu_runner_impl_cocoa.mm`). A system menu has no picture: a test that saves one saves a dot.
