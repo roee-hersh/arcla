@@ -279,6 +279,38 @@ index 4d70dcc519..29f149be10 100644
    autofill::prefs::RegisterProfilePrefs(registry);
    browsing_data::prefs::RegisterBrowserUserPrefs(registry);
    capture_policy::RegisterProfilePrefs(registry);
+diff --git a/chrome/browser/prefs/session_startup_pref.cc b/chrome/browser/prefs/session_startup_pref.cc
+index ebf99a645d..1e27645c54 100644
+--- a/chrome/browser/prefs/session_startup_pref.cc
++++ b/chrome/browser/prefs/session_startup_pref.cc
+@@ -66,24 +66,10 @@ void SessionStartupPref::RegisterProfilePrefs(
+ 
+ // static
+ SessionStartupPref::Type SessionStartupPref::GetDefaultStartupType() {
+-#if BUILDFLAG(IS_CHROMEOS)
++  // Arcla: as in Arc, the window comes back as it was left, its spaces' tabs,
++  // pinned rows and folders, on every system. (Settings can still choose
++  // otherwise.)
+   return SessionStartupPref::LAST;
+-#else
+-#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC)
+-  if (features::kSetDefaultToContinueSession.Get()) {
+-    return SessionStartupPref::LAST;
+-  }
+-#elif BUILDFLAG(IS_ANDROID)
+-  // On Android desktop, restoring the last session is the default startup
+-  // behavior when the restore-on-startup pref is synced.
+-  if (base::android::device_info::is_desktop() &&
+-      base::FeatureList::IsEnabled(
+-          chrome::android::kSyncRestoreOnStartupPref)) {
+-    return SessionStartupPref::LAST;
+-  }
+-#endif
+-  return SessionStartupPref::DEFAULT;
+-#endif
+ }
+ 
+ // static
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 index 70d13eabe6..546ee4a809 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
@@ -959,7 +991,7 @@ index 94d977bdfc..bf259e3635 100644
      if (base::FeatureList::IsEnabled(features::kSeparateDefaultAndPinPrompt)) {
        const int seed = features::kSeparateDefaultAndPinPromptRandSeed.Get();
 diff --git a/chrome/browser/ui/startup/startup_browser_creator_impl.cc b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
-index 76fae29e58..70f5e4dd18 100644
+index 76fae29e58..81134a96ce 100644
 --- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
 +++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
 @@ -22,6 +22,7 @@
@@ -992,6 +1024,29 @@ index 76fae29e58..70f5e4dd18 100644
      // Active tab overwrites apply only to one tab per launch, and can only
      // happen if there is already a tab open to replace
      if (first_tab && browser->GetTabStripModel()->count() &&
+@@ -771,9 +787,21 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::RestoreOrCreateBrowser(
+       restore_options |= SessionRestore::RESTORE_APPS;
+     }
+ 
++    // Arcla: a link from another app is not a tab of the window restored: it
++    // goes where its site's rule says once the window is back
++    // (OpenTabsInBrowser).
++    StartupTabs restored_with;
++    StartupTabs links;
++    for (const StartupTab& tab : tabs) {
++      (tab.arcla_from_command_line ? links : restored_with).push_back(tab);
++    }
+     BrowserWindowInterface* browser_window = SessionRestore::RestoreSession(
+-        profile_, nullptr, restore_options, tabs);
++        profile_, nullptr, restore_options, restored_with);
+     if (browser_window) {
++      if (!links.empty()) {
++        browser_window = OpenTabsInBrowser(browser_window, process_startup,
++                                           links, TabOverWrite::kNo);
++      }
+       return browser_window;
+     }
+   } else if (behavior == BrowserOpenBehavior::USE_EXISTING ||
 diff --git a/chrome/browser/ui/startup/startup_tab.h b/chrome/browser/ui/startup/startup_tab.h
 index 78978614b1..2e11eba255 100644
 --- a/chrome/browser/ui/startup/startup_tab.h

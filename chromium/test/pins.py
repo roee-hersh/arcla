@@ -114,7 +114,8 @@ def main():
         step("8. After a restart, favorites and pinned rows are where they were")
         cdp.quit(proc, browser, profile, keep_profile=True)
         kept = True
-        proc, browser, _ = cdp.launch(args.binary, args=["--restore-last-session"], profile=profile)
+        # Started as a person starts it, with no switch: Arcla reopens the last session by itself.
+        proc, browser, _ = cdp.launch(args.binary, profile=profile)
         kept = False
         sidebar = browser.page("chrome://arcla/")
         sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")
