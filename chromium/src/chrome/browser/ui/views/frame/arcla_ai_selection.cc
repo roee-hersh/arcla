@@ -11,8 +11,10 @@
 #include "base/functional/bind.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "build/build_config.h"
 #include "chrome/browser/arcla/ai.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/arcla_ai_panel.h"
@@ -299,3 +301,12 @@ void ArclaAiSelection::Reposition() {
 
 BEGIN_METADATA(ArclaAiSelection)
 END_METADATA
+
+#if BUILDFLAG(IS_MAC)
+bool ArclaAiSelection::HandleKeyboardEvent(
+    content::WebContents* source,
+    const input::NativeWebKeyboardEvent& event) {
+  return BrowserWebContentsDelegate::From(browser_view_->browser())
+      ->HandleKeyboardEvent(source, event);
+}
+#endif

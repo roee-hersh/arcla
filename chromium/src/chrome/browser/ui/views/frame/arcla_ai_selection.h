@@ -12,6 +12,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
+#include "build/build_config.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/gfx/geometry/point.h"
@@ -78,6 +79,15 @@ class ArclaAiSelection : public views::WebView, public TabStripModelObserver {
   // views::WebView:
   bool HandleContextMenu(content::RenderFrameHost& render_frame_host,
                          const content::ContextMenuParams& params) override;
+
+
+#if BUILDFLAG(IS_MAC)
+  // A Mac's editing keys (Command+C, V, X, A, Z) are the menu bar's: one the
+  // page did not use goes back to it, as from a tab.
+  bool HandleKeyboardEvent(
+      content::WebContents* source,
+      const input::NativeWebKeyboardEvent& event) override;
+#endif
 
  private:
   class PageWatch;

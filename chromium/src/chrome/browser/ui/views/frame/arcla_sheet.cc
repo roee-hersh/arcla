@@ -7,7 +7,9 @@
 
 #include <utility>
 
+#include "build/build_config.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
@@ -165,3 +167,12 @@ bool ArclaSheet::HandleContextMenu(
 
 BEGIN_METADATA(ArclaSheet)
 END_METADATA
+
+#if BUILDFLAG(IS_MAC)
+bool ArclaSheet::HandleKeyboardEvent(
+    content::WebContents* source,
+    const input::NativeWebKeyboardEvent& event) {
+  return BrowserWebContentsDelegate::From(browser_view_->browser())
+      ->HandleKeyboardEvent(source, event);
+}
+#endif

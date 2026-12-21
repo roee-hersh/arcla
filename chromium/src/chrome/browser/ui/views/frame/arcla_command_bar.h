@@ -12,6 +12,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_multi_source_observation.h"
+#include "build/build_config.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/views/controls/webview/webview.h"
@@ -89,6 +90,15 @@ class ArclaCommandBar : public views::WebView,
   void RemovedFromWidget() override;
   bool HandleContextMenu(content::RenderFrameHost& render_frame_host,
                          const content::ContextMenuParams& params) override;
+
+
+#if BUILDFLAG(IS_MAC)
+  // A Mac's editing keys (Command+C, V, X, A, Z) are the menu bar's: one the
+  // page did not use goes back to it, as from a tab.
+  bool HandleKeyboardEvent(
+      content::WebContents* source,
+      const input::NativeWebKeyboardEvent& event) override;
+#endif
 
  private:
   void Reposition();

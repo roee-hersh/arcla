@@ -8,6 +8,8 @@
 
 #include <vector>
 
+#include "base/memory/raw_ptr.h"
+#include "build/build_config.h"
 #include "third_party/blink/public/mojom/page/draggable_region.mojom-forward.h"
 #include "third_party/skia/include/core/SkRegion.h"
 #include "ui/base/metadata/metadata_header_macros.h"
@@ -38,7 +40,17 @@ class ArclaSidebarView : public views::WebView {
   bool HandleContextMenu(content::RenderFrameHost& render_frame_host,
                          const content::ContextMenuParams& params) override;
 
+
+#if BUILDFLAG(IS_MAC)
+  // A Mac's editing keys (Command+C, V, X, A, Z) are the menu bar's: one the
+  // page did not use goes back to it, as from a tab.
+  bool HandleKeyboardEvent(
+      content::WebContents* source,
+      const input::NativeWebKeyboardEvent& event) override;
+#endif
+
  private:
+  const raw_ptr<BrowserWindowInterface> browser_;
   SkRegion draggable_region_;
 };
 

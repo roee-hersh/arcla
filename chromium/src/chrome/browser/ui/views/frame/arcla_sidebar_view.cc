@@ -5,21 +5,23 @@
 
 #include "chrome/browser/ui/views/frame/arcla_sidebar_view.h"
 
+#include "build/build_config.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
 #include "chrome/common/webui_url_constants.h"
 #include "content/public/browser/web_contents.h"
 #include "third_party/blink/public/mojom/page/draggable_region.mojom.h"
-#include "ui/base/metadata/metadata_impl_macros.h"
 #include "third_party/skia/include/core/SkColor.h"
+#include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/gfx/draggable_region.h"
 #include "ui/gfx/geometry/point.h"
 #include "ui/views/controls/webview/web_contents_set_background_color.h"
-#include "ui/gfx/draggable_region.h"
 #include "url/gurl.h"
 
 ArclaSidebarView::ArclaSidebarView(BrowserWindowInterface* browser)
-    : views::WebView(browser->GetProfile()) {
+    : views::WebView(browser->GetProfile()), browser_(browser) {
   content::WebContents* contents = GetWebContents();
   // Before the page loads: ArclaUI asks which window it is in when the page
   // binds its interfaces.
@@ -55,3 +57,12 @@ bool ArclaSidebarView::HandleContextMenu(
 
 BEGIN_METADATA(ArclaSidebarView)
 END_METADATA
+
+#if BUILDFLAG(IS_MAC)
+bool ArclaSidebarView::HandleKeyboardEvent(
+    content::WebContents* source,
+    const input::NativeWebKeyboardEvent& event) {
+  return BrowserWebContentsDelegate::From(browser_.get())
+      ->HandleKeyboardEvent(source, event);
+}
+#endif

@@ -101,6 +101,10 @@ What differs in the scripts:
 - After a restart, a favourite loads at once, though it is not on screen (on Windows it waits until it is
   clicked). `arc.py` step 8 finds it: Mail, the first favourite, is asked for. An ordinary tab waits as it
   should. Not found yet.
+- Command+C, V, X, A and Z in Arcla's own pages (the command bar, the sheets, the sidebar's renaming, the
+  AI selection popup) are the menu bar's, as in a tab: a key the page does not use goes back to the
+  browser (`HandleKeyboardEvent`), which sends it to the menu bar. No test covers it: the system hands a
+  key to the menu bar only when it came from the keyboard, and the tests use none.
 
 ## Left out on the Mac for now
 

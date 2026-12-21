@@ -10,14 +10,16 @@
 
 #include "base/strings/escape.h"
 #include "base/strings/utf_string_conversions.h"
+#include "build/build_config.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/views/frame/arcla_peek_view.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/frame/multi_contents_view.h"
 #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
 #include "chrome/common/webui_url_constants.h"
-#include "chrome/browser/ui/views/frame/arcla_peek_view.h"
-#include "chrome/browser/ui/views/frame/multi_contents_view.h"
 #include "components/url_formatter/url_formatter.h"
 #include "content/public/browser/web_contents.h"
 #include "third_party/skia/include/core/SkColor.h"
@@ -264,3 +266,12 @@ void ArclaCommandBar::Reposition() {
 
 BEGIN_METADATA(ArclaCommandBar)
 END_METADATA
+
+#if BUILDFLAG(IS_MAC)
+bool ArclaCommandBar::HandleKeyboardEvent(
+    content::WebContents* source,
+    const input::NativeWebKeyboardEvent& event) {
+  return BrowserWebContentsDelegate::From(browser_view_->browser())
+      ->HandleKeyboardEvent(source, event);
+}
+#endif
