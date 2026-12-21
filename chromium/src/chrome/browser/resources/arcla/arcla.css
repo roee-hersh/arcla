@@ -1368,9 +1368,9 @@ html[arcla-mac] .row.tab .title {
   font-weight: 500;
 }
 
-/* Arc's sizes on a Mac: 15 point text in rows 41 apart, the space's name 13. */
+/* Arc's sizes on a Mac: 14 point text in rows 41 apart, the space's name 13. */
 html[arcla-mac] body {
-  font-size: 15px;
+  font-size: 14px;
 }
 
 html[arcla-mac] #rows .row:not(.split *),

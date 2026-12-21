@@ -21,7 +21,8 @@ Data (words typed into forms) and Network/Cookies (in write-ahead-log mode with 
 encrypted with a key that Windows protects for this account. It checks: history pages of both Arc
 profiles, the form entries, the password (read back from Arcla's own store), the cookies (not the expired one, not the
 partitioned one), Arc's icons on rows that have not loaded (a page's own, or its site's; none where Arc has none); with Arc holding its cookie file the
-step says so and the rest is done; History is unticked the second time; with a sidebar that cannot
+step says so and the rest is done; importing again lists everything and brings what a space does not have
+(tabs closed here too), nothing twice; with a sidebar that cannot
 be read the rest can still be imported.
 Screenshots: the offer, the chooser, the result, the spaces.
 """
@@ -618,12 +619,13 @@ def main():
         for vk in (0x26, 0x26, 0x26, 0x26, 0x26, 0x26, 0x0D):
             user32.PostMessageW(root, 0x0100, vk, 0)
             time.sleep(0.25)
-        v = wait(sheet, lambda v: v["shown"] and v["title"].startswith("Arc was imported"), "the second import's sheet")
-        assert v["title"].startswith("Arc was imported on "), v
-        assert v["bullets"] == ["+new spaces, and new pinned tabs, folders, splits and favourites in the spaces you have",
-                                "+new passwords (ones already saved are skipped)",
-                                "-tabs you closed or moved in Arcla stay closed or moved"], v["bullets"]
-        assert v["buttons"] == ["Cancel", "Choose what to import\u2026*"], v
+        # Straight to the chooser, with everything in Arc: the spaces already here are imported into.
+        v = sheet_with("Import from Arc")
+        picks = {p[0]: p[1:] for p in v["picks"]}
+        assert picks["\U0001F3E0 Personal"] == ["6 pinned \u00B7 3 folders \u00B7 1 split \u00B7 into the one here",
+                                                 True, False], picks
+        assert picks["Favourites"] == ["3", True, False], picks
+        assert picks["History"] == ["", True, False], picks
         time.sleep(0.3)
         browser.screenshot(os.path.join(args.out, "arc-again.png"))
         press("Cancel")
@@ -670,25 +672,24 @@ def main():
         loaded = sorted(set(urllib.parse.unquote(r[3:]) for r in REQUESTS[asked:] if r.startswith("/p/")))
         assert set(loaded) <= {"News", "Board"}, loaded
 
-        step("9. A second import brings only what is new; what was closed here stays closed")
+        step("9. Importing again brings what the space does not have, closed tabs too; nothing twice")
         s["sidebar"].js("[...document.querySelectorAll('#rows .row.tab')].find("
                         "e => e.querySelector('.title').textContent == 'News').querySelector('.close').click()")
         wait(state, lambda v: "News" not in v["above"], "News closed")
         write_arc(arc, site, other, [arc_tab("t-new", "New one", f"{site}/p/New one", "p-pinned")])
         s["sidebar"].js("arcla.top.handler.importFromArc()")
-        wait(sheet, lambda v: v["shown"] and v["title"].startswith("Arc was imported"), "the second import's sheet")
-        press("Choose what to import\u2026")
         v = sheet_with("Import from Arc")
         picks = {p[0]: p[1:] for p in v["picks"]}
-        assert picks["\U0001F3E0 Personal"] == ["1 pinned new", True, False], picks
-        assert picks["\U0001F4BC Work"] == ["0 pinned new", True, False], picks
-        assert picks["Favourites"] == ["0", False, True], picks
-        # History is not ticked a second time; passwords and cookies are.
-        assert picks["History"] == ["", False, False], picks
+        assert picks["\U0001F3E0 Personal"] == ["7 pinned \u00B7 3 folders \u00B7 1 split \u00B7 into the one here",
+                                                 True, False], picks
+        assert picks["\U0001F4BC Work"] == ["3 pinned \u00B7 1 split \u00B7 into the one here", True, False], picks
+        assert picks["Favourites"] == ["3", True, False], picks
+        assert picks["History"] == ["", True, False], picks
+        pick("History")  # (Its visits are counted already.)
         if cdp.MAC:
             press("Import")
             v = sheet_with("Arc is in Arcla", timeout=60)
-            assert v["steps"] == [["ok", "0 spaces, 1 tab"], ["ok", "2 form entries, 0 addresses"]], v["steps"]
+            assert v["steps"] == [["ok", "0 spaces, 2 tabs"], ["ok", "2 form entries, 0 addresses"]], v["steps"]
         else:
             assert picks["Saved passwords"] == ["", True, False], picks
             # Arc is running and holds its cookies.
@@ -701,7 +702,7 @@ def main():
                 os.lseek(held, 0, os.SEEK_SET)
                 msvcrt.locking(held, msvcrt.LK_UNLCK, 4096)
                 os.close(held)
-            assert v["steps"] == [["ok", "0 spaces, 1 tab"], ["ok", "2 form entries, 0 addresses"], ["ok", "0 passwords"],
+            assert v["steps"] == [["ok", "0 spaces, 2 tabs"], ["ok", "2 form entries, 0 addresses"], ["ok", "0 passwords"],
                                   ["warn", "Cookies: Arc is still open"]], v["steps"]
             assert any("Quit Arc and choose Import from Arc" in n for n in v["notes"]), v
         time.sleep(0.3)
@@ -710,7 +711,7 @@ def main():
         sheet_gone()
         v = wait(state, lambda v: v["name"] == "Personal", "Personal on screen")
         assert v["above"] == ["folder:Reading+", "  My Paper", "  folder:Later+", "    Novel",
-                              "split:Left+Right", "Third", "folder:Empty+", "New one"], v["above"]
+                              "split:Left+Right", "Third", "folder:Empty+", "News", "New one"], v["above"]
         assert v["below"] == ["Today one", "Today two"] and v["dots"] == ["Personal*", "Work"], v
         assert v["favorites"] == ["Mail", "Calendar", "Music"], v["favorites"]
 
@@ -722,9 +723,10 @@ def main():
         assert v["buttons"] == ["Cancel", "Import the rest*"], v
         press("Import the rest")
         v = sheet_with("Import from Arc")
-        assert v["picks"] == here([["History", "", False, False], [FORM_FILL, "", True, False],
+        assert v["picks"] == here([["History", "", True, False], [FORM_FILL, "", True, False],
                                    ["Saved passwords", "", True, False],
                                    ["Stay signed in to sites (cookies)", "", True, False]]), v["picks"]
+        pick("History")
         press("Import")
         v = sheet_with("Arc is in Arcla", timeout=60)
         assert v["steps"] == here([["ok", "2 form entries, 0 addresses"], ["ok", "0 passwords"],

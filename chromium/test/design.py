@@ -120,7 +120,7 @@ TEXT_X = {"divider line": 18, "space name text": 18, "new tab text": 42, "addres
 # As the Firefox build 0.1.6 computes them for the lavender space (measured 2026-12-06).
 STYLES = {
     "text colour": "rgb(43, 34, 63)",          # hsl(258 29% 19%)
-    "text size": "15px" if cdp.MAC else "13px",
+    "text size": "14px" if cdp.MAC else "13px",
     "muted colour": "rgb(78, 69, 104)",        # hsl(258 20% 34%)
     "space name size": "13px / 600" if cdp.MAC else "12px / 600",
     "selected row": "rgba(255, 255, 255, 0.7)",

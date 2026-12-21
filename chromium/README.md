@@ -283,9 +283,11 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   eight colours (graphite for greys) and is Dark when Arc's theme is; pinned tabs are pinned rows in Arc's
   order, not loaded until clicked; folders are folders, closed, and one inside another becomes its own
   ("Reading › Later") right after; a split of three or four is a split of two and rows; favourites come
-  once each; a new Arcla's empty starting space goes. What was imported is kept in
-  `arcla-arc-import.json` in the profile, so a second import (its own sheet first) brings only what is
-  new and leaves what was closed here closed. Arc's browser data comes from its Chromium profiles
+  once each; a new Arcla's empty starting space goes. Importing again lists everything in Arc, History
+  ticked as the first time: a ticked space still here gets the rows it does not have (by address, so
+  a tab closed here comes back and nothing comes twice), one deleted here is made again, and folders
+  go into the one of the same name (`arcla-arc-import.json` in the profile remembers which Arcla
+  space and folder each came from). Arc's browser data comes from its Chromium profiles
   (`arc_data.h` reads copies of History, Login Data, Network/Cookies and Favicons, never the files
   themselves; `arcla_arc_data.h` puts them into the profile): history (the newest 50,000 pages, web
   pages only), form fill (Web Data: what was typed into forms, by field, and saved addresses, as Import from

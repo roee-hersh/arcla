@@ -536,6 +536,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
     std::unique_ptr<ArclaArcData> data;
     // The addresses of the tabs brought over (their icons are Arc's).
     std::set<std::string> urls;
+    // The addresses of the tabs in the space being imported into: one of
+    // Arc's that is there already is not brought again.
+    std::set<std::string> space_urls;
     size_t next = 0;
     bool running = false;
     bool stop = false;

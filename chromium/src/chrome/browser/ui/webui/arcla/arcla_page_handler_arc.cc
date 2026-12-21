@@ -37,6 +37,7 @@
 #include "components/tab_groups/tab_group_visual_data.h"
 #include "build/build_config.h"
 #include "components/favicon/content/content_favicon_driver.h"
+#include "components/tabs/public/tab_group.h"
 #include "content/public/browser/web_contents.h"
 #include "url/gurl.h"
 
@@ -88,21 +89,6 @@ std::optional<tab_groups::TabGroupId> GroupOf(TabStripModel* model,
     }
   }
   return std::nullopt;
-}
-
-// "12 December", in local time.
-std::string DayAndMonth(double ms) {
-  static constexpr std::array<const char*, 12> kMonths = {
-      "January", "February", "March",     "April",   "May",      "June",
-      "July",    "August",   "September", "October", "November", "December"};
-  base::Time::Exploded day;
-  base::Time::FromMillisecondsSinceUnixEpoch(static_cast<int64_t>(ms))
-      .LocalExplode(&day);
-  if (!day.HasValidValues()) {
-    return std::string();
-  }
-  return base::NumberToString(day.day_of_month) + " " +
-         kMonths[static_cast<size_t>(day.month - 1)];
 }
 
 ArclaSheet::Button Close() {
@@ -238,29 +224,6 @@ void ArclaPageHandler::OnArcRead(std::unique_ptr<ArcRead> read) {
                           "its browser data could be read."};
     content.buttons = {Close()};
     sheet->Show(std::move(content), chosen);
-  } else if (arc_->read->state) {
-    const double date = arc_->read->state->date;
-    content.title =
-        date > 0
-            ? "Arc was imported on " + DayAndMonth(date)
-            : std::string("Arc was imported before");
-    content.paragraphs = {
-        "Import again to bring over what is new in Arc since then:"};
-    content.bullets = {
-        {.text = "new spaces, and new pinned tabs, folders, splits and "
-                 "favourites in the spaces you have"},
-        {.text = "new passwords (ones already saved are skipped)"},
-        {.text = "tabs you closed or moved in Arcla stay closed or moved",
-         .minus = true}};
-    content.paragraphs.push_back(
-        "History is unticked this time: importing it twice would count "
-        "visits twice.");
-    content.buttons = {{.id = "cancel", .label = "Cancel"},
-                       {.id = "arc-choose",
-                        .label = "Choose what to import\u2026",
-                        .primary = true}};
-    content.cancel = "cancel";
-    sheet->Show(std::move(content), chosen);
   } else {
     ShowArcChooser();
   }
@@ -273,8 +236,6 @@ void ArclaPageHandler::ShowArcChooser() {
     return;
   }
   const arcla::ArcPlan& plan = arc_->read->plan;
-  const std::set<std::string>& ids = arc_->state.ids;
-  const bool again = arc_->read->state.has_value();
   const std::vector<arcla::Space> spaces = Spaces();
   ArclaSheet::Content content;
   content.title = "Import from Arc";
@@ -282,16 +243,13 @@ void ArclaPageHandler::ShowArcChooser() {
     bool first = true;
     for (size_t i = 0; i < plan.spaces.size(); ++i) {
       const arcla::ArcSpace& space = plan.spaces[i];
-      // A space imported before and since deleted here stays deleted; one
-      // still here gets what is new.
+      // Every space, each to be imported again if ticked: one still here
+      // gets what it does not have, one deleted here is made again.
       const auto mine = arc_->state.spaces.find(space.arc_id);
-      if (ids.contains(space.arc_id) &&
-          (mine == arc_->state.spaces.end() ||
-           !std::ranges::contains(spaces, mine->second, &arcla::Space::id))) {
-        continue;
-      }
-      const arcla::FileCounts n =
-          arcla::CountArcItems(arcla::ArcNew(space.pinned, ids));
+      const bool here =
+          mine != arc_->state.spaces.end() &&
+          std::ranges::contains(spaces, mine->second, &arcla::Space::id);
+      const arcla::FileCounts n = arcla::CountArcItems(space.pinned);
       std::string count = base::NumberToString(n.tabs) + " pinned";
       if (n.folders) {
         count += " \u00B7 " + Count(n.folders, "folder");
@@ -299,8 +257,8 @@ void ArclaPageHandler::ShowArcChooser() {
       if (n.splits) {
         count += " \u00B7 " + Count(n.splits, "split");
       }
-      if (again && ids.contains(space.arc_id)) {
-        count += " new";
+      if (here) {
+        count += " \u00B7 into the one here";
       }
       ArclaSheet::Item item;
       item.swatch = "none";
@@ -320,13 +278,10 @@ void ArclaPageHandler::ShowArcChooser() {
       content.items.push_back(std::move(item));
     }
     int favorites = 0;
-    for (const arcla::ArcItem& favorite : plan.favorites) {
-      favorites += ids.contains(favorite.arc_id) ? 0 : 1;
-    }
+    favorites = static_cast<int>(plan.favorites.size());
     int unpinned = 0;
     for (const arcla::ArcSpace& space : plan.spaces) {
-      unpinned +=
-          arcla::CountArcItems(arcla::ArcNew(space.unpinned, ids)).tabs;
+      unpinned += arcla::CountArcItems(space.unpinned).tabs;
     }
     ArclaSheet::Item favorite;
     favorite.name = "Favourites";
@@ -350,7 +305,7 @@ void ArclaPageHandler::ShowArcChooser() {
     history.section = "From Arc's browser data";
     history.name = "History";
     history.pick = "history";
-    history.checked = !again;
+    history.checked = true;
     content.items.push_back(std::move(history));
     ArclaSheet::Item autofill;
     autofill.name = "Form fill: what you typed into forms, saved addresses";
@@ -404,14 +359,13 @@ void ArclaPageHandler::OnArcSheet(const std::string& button) {
   }
   if (button == "arc-import" && arc_ && !arc_->done) {
     const arcla::ArcPlan& plan = arc_->read->plan;
-    const std::set<std::string>& ids = arc_->state.ids;
     for (const std::string& pick : sheet->picked()) {
       size_t index = 0;
       if (pick == "favorites") {
+        // (One already a favourite here is not added twice:
+        // FinishArcImport.)
         for (const arcla::ArcItem& favorite : plan.favorites) {
-          if (!ids.contains(favorite.arc_id)) {
-            arc_->favorites.push_back(favorite);
-          }
+          arc_->favorites.push_back(favorite);
         }
       } else if (pick == "unpinned") {
         arc_->unpinned = true;
@@ -600,11 +554,26 @@ void ArclaPageHandler::PlaceArcRows(
       }
       continue;
     }
-    if (ids.contains(item.arc_id) ||
-        std::ranges::any_of(item.items, [&ids](const arcla::ArcItem& tab) {
-          return ids.contains(tab.arc_id);
+    // Already in this space (by its address): not again. Anything else of
+    // Arc's comes, though imported before and closed here since.
+    // (A split's own row has no address: its tabs do.)
+    std::set<std::string>& here = arc_->space_urls;
+    const auto known = [&here](const std::string& url) {
+      return !url.empty() && here.contains(GURL(url).spec());
+    };
+    if (known(item.url) ||
+        std::ranges::any_of(item.items, [&known](const arcla::ArcItem& tab) {
+          return known(tab.url);
         })) {
       continue;
+    }
+    if (!item.url.empty()) {
+      here.insert(GURL(item.url).spec());
+    }
+    for (const arcla::ArcItem& tab : item.items) {
+      if (!tab.url.empty()) {
+        here.insert(GURL(tab.url).spec());
+      }
     }
     AddImportedRow(ToFile(item), space, group, arc_->made,
                    /*loose=*/!pinned);
@@ -626,15 +595,31 @@ void ArclaPageHandler::AddArcFolder(
     std::optional<tab_groups::TabGroupId> parent) {
   TabStripModel* model = browser_->GetTabStripModel();
   arcla::ArcState& state = arc_->state;
-  // One imported before: what is new in it goes into it, if it is still
-  // here (and above the line when it is not).
-  if (state.ids.contains(folder.arc_id)) {
-    const auto known = state.folders.find(folder.arc_id);
-    PlaceArcRows(folder.items, space, /*pinned=*/true,
-                 GroupOf(model, known == state.folders.end()
-                                    ? std::string()
-                                    : known->second),
-                 label);
+  // One imported before and still here: what it does not have goes into
+  // it. Gone since, it is made again. (A folder's id is new after a
+  // restart: then it is the one of that name in the space.)
+  std::optional<tab_groups::TabGroupId> here;
+  if (const auto known = state.folders.find(folder.arc_id);
+      known != state.folders.end()) {
+    here = GroupOf(model, known->second);
+  }
+  if (!here && state.ids.contains(folder.arc_id) && model->group_model()) {
+    for (const tab_groups::TabGroupId& group :
+         model->group_model()->ListTabGroups()) {
+      const TabGroup* found = model->group_model()->GetTabGroup(group);
+      const gfx::Range tabs = found->ListTabs();
+      if (base::UTF16ToUTF8(found->visual_data()->title()) == label &&
+          !tabs.is_empty() &&
+          SpaceOf(model->GetWebContentsAt(static_cast<int>(tabs.start()))) ==
+              space) {
+        here = group;
+        break;
+      }
+    }
+  }
+  if (here) {
+    state.folders[folder.arc_id] = here->ToString();
+    PlaceArcRows(folder.items, space, /*pinned=*/true, here, label);
     return;
   }
   state.ids.insert(folder.arc_id);
@@ -668,7 +653,8 @@ void ArclaPageHandler::ImportNextArcSpace() {
     return;
   }
   const arcla::ArcSpace& from = arc_->spaces[arc_->next++];
-  // Spaces imported before (and still here) get only what is new.
+  // A space imported before and still here gets what it does not have; one
+  // deleted here since is made again.
   std::vector<arcla::Space> spaces = Spaces();
   std::string id;
   const auto known = arc_->state.spaces.find(from.arc_id);
@@ -692,6 +678,14 @@ void ArclaPageHandler::ImportNextArcSpace() {
   arc_->state.ids.insert(from.arc_id);
   if (arc_->first_space.empty()) {
     arc_->first_space = id;
+  }
+  arc_->space_urls.clear();
+  TabStripModel* tabs = browser_->GetTabStripModel();
+  for (int i = 0; i < tabs->count(); ++i) {
+    content::WebContents* tab = tabs->GetWebContentsAt(i);
+    if (SpaceOf(tab) == id) {
+      arc_->space_urls.insert(tab->GetVisibleURL().spec());
+    }
   }
   PlaceArcRows(from.pinned, id, /*pinned=*/true, std::nullopt, std::string());
   if (arc_->unpinned) {

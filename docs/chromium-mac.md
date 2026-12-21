@@ -58,7 +58,7 @@ As Arc does on a Mac (`arcla.css`, `html[arcla-mac]`): the system's three window
 top left, the sidebar button right after them and the AI panel's button after it, and Back, Forward and
 Reload at the row's right end; with the sidebar hidden, its corner keeps those two buttons in the same
 places. A folder's icon is filled in the space's colour and its name is bold; a tab's title is a little
-heavier (500), and the sidebar has Arc's sizes there: text 15 points (the space's name 13), rows 39
+heavier (500), and the sidebar has Arc's sizes there: text 14 points (the space's name 13), rows 39
 high and 41 apart; the open tab's ✕ and the divider's **Clear** show only under the pointer, keeping their
 place.
 
