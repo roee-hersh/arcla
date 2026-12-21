@@ -516,6 +516,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
     bool unpinned = false;
     // And of Arc's browser data.
     bool history = false;
+    bool autofill = false;
     bool passwords = false;
     bool cookies = false;
     // The steps, as the sheet shows them: "wait", "now", "ok", "warn",
@@ -528,6 +529,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
     std::vector<Step> steps;
     int tabs_step = -1;
     int history_step = -1;
+    int autofill_step = -1;
     int passwords_step = -1;
     int cookies_step = -1;
     // Puts Arc's browser data into the profile.
@@ -565,6 +567,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void OnArcTabsSaved(bool saved);
   void ArcHistoryStep();
   void OnArcHistory(int pages, bool failed);
+  void ArcAutofillStep();
   void ArcPasswordsStep();
   void OnArcPasswords(int added, bool failed);
   void ArcCookiesStep();

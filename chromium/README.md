@@ -288,7 +288,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   new and leaves what was closed here closed. Arc's browser data comes from its Chromium profiles
   (`arc_data.h` reads copies of History, Login Data, Network/Cookies and Favicons, never the files
   themselves; `arcla_arc_data.h` puts them into the profile): history (the newest 50,000 pages, web
-  pages only), saved passwords and cookies, each a tick box under "From Arc's browser data" and a step
+  pages only), form fill (Web Data: what was typed into forms, by field, and saved addresses, as Import from
+  Chrome brings them), saved passwords and cookies, each a tick box under "From Arc's browser data" and a step
   of its own, and Arc's site icons for the imported tabs (a page's own, or else its site's), which would
   otherwise show a letter until first clicked. Passwords and cookies are decrypted with Arc's key
   (Local State, protected by Windows for this account) and stored encrypted with Arcla's own; what

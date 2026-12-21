@@ -16,10 +16,10 @@ what cannot come over is counted; Show my spaces goes to the first; the menu's l
 a restart; a second import brings only what is new and leaves what was closed here closed; a
 sidebar file that cannot be read; no Arc: the menu's line is greyed; Arc's folder is unchanged.
 
-Arc's browser data is made up here too, as Chromium keeps it: History, Favicons, Login Data and
-Network/Cookies (in write-ahead-log mode with a row still in the log), passwords and cookies
+Arc's browser data is made up here too, as Chromium keeps it: History, Favicons, Login Data, Web
+Data (words typed into forms) and Network/Cookies (in write-ahead-log mode with a row still in the log), passwords and cookies
 encrypted with a key that Windows protects for this account. It checks: history pages of both Arc
-profiles, the password (read back from Arcla's own store), the cookies (not the expired one, not the
+profiles, the form entries, the password (read back from Arcla's own store), the cookies (not the expired one, not the
 partitioned one), Arc's icons on rows that have not loaded (a page's own, or its site's; none where Arc has none); with Arc holding its cookie file the
 step says so and the rest is done; History is unticked the second time; with a sidebar that cannot
 be read the rest can still be imported.
@@ -61,6 +61,9 @@ THIRD = []  # a third site, which Arc has no icon for
 # What a Mac's Arcla leaves out (docs/chromium-mac.md): Arc's passwords and cookies. The rows and the
 # result lines for them are on Windows only.
 LEFT_OUT = ("Saved passwords", "Stay signed in to sites (cookies)")
+
+
+FORM_FILL = "Form fill: what you typed into forms, saved addresses"
 
 
 def here(rows):
@@ -337,6 +340,22 @@ def write_data(root, site, other):
     db.commit()
     db.close()
 
+    # Words typed into forms (Web Data): what fills an email field again.
+    db = sqlite3.connect(os.path.join(data, "Default", "Web Data"))
+    db.executescript("""
+        CREATE TABLE autofill (name VARCHAR, value VARCHAR, value_lower VARCHAR, date_created INTEGER DEFAULT 0,
+            date_last_used INTEGER DEFAULT 0, count INTEGER DEFAULT 1, PRIMARY KEY (name, value));
+        CREATE TABLE addresses (guid VARCHAR PRIMARY KEY, record_type INTEGER, use_count INTEGER NOT NULL DEFAULT 0,
+            use_date INTEGER NOT NULL DEFAULT 0, date_modified INTEGER NOT NULL DEFAULT 0, language_code VARCHAR,
+            label VARCHAR, initial_creator_id INTEGER DEFAULT 0, last_modifier_id INTEGER DEFAULT 0);
+        CREATE TABLE address_type_tokens (guid VARCHAR, type INTEGER, value VARCHAR, verification_status INTEGER
+            DEFAULT 0, observations BLOB, PRIMARY KEY (guid, type));""")
+    now = int(time.time())
+    for name, value in (("email", "me@example.com"), ("username", "arc-user")):
+        db.execute("INSERT INTO autofill VALUES (?, ?, ?, ?, ?, 3)", (name, value, value.lower(), now - 9000, now - 60))
+    db.commit()
+    db.close()
+
     # As a running Arc leaves it: in write-ahead-log mode, the last row still in the log (the
     # connection stays open and never folds it into the file).
     db = sqlite3.connect(os.path.join(data, "Default", "Network", "Cookies"))
@@ -514,6 +533,7 @@ def main():
                 ["Favourites", "3", True, False],
                 ["Today's unpinned tabs", "2", False, False],
                 ["History", "", True, False],
+                [FORM_FILL, "", True, False],
                 ["Saved passwords", "", True, False],
                 ["Stay signed in to sites (cookies)", "", True, False]])
         assert v["picks"] == want, v["picks"]
@@ -521,7 +541,8 @@ def main():
         assert v["buttons"] == ["Cancel", "Import*"], v
         assert v["swatches"][:2] == ["rgb(242, 115, 179)", "rgb(26, 89, 255)"], v["swatches"]
         # Nothing ticked: nothing to import.
-        data = ("History",) if cdp.MAC else ("History", "Saved passwords", "Stay signed in to sites (cookies)")
+        data = ("History", FORM_FILL) if cdp.MAC else ("History", FORM_FILL, "Saved passwords",
+                                                    "Stay signed in to sites (cookies)")
         for name in ("\U0001F3E0 Personal", "\U0001F4BC Work", "Favourites", *data):
             pick(name)
         v = wait(sheet, lambda v: v["buttons"] == ["Cancel", "Import* (off)"], "Import off with nothing ticked")
@@ -537,7 +558,8 @@ def main():
         press("Import")
         v = sheet_with("Arc is in Arcla", timeout=60)
         assert v["steps"] == here([["ok", "2 spaces, 11 tabs, 3 folders, 2 split views, 3 favourites"],
-                                   ["ok", "3 history pages"], ["ok", "1 password"], ["ok", "3 cookies"]]), v["steps"]
+                                   ["ok", "3 history pages"], ["ok", "2 form entries, 0 addresses"],
+                                   ["ok", "1 password"], ["ok", "3 cookies"]]), v["steps"]
         assert v["buttons"] == ["Show my spaces*"], v
         got = s["sidebar"].send("Network.getAllCookies")["cookies"]
         got = sorted((c["domain"], c["name"], c["value"], c["session"], c["secure"], c["httpOnly"]) for c in got)
@@ -619,6 +641,10 @@ def main():
         assert pages == [(f"{site}/h/visited-1", "Visited one", 2), (f"{site}/h/visited-2", "Visited two", 3),
                          (f"{site}/h/work-visit", "Work visit", 2)], pages
         assert strange == 0, "one of Arc's own pages is in history"
+        db = sqlite3.connect(os.path.join(s["profile"], "Default", "Web Data"))
+        typed = sorted(db.execute("SELECT name, value FROM autofill").fetchall())
+        db.close()
+        assert typed == [("email", "me@example.com"), ("username", "arc-user")], typed
         db = sqlite3.connect(os.path.join(s["profile"], "Default", "Login Data"))
         logins = db.execute("SELECT origin_url, username_value, password_value FROM logins").fetchall()
         db.close()
@@ -662,7 +688,7 @@ def main():
         if cdp.MAC:
             press("Import")
             v = sheet_with("Arc is in Arcla", timeout=60)
-            assert v["steps"] == [["ok", "0 spaces, 1 tab"]], v["steps"]
+            assert v["steps"] == [["ok", "0 spaces, 1 tab"], ["ok", "2 form entries, 0 addresses"]], v["steps"]
         else:
             assert picks["Saved passwords"] == ["", True, False], picks
             # Arc is running and holds its cookies.
@@ -675,7 +701,7 @@ def main():
                 os.lseek(held, 0, os.SEEK_SET)
                 msvcrt.locking(held, msvcrt.LK_UNLCK, 4096)
                 os.close(held)
-            assert v["steps"] == [["ok", "0 spaces, 1 tab"], ["ok", "0 passwords"],
+            assert v["steps"] == [["ok", "0 spaces, 1 tab"], ["ok", "2 form entries, 0 addresses"], ["ok", "0 passwords"],
                                   ["warn", "Cookies: Arc is still open"]], v["steps"]
             assert any("Quit Arc and choose Import from Arc" in n for n in v["notes"]), v
         time.sleep(0.3)
@@ -696,20 +722,17 @@ def main():
         assert v["buttons"] == ["Cancel", "Import the rest*"], v
         press("Import the rest")
         v = sheet_with("Import from Arc")
-        assert v["picks"] == here([["History", "", False, False], ["Saved passwords", "", True, False],
+        assert v["picks"] == here([["History", "", False, False], [FORM_FILL, "", True, False],
+                                   ["Saved passwords", "", True, False],
                                    ["Stay signed in to sites (cookies)", "", True, False]]), v["picks"]
-        if cdp.MAC:
-            # (Nothing is ticked: on a Mac the rest is history, brought over already.)
-            assert v["buttons"] == ["Cancel", "Import* (off)"], v
-            press("Cancel")
-            sheet_gone()
-        else:
-            press("Import")
-            v = sheet_with("Arc is in Arcla", timeout=60)
-            assert v["steps"] == [["ok", "0 passwords"], ["ok", "0 cookies"]], v["steps"]
-            assert v["buttons"] == ["Close*"] and v["notes"] == [], v
-            press("Close")
-            sheet_gone()
+        press("Import")
+        v = sheet_with("Arc is in Arcla", timeout=60)
+        assert v["steps"] == here([["ok", "2 form entries, 0 addresses"], ["ok", "0 passwords"],
+                                   ["ok", "0 cookies"]]), v["steps"]
+        assert v["buttons"] == ["Close*"] and v["notes"] == [], v
+        press("Close")
+        sheet_gone()
+        if not cdp.MAC:
             assert len(s["sidebar"].send("Network.getAllCookies")["cookies"]) == 3
 
         step("11. Arc's folder is unchanged")

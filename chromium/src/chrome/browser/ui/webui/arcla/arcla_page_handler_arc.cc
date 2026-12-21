@@ -352,6 +352,11 @@ void ArclaPageHandler::ShowArcChooser() {
     history.pick = "history";
     history.checked = !again;
     content.items.push_back(std::move(history));
+    ArclaSheet::Item autofill;
+    autofill.name = "Form fill: what you typed into forms, saved addresses";
+    autofill.pick = "autofill";
+    autofill.checked = true;
+    content.items.push_back(std::move(autofill));
 #if BUILDFLAG(IS_WIN)
     // (Arc's passwords can be read where its key can: on Windows.)
     ArclaSheet::Item passwords;
@@ -412,6 +417,8 @@ void ArclaPageHandler::OnArcSheet(const std::string& button) {
         arc_->unpinned = true;
       } else if (pick == "history") {
         arc_->history = true;
+      } else if (pick == "autofill") {
+        arc_->autofill = true;
       } else if (pick == "passwords") {
         arc_->passwords = true;
       } else if (pick == "cookies") {
@@ -451,6 +458,9 @@ void ArclaPageHandler::RunArcImport() {
   }
   if (arc_->history && has_data) {
     arc_->history_step = step("History");
+  }
+  if (arc_->autofill && has_data) {
+    arc_->autofill_step = step("Form fill");
   }
   if (arc_->passwords && has_data) {
     arc_->passwords_step = step("Passwords");
@@ -768,7 +778,7 @@ void ArclaPageHandler::OnArcTabsSaved(bool saved) {
 
 void ArclaPageHandler::ArcHistoryStep() {
   if (!arc_ || arc_->history_step < 0 || arc_->stop) {
-    ArcPasswordsStep();
+    ArcAutofillStep();
     return;
   }
   StartArcStep(arc_->history_step);
@@ -784,7 +794,28 @@ void ArclaPageHandler::OnArcHistory(int pages, bool failed) {
                 failed ? "History: " + base::NumberToString(pages) +
                              " pages, some could not be read"
                        : base::NumberToString(pages) + " history pages");
-  ArcPasswordsStep();
+  ArcAutofillStep();
+}
+
+void ArclaPageHandler::ArcAutofillStep() {
+  if (!arc_ || arc_->autofill_step < 0 || arc_->stop) {
+    ArcPasswordsStep();
+    return;
+  }
+  StartArcStep(arc_->autofill_step);
+  arc_->data->ImportAutofill(base::BindOnce(
+      [](base::WeakPtr<ArclaPageHandler> self, ArclaArcData::Autofill done) {
+        if (!self || !self->arc_) {
+          return;
+        }
+        self->FinishArcStep(
+            self->arc_->autofill_step, !done.failed,
+            Count(done.entries, "form entry", "form entries") + ", " +
+                Count(done.addresses, "address", "addresses") +
+                (done.failed ? " (some could not be read)" : ""));
+        self->ArcPasswordsStep();
+      },
+      weak_factory_.GetWeakPtr()));
 }
 
 void ArclaPageHandler::ArcPasswordsStep() {
