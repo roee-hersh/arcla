@@ -5,16 +5,20 @@
 The menu button (at [8, 862 - 8] of the sidebar here) opens Chromium's own app menu at the button; the
 extensions button next to it opens Chromium's extensions menu there. With no extensions there is nothing
 to list (Chromium's own menu cannot open empty), so the button opens the Extensions page in a new tab.
+A pinned extension has its button at the end of the address pill, as in Arc: its icon, and its panel
+opening under it when clicked.
 
 No real sites. The extension is one this script writes into the profile folder and loads from there.
 """
 
 import argparse
+import hashlib
 import ctypes
 import ctypes.wintypes as wintypes
 import json
 import os
 import sys
+import tempfile
 import time
 
 import cdp
@@ -135,8 +139,19 @@ def main():
     os.makedirs(extension, exist_ok=True)
     with open(os.path.join(extension, "manifest.json"), "w") as f:
         json.dump({"manifest_version": 3, "name": "Arcla Test Extension", "version": "1.0",
-                   "action": {"default_title": "Arcla Test Extension"}}, f)
-    proc, browser, profile = cdp.launch(args.binary, args=[
+                   "action": {"default_title": "Arcla Test Extension", "default_popup": "popup.html",
+                              "default_icon": "icon.png"}}, f)
+    with open(os.path.join(extension, "popup.html"), "w") as f:
+        f.write("<!doctype html><title>Panel</title><body style='width:200px;height:120px'>Panel")
+    cdp._write_png(os.path.join(extension, "icon.png"), 16, 16, bytes([200, 40, 40, 255]) * 256)
+    # Pinned, as Chromium's extensions menu pins it: the id of an unpacked extension is from its folder.
+    ext_id = "".join(chr(ord("a") + int(c, 16)) for c in
+                     hashlib.sha256(os.path.realpath(extension).encode()).hexdigest()[:32])
+    profile = tempfile.mkdtemp(prefix="arcla-cr-")
+    os.makedirs(os.path.join(profile, "Default"))
+    with open(os.path.join(profile, "Default", "Preferences"), "w") as f:
+        json.dump({"extensions": {"pinned_extensions": [ext_id]}}, f)
+    proc, browser, profile = cdp.launch(args.binary, profile=profile, args=[
         "data:text/html,<title>Alpha</title><h1>Alpha</h1>", f"--load-extension={extension}",
         "--disable-features=DisableLoadExtensionCommandLineSwitch"])
     try:
@@ -154,6 +169,24 @@ def main():
         width, height, data = cdp._grab_window(menu)
         cdp._write_png(os.path.join(args.out, "menus-extensions.png"), width, height, data)
         assert sidebar.js("document.querySelectorAll('.row.tab').length") == 1, "no tab was opened"
+        close_popup(proc.pid, menu)
+
+        step("4. The pinned extension's button is at the end of the pill; it opens the extension's panel")
+        sidebar.wait("!!document.querySelector('#pill-extensions .pill-extension')", what="the pill's button")
+        assert sidebar.js("[...document.querySelectorAll('.pill-extension')].map(b => b.title)") == [
+            "Arcla Test Extension"]
+        assert sidebar.js("document.querySelector('.pill-extension img').src").startswith("data:image/png;base64,")
+        pill, button = sidebar.rect("#pill"), sidebar.rect(".pill-extension")
+        assert button[0] + button[2] <= pill[0] + pill[2] and button[2] == button[3] == 24, (pill, button)
+        button = button_on_screen(browser, sidebar, ".pill-extension")
+        before = popups(proc.pid)
+        sidebar.click(".pill-extension")
+        panel, box = new_popup(proc.pid, before, "the extension's panel")
+        near_button(button, box, "extension's panel")
+        time.sleep(0.8)
+        width, height, data = cdp._grab_window(panel)
+        cdp._write_png(os.path.join(args.out, "menus-extension-panel.png"), width, height, data)
+        assert not sidebar.js("document.querySelector('#pill').matches(':focus')"), "the pill was not opened"
 
         print(f"menus test passed; pictures in {args.out}")
     finally:

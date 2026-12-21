@@ -253,6 +253,47 @@ button {
   opacity: 1;
 }
 
+/* Pinned extensions at the end of the pill, as in Arc; left of the Boosts
+ * button where it can show. */
+#pill-extensions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-inline: auto -6px;
+  padding-inline-start: 6px;
+}
+
+#pill-extensions[hidden] {
+  display: none;
+}
+
+#pill:not([arcla-boosted]):has(#arcla-boost-btn:not([hidden])) #pill-extensions {
+  margin-inline-end: 22px;
+}
+
+.pill-extension {
+  align-items: center;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  display: flex;
+  height: 24px;
+  justify-content: center;
+  padding: 0;
+  width: 24px;
+}
+
+.pill-extension:hover,
+.pill-extension:focus-visible {
+  background: var(--arcla-glass-hover);
+}
+
+.pill-extension img {
+  height: 16px;
+  width: 16px;
+}
+
 #pill-text {
   overflow: hidden;
   text-overflow: ellipsis;

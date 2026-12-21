@@ -81,7 +81,9 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   has Firefox's speaker right after its icon (where the Firefox build has it), and a click on it mutes or
   unmutes the tab without going to it;
 - the bottom row's menu and extensions buttons (`menus.py`) open Chromium's own app menu and extensions menu
-  at the button (where the Firefox build opens Firefox's); with no extensions, the Extensions page.
+  at the button (where the Firefox build opens Firefox's); with no extensions, the Extensions page. An
+  extension pinned there (Chromium's pin button in that menu) has its button at the end of the address
+  pill, as in Arc: its icon and badge for the page on screen, and its panel opening under it;
 
 - dragging (`drag.py`): a tab row is lifted and follows the pointer while the other rows part live; let go
   below the divider it is a loose tab there, above it a pinned row, on a folder (its name row or between its
@@ -346,7 +348,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   extension from the store, which the Extensions page can turn off or remove and which updates
   itself from the store. Arcla records that it installed it (`arcla.adblock.installed`), so removed
   it stays removed; still installed, a newer one in a newer Arcla replaces an older one. As in Arc,
-  it has no button of its own by the address: it is in the extensions menu (the bottom row's
+  it has no button of its own by the address unless pinned: it is in the extensions menu (the bottom row's
   extensions button) like any extension, where its row opens the extension's own panel at the
   button, whose slider turns filtering off for the site, and its "⋮" is Chromium's menu for an
   extension (Remove from Arcla among it). **Block Ads and Trackers** in the sidebar's
@@ -356,8 +358,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   Differences from the Firefox build: the extension is uBlock Origin Lite, which filters with the
   browser's own rule engine from the lists inside it and has fewer controls than uBlock Origin; a
   new profile's very first page, loaded in the about four seconds the
-  installation takes, is not filtered; the extensions menu has Chromium's pin buttons, which have
-  no toolbar to pin to. Not checked by a test: a newer package replacing an older one (there
+  installation takes, is not filtered. Not checked by a test: a newer package replacing an older one (there
   is only one version to test with). Licence: uBlock Origin Lite is under the GPL version 3 and is
   shipped unchanged, as a separate program beside the browser; this repository holds none of its
   files, its licence text is inside the package (`LICENSE.txt`), and its source is at

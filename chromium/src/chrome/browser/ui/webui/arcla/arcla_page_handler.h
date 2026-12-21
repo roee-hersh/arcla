@@ -34,7 +34,9 @@
 #include "chrome/browser/arcla/archive.h"
 #include "chrome/browser/arcla/links.h"
 #include "chrome/browser/arcla/spaces.h"
+#include "base/scoped_observation.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+#include "chrome/browser/ui/toolbar/toolbar_actions_model.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "chrome/browser/ui/webui/arcla/arcla.mojom.h"
 #include "components/tabs/public/tab_interface.h"
@@ -67,7 +69,8 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                          public ui::SimpleMenuModel::Delegate,
                          public arcla::Archive::Observer,
                          public ui::SelectFileDialog::Listener,
-                         public base::PowerSuspendObserver {
+                         public base::PowerSuspendObserver,
+                         public ToolbarActionsModel::Observer {
  public:
   ArclaPageHandler(mojo::PendingReceiver<arcla::mojom::PageHandler> receiver,
                    mojo::PendingRemote<arcla::mojom::Page> page,
@@ -112,6 +115,19 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                           int32_t y,
                           int32_t width,
                           int32_t height) override;
+  void RunExtension(const std::string& id,
+                    int32_t x,
+                    int32_t y,
+                    int32_t width,
+                    int32_t height) override;
+
+  // ToolbarActionsModel::Observer, for the pill's extension buttons:
+  void OnToolbarActionAdded(const ToolbarActionsModel::ActionId& id) override;
+  void OnToolbarActionRemoved(const ToolbarActionsModel::ActionId& id) override;
+  void OnToolbarActionUpdated(const ToolbarActionsModel::ActionId& id) override;
+  void OnToolbarModelInitialized() override;
+  void OnToolbarPinnedActionsChanged() override;
+  void OnToolbarActionsModelShutdown() override;
   void EditAddress() override;
   void NewTabBar() override;
   void NewSplit() override;
@@ -225,6 +241,8 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                  tabs::TabInterface* over,
                  bool split);
   void Send();
+  // The pill's extension buttons for the page on screen.
+  void SendExtensions();
   void SendPinnedRows();
   void RunMenu(int32_t x, int32_t y);
   // A new holder at `index`; returns its index (-1 if none was made).
@@ -311,6 +329,10 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   mojo::Remote<arcla::mojom::Page> page_;
   // The window outlives the sidebar's page, which is one of its views.
   const raw_ptr<BrowserWindowInterface> browser_;
+  // The pill's extension buttons as last sent (not sent again unchanged).
+  std::vector<arcla::mojom::ExtensionButtonPtr> extensions_sent_;
+  base::ScopedObservation<ToolbarActionsModel, ToolbarActionsModel::Observer>
+      extensions_observation_{this};
 
   // Arcla's keys for spaces and rows, from the browser's command table.
   void OnKey(arcla::Key key, int place);

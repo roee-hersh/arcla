@@ -72,9 +72,14 @@
 #include "base/functional/callback_helpers.h"
 #include "chrome/browser/ui/tabs/tab_muted_utils.h"
 #include "chrome/browser/ui/toolbar/app_menu_model.h"
+#include "chrome/browser/ui/toolbar/toolbar_action_view_model.h"
 #include "chrome/browser/ui/toolbar/toolbar_actions_model.h"
+#include "ui/base/webui/web_ui_util.h"
+#include "ui/gfx/image/image_skia.h"
+#include "ui/gfx/image/image_skia_rep.h"
 #include "chrome/browser/ui/views/extensions/extensions_toolbar_button.h"
 #include "chrome/browser/ui/views/extensions/extensions_toolbar_desktop.h"
+#include "chrome/browser/ui/views/toolbar/toolbar_action_view.h"
 #include "chrome/browser/ui/views/toolbar/app_menu.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -117,6 +122,10 @@ ArclaPageHandler::ArclaPageHandler(
       page_(std::move(page)),
       browser_(browser) {
   browser_->GetTabStripModel()->AddObserver(this);
+  if (ToolbarActionsModel* actions =
+          ToolbarActionsModel::Get(browser_->GetProfile())) {
+    extensions_observation_.Observe(actions);
+  }
   prefs_.Init(browser_->GetProfile()->GetPrefs());
   prefs_.Add(arcla::kSpacesPref,
              base::BindRepeating(&ArclaPageHandler::OnSpacesPrefChanged,
@@ -3845,6 +3854,112 @@ void ArclaPageHandler::Send() {
                         level == security_state::DANGEROUS;
   }
   page_->PageStateChanged(std::move(state));
+  // (A button's icon and badge can be the page's own.)
+  SendExtensions();
+}
+
+void ArclaPageHandler::SendExtensions() {
+  std::vector<arcla::mojom::ExtensionButtonPtr> buttons;
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  ToolbarActionsModel* actions =
+      ToolbarActionsModel::Get(browser_->GetProfile());
+  ExtensionsToolbarDesktop* container =
+      view && view->toolbar() ? view->toolbar()->arcla_extensions_container()
+                              : nullptr;
+  content::WebContents* contents = web_contents();
+  if (actions && container && view->GetColorProvider() &&
+      actions->actions_initialized()) {
+    for (const ToolbarActionsModel::ActionId& id :
+         actions->pinned_action_ids()) {
+      ToolbarActionView* action_view = container->GetViewForId(id);
+      ToolbarActionViewModel* action =
+          action_view ? action_view->view_model() : nullptr;
+      if (!action) {
+        continue;
+      }
+      // Drawn at twice the size, for a Retina screen.
+      const gfx::ImageSkia image =
+          action->GetIcon(contents, gfx::Size(16, 16))
+              .Rasterize(view->GetColorProvider());
+      if (image.isNull()) {
+        continue;
+      }
+      auto button = arcla::mojom::ExtensionButton::New();
+      button->id = id;
+      button->name = base::UTF16ToUTF8(action->GetActionName());
+      button->icon =
+          webui::GetBitmapDataUrl(image.GetRepresentation(2.0f).GetBitmap());
+      buttons.push_back(std::move(button));
+    }
+  }
+  if (buttons == extensions_sent_) {
+    return;
+  }
+  extensions_sent_.clear();
+  for (const auto& button : buttons) {
+    extensions_sent_.push_back(button.Clone());
+  }
+  page_->ExtensionsChanged(std::move(buttons));
+}
+
+void ArclaPageHandler::RunExtension(const std::string& id,
+                                    int32_t x,
+                                    int32_t y,
+                                    int32_t width,
+                                    int32_t height) {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  if (!view || !view->arcla_sidebar_region() || !view->toolbar()) {
+    return;
+  }
+  ExtensionsToolbarDesktop* container =
+      view->toolbar()->arcla_extensions_container();
+  ToolbarActionsModel* actions =
+      ToolbarActionsModel::Get(browser_->GetProfile());
+  // Only a pinned one, as the pill shows.
+  if (!container || !actions || !actions->IsActionPinned(id)) {
+    return;
+  }
+  ToolbarActionView* action_view = container->GetViewForId(id);
+  ToolbarActionViewModel* action =
+      action_view ? action_view->view_model() : nullptr;
+  if (!action) {
+    return;
+  }
+  container->ArclaSetPopupAnchor(
+      view->arcla_sidebar_region()->ArclaPopupAnchorAt(
+          gfx::Rect(x, y, width, height)));
+  action->ExecuteUserAction(
+      ToolbarActionViewModel::InvocationSource::kToolbarButton);
+}
+
+void ArclaPageHandler::OnToolbarActionAdded(
+    const ToolbarActionsModel::ActionId& id) {
+  SendExtensions();
+}
+
+void ArclaPageHandler::OnToolbarActionRemoved(
+    const ToolbarActionsModel::ActionId& id) {
+  SendExtensions();
+}
+
+void ArclaPageHandler::OnToolbarActionUpdated(
+    const ToolbarActionsModel::ActionId& id) {
+  SendExtensions();
+}
+
+void ArclaPageHandler::OnToolbarModelInitialized() {
+  SendExtensions();
+}
+
+void ArclaPageHandler::OnToolbarPinnedActionsChanged() {
+  // (After the toolbar's own container, which makes the action's model.)
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(&ArclaPageHandler::SendExtensions,
+                                weak_factory_.GetWeakPtr()));
+}
+
+void ArclaPageHandler::OnToolbarActionsModelShutdown() {
+  extensions_observation_.Reset();
 }
 
 void ArclaPageHandler::SendMiniPlayer() {

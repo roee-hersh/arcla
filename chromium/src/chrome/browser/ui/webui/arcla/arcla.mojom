@@ -447,6 +447,15 @@ interface CommandPage {
 
 // The mini player's card (docs/firefox-design.md, "Mini player"): a tab that
 // plays sound and is not on screen.
+// A pinned extension's button in the address pill, as in Arc.
+struct ExtensionButton {
+  string id;
+  // Its name, for the tooltip.
+  string name;
+  // Its icon for the page on screen (badge included), a data: URL.
+  string icon;
+};
+
 struct MiniPlayer {
   string tab_id;
   string title;
@@ -525,6 +534,9 @@ interface PageHandler {
   // Chromium's app menu and its extensions menu, opened there.
   ShowAppMenu(int32 x, int32 y, int32 width, int32 height);
   ShowExtensionsMenu(int32 x, int32 y, int32 width, int32 height);
+  // A pinned extension's button in the pill, at (x, y, width, height): the
+  // extension acts on the page, its panel opening under the button.
+  RunExtension(string id, int32 x, int32 y, int32 width, int32 height);
 
   // Spaces. The window shows one space's tabs; favorites are in every space.
   // Goes to the space: its tab used last, or a blank one.
@@ -637,6 +649,8 @@ interface PageHandler {
 interface Page {
   // The mini player's card; none when no tab plays off screen.
   MiniPlayerChanged(MiniPlayer? player);
+  // The pinned extensions (Chromium's extensions menu pins them), in order.
+  ExtensionsChanged(array<ExtensionButton> buttons);
   // What the feed of Arcla's releases offers changed (JSON).
   UpdateOfferChanged(string offer);
   // Sent once at the start and whenever anything in it changes.

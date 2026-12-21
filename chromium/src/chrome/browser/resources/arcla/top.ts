@@ -8,7 +8,7 @@
 // to bottom"; the Firefox build's updatePill and fitSite).
 
 import {PageCallbackRouter, PageHandlerFactory, PageHandlerRemote} from './arcla.mojom-webui.js';
-import type {ArchivedTab, Boost, GithubMarks, MiniPlayer, PageState, Space} from './arcla.mojom-webui.js';
+import type {ArchivedTab, Boost, ExtensionButton, GithubMarks, MiniPlayer, PageState, Space} from './arcla.mojom-webui.js';
 import {isMac} from './platform.js';
 
 // A new tab with no page in it. Its pill holds a quiet prompt.
@@ -98,6 +98,8 @@ export class Top {
         (offer: string) => this.onUpdateOffer(offer));
     this.router_.miniPlayerChanged.addListener(
         (player: MiniPlayer|null) => this.onMiniPlayer(player));
+    this.router_.extensionsChanged.addListener(
+        (buttons: ExtensionButton[]) => this.showExtensions_(buttons));
     this.router_.spacesChanged.addListener(
         (spaces: Space[], activeId: string) => this.onSpaces(spaces, activeId));
     this.router_.editFolderName.addListener(
@@ -166,6 +168,18 @@ export class Top {
     extensionsButton?.addEventListener(
         'click',
         () => this.handler.showExtensionsMenu(...at(extensionsButton)));
+    // A pinned extension's button in the pill is not a click on the pill.
+    const extensions = document.querySelector('#pill-extensions')!;
+    for (const type of ['mousedown', 'pointerdown', 'keydown']) {
+      extensions.addEventListener(type, e => e.stopPropagation());
+    }
+    extensions.addEventListener('click', e => {
+      e.stopPropagation();
+      const button = (e.target as Element).closest<HTMLElement>('button');
+      if (button?.dataset['id']) {
+        this.handler.runExtension(button.dataset['id'], ...at(button));
+      }
+    });
     // The address is edited in the command bar, opened over the pill.
     this.pill_.addEventListener('click', () => this.handler.editAddress());
     this.pill_.addEventListener('keydown', e => {
@@ -216,6 +230,27 @@ export class Top {
     this.boosted_ = on;
     this.pill_.toggleAttribute('arcla-boosted', on);
     this.draw_();
+  }
+
+  // The pinned extensions, at the end of the pill as in Arc.
+  private showExtensions_(buttons: ExtensionButton[]) {
+    const box = document.querySelector<HTMLElement>('#pill-extensions')!;
+    box.replaceChildren(...buttons.map(b => {
+      const button = document.createElement('button');
+      button.className = 'pill-extension';
+      button.dataset['id'] = b.id;
+      button.title = b.name;
+      button.setAttribute('aria-label', b.name);
+      const icon = document.createElement('img');
+      icon.alt = '';
+      // (A data: URL the browser made from the extension's icon.)
+      if (b.icon.startsWith('data:image/png;base64,')) {
+        icon.src = b.icon;
+      }
+      button.append(icon);
+      return button;
+    }));
+    box.hidden = buttons.length === 0;
   }
 
   private draw_() {
