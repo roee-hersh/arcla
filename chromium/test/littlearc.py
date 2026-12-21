@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cdp  # noqa: E402
 from menus import popups, new_popup  # noqa: E402
 
-user32 = ctypes.windll.user32
+user32 = cdp.user32()
 VK_UP, VK_DOWN, VK_RIGHT, VK_RETURN = 0x26, 0x28, 0x27, 0x0D
 LITTLE = "chrome://arcla/little.html"
 PORT = [0]
@@ -246,7 +246,8 @@ def main():
         wait_main({"space": "Personal", "selected": "Page A"}, "page A a tab of Personal")
         assert main_state()["below"][0] == "Page A", main_state()
         assert page.js("window.kept") == "still here", "the page was loaded again"
-        assert set(popups(browser.pid)) == first_window, "the small window is still there"
+        assert set(popups(browser.pid)) == first_window, ("the small window is still there",
+                                                            popups(browser.pid), first_window)
 
         step("3. A rule from the menu (Send 127.0.0.1 to > Work): that site's links open as a tab of Work")
         menu(*APPS, VK_UP, VK_UP, VK_RIGHT, VK_DOWN, VK_DOWN, VK_RETURN)

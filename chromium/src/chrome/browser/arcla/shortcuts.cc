@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "base/no_destructor.h"
+#include "build/build_config.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
@@ -37,6 +38,12 @@ struct NamedKey {
   const char* name;
   ui::KeyboardCode code;
 };
+#if BUILDFLAG(IS_MAC)
+constexpr bool kMac = true;
+#else
+constexpr bool kMac = false;
+#endif
+
 constexpr NamedKey kKeycodes[] = {
     {"VK_LEFT", ui::VKEY_LEFT},       {"VK_RIGHT", ui::VKEY_RIGHT},
     {"VK_UP", ui::VKEY_UP},           {"VK_DOWN", ui::VKEY_DOWN},
@@ -99,7 +106,9 @@ std::vector<Shortcut> MakeShortcuts() {
        .keys = {.modifiers = "accel", .digits = true}},
       Arcla("copyLink", "Copy the page's link, without tracking parameters",
             "accel,shift", "C"),
-      Arcla("ai", "Open or close the AI panel", "accel,alt", "X"),
+      // (On a Mac as in the Firefox build: Control+X.)
+      Arcla("ai", "Open or close the AI panel",
+            kMac ? "control" : "accel,alt", "X"),
       Arcla("littleArc", "A Little Arcla for a quick search", "accel,alt",
             "N"),
   };
@@ -112,7 +121,7 @@ std::vector<Shortcut> MakeShortcuts() {
   peek_keep.peek = true;
   list.push_back(peek_keep);
   Shortcut recent = Arcla("recentTab", "The tab used last, and back",
-                          "accel", "", "VK_TAB");
+                          kMac ? "control" : "accel", "", "VK_TAB");
   recent.fixed = true;
   list.push_back(recent);
 
@@ -127,17 +136,31 @@ std::vector<Shortcut> MakeShortcuts() {
               "accel", "L"),
       Browser("browser.find", "Find in page", IDC_FIND, "accel", "F"),
       Browser("browser.reload", "Reload", IDC_RELOAD, "accel", "R"),
+#if BUILDFLAG(IS_MAC)
+      // The main menu's keys (chrome/browser/ui/cocoa/accelerators_cocoa.mm).
+      Browser("browser.back", "Back", IDC_BACK, "accel", "["),
+      Browser("browser.forward", "Forward", IDC_FORWARD, "accel", "]"),
+#else
       Browser("browser.back", "Back", IDC_BACK, "alt", "", "VK_LEFT"),
       Browser("browser.forward", "Forward", IDC_FORWARD, "alt", "",
               "VK_RIGHT"),
+#endif
       Browser("browser.newWindow", "New window", IDC_NEW_WINDOW, "accel", "N"),
       Browser("browser.privateWindow", "New private window",
               IDC_NEW_INCOGNITO_WINDOW, "accel,shift", "N"),
+#if BUILDFLAG(IS_MAC)
+      Browser("browser.bookmarks", "Bookmarks", IDC_SHOW_BOOKMARK_MANAGER,
+              "accel,alt", "B"),
+      Browser("browser.history", "History", IDC_SHOW_HISTORY, "accel", "Y"),
+      Browser("browser.downloads", "Downloads", IDC_SHOW_DOWNLOADS,
+              "accel,shift", "J"),
+#else
       Browser("browser.bookmarks", "Bookmarks", IDC_SHOW_BOOKMARK_MANAGER,
               "accel,shift", "O"),
       Browser("browser.history", "History", IDC_SHOW_HISTORY, "accel", "H"),
       Browser("browser.downloads", "Downloads", IDC_SHOW_DOWNLOADS, "accel",
               "J"),
+#endif
   };
   list.insert(list.end(), std::begin(browser), std::end(browser));
   return list;
@@ -146,7 +169,7 @@ std::vector<Shortcut> MakeShortcuts() {
 }  // namespace
 
 bool Keys::ctrl() const {
-  return Has(modifiers, "accel") || Has(modifiers, "control");
+  return Has(modifiers, "control") || (!kMac && Has(modifiers, "accel"));
 }
 
 bool Keys::alt() const {
@@ -158,7 +181,7 @@ bool Keys::shift() const {
 }
 
 bool Keys::meta() const {
-  return Has(modifiers, "meta");
+  return Has(modifiers, "meta") || (kMac && Has(modifiers, "accel"));
 }
 
 const std::vector<Shortcut>& Shortcuts() {
@@ -208,14 +231,22 @@ ui::KeyboardCode KeyCodeOf(const Keys& keys) {
 std::optional<Keys> KeysOf(ui::KeyboardCode code,
                            bool ctrl,
                            bool alt,
-                           bool shift) {
+                           bool shift,
+                           bool meta) {
   Keys keys;
+  if (meta && !kMac) {
+    return std::nullopt;
+  }
+  // (In the order they sort in.)
   std::vector<std::string_view> mods;
-  if (ctrl) {
+  if (kMac ? meta : ctrl) {
     mods.push_back("accel");
   }
   if (alt) {
     mods.push_back("alt");
+  }
+  if (kMac && ctrl) {
+    mods.push_back("control");
   }
   if (shift) {
     mods.push_back("shift");
@@ -279,12 +310,13 @@ std::optional<Keys> CleanKeys(const base::Value* value,
     return std::nullopt;
   }
   for (std::string& m : mods) {
-    // (This build is for Windows: Ctrl is "accel", and the Windows key is
-    // never a shortcut.)
-    if (m == "control") {
+    // On a Mac Command is "accel" and Control a key of its own. Elsewhere
+    // Ctrl is "accel", and the Windows key is never a shortcut.
+    if (m == (kMac ? "meta" : "control")) {
       m = "accel";
     }
-    if (m != "accel" && m != "alt" && m != "shift") {
+    if (m != "accel" && m != "alt" && m != "shift" &&
+        !(kMac && m == "control")) {
       return std::nullopt;
     }
   }
@@ -316,7 +348,8 @@ std::optional<Keys> CleanKeys(const base::Value* value,
   }
   // The editor's rule: a letter, digit or arrow alone is for typing, not a
   // shortcut. F1 to F24 alone are fine, and Peek's close may be Esc alone.
-  const bool has_command = keys.ctrl() || keys.alt();
+  const bool has_command =
+      keys.ctrl() || keys.alt() || (kMac && keys.meta());
   if (!has_command && !FunctionKey(keys.keycode) &&
       !(shortcut.peek && keys.keycode == "VK_ESCAPE" &&
         keys.modifiers.empty())) {
@@ -369,8 +402,9 @@ void ResetShortcuts(PrefService* prefs) {
 }
 
 int Matches(const Keys& keys, const KeyPress& press) {
-  if (press.altgr || press.meta || keys.meta() ||
-      press.ctrl != keys.ctrl() || press.alt != keys.alt() ||
+  // (On a Mac there is no AltGr: Option is "alt".)
+  if ((!kMac && (press.altgr || press.meta || keys.meta())) ||
+      press.meta != keys.meta() || press.ctrl != keys.ctrl() || press.alt != keys.alt() ||
       press.shift != keys.shift()) {
     return 0;
   }

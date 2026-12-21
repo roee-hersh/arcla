@@ -60,6 +60,7 @@ build_webui("build") {
     "command.ts",
     "little.ts",
     "look.ts",
+    "platform.ts",
     "boosts.ts",
     "github.ts",
     "mini.ts",

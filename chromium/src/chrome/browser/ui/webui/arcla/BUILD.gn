@@ -123,4 +123,21 @@ source_set("arcla") {
     "//ui/views",
     "//url",
   ]
+
+  if (is_mac) {
+    # What the interface tests ask a window (chromium/test/cdp.py).
+    sources += [
+      "arcla_test_hooks.h",
+      "arcla_test_hooks_mac.mm",
+    ]
+    deps += [
+      "//skia",
+      "//ui/snapshot",
+    ]
+    frameworks = [
+      "AppKit.framework",
+      "Carbon.framework",
+      "ScreenCaptureKit.framework",
+    ]
+  }
 }

@@ -14,6 +14,7 @@
 #include "base/functional/bind.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/thread_pool.h"
+#include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/arcla/clean_link.h"
 #include "chrome/browser/arcla/links.h"
@@ -42,6 +43,9 @@ namespace {
 
 int FlagsOf(const arcla::Keys& keys) {
   return (keys.ctrl() ? ui::EF_CONTROL_DOWN : 0) |
+#if BUILDFLAG(IS_MAC)
+         (keys.meta() ? ui::EF_COMMAND_DOWN : 0) |
+#endif
          (keys.alt() ? ui::EF_ALT_DOWN : 0) |
          (keys.shift() ? ui::EF_SHIFT_DOWN : 0);
 }

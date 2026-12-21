@@ -116,7 +116,7 @@ def tab_id(sidebar, title):
 
 def card(w, h):
     """The card, in the window's client area: 56 in from the page's sides, 28 from its top and bottom."""
-    return 256 + 56, 36 + 28, w - 8 - 56, h - 8 - 28
+    return 256 + 56, cdp.TOP + 28, w - 8 - 56, h - 8 - 28
 
 
 def near(got, want, tolerance, what):

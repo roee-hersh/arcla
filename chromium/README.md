@@ -6,17 +6,22 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 |---|---|
 | `upstream.conf` | the Chromium release it is built on |
 | `args.gn` | build settings |
-| `scripts/fetch.ps1` | fetch depot_tools and the pinned source into `C:\cr` |
-| `scripts/build.ps1` | hooks, `gn gen`, build |
+| `args.mac.gn` | build settings on a Mac ([`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
+| `scripts/fetch.ps1`, `fetch.sh` | fetch depot_tools and the pinned source into `C:\cr` (Windows) or `~/cr` (Mac) |
+| `scripts/build.ps1`, `build.sh` | hooks, `gn gen`, build; on a Mac also without Xcode (`patches/angle-metal.patch`) |
 | `scripts/package.ps1` | the Windows release files: the installer, the update feed, their SHA-256 |
-| `ublock.conf`, `scripts/ublock.ps1` | the ad blocker's package: pinned, downloaded, checked, put beside the program |
+| `ublock.conf`, `scripts/ublock.ps1`, `ublock.sh` | the ad blocker's package: pinned, downloaded, checked, put beside the program |
 | `patches/arcla.patch` | changes to Chromium's own files |
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `update.py` (driver: `cdp.py`) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `update.py` (driver: `cdp.py`; on a Mac see [`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
 
 ## Status
+
+**The Mac, 2026-12-21:** 0.2.6 builds on Apple Silicon, without Xcode, and passes 29 of the 30 tests; what
+differs from Windows, what is left out and the one problem found are in
+[`docs/chromium-mac.md`](../docs/chromium-mac.md). No Mac release yet (no `.dmg` script, signed ad hoc only).
 
 **Milestone 0, done 2026-12-06:** an unchanged Chromium 159.0.8154.59 fetched and built on Windows with these
 scripts' steps (6 h 40 min, first build), and `out\Arcla\chrome.exe` starts and loads a page headless.

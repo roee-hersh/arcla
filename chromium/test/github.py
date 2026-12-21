@@ -29,7 +29,7 @@ import cdp
 from drag import drag, mouse, press_and_move
 from menus import new_popup, popups
 
-user32 = ctypes.windll.user32
+user32 = cdp.user32()
 
 
 class FakeGitHub:

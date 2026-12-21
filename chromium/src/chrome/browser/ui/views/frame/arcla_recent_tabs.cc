@@ -16,6 +16,10 @@
 #include "ui/events/event.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 
+#if BUILDFLAG(IS_MAC)
+#include "ui/views/event_monitor.h"
+#endif
+
 ArclaRecentTabs::ArclaRecentTabs(TabStripModel* model, int window_id)
     : model_(model), window_id_(window_id) {
   model_->AddObserver(this);
@@ -132,6 +136,24 @@ void ArclaRecentTabs::OnKeyEvent(ui::KeyEvent* event) {
     End();
   }
 }
+
+#if BUILDFLAG(IS_MAC)
+void ArclaRecentTabs::Watch(gfx::NativeWindow window) {
+  monitor_ = views::EventMonitor::CreateWindowMonitor(
+      this, window, {ui::EventType::kKeyReleased});
+}
+
+void ArclaRecentTabs::StopWatching() {
+  monitor_.reset();
+}
+
+void ArclaRecentTabs::OnEvent(const ui::Event& event) {
+  if (model_ && event.type() == ui::EventType::kKeyReleased &&
+      event.AsKeyEvent()->key_code() == ui::VKEY_CONTROL) {
+    End();
+  }
+}
+#endif
 
 void ArclaRecentTabs::OnTabStripModelDestroyed(TabStripModel* model) {
   model_ = nullptr;

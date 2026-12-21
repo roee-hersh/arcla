@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cdp  # noqa: E402
 from menus import popups, new_popup  # noqa: E402
 
-user32 = ctypes.windll.user32
+user32 = cdp.user32()
 
 REQUESTS = []  # every path asked for: an imported tab is not loaded before it is clicked
 
@@ -205,6 +205,9 @@ def main():
         wait(sheet, lambda v: not v["shown"], "the sheet closed")
 
     def press(label):
+        # (The sheet may still be drawing its buttons.)
+        s["sheet"].wait("[...document.querySelectorAll('#arcla-arc button')].some(b => b.textContent == "
+                       + json.dumps(label) + ")", what=f"the button {label}")
         s["sheet"].js(
             "(() => { const b = [...document.querySelectorAll('#arcla-arc button')].find(b => b.textContent == "
             + json.dumps(label) + "); b.setAttribute('data-press', ''); })()")
@@ -256,8 +259,10 @@ def main():
         ]
         for at, (path, why) in enumerate(bad):
             import_file(path)
-            v = sheet_with("This file cannot be imported")
-            assert v["paragraphs"] == [why, "Nothing was changed."], v
+            # (The sheet is shown before its words are changed: the last file's may still be in it.)
+            v = wait(sheet, lambda v: v["shown"] and v["title"] == "This file cannot be imported"
+                     and v["paragraphs"][:1] == [why], f"the sheet for {os.path.basename(path)}")
+            assert v["paragraphs"] == [why, "Nothing was changed."], (at, v)
             assert v["buttons"] == ["Close*"] and not v["busy"] and v["status"] is None, v
             if at % 2:
                 escape()

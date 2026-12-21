@@ -23,7 +23,7 @@ class PrefService;
 // SHORTCUTS in the Firefox build's arcla.js): the one list of them. The
 // window's keys, Peek's keys and the editor all come from it. Keys are
 // written as the Firefox build writes them, so a binding means the same in
-// both: `modifiers` ("accel" is Ctrl; sorted, joined by commas) and a `key`
+// both: `modifiers` ("accel" is Ctrl, on a Mac Command; sorted, joined by commas) and a `key`
 // (a letter, digit or sign) or a `keycode` ("VK_RIGHT").
 namespace arcla {
 
@@ -31,7 +31,7 @@ namespace arcla {
 inline constexpr char kShortcutsPref[] = "arcla.shortcuts";
 
 struct Keys {
-  // Of "accel", "alt", "shift" (and "control", "meta" from a Mac's file),
+  // Of "accel", "alt", "shift" (on a Mac also "control": the Control key),
   // sorted and joined by commas.
   std::string modifiers;
   std::string key;
@@ -43,7 +43,7 @@ struct Keys {
   bool ctrl() const;
   bool alt() const;
   bool shift() const;
-  // Not usable on this computer: the Windows key is never a shortcut.
+  // Command on a Mac. The Windows key is never a shortcut.
   bool meta() const;
 };
 
@@ -73,7 +73,8 @@ ui::KeyboardCode KeyCodeOf(const Keys& keys);
 std::optional<Keys> KeysOf(ui::KeyboardCode code,
                            bool ctrl,
                            bool alt,
-                           bool shift);
+                           bool shift,
+                           bool meta = false);
 
 // Keys as kept in preferences, and back. What is not valid for `shortcut`
 // (a letter with no Ctrl or Alt, an unknown key, the Windows key) is

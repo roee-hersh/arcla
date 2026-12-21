@@ -10,6 +10,7 @@
 // what is chosen here.
 
 import type {SheetHandlerRemote, SheetPageCallbackRouter, ShortcutKeys, ShortcutRow, TakenKey} from './arcla.mojom-webui.js';
+import {isMac} from './platform.js';
 
 type Keys = ShortcutKeys;
 
@@ -57,7 +58,13 @@ const KEY_NAMES: Record<string, string> = {
 // Signs a shortcut may use (the key that types each on a US keyboard).
 const SIGNS = ',./;\'[]\\-=`';
 // Keys the system or the browser keep, whatever the editor says.
-const RESERVED = new Set([
+const RESERVED = new Set(isMac ? [
+  'accel|C:VK_TAB', 'accel,shift|C:VK_TAB', 'accel|C:VK_PAGE_UP',
+  'accel|C:VK_PAGE_DOWN', 'accel,shift|C:VK_PAGE_UP',
+  'accel,shift|C:VK_PAGE_DOWN', 'control|C:VK_TAB', 'control,shift|C:VK_TAB',
+  'accel|K:Q', 'accel|C:VK_SPACE', 'control|C:VK_SPACE', 'accel|K:H',
+  'accel,alt|K:H', 'accel|K:M', 'accel|K:`', 'accel,alt|C:VK_ESCAPE',
+] : [
   'accel|C:VK_TAB', 'accel,shift|C:VK_TAB', 'accel|C:VK_PAGE_UP',
   'accel|C:VK_PAGE_DOWN', 'accel,shift|C:VK_PAGE_UP',
   'accel,shift|C:VK_PAGE_DOWN', 'alt|C:VK_F4', 'alt|C:VK_TAB',
@@ -85,16 +92,19 @@ function isFunctionKey(keycode: string): boolean {
   return /^VK_F([1-9]|1[0-9]|2[0-4])$/.test(keycode);
 }
 
-/** Keys as text, as the browser's menus write them: Ctrl+Shift+C. */
+/** Keys as text, as the menus write them: Ctrl+Shift+C, on a Mac ⇧⌘C. */
 export function prettyKeys(k: Keys|null): string {
   if (!k || (!k.key && !k.keycode && !k.digits)) {
     return 'None';
   }
   const m = mods(k);
   let text = '';
-  for (const [id, name] of [['accel', 'Ctrl'], ['shift', 'Shift'], ['alt', 'Alt']]) {
+  const names = isMac ?
+      [['control', '⌃'], ['alt', '⌥'], ['shift', '⇧'], ['accel', '⌘']] :
+      [['accel', 'Ctrl+'], ['shift', 'Shift+'], ['alt', 'Alt+']];
+  for (const [id, name] of names) {
     if (m.includes(id!)) {
-      text += name + '+';
+      text += name;
     }
   }
   const key = k.digits ? '1 … 9' :
@@ -248,7 +258,7 @@ export class ShortcutEditor {
   /** Keys from a key press, as they are kept. */
   private keysOfEvent_(e: KeyboardEvent, row: ShortcutRow): Keys|null {
     // Not the Windows key, and not AltGr: that is typing.
-    if (e.metaKey || e.getModifierState('AltGraph')) {
+    if (!isMac && (e.metaKey || e.getModifierState('AltGraph'))) {
       return null;
     }
     const m: string[] = [];
@@ -256,6 +266,9 @@ export class ShortcutEditor {
       m.push('alt');
     }
     if (e.ctrlKey) {
+      m.push(isMac ? 'control' : 'accel');
+    }
+    if (e.metaKey) {
       m.push('accel');
     }
     if (e.shiftKey) {
@@ -299,13 +312,14 @@ export class ShortcutEditor {
     if (!hasCommand && !isFunctionKey(keys.keycode) &&
         !(row.peek && keys.keycode === 'VK_ESCAPE')) {
       return {
-        text: `${pretty} is needed for typing and moving around. Add Ctrl ` +
-            'or Alt.',
+        text: `${pretty} is needed for typing and moving around. Add ` +
+            (isMac ? '⌘, ⌥ or ⌃.' : 'Ctrl or Alt.'),
       };
     }
     if (row.defaults.digits && !keys.digits) {
       return {
-        text: 'Press a number key with the keys to use, for example Alt+1.',
+        text: 'Press a number key with the keys to use, for example ' +
+            (isMac ? '⌥1.' : 'Alt+1.'),
       };
     }
     // Other shortcuts in this editor.

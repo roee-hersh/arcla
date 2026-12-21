@@ -16,12 +16,17 @@
 #include "base/task/thread_pool.h"
 #include "base/values.h"
 #include "base/version.h"
+#include "build/build_config.h"
 #include "chrome/browser/arcla/adblock_constants.h"
 #include "chrome/browser/extensions/external_provider_impl.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/browser_thread.h"
 #include "extensions/browser/extension_registry.h"
+
+#if BUILDFLAG(IS_MAC)
+#include "base/apple/bundle_locations.h"
+#endif
 
 namespace arcla {
 
@@ -34,9 +39,13 @@ std::optional<BundledAdblock> ReadBundledAdblock() {
   // (The tests name a folder of their own for an older and a newer one.)
   base::FilePath dir = command_line->GetSwitchValuePath(kAdblockDirSwitch);
   if (dir.empty()) {
+#if BUILDFLAG(IS_MAC)
+    dir = base::apple::FrameworkBundlePath().Append("Resources");
+#else
     if (!base::PathService::Get(base::DIR_MODULE, &dir)) {
       return std::nullopt;
     }
+#endif
     dir = dir.AppendASCII("arcla");
   }
   std::string text;

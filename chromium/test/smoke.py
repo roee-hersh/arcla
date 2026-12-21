@@ -135,7 +135,7 @@ def main():
         assert page_width <= client[0] - 244, (page_width, client)
         # A card: 36 under the window's top (the strip with the window's buttons), 8 from its right and bottom.
         page_size = page.js("[innerWidth, innerHeight]")
-        assert page_size == [client[0] - 256 - 8, client[1] - 36 - 8], (page_size, client)
+        assert page_size == [client[0] - 256 - 8, client[1] - cdp.TOP - 8], (page_size, client)
 
         time.sleep(0.5)
         shot = browser.screenshot(os.path.join(args.out, "smoke-window.png"))
@@ -147,7 +147,7 @@ def main():
         spots = {
             "the sidebar, under the rows": (128, h - 60),
             "the sidebar's bottom left corner": (6, h - 6),
-            "the strip above the page": (256 + 200, 18),
+            "the strip above the page": (256 + 200, cdp.STRIP_Y),
             "right of the page": (w - 4, h // 2),
             "far under the page's middle (out of its shadow's reach)": (256 + (w - 256) // 2, h - 1),
         }
@@ -163,27 +163,27 @@ def main():
 
         step("9. The sidebar's top row and the strip above the page move the window; rows and the page do not")
         row = sidebar.rect(".row.tab")
-        assert browser.hit(128, 18) == "caption", browser.hit(128, 18)
-        assert browser.hit(256 + 200, 18) == "caption", browser.hit(256 + 200, 18)
+        assert browser.hit(*cdp.SIDEBAR_GRIP) == "caption", browser.hit(*cdp.SIDEBAR_GRIP)
+        assert browser.hit(256 + 200, cdp.STRIP_Y) == "caption", browser.hit(256 + 200, cdp.STRIP_Y)
         assert browser.hit(int(row[0] + 60), int(row[1] + 16)) == "client"
         assert browser.hit(256 + 200, 300) == "client"
 
         step("10. The sidebar's edge drags it wider than Chromium's 400, up to half the window")
-        import ctypes
-        import ctypes.wintypes
-        user32 = ctypes.windll.user32
-        user32.SendMessageW.restype = ctypes.c_ssize_t
-        user32.SendMessageW.argtypes = [ctypes.wintypes.HWND, ctypes.c_uint, ctypes.wintypes.WPARAM,
-                                        ctypes.wintypes.LPARAM]
-        hwnd, y = browser.window(), client[1] // 2
+        y = client[1] // 2
 
         def drag_edge(x, to_x):
-            at = lambda px: (y << 16) | (px & 0xFFFF)
-            user32.SendMessageW(hwnd, 0x0200, 0, at(x))
-            user32.SendMessageW(hwnd, 0x0201, 0x0001, at(x))
-            for i in range(1, 11):
-                user32.SendMessageW(hwnd, 0x0200, 0x0001, at(x + (to_x - x) * i // 10))
-            user32.SendMessageW(hwnd, 0x0202, 0, at(to_x))
+            if not cdp.MAC:
+                browser.window_drag(x, y, to_x)
+                return
+            # On a Mac the edge (a handle of the sidebar's page, which holds the pointer while it is
+            # dragged) is dragged with the page's own mouse events: the system's are not taken for a
+            # drag unless a real button is down.
+            for kind, at, held in [("mouseMoved", x, 0), ("mousePressed", x, 1),
+                                   *[("mouseMoved", x + (to_x - x) * i // 10, 1) for i in range(1, 11)],
+                                   ("mouseReleased", to_x, 0)]:
+                sidebar.send("Input.dispatchMouseEvent", type=kind, x=at, y=y, button="left" if kind != "mouseMoved" or held else "none",
+                             buttons=held, clickCount=1 if kind != "mouseMoved" else 0)
+                time.sleep(0.02)
 
         drag_edge(253, 560)
         sidebar.wait("innerWidth > 500", what="the sidebar past 400 wide", timeout=5)

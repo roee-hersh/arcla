@@ -9,6 +9,7 @@
 
 import {PageCallbackRouter, PageHandlerFactory, PageHandlerRemote} from './arcla.mojom-webui.js';
 import type {ArchivedTab, Boost, GithubMarks, MiniPlayer, PageState, Space} from './arcla.mojom-webui.js';
+import {isMac} from './platform.js';
 
 // A new tab with no page in it. Its pill holds a quiet prompt.
 export const BLANK = new Set([
@@ -129,6 +130,9 @@ export class Top {
     // The AI panel's button: not in private windows, nor in a space set to
     // "No AI in this space".
     const aiButton = document.querySelector<HTMLElement>('#ai-button')!;
+    if (isMac) {
+      aiButton.title = 'AI panel (⌃X)';
+    }
     aiButton.addEventListener('click', () => this.handler.toggleAi());
     this.router_.aiChanged.addListener(
         (available: boolean, open: boolean, off: boolean) => {
@@ -138,7 +142,9 @@ export class Top {
     const sidebarButton = document.querySelector('#sidebar-button')!;
     sidebarButton.addEventListener('click', () => this.handler.toggleSidebar());
     // Hidden, the browser leaves this page only the button's corner.
-    const hidden = matchMedia('(max-width: 100px)');
+    // (On a Mac with the window's own buttons: arcla.css.)
+    document.documentElement.toggleAttribute('arcla-mac', isMac);
+    const hidden = matchMedia(`(max-width: ${isMac ? 150 : 100}px)`);
     const label = () => {
       const text = hidden.matches ? 'Show sidebar' : 'Hide sidebar';
       sidebarButton.setAttribute('title', text);

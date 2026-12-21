@@ -12,9 +12,21 @@
 #include <vector>
 
 #include "base/memory/raw_ptr.h"
+#include "build/build_config.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "components/tabs/public/tab_interface.h"
 #include "ui/events/event_handler.h"
+
+#if BUILDFLAG(IS_MAC)
+#include <memory>
+
+#include "ui/events/event_observer.h"
+#include "ui/gfx/native_ui_types.h"
+
+namespace views {
+class EventMonitor;
+}
+#endif
 
 class TabStripModel;
 
@@ -24,7 +36,11 @@ class TabStripModel;
 // on screen the one used last. The tabs in between count as not used. Tabs
 // the sidebar does not show (a folder's holder, another space's tabs) are
 // never gone to; favorites are in every space.
-class ArclaRecentTabs : public TabStripModelObserver, public ui::EventHandler {
+class ArclaRecentTabs : public TabStripModelObserver,
+#if BUILDFLAG(IS_MAC)
+                        public ui::EventObserver,
+#endif
+                        public ui::EventHandler {
  public:
   // `window_id`: the window's session id, for its space on screen.
   ArclaRecentTabs(TabStripModel* model, int window_id);
@@ -44,6 +60,21 @@ class ArclaRecentTabs : public TabStripModelObserver, public ui::EventHandler {
   // of Ctrl ends the walk even when the page under it ignores the key (a page
   // takes no keys after one the browser used, until the next key is pressed).
   void OnKeyEvent(ui::KeyEvent* event) override;
+
+#if BUILDFLAG(IS_MAC)
+  // A Mac window has no event handlers of this kind: its events are watched
+  // instead, from when it is there until it goes.
+  void Watch(gfx::NativeWindow window);
+  void StopWatching();
+  // The menu's Ctrl+Tab and Ctrl+Shift+Tab, which the window takes before any
+  // page or view sees the keys.
+  void StepFromCommand(bool back) { Step(back); }
+
+  // ui::EventObserver:
+  void OnEvent(const ui::Event& event) override;
+  // (Not hiding ui::EventHandler's of the same name.)
+  using ui::EventHandler::OnEvent;
+#endif
 
   // TabStripModelObserver:
   void OnTabStripModelChanged(TabStripModel* tab_strip_model,
@@ -69,6 +100,9 @@ class ArclaRecentTabs : public TabStripModelObserver, public ui::EventHandler {
   std::vector<tabs::TabHandle> cycle_;
   std::optional<size_t> at_;
   bool stepping_ = false;
+#if BUILDFLAG(IS_MAC)
+  std::unique_ptr<views::EventMonitor> monitor_;
+#endif
 };
 
 #endif  // CHROME_BROWSER_UI_VIEWS_FRAME_ARCLA_RECENT_TABS_H_

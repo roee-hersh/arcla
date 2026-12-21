@@ -27,6 +27,7 @@
 #include "content/public/browser/storage_partition.h"
 #include "net/base/load_flags.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
+#include "build/build_config.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/simple_url_loader.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
@@ -39,7 +40,11 @@ namespace {
 
 constexpr char kFeed[] =
     "https://github.com/roee-hersh/arcla/releases/latest/download/"
+#if BUILDFLAG(IS_MAC)
+    "update-chromium-mac.xml";
+#else
     "update-chromium-win64.xml";
+#endif
 // The only pages the card opens: one of Arcla's releases.
 constexpr char kReleasePage[] =
     R"(https://github\.com/roee-hersh/arcla/releases/tag/arcla-\d+\.\d+\.\d+)";

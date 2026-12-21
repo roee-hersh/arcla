@@ -107,6 +107,55 @@ class WebSocket:
             pass
 
 
+MAC = sys.platform == "darwin"
+
+# Where the page card starts under the window's top. Windows has a strip with the window's buttons above
+# it; on a Mac those are in the sidebar's top row, and the card is 8 from every edge but the sidebar's.
+TOP = 8 if MAC else 36
+# A row of the window above the page card, for its colour and for dragging the window.
+STRIP_Y = 4 if MAC else 18
+# A point of the sidebar's top row with no button under it (on a Mac, between the window's buttons and
+# Back).
+SIDEBAR_GRIP = (92, 18) if MAC else (128, 18)
+
+
+def outside(inside):
+    """The size to launch() with for a window this size inside. Windows counts a border nobody sees, and
+    launch() takes that off on a Mac."""
+    return inside[0] + 16, inside[1] + 8
+
+
+# The tests name keys as Windows has them. On a Mac Arcla's shortcuts use Command where Windows uses
+# Ctrl (chrome/browser/arcla/shortcuts.cc), with these exceptions: (modifiers, key) as the tests send
+# them -> as a Mac has them. Modifiers: 1 Alt, 2 Ctrl, 4 Command, 8 Shift.
+_MAC_KEYS = {
+    (2, 9): (2, 9), (2 | 8, 9): (2 | 8, 9),  # Ctrl+Tab: the tabs in the order they were used
+    (2 | 1, 88): (2, 88),  # the AI panel: Control+X
+    (1, 37): (4, 219), (1, 39): (4, 221),  # Back and Forward: Command+[ and Command+]
+    (2, 72): (4, 89),  # History: Command+Y
+    (2, 74): (4 | 8, 74),  # Downloads: Shift+Command+J
+    (2 | 8, 79): (4 | 1, 66),  # Bookmarks: Option+Command+B
+}
+_MAC_NAMES = {219: ("[", "BracketLeft"), 221: ("]", "BracketRight"), 89: ("y", "KeyY"), 66: ("b", "KeyB")}
+
+
+def _mac_key(params):
+    """A key event as a Mac's keyboard would send it for the same shortcut. A key alone, and one with
+    Command already, are left as they are."""
+    modifiers, vk = params.get("modifiers", 0), params.get("windowsVirtualKeyCode")
+    if not modifiers & 2 and (modifiers, vk) not in _MAC_KEYS:
+        return params
+    params = dict(params)
+    if vk == 17:  # Control itself, held or let go for Ctrl+Tab
+        return params
+    to_modifiers, to_vk = _MAC_KEYS.get((modifiers, vk), ((modifiers & ~2) | 4, vk))
+    params["modifiers"] = to_modifiers
+    if to_vk != vk:
+        params["windowsVirtualKeyCode"] = params["nativeVirtualKeyCode"] = to_vk
+        params["key"], params["code"] = _MAC_NAMES[to_vk]
+    return params
+
+
 class Page:
     """One debugging target: a tab, or one of Arcla's own pages."""
 
@@ -132,6 +181,8 @@ class Page:
         """Input.dispatchKeyEvent. A key the browser takes as its own shortcut before the page sees it
         (Ctrl+T opening a tab) may never be answered, though the browser acted on it: so this waits for
         the answer only a short while, and a late one is set aside like an event."""
+        if MAC:
+            params = _mac_key(params)
         self.next_id += 1
         wanted = self.next_id
         self.ws.send(json.dumps({"id": wanted, "method": "Input.dispatchKeyEvent", "params": params}))
@@ -234,12 +285,95 @@ class Browser:
             return json.load(r)
 
     def window(self):
-        """The handle of the browser's main window (Windows)."""
+        """The handle of the browser's main window (Windows), or its number (Mac)."""
+        if MAC:
+            end = time.time() + TIMEOUT
+            while True:
+                windows = self._mac_windows()
+                if windows:
+                    return windows[0]["id"]
+                if time.time() > end:
+                    raise AssertionError("the browser has no visible window")
+                time.sleep(0.1)
         return _find_window(self.pid)
+
+    # --- Mac: the browser answers for its own windows (arcla_test_hooks_mac.mm). Nothing outside it
+    # can, without the person's mouse and keyboard or their permission to record the screen. ---
+
+    def _mac_ask(self, what, binary=False):
+        """What chrome://arcla/test/<what> answers, asked from one of Arcla's own pages."""
+        if not getattr(self, "_asker", None):
+            self._asker = self.page("chrome://arcla/")
+        # (XMLHttpRequest: fetch() does not load chrome: addresses.)
+        take = (
+            "(() => { const u = new Uint8Array(x.response); let s = '';"
+            " for (let i = 0; i < u.length; i += 32768)"
+            " s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); })()"
+            if binary else "x.responseText"
+        )
+        try:
+            answer = self._asker.js(
+                "new Promise((done, failed) => { const x = new XMLHttpRequest();"
+                f" x.responseType = '{'arraybuffer' if binary else 'text'}';"
+                f" x.open('GET', 'chrome://arcla/test/{what}');"
+                f" x.onload = () => done({take}); x.onerror = () => failed(new Error('no answer'));"
+                " x.send(); })")
+        except (RuntimeError, OSError):
+            # (That page went with its window: ask another.)
+            self._asker = None
+            raise
+        return base64.b64decode(answer) if binary else answer
+
+    def _mac_windows(self, bubbles=False):
+        return json.loads(self._mac_ask("windows?bubbles=1" if bubbles else "windows"))
+
+    def mac_popups(self):
+        """Every window of the browser on the screen, its bubbles and menus too: {number: (left, top,
+        right, bottom)}. A menu inside the open menu has a number below zero and no place: it is gone
+        into with keys, not drawn."""
+        # (Number 0 is not a window of the browser's own making: the system's, for the menu bar.)
+        return {w["id"]: tuple(w["rect"]) for w in json.loads(self._mac_ask("popups")) if w["id"]}
+
+    def mac_menu(self):
+        """The open menu's items, [{title, enabled, checked, separator, items}], or None."""
+        return json.loads(self._mac_ask("menu"))
+
+    def mac_message(self, window, message, key):
+        """What the tests send a window on Windows with PostMessage: a key (0x0100), or its close
+        button (0x0010). A key for a menu does what it would do there (arcla_test_hooks_mac.mm)."""
+        if message == 0x0010:
+            self._mac_ask(f"close?id={window}")
+            return
+        assert message == 0x0100, message
+        kinds = {w["id"]: w["kind"] for w in json.loads(self._mac_ask("popups"))}
+        if kinds.get(window) in ("NSPopupMenuWindow", "menu"):
+            # (The menu's window can be on the screen a moment before the menu takes keys.)
+            end = time.time() + 3
+            while self._mac_ask("menu") == "null" and time.time() < end:
+                time.sleep(0.05)
+            self._mac_ask(f"menu?vk={key}")
+        else:
+            self._mac_ask(f"key?id={window}&vk={key}")
+
+    def _mac_grab(self, window=None):
+        # (A window that has just opened may not have been drawn yet.)
+        end = time.time() + 5
+        while True:
+            data = self._mac_ask(f"shot?id={window or self.window()}", binary=True)
+            if len(data) >= 8:
+                break
+            if time.time() > end:
+                raise AssertionError("the window could not be copied")
+            time.sleep(0.25)
+        width, height = struct.unpack("<II", data[:8])
+        return width, height, data[8:]
 
     def hit(self, x, y):
         """What the window says is at (x, y) of its client area: "caption" (moves the window),
         "client", or the number Windows uses for anything else. Asks the window; moves no mouse."""
+        if MAC:
+            answer = self._mac_ask(f"hit?id={self.window()}&x={int(x)}&y={int(y)}")
+            return answer if answer in ("caption", "client") else int(answer)
         user32 = ctypes.windll.user32
         point = ctypes.wintypes.POINT(x, y)
         user32.ClientToScreen(self.window(), ctypes.byref(point))
@@ -251,10 +385,46 @@ class Browser:
         code = user32.SendMessageW(self.window(), WM_NCHITTEST, 0, (point.y << 16) | (point.x & 0xFFFF))
         return {1: "client", 2: "caption"}.get(code, code)
 
+    def window_drag(self, x, y, to_x, steps=10, window=None):
+        """A drag from (x, y) of the window's client area along the row to to_x, sent to the window as
+        messages. Moves no mouse."""
+        window = window or self.window()
+        if MAC:
+            self._mac_ask(f"drag?id={window}&x={int(x)}&y={int(y)}&tox={int(to_x)}&toy={int(y)}")
+            return
+        user32 = ctypes.windll.user32
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.SendMessageW.argtypes = [
+            ctypes.wintypes.HWND, ctypes.c_uint, ctypes.wintypes.WPARAM, ctypes.wintypes.LPARAM,
+        ]
+        at = lambda px: (y << 16) | (px & 0xFFFF)
+        user32.SendMessageW(window, 0x0200, 0, at(x))
+        user32.SendMessageW(window, 0x0201, 0x0001, at(x))
+        for i in range(1, steps + 1):
+            user32.SendMessageW(window, 0x0200, 0x0001, at(x + (to_x - x) * i // steps))
+        user32.SendMessageW(window, 0x0202, 0, at(to_x))
+
+    def popup_click(self, window, x, y):
+        """A left click at (x, y) of one of the browser's pop-up windows, sent to it as messages."""
+        if MAC:
+            self._mac_ask(f"click?id={window}&x={int(x)}&y={int(y)}")
+            return
+        user32 = ctypes.windll.user32
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.SendMessageW.argtypes = [
+            ctypes.wintypes.HWND, ctypes.c_uint, ctypes.wintypes.WPARAM, ctypes.wintypes.LPARAM,
+        ]
+        at = (y << 16) | (x & 0xFFFF)
+        for message, held in ((0x0200, 0), (0x0201, 0x0001), (0x0202, 0)):
+            user32.SendMessageW(window, message, held, at)
+
     def window_click(self, x, y):
         """A left click at (x, y) of the window's client area, sent to the window as messages: it goes
         through the browser's own window code (focus moves between its parts) as a person's would.
         Moves no mouse."""
+        if MAC:
+            self._mac_ask(f"click?id={self.window()}&x={int(x)}&y={int(y)}")
+            return
         user32 = ctypes.windll.user32
         user32.SendMessageW.restype = ctypes.c_ssize_t
         user32.SendMessageW.argtypes = [
@@ -268,6 +438,9 @@ class Browser:
     def window_key_up(self, vk):
         """A key let go of, sent to the window as a message: the browser's own window code sees it before
         the page does, as a person's would. Moves no real keyboard."""
+        if MAC:
+            self._mac_ask(f"keyup?id={self.window()}&vk={vk}")
+            return
         user32 = ctypes.windll.user32
         user32.SendMessageW.restype = ctypes.c_ssize_t
         user32.SendMessageW.argtypes = [
@@ -279,21 +452,30 @@ class Browser:
 
     def windows(self):
         """Titles of all the browser's visible top-level windows."""
+        if MAC:
+            return [w["title"] for w in self._mac_windows(bubbles=True)]
         return _window_titles(self.pid)
 
     def window_rects(self):
         """(title, (left, top, right, bottom)) of each visible top-level window, on the screen."""
+        if MAC:
+            return [(w["title"], tuple(w["rect"])) for w in self._mac_windows(bubbles=True)]
         return _window_titles(self.pid, with_rects=True)
 
     def window_size(self):
         """(width, height) of the window's client area, in physical pixels."""
+        if MAC:
+            # (A Mac's window is all client area, and the tests run it at one pixel a point.)
+            left, top, right, bottom = next(
+                w["rect"] for w in self._mac_windows() if w["id"] == self.window())
+            return right - left, bottom - top
         rect = ctypes.wintypes.RECT()
         ctypes.windll.user32.GetClientRect(self.window(), ctypes.byref(rect))
         return rect.right, rect.bottom
 
     def screenshot(self, path):
         """Saves the whole window as a PNG: the frame, Arcla's parts and the page. No focus needed."""
-        width, height, data = _grab_window(self.window())
+        width, height, data = self._mac_grab() if MAC else _grab_window(self.window())
         _write_png(path, width, height, data)
         return path
 
@@ -303,7 +485,7 @@ class Browser:
         x and y count from the window's own corner, which on Windows is a few pixels outside what
         is seen: `frame()` says where the visible window starts.
         """
-        width, height, data = _grab_window(self.window())
+        width, height, data = self._mac_grab() if MAC else _grab_window(self.window())
 
         def pixel(x, y):
             at = (y * width + x) * 4
@@ -313,6 +495,8 @@ class Browser:
 
     def frame(self):
         """(left, top) of the client area inside the window rectangle `pixels` covers."""
+        if MAC:
+            return 0, 0
         user32 = ctypes.windll.user32
         window, corner = ctypes.wintypes.RECT(), ctypes.wintypes.POINT(0, 0)
         user32.GetWindowRect(self.window(), ctypes.byref(window))
@@ -333,6 +517,10 @@ def launch(binary, args=(), size=(1440, 900), profile=None, as_a_person=False, r
     or its space (littlearc.py). Without it, it is a tab, as the other tests start on a page.
     """
     profile = profile or tempfile.mkdtemp(prefix="arcla-cr-")
+    if MAC and size:
+        # The tests give the size Windows is asked for, which counts 16 across and 8 down of border
+        # nobody sees. A Mac's window has none: this is the same size inside.
+        size = (size[0] - 16, size[1] - 8)
     port_file = os.path.join(profile, "DevToolsActivePort")
     if os.path.exists(port_file):
         os.remove(port_file)
@@ -373,6 +561,9 @@ def launch(binary, args=(), size=(1440, 900), profile=None, as_a_person=False, r
         # A test window under another one (the user's own browser, say) still draws: Windows would
         # have its pages hidden, and a hidden page draws nothing.
         "--disable-backgrounding-occluded-windows",
+        # A Mac: the browser answers the tests for its own windows (arcla_test_hooks_mac.mm), and its
+        # key for saved passwords is not the Keychain's.
+        *(("--arcla-test-hooks", "--use-mock-keychain") if MAC else ()),
         *(() if route_links else ("--arcla-links-as-tabs",)),
         # No Arc to import from, whatever is on this computer, unless a test names a folder.
         *(
@@ -400,11 +591,41 @@ def launch(binary, args=(), size=(1440, 900), profile=None, as_a_person=False, r
     time.sleep(0.2)
     with open(port_file) as f:
         port = int(f.readline())
-    return proc, Browser(port, proc.pid), profile
+    browser = Browser(port, proc.pid)
+    _BROWSERS[proc.pid] = browser
+    return proc, browser, profile
+
+
+# The browsers started, by process: the tests' helpers for menus know a browser by that number.
+_BROWSERS = {}
+
+
+class _MacUser32:
+    """The two things the tests ask of Windows' user32 that a Mac's browser can be asked instead."""
+
+    def PostMessageW(self, window, message, key, _):
+        for browser in _BROWSERS.values():
+            try:
+                if window in browser.mac_popups():
+                    browser.mac_message(window, message, key)
+                    return
+            except (RuntimeError, OSError, AssertionError):
+                pass
+
+
+def user32():
+    """Windows' user32, or on a Mac what stands for it."""
+    return _MacUser32() if MAC else ctypes.windll.user32
+
+
+def popups(pid):
+    """A Mac's popups() of menus.py: the browser's windows on the screen."""
+    return _BROWSERS[pid].mac_popups()
 
 
 def quit(proc, browser, profile, keep_profile=False):
     browser.close()
+    _BROWSERS.pop(browser.pid, None)
     try:
         request = urllib.request.Request(f"http://127.0.0.1:{browser.port}/json/version")
         with urllib.request.urlopen(request, timeout=5) as r:
@@ -483,6 +704,23 @@ def _window_titles(pid, with_rects=False):
 
 def _grab_window(hwnd):
     """(width, height, BGRA bytes) of the window as the compositor drew it."""
+    if MAC:
+        for browser in list(_BROWSERS.values()):
+            if hwnd in browser.mac_popups():
+                kinds = {w["id"]: w["kind"] for w in json.loads(browser._mac_ask("popups"))}
+                if kinds[hwnd] in ("NSPopupMenuWindow", "menu"):
+                    # The system draws its menus itself, and the browser cannot copy them: one black
+                    # dot stands for the picture. What is in the menu is asked of it (mac_menu()).
+                    return 1, 1, b"\x00\x00\x00\xff"
+                if hwnd != browser.window():
+                    try:
+                        return browser._mac_grab(hwnd)
+                    except AssertionError:
+                        # A bubble that stands out of the window it belongs to cannot be copied
+                        # either (arcla_test_hooks_mac.mm): the same black dot.
+                        return 1, 1, b"\x00\x00\x00\xff"
+                return browser._mac_grab(hwnd)
+        raise AssertionError("no such window")
     user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
     rect = ctypes.wintypes.RECT()
     user32.GetWindowRect(hwnd, ctypes.byref(rect))

@@ -41,7 +41,10 @@ import time
 import urllib.parse
 import zlib
 import base64
-import msvcrt
+try:
+    import msvcrt
+except ImportError:  # not Windows
+    msvcrt = None
 from ctypes import wintypes
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -50,9 +53,21 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cdp  # noqa: E402
 from menus import popups, new_popup  # noqa: E402
 
-user32 = ctypes.windll.user32
+user32 = cdp.user32()
 REQUESTS = []
 THIRD = []  # a third site, which Arc has no icon for
+
+
+# What a Mac's Arcla leaves out (docs/chromium-mac.md): Arc's passwords and cookies. The rows and the
+# result lines for them are on Windows only.
+LEFT_OUT = ("Saved passwords", "Stay signed in to sites (cookies)")
+
+
+def here(rows):
+    """Rows of the chooser, or lines of the result, as this computer's Arcla has them."""
+    if not cdp.MAC:
+        return rows
+    return [r for r in rows if r[0] not in LEFT_OUT and "password" not in r[1] and "ookie" not in r[1]]
 
 
 def step(text):
@@ -219,6 +234,10 @@ class BLOB(ctypes.Structure):
 
 def dpapi(data, protect):
     """Data protected for this Windows account, or read back."""
+    if not hasattr(ctypes, "windll"):
+        # Not Windows: Arcla does not bring passwords or cookies over there (docs/chromium-mac.md), and
+        # nothing reads this key.
+        return data
     buf = ctypes.create_string_buffer(data, len(data))
     out = BLOB()
     call = ctypes.windll.crypt32.CryptProtectData if protect else ctypes.windll.crypt32.CryptUnprotectData
@@ -418,6 +437,9 @@ def main():
         wait(sheet, lambda v: not v["shown"], "the sheet closed")
 
     def press(label):
+        # (The sheet may still be drawing its buttons.)
+        s["sheet"].wait("[...document.querySelectorAll('#arcla-arc button')].some(b => b.textContent == "
+                       + json.dumps(label) + ")", what=f"the button {label}")
         s["sheet"].js(
             "(() => { for (const b of document.querySelectorAll('#arcla-arc [data-press]')) b.removeAttribute('data-press');"
             " const b = [...document.querySelectorAll('#arcla-arc button')].find(b => b.textContent == "
@@ -487,25 +509,25 @@ def main():
         step("2. Choose what comes over")
         press("Import from Arc\u2026")
         v = sheet_with("Import from Arc")
-        want = [["\U0001F3E0 Personal", "6 pinned \u00B7 3 folders \u00B7 1 split", True, False],
+        want = here([["\U0001F3E0 Personal", "6 pinned \u00B7 3 folders \u00B7 1 split", True, False],
                 ["\U0001F4BC Work", "3 pinned \u00B7 1 split", True, False],
                 ["Favourites", "3", True, False],
                 ["Today's unpinned tabs", "2", False, False],
                 ["History", "", True, False],
                 ["Saved passwords", "", True, False],
-                ["Stay signed in to sites (cookies)", "", True, False]]
+                ["Stay signed in to sites (cookies)", "", True, False]])
         assert v["picks"] == want, v["picks"]
         assert v["sections"] == ["Spaces", "From Arc's browser data"], v["sections"]
         assert v["buttons"] == ["Cancel", "Import*"], v
         assert v["swatches"][:2] == ["rgb(242, 115, 179)", "rgb(26, 89, 255)"], v["swatches"]
         # Nothing ticked: nothing to import.
-        data = ("History", "Saved passwords", "Stay signed in to sites (cookies)")
+        data = ("History",) if cdp.MAC else ("History", "Saved passwords", "Stay signed in to sites (cookies)")
         for name in ("\U0001F3E0 Personal", "\U0001F4BC Work", "Favourites", *data):
             pick(name)
         v = wait(sheet, lambda v: v["buttons"] == ["Cancel", "Import* (off)"], "Import off with nothing ticked")
         for name in ("\U0001F3E0 Personal", "\U0001F4BC Work", "Favourites", "Today's unpinned tabs", *data):
             pick(name)
-        v = wait(sheet, lambda v: [p[2] for p in v["picks"]] == [True] * 7, "everything ticked")
+        v = wait(sheet, lambda v: [p[2] for p in v["picks"]] == [True] * len(want), "everything ticked")
         assert v["buttons"] == ["Cancel", "Import*"], v
         time.sleep(0.3)
         browser.screenshot(os.path.join(args.out, "arc-choose.png"))
@@ -514,14 +536,14 @@ def main():
         del REQUESTS[:]
         press("Import")
         v = sheet_with("Arc is in Arcla", timeout=60)
-        assert v["steps"] == [["ok", "2 spaces, 11 tabs, 3 folders, 2 split views, 3 favourites"],
-                              ["ok", "3 history pages"], ["ok", "1 password"], ["ok", "3 cookies"]], v["steps"]
+        assert v["steps"] == here([["ok", "2 spaces, 11 tabs, 3 folders, 2 split views, 3 favourites"],
+                                   ["ok", "3 history pages"], ["ok", "1 password"], ["ok", "3 cookies"]]), v["steps"]
         assert v["buttons"] == ["Show my spaces*"], v
         got = s["sidebar"].send("Network.getAllCookies")["cookies"]
         got = sorted((c["domain"], c["name"], c["value"], c["session"], c["secure"], c["httpOnly"]) for c in got)
-        assert got == [(".example.com", "late", "in-the-log", False, True, True),
-                       (".example.com", "session_id", "abc123", False, True, True),
-                       ("shop.example.com", "cart", "3-items", True, True, True)], got
+        assert got == ([] if cdp.MAC else [(".example.com", "late", "in-the-log", False, True, True),
+                                           (".example.com", "session_id", "abc123", False, True, True),
+                                           ("shop.example.com", "cart", "3-items", True, True, True)]), got
         assert v["notes"] == ["2 things only Arc can open (easels, notes, arc:// pages) stayed in Arc."], v["notes"]
         time.sleep(0.3)
         browser.screenshot(os.path.join(args.out, "arc-done.png"))
@@ -600,10 +622,13 @@ def main():
         db = sqlite3.connect(os.path.join(s["profile"], "Default", "Login Data"))
         logins = db.execute("SELECT origin_url, username_value, password_value FROM logins").fetchall()
         db.close()
-        mine = local_state_key(s["profile"])
-        logins = [(o, u, unseal(mine, p).decode()) for o, u, p in logins]
-        assert logins == [("https://login.example.com/", "me@example.com", "arc-secret-1")], [
-            (o, u, len(p)) for o, u, p in logins]
+        if cdp.MAC:
+            assert logins == [], "a password came over on a Mac"
+        else:
+            mine = local_state_key(s["profile"])
+            logins = [(o, u, unseal(mine, p).decode()) for o, u, p in logins]
+            assert logins == [("https://login.example.com/", "me@example.com", "arc-secret-1")], [
+                (o, u, len(p)) for o, u, p in logins]
         asked = len(REQUESTS)
         start(profile=s["profile"], extra=["--restore-last-session"])
         browser = s["browser"]
@@ -633,20 +658,26 @@ def main():
         assert picks["\U0001F4BC Work"] == ["0 pinned new", True, False], picks
         assert picks["Favourites"] == ["0", False, True], picks
         # History is not ticked a second time; passwords and cookies are.
-        assert picks["History"] == ["", False, False] and picks["Saved passwords"] == ["", True, False], picks
-        # Arc is running and holds its cookies.
-        held = os.open(os.path.join(arc, "User Data", "Default", "Network", "Cookies"), os.O_RDWR | os.O_BINARY)
-        msvcrt.locking(held, msvcrt.LK_NBLCK, 4096)
-        try:
+        assert picks["History"] == ["", False, False], picks
+        if cdp.MAC:
             press("Import")
             v = sheet_with("Arc is in Arcla", timeout=60)
-        finally:
-            os.lseek(held, 0, os.SEEK_SET)
-            msvcrt.locking(held, msvcrt.LK_UNLCK, 4096)
-            os.close(held)
-        assert v["steps"] == [["ok", "0 spaces, 1 tab"], ["ok", "0 passwords"],
-                              ["warn", "Cookies: Arc is still open"]], v["steps"]
-        assert any("Quit Arc and choose Import from Arc" in n for n in v["notes"]), v
+            assert v["steps"] == [["ok", "0 spaces, 1 tab"]], v["steps"]
+        else:
+            assert picks["Saved passwords"] == ["", True, False], picks
+            # Arc is running and holds its cookies.
+            held = os.open(os.path.join(arc, "User Data", "Default", "Network", "Cookies"), os.O_RDWR | os.O_BINARY)
+            msvcrt.locking(held, msvcrt.LK_NBLCK, 4096)
+            try:
+                press("Import")
+                v = sheet_with("Arc is in Arcla", timeout=60)
+            finally:
+                os.lseek(held, 0, os.SEEK_SET)
+                msvcrt.locking(held, msvcrt.LK_UNLCK, 4096)
+                os.close(held)
+            assert v["steps"] == [["ok", "0 spaces, 1 tab"], ["ok", "0 passwords"],
+                                  ["warn", "Cookies: Arc is still open"]], v["steps"]
+            assert any("Quit Arc and choose Import from Arc" in n for n in v["notes"]), v
         time.sleep(0.3)
         browser.screenshot(os.path.join(args.out, "arc-busy.png"))
         press("Show my spaces")
@@ -665,15 +696,21 @@ def main():
         assert v["buttons"] == ["Cancel", "Import the rest*"], v
         press("Import the rest")
         v = sheet_with("Import from Arc")
-        assert v["picks"] == [["History", "", False, False], ["Saved passwords", "", True, False],
-                              ["Stay signed in to sites (cookies)", "", True, False]], v["picks"]
-        press("Import")
-        v = sheet_with("Arc is in Arcla", timeout=60)
-        assert v["steps"] == [["ok", "0 passwords"], ["ok", "0 cookies"]], v["steps"]
-        assert v["buttons"] == ["Close*"] and v["notes"] == [], v
-        press("Close")
-        sheet_gone()
-        assert len(s["sidebar"].send("Network.getAllCookies")["cookies"]) == 3
+        assert v["picks"] == here([["History", "", False, False], ["Saved passwords", "", True, False],
+                                   ["Stay signed in to sites (cookies)", "", True, False]]), v["picks"]
+        if cdp.MAC:
+            # (Nothing is ticked: on a Mac the rest is history, brought over already.)
+            assert v["buttons"] == ["Cancel", "Import* (off)"], v
+            press("Cancel")
+            sheet_gone()
+        else:
+            press("Import")
+            v = sheet_with("Arc is in Arcla", timeout=60)
+            assert v["steps"] == [["ok", "0 passwords"], ["ok", "0 cookies"]], v["steps"]
+            assert v["buttons"] == ["Close*"] and v["notes"] == [], v
+            press("Close")
+            sheet_gone()
+            assert len(s["sidebar"].send("Network.getAllCookies")["cookies"]) == 3
 
         step("11. Arc's folder is unchanged")
         with open(os.path.join(arc, "StorableSidebar.json")) as f:

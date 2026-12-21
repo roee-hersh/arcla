@@ -18,7 +18,11 @@ import cdp
 from command import key
 
 INSIDE = (1440, 900)
-OUTSIDE = (INSIDE[0] + 16, INSIDE[1] + 8)
+OUTSIDE = cdp.outside(INSIDE)
+# The sidebar's button, hidden and shown: on a Mac after the window's own buttons, and in the top row's
+# right end before the AI panel's (docs/chromium-mac.md).
+BUTTON = [78, 4, 28, 28] if cdp.MAC else [8, 4, 28, 28]
+SHOWN_BUTTON = [190, 4, 28, 28] if cdp.MAC else [220, 4, 28, 28]
 
 
 def step(text):
@@ -42,19 +46,20 @@ def main():
         sidebar = browser.page("chrome://arcla/")
         sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")
         page = browser.page(page_url("Alpha"))
-        assert page.js("[innerWidth, innerHeight]") == [INSIDE[0] - 256 - 8, INSIDE[1] - 36 - 8]
+        assert page.js("[innerWidth, innerHeight]") == [INSIDE[0] - 256 - 8, INSIDE[1] - cdp.TOP - 8]
 
         step("1. The sidebar button hides the sidebar: the page is 8 from the left, the button at [8, 4]")
         sidebar.click("#sidebar-button")
         page.wait(f"innerWidth == {INSIDE[0] - 16}", what="the page the window's width")
+        # (A Mac: the button is after the window's own, which would be over the page: it starts under them.)
         assert page.js("innerHeight") == INSIDE[1] - 36 - 8
-        sidebar.wait("innerWidth < 100", what="the sidebar down to its button")
-        assert sidebar.rect("#sidebar-button") == [8, 4, 28, 28], sidebar.rect("#sidebar-button")
+        sidebar.wait("innerWidth < 150", what="the sidebar down to its button")
+        assert sidebar.rect("#sidebar-button") == BUTTON, sidebar.rect("#sidebar-button")
         assert sidebar.js("document.querySelector('#pill').getBoundingClientRect().width") == 0
         assert sidebar.js("document.querySelector('#sidebar-button').title") == "Show sidebar"
         time.sleep(0.5)
         hits = {name: browser.hit(x, y) for name, (x, y) in
-                {"button": (22, 18), "beside the button": (120, 18), "the page": (400, 300)}.items()}
+                {"button": (BUTTON[0] + 14, 18), "beside the button": (220, 18), "the page": (400, 300)}.items()}
         assert hits == {"button": "client", "beside the button": "caption", "the page": "client"}, hits
         browser.screenshot(os.path.join(args.out, "hide-window.png"))
 
@@ -70,7 +75,7 @@ def main():
         key(page, "s", "KeyS", 83, ctrl=True)
         page.wait(f"innerWidth == {INSIDE[0] - 256 - 8}", what="the page beside the sidebar again")
         sidebar.wait("innerWidth == 256", what="the whole sidebar")
-        assert sidebar.rect("#sidebar-button") == [220, 4, 28, 28], sidebar.rect("#sidebar-button")
+        assert sidebar.rect("#sidebar-button") == SHOWN_BUTTON, sidebar.rect("#sidebar-button")
         assert sidebar.rect("#pill") == [8, 38, 240, 36], sidebar.rect("#pill")
 
         step("4. Ctrl+S hides it; a restart brings the window back with its sidebar")

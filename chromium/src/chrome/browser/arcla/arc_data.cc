@@ -44,7 +44,9 @@ namespace {
 constexpr int kMaxPages = 50000;
 // The longest a cookie may live (in Chromium, and so in Arc): 400 days.
 constexpr base::TimeDelta kMaxCookieAge = base::Days(400);
+#if BUILDFLAG(IS_WIN)
 constexpr size_t kMaxLocalStateBytes = 64 * 1024 * 1024;
+#endif
 
 // Chromium counts time in microseconds from 1601-01-01.
 base::Time FromChromium(int64_t microseconds) {

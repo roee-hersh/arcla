@@ -6,12 +6,15 @@
 #include "chrome/browser/ui/webui/arcla/arcla_sheet_handler.h"
 
 #include <utility>
+#include <vector>
 
 #include "base/functional/bind.h"
+#include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/arcla/shortcuts.h"
 #include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/ui/accelerator_table.h"
+#include "chrome/browser/ui/views/frame/arcla_keys.h"
 #include "ui/events/event_constants.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -125,7 +128,14 @@ void ArclaSheetHandler::GetShortcuts(GetShortcutsCallback callback) {
   // The browser's keys for everything else. (The sidebar's and the spaces'
   // keys are Arcla's rows above.)
   std::vector<arcla::mojom::TakenKeyPtr> taken;
-  for (const AcceleratorMapping& entry : GetAcceleratorList()) {
+  std::vector<AcceleratorMapping> browser_keys = GetAcceleratorList();
+#if BUILDFLAG(IS_MAC)
+  // A Mac's are mostly the menu bar's.
+  for (const auto& [key, command] : arcla_keys::MenuBarKeys()) {
+    browser_keys.push_back({key.key_code(), key.modifiers(), command});
+  }
+#endif
+  for (const AcceleratorMapping& entry : browser_keys) {
     if (entry.command_id == IDC_TOGGLE_VERTICAL_TABS_COLLAPSE ||
         entry.command_id == IDC_SELECT_LAST_TAB ||
         (entry.command_id >= IDC_SELECT_TAB_0 &&
@@ -135,7 +145,8 @@ void ArclaSheetHandler::GetShortcuts(GetShortcutsCallback callback) {
     if (const std::optional<arcla::Keys> keys = arcla::KeysOf(
             entry.keycode, entry.modifiers & ui::EF_CONTROL_DOWN,
             entry.modifiers & ui::EF_ALT_DOWN,
-            entry.modifiers & ui::EF_SHIFT_DOWN)) {
+            entry.modifiers & ui::EF_SHIFT_DOWN,
+            entry.modifiers & ui::EF_COMMAND_DOWN)) {
       taken.push_back(
           arcla::mojom::TakenKey::New(ToMojo(*keys), entry.command_id));
     }

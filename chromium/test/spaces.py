@@ -56,7 +56,7 @@ def background(browser, hue, saturation, what, dark=False):
     w, h = browser.window_size()
     look = dark_background if dark else window_background
     check_pixels(browser, [((x, y), look(x + 0.5, y + 0.5, w, h, hue=hue, saturation=saturation), f"{what}, {where}")
-                           for where, (x, y) in {"under the rows": (128, 790), "above the page": (456, 18)}.items()])
+                           for where, (x, y) in {"under the rows": (128, 790), "above the page": (456, cdp.STRIP_Y)}.items()])
 
 
 def editor(sidebar, js):

@@ -22,6 +22,7 @@ import argparse
 import ctypes
 import http.server
 import json
+import re
 import os
 import shutil
 import sys
@@ -33,8 +34,47 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cdp  # noqa: E402
 from menus import popups, new_popup  # noqa: E402
 
-user32 = ctypes.windll.user32
+user32 = cdp.user32()
 ALT, CTRL, SHIFT = 1, 2, 8
+
+# A Mac's editor writes keys as the Mac's menus do (⇧⌘C, docs/chromium-mac.md), and some of its defaults
+# are the Mac's own. The test is written in Windows' words: on a Mac what the editor shows is turned into
+# them here, each Mac text into the one Windows text it stands for, so a wrong Mac text still fails.
+MAC_DEFAULTS = {"⌃X": "Ctrl+Alt+X", "⌃Tab": "Ctrl+Tab", "⌘[": "Alt+\u2190", "⌘]": "Alt+\u2192",
+                "⌘Y": "Ctrl+H", "⇧⌘J": "Ctrl+J", "⌥⌘B": "Ctrl+Shift+O"}
+# The pin's new keys in step 6: Ctrl+Alt+P, but on a Mac ⌥⌘P is the browser's (print with the system's
+# dialog), so ⌥⌘K there.
+PIN = "K" if cdp.MAC else "P"
+# Reload's new keys in step 8: Ctrl+Alt+R, on a Mac ⌥⌘E (⌥⌘R is the browser's there).
+RELOAD = "E" if cdp.MAC else "R"
+MAC_WORDS = {"Add ⌘, ⌥ or ⌃.": "Add Ctrl or Alt.", "for example ⌥1.": "for example Alt+1."}
+
+
+def as_windows(value):
+    """The editor's state with its Mac key texts in Windows' words (on Windows, as it is)."""
+    if not cdp.MAC:
+        return value
+    if isinstance(value, dict):
+        return {k: as_windows(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [as_windows(v) for v in value]
+    if not isinstance(value, str):
+        return value
+    for mac, win in MAC_WORDS.items():
+        value = value.replace(mac, win)
+
+    def one(m):
+        text = m.group(0)
+        if text in MAC_DEFAULTS:
+            return MAC_DEFAULTS[text]
+        signs, key = m.group(1), m.group(2)
+        # (Windows writes Ctrl, Shift, Alt in that order. A Mac's ⌃ is no key Windows has: kept.)
+        if "⌃" in signs:
+            return text
+        return ("Ctrl+" if "⌘" in signs else "") + ("Shift+" if "⇧" in signs else "") + \
+            ("Alt+" if "⌥" in signs else "") + key
+    return re.sub(r"([⌃⌥⇧⌘]+)(1 \u2026 9|Tab|Enter|Esc|[\[\]]|[\u2190-\u2193]|[A-Z0-9]\b|F\d+)", one, value)
+
 LOADS = []
 
 
@@ -96,7 +136,7 @@ EDITOR = """
 # What a key is called, where it is on the keyboard, and its number.
 KEYS = {
     "P": ("p", "KeyP", 0x50), "S": ("s", "KeyS", 0x53), "D": ("d", "KeyD", 0x44), "R": ("r", "KeyR", 0x52),
-    "C": ("c", "KeyC", 0x43), "T": ("t", "KeyT", 0x54), "K": ("k", "KeyK", 0x4B),
+    "C": ("c", "KeyC", 0x43), "T": ("t", "KeyT", 0x54), "K": ("k", "KeyK", 0x4B), "E": ("e", "KeyE", 0x45),
     "1": ("1", "Digit1", 0x31), "2": ("2", "Digit2", 0x32), "3": ("3", "Digit3", 0x33),
     "Tab": ("Tab", "Tab", 0x09), "Escape": ("Escape", "Escape", 0x1B), "F5": ("F5", "F5", 0x74),
     "F8": ("F8", "F8", 0x77), "Backspace": ("Backspace", "Backspace", 0x08),
@@ -163,7 +203,7 @@ def main():
         if not s["sheet"]:
             s["sheet"] = s["browser"].page("chrome://arcla/sheet.html")
             s["sheet"].wait("!!document.querySelector('#arcla-keys')", what="the sheet's page")
-        return s["sheet"].js(EDITOR)
+        return as_windows(s["sheet"].js(EDITOR))
 
     def row(v, rid):
         return next(r for r in v["rows"] if r["id"] == rid)
@@ -331,13 +371,13 @@ def main():
 
         step("6. New keys for a row: Ctrl+Alt+P pins, Ctrl+D no longer does")
         change("pin")
-        record("P", CTRL | ALT)
-        v = wait(editor, lambda v: row(v, "pin")["keys"] == "Ctrl+Alt+P", "the pin's new keys")
-        assert v["note"] == "\u201cPin or unpin a tab\u201d is now Ctrl+Alt+P." and not v["bad"], v
+        record(PIN, CTRL | ALT)
+        v = wait(editor, lambda v: row(v, "pin")["keys"] == f"Ctrl+Alt+{PIN}", "the pin's new keys")
+        assert v["note"] == f"\u201cPin or unpin a tab\u201d is now Ctrl+Alt+{PIN}." and not v["bad"], v
         done()
-        press("P", CTRL | ALT)
-        wait(pinned, lambda v: v["rows"] == ["Alpha"], "Ctrl+Alt+P pins")
-        press("P", CTRL | ALT)
+        press(PIN, CTRL | ALT)
+        wait(pinned, lambda v: v["rows"] == ["Alpha"], f"Ctrl+Alt+{PIN} pins")
+        press(PIN, CTRL | ALT)
         wait(pinned, lambda v: v["rows"] == [], "and unpins")
 
         step("7. The spaces' keys take other modifiers")
@@ -387,26 +427,28 @@ def main():
         s["tab"].wait("document.readyState == 'complete'", what="reloaded")
         open_editor()
         change("browser.reload")
-        record("F5")
-        v = wait(editor, lambda v: v["note"].startswith("F5 already does this"), "its second key is refused")
-        assert v["note"] == "F5 already does this (a second key the browser has for it). Try another.", v
+        if not cdp.MAC:  # (A Mac's browser has no second key for Reload.)
+            record("F5")
+            v = wait(editor, lambda v: v["note"].startswith("F5 already does this"), "its second key is refused")
+            assert v["note"] == "F5 already does this (a second key the browser has for it). Try another.", v
         record("T", CTRL)
         v = wait(editor, lambda v: v["note"] == "Ctrl+T is already \u201cNew tab\u201d.", "another row's key")
         assert v["swap"] == "Swap: \u201cNew tab\u201d gets Ctrl+R", v
-        record("R", CTRL | ALT)
-        v = wait(editor, lambda v: row(v, "browser.reload")["keys"] == "Ctrl+Alt+R", "Reload's new keys")
-        assert v["note"] == "\u201cReload\u201d is now Ctrl+Alt+R." and row(v, "browser.reload")["custom"], v
+        record(RELOAD, CTRL | ALT)
+        v = wait(editor, lambda v: row(v, "browser.reload")["keys"] == f"Ctrl+Alt+{RELOAD}", "Reload's new keys")
+        assert v["note"] == f"\u201cReload\u201d is now Ctrl+Alt+{RELOAD}." and row(v, "browser.reload")["custom"], v
         done()
         n = loads()["n"]
         press("R", CTRL)
         time.sleep(1)
         assert loads()["n"] == n, "Ctrl+R no longer reloads"
-        press("R", CTRL | ALT)
-        wait(loads, lambda v: v["n"] == n + 1, "Ctrl+Alt+R reloads")
+        press(RELOAD, CTRL | ALT)
+        wait(loads, lambda v: v["n"] == n + 1, f"Ctrl+Alt+{RELOAD} reloads")
         s["tab"].wait("document.readyState == 'complete'", what="reloaded")
-        press("F5")
-        wait(loads, lambda v: v["n"] == n + 2, "F5 still reloads")
-        s["tab"].wait("document.readyState == 'complete'", what="reloaded")
+        if not cdp.MAC:
+            press("F5")
+            wait(loads, lambda v: v["n"] == n + 2, "F5 still reloads")
+            s["tab"].wait("document.readyState == 'complete'", what="reloaded")
 
         step("9. Esc closes the editor; the changed keys are there after a restart")
         v = open_editor()
@@ -420,11 +462,11 @@ def main():
         s["tab"].wait("document.readyState == 'complete'", what="the page after a restart")
         v = open_editor()
         assert [(r["id"], r["keys"]) for r in v["rows"] if r["custom"]] == [
-            ("pin", "Ctrl+Alt+P"), ("space", "Alt+1 \u2026 9"), ("browser.reload", "Ctrl+Alt+R")], v["rows"]
+            ("pin", f"Ctrl+Alt+{PIN}"), ("space", "Alt+1 \u2026 9"), ("browser.reload", f"Ctrl+Alt+{RELOAD}")], v["rows"]
         done()
         n = loads()["n"]
-        press("R", CTRL | ALT)
-        wait(loads, lambda v: v["n"] == n + 1, "Ctrl+Alt+R reloads after a restart")
+        press(RELOAD, CTRL | ALT)
+        wait(loads, lambda v: v["n"] == n + 1, f"Ctrl+Alt+{RELOAD} reloads after a restart")
         s["tab"].wait("document.readyState == 'complete'", what="reloaded")
 
         step("10. Reset all puts every row back")

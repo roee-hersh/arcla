@@ -360,11 +360,14 @@ void ArclaPageHandler::ShowArcChooser() {
     passwords.checked = true;
     content.items.push_back(std::move(passwords));
 #endif
+#if !BUILDFLAG(IS_MAC)
+    // (On a Mac the key is in the Keychain, which is not read yet.)
     ArclaSheet::Item cookies;
     cookies.name = "Stay signed in to sites (cookies)";
     cookies.pick = "cookies";
     cookies.checked = true;
     content.items.push_back(std::move(cookies));
+#endif
   }
   content.needs_pick = true;
   content.buttons = {{.id = "cancel", .label = "Cancel"},

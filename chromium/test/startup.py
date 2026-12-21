@@ -39,7 +39,8 @@ def main():
         assert len(windows) == 1, windows
 
         step("2. The window is Arcla's, by name")
-        assert windows[0] == "Hello - Arcla", windows
+        # (A Mac's window has the page's name alone; the application's is in the menu bar.)
+        assert windows[0] == ("Hello" if cdp.MAC else "Hello - Arcla"), windows
 
         step("3. No sign-in screen, no welcome tab: one tab")
         tabs = [t for t in browser.targets() if t["type"] == "page" and not t["url"].startswith("chrome://arcla")]
@@ -51,10 +52,10 @@ def main():
         for _ in range(30):
             client = browser.window_size()
             inner = page.js("[innerWidth, innerHeight]")
-            if inner == [client[0] - 256 - 8, client[1] - 36 - 8]:
+            if inner == [client[0] - 256 - 8, client[1] - cdp.TOP - 8]:
                 break
             time.sleep(0.1)
-        assert inner == [client[0] - 256 - 8, client[1] - 36 - 8], (client, inner)
+        assert inner == [client[0] - 256 - 8, client[1] - cdp.TOP - 8], (client, inner)
 
         step("5. The pages that name the browser call it Arcla")
         browser.new_tab("chrome://version/")
@@ -90,7 +91,7 @@ def main():
         # point at). A bubble's window takes in its shadow: 16 px of it may stand out.
         rects = dict(browser.window_rects())
         bubble = next(r for t, r in rects.items() if "Restore" in t)
-        main = next(r for t, r in rects.items() if t.endswith("- Arcla"))
+        main = next(r for t, r in rects.items() if t.endswith("- Arcla") or (cdp.MAC and "Restore" not in t))
         assert main[0] - 16 <= bubble[0] and bubble[2] <= main[2] + 16, rects
         assert main[1] - 16 <= bubble[1] <= main[1] + 80 and bubble[3] <= main[3] + 16, rects
         assert bubble[0] > (main[0] + main[2]) / 2, rects

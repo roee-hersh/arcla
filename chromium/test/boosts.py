@@ -31,7 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cdp  # noqa: E402
 from menus import popups, new_popup  # noqa: E402
 
-user32 = ctypes.windll.user32
+user32 = cdp.user32()
 VK_DOWN, VK_RETURN, VK_ESCAPE = 0x28, 0x0D, 0x1B
 
 PAGE = """<!doctype html><meta charset=utf-8><title>{title}</title>

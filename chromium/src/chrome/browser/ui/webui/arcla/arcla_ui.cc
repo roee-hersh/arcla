@@ -8,6 +8,7 @@
 #include <memory>
 #include <utility>
 
+#include "build/build_config.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_api/tab_strip_service_feature.h"
@@ -23,6 +24,7 @@
 #include "chrome/browser/ui/views/frame/arcla_little.h"
 #include "chrome/browser/ui/webui/arcla/arcla_little_handler.h"
 #include "chrome/browser/ui/webui/arcla/arcla_page_handler.h"
+#include "chrome/browser/ui/webui/arcla/arcla_test_hooks.h"
 #include "chrome/browser/ui/webui/favicon_source.h"
 #include "components/favicon_base/favicon_url_parser.h"
 #include "services/network/public/mojom/content_security_policy.mojom.h"
@@ -52,6 +54,9 @@ ArclaUI::ArclaUI(content::WebUI* web_ui)
   webui::SetupWebUIDataSource(source, kArclaResources, IDR_ARCLA_ARCLA_HTML);
   // The shared tabs_api bindings, served from /tab_strip_api/.
   source->AddResourcePaths(kTabStripApiResources);
+#if BUILDFLAG(IS_MAC)
+  arcla_test_hooks::AddTo(source);
+#endif
   // A GitHub folder reads the site's older list, a page of HTML, in a
   // document that is never shown (resources/arcla/github.ts).
   source->OverrideContentSecurityPolicy(

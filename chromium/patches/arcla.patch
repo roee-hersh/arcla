@@ -8,6 +8,19 @@ index fe9cea4977..a1546ba490 100644
  BUILD=8154
 -PATCH=59
 +PATCH=5907
+diff --git a/chrome/app/app-Info.plist b/chrome/app/app-Info.plist
+index 6fada0a2b1..632d8fc73e 100644
+--- a/chrome/app/app-Info.plist
++++ b/chrome/app/app-Info.plist
+@@ -149,8 +149,6 @@
+ 	<string>${EXECUTABLE_NAME}</string>
+ 	<key>CFBundleIconFile</key>
+ 	<string>app.icns</string>
+-	<key>CFBundleIconName</key>
+-	<string>AppIcon</string>
+ 	<key>CFBundleIdentifier</key>
+ 	<string>${CHROMIUM_BUNDLE_ID}</string>
+ 	<key>CFBundleInfoDictionaryVersion</key>
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
 index 0756115e09..69447e2bfe 100644
 --- a/chrome/app/chrome_command_ids.h
@@ -26,7 +39,7 @@ index 0756115e09..69447e2bfe 100644
  // NOTE: The last valid command value is 57343 (0xDFFF)
  // See http://msdn.microsoft.com/en-us/library/t2zechd4(VS.71).aspx
 diff --git a/chrome/app/theme/chromium/BRANDING b/chrome/app/theme/chromium/BRANDING
-index f8363d5b29..1b5c7d7287 100644
+index f8363d5b29..b4d1d27549 100644
 --- a/chrome/app/theme/chromium/BRANDING
 +++ b/chrome/app/theme/chromium/BRANDING
 @@ -1,10 +1,10 @@
@@ -37,6 +50,7 @@ index f8363d5b29..1b5c7d7287 100644
 -PRODUCT_INSTALLER_FULLNAME=Chromium Installer
 -PRODUCT_INSTALLER_SHORTNAME=Chromium Installer
 -COPYRIGHT=Copyright @LASTCHANGE_YEAR@ The Chromium Authors. All rights reserved.
+-MAC_BUNDLE_ID=org.chromium.Chromium
 +COMPANY_FULLNAME=The Arcla Authors
 +COMPANY_SHORTNAME=The Arcla Authors
 +PRODUCT_FULLNAME=Arcla
@@ -44,7 +58,7 @@ index f8363d5b29..1b5c7d7287 100644
 +PRODUCT_INSTALLER_FULLNAME=Arcla Installer
 +PRODUCT_INSTALLER_SHORTNAME=Arcla Installer
 +COPYRIGHT=Copyright @LASTCHANGE_YEAR@ The Arcla Authors and The Chromium Authors. All rights reserved.
- MAC_BUNDLE_ID=org.chromium.Chromium
++MAC_BUNDLE_ID=app.arcla.chromium
  MAC_CREATOR_CODE=Cr24
  MAC_TEAM_ID=
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
@@ -59,6 +73,40 @@ index 5386c5281d..a3de2659c3 100644
        "//chrome/browser/ui/webui/organizer_panel",
        "//chrome/browser/ui/webui/organizer_panel:mojo_bindings",
        "//chrome/browser/ui/webui/page_action_internals",
+diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
+index 0513dec6f9..81220b20c9 100644
+--- a/chrome/browser/app_controller_mac.mm
++++ b/chrome/browser/app_controller_mac.mm
+@@ -2074,10 +2074,13 @@ - (void)application:(NSApplication*)sender openURLs:(NSArray<NSURL*>*)urls {
+       GURL gurl(urlStringView);
+       if (startup::ValidateLaunchUrlWebSafe(gurl)) {
+         startupTabs.emplace_back(gurl, /*is_untrusted_launch=*/true);
++        startupTabs.back().arcla_from_command_line = true;
+       }
+     } else {
+       startupTabs.emplace_back(net::GURLWithNSURL(url),
+                                /*is_untrusted_launch=*/false);
++      // Arcla: a link another app hands over, as on Windows' command line.
++      startupTabs.back().arcla_from_command_line = true;
+     }
+   }
+ 
+@@ -2683,8 +2686,15 @@ void OpenStartupTabsInBrowserWithProfile(const StartupTabs& tabs,
+   launch.OpenTabsInBrowser(browser, chrome::startup::IsProcessStartup::kNo,
+                            tabs, StartupBrowserCreatorImpl::TabOverWrite::kNo);
+ 
++  // Arcla: links that went to a Little Arcla left this window without a tab (it
++  // was made for them) or with the one it had, which then stays.
++  if (browser->GetTabStripModel()->empty()) {
++    chrome::NewTab(browser, NewTabTypes::kNewTabCommand);
++  }
++
+   // This NTP check should be replaced once https://crbug.com/41261582 is fixed.
+   if (startupIndex != TabStripModel::kNoTab &&
++      browser->GetTabStripModel()->count() > 1 &&
+       (startupContent->GetVisibleURL() == chrome::kChromeUINewTabURL ||
+        startupContent->GetVisibleURL() == chrome::kChromeUINewTabPageURL)) {
+     browser->GetTabStripModel()->CloseWebContentsAt(startupIndex,
 diff --git a/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc b/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc
 index 9f35623994..2d4098d83f 100644
 --- a/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc
@@ -737,6 +785,25 @@ index f36f7bd328..de7d4cf996 100644
    if (disposition == ui::mojom::WindowOpenDisposition::kNewSplitView &&
        !user_gesture) {
      disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
+diff --git a/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac.mm b/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac.mm
+index 47557e1c8d..89ace0e6c1 100644
+--- a/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac.mm
++++ b/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac.mm
+@@ -199,7 +199,13 @@ void UpdateMenuItem(int command_id,
+     const std::optional<size_t> index_opt =
+         menu_model_.GetIndexOfCommandId(IDC_SPELLCHECK_ADD_TO_DICTIONARY);
+     size_t index = index_opt.value_or(0);
+-    if (index_opt.has_value()) {
++    // Arcla: the AI panel's items stay first in the menu, as on Windows; Look
++    // Up is the first line under them.
++    const bool arcla_first =
++        !index_opt.has_value() && menu_model_.GetItemCount() > 0 &&
++        menu_model_.GetCommandIdAt(0) >= IDC_CONTENT_CONTEXT_ARCLA_AI_EXPLAIN &&
++        menu_model_.GetCommandIdAt(0) <= IDC_CONTENT_CONTEXT_ARCLA_AI_SUMMARIZE;
++    if (index_opt.has_value() || arcla_first) {
+       while (menu_model_.GetTypeAt(index) != ui::MenuModel::TYPE_SEPARATOR) {
+         index++;
+       }
 diff --git a/chrome/browser/ui/navigator/BUILD.gn b/chrome/browser/ui/navigator/BUILD.gn
 index 29e1385322..1644038621 100644
 --- a/chrome/browser/ui/navigator/BUILD.gn
@@ -1041,18 +1108,30 @@ index 9a855747c2..199a11b869 100644
    registry->RegisterBooleanPref(prefs::kVerticalTabsEnabledFirstTime, false);
    registry->RegisterBooleanPref(prefs::kVerticalTabsCollapsedState, false);
 diff --git a/chrome/browser/ui/tabs/vertical_tab_strip_state.h b/chrome/browser/ui/tabs/vertical_tab_strip_state.h
-index 1cc98a4df8..29b5442fbf 100644
+index 1cc98a4df8..5860b852dc 100644
 --- a/chrome/browser/ui/tabs/vertical_tab_strip_state.h
 +++ b/chrome/browser/ui/tabs/vertical_tab_strip_state.h
-@@ -7,7 +7,7 @@
+@@ -5,12 +5,19 @@
+ #ifndef CHROME_BROWSER_UI_TABS_VERTICAL_TAB_STRIP_STATE_H_
+ #define CHROME_BROWSER_UI_TABS_VERTICAL_TAB_STRIP_STATE_H_
  
++#include "build/build_config.h"
++
  namespace tabs {
  
 -inline constexpr int kVerticalTabStripDefaultUncollapsedWidth = 240;
 +inline constexpr int kVerticalTabStripDefaultUncollapsedWidth = 256;
  // TODO(crbug.com/465833741): Replace constant with derived value based on
  // caption buttons.
++#if BUILDFLAG(IS_MAC)
++// Arcla: the window's buttons and the sidebar's five are in one row.
++inline constexpr int kVerticalTabStripUncollapsedMinWidth = 232;
++#else
  inline constexpr int kVerticalTabStripUncollapsedMinWidth = 126;
++#endif
+ // TODO(crbug.com/465832180): Replace constant based width final max width for
+ // view.
+ inline constexpr int kVerticalTabStripUncollapsedMaxWidth = 400;
 diff --git a/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc b/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc
 index 8fc27552d9..eef29e28c6 100644
 --- a/chrome/browser/ui/views/extensions/extensions_toolbar_button.cc
@@ -1161,7 +1240,7 @@ index b6de9f344d..2b1800810f 100644
    raw_ptr<ToolbarActionViewModel> popup_owner_ = nullptr;
    // Extension with an open context menu, if any.
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 70eb3d5ac8..e9887717d7 100644
+index 70eb3d5ac8..cd7ca6961d 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
 @@ -525,8 +525,38 @@ source_set("horizontal_tab_strip_region_view") {
@@ -1224,7 +1303,25 @@ index 70eb3d5ac8..e9887717d7 100644
      "//chrome/app:generated_resources",
      "//chrome/browser/ui:browser_actions",
      "//chrome/browser/ui:browser_element_identifiers",
-@@ -753,6 +795,8 @@ source_set("browser_view") {
+@@ -570,6 +612,17 @@ source_set("vertical_tab_strip_region_view") {
+     "//ui/compositor",
+     "//ui/display",
+   ]
++  if (is_mac) {
++    sources += [ "arcla_keys_mac.mm" ]
++    deps += [
++      "//chrome/app:command_ids",
++      "//chrome/browser:global_keyboard_shortcuts_mac",
++      "//chrome/browser/ui/cocoa",
++      "//ui/base",
++      "//ui/events",
++    ]
++    frameworks = [ "AppKit.framework" ]
++  }
+ }
+ 
+ source_set("app_menu_button_observer") {
+@@ -753,6 +806,8 @@ source_set("browser_view") {
    sources = [ "browser_view.cc" ]
    public_deps = [ ":browser_view_header" ]
    deps = [
@@ -1233,7 +1330,7 @@ index 70eb3d5ac8..e9887717d7 100644
      ":app_menu_button",
      ":browser_frame_view",
      ":browser_native_widget",
-@@ -1229,11 +1273,20 @@ source_set("themed_background") {
+@@ -1229,11 +1284,20 @@ source_set("themed_background") {
  }
  
  source_set("themed_background_impl") {
@@ -1255,7 +1352,7 @@ index 70eb3d5ac8..e9887717d7 100644
      "//chrome/app/theme:theme_resources",
      "//chrome/browser/themes",
      "//chrome/browser/ui/color:color_headers",
-@@ -1731,6 +1784,7 @@ if (is_win) {
+@@ -1731,6 +1795,7 @@ if (is_win) {
      deps = [
        ":browser_frame_view_win",
        ":browser_view_layout_params",
@@ -1263,7 +1360,7 @@ index 70eb3d5ac8..e9887717d7 100644
        ":top_container_view",
        "//chrome/app/theme:theme_resources",
        "//chrome/browser/themes",
-@@ -1788,6 +1842,7 @@ if (is_win) {
+@@ -1788,6 +1853,7 @@ if (is_win) {
        ":frame",
        ":minimize_button_metrics_win",
        ":safe_invoke",
@@ -1271,6 +1368,14 @@ index 70eb3d5ac8..e9887717d7 100644
        "//chrome/app:chrome_dll_resources",
        "//chrome/app:command_ids",
        "//chrome/browser/themes",
+@@ -1929,6 +1995,7 @@ if (is_mac) {
+       "//ui/gfx/geometry",
+     ]
+     deps = [
++      ":themed_background",
+       ":browser_native_widget",
+       ":browser_view_header",
+       ":browser_widget",
 diff --git a/chrome/browser/ui/views/frame/app_menu_button.cc b/chrome/browser/ui/views/frame/app_menu_button.cc
 index 47c1558ad8..e108a090ab 100644
 --- a/chrome/browser/ui/views/frame/app_menu_button.cc
@@ -1313,6 +1418,33 @@ index 47c1558ad8..e108a090ab 100644
  }
  
  bool AppMenuButton::IsDrawn() const {
+diff --git a/chrome/browser/ui/views/frame/browser_frame_view_mac.mm b/chrome/browser/ui/views/frame/browser_frame_view_mac.mm
+index 8615eb60ac..66f9da6988 100644
+--- a/chrome/browser/ui/views/frame/browser_frame_view_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_frame_view_mac.mm
+@@ -39,6 +39,7 @@
+ #include "chrome/browser/ui/views/frame/caption_button_placeholder_container.h"
+ #include "chrome/browser/ui/views/frame/glass_frame_service.h"
+ #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
++#include "chrome/browser/ui/views/frame/themed_background.h"
+ #include "chrome/browser/ui/views/tabs/tab_strip.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
+ #include "chrome/browser/ui/views/web_apps/frame_toolbar/web_app_frame_toolbar_utils.h"
+@@ -509,6 +510,14 @@ FullscreenToolbarStyle GetUserPreferredToolbarStyle(bool always_show) {
+     return;
+   }
+ 
++  // Arcla: a normal window has one background, edge to edge, as on Windows
++  // (browser_frame_view_win.cc).
++  if (GetBrowserView()->GetIsNormalType()) {
++    ThemedBackground::PaintBackground(canvas, this, GetBrowserView(),
++                                      ThemedBackground::kFrameTheme);
++    return;
++  }
++
+   if (is_glass_frame_eligible_) {
+     // In glass mode, painting to frame color happens in the opaque background
+     // view instead.
 diff --git a/chrome/browser/ui/views/frame/browser_frame_view_win.cc b/chrome/browser/ui/views/frame/browser_frame_view_win.cc
 index 8bcc77c6b9..529cd150af 100644
 --- a/chrome/browser/ui/views/frame/browser_frame_view_win.cc
@@ -1368,8 +1500,61 @@ index 8bcc77c6b9..529cd150af 100644
    caption_button_container_->SetBounds(width() - preferred_size.width(),
                                         WindowTopY(), preferred_size.width(),
                                         height);
+diff --git a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+index 261d990252..7f43c46714 100644
+--- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+@@ -43,7 +43,11 @@
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/frame/browser_frame_view.h"
++#include "chrome/browser/ui/views/frame/arcla_peek_view.h"
++#include "chrome/browser/ui/views/frame/arcla_recent_tabs.h"
++#include "chrome/browser/ui/views/frame/arcla_sheet.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/frame/multi_contents_view.h"
+ #include "chrome/browser/ui/views/frame/browser_widget.h"
+ #include "chrome/browser/ui/views/frame/glass_frame_service.h"
+ #include "chrome/browser/ui/views/web_apps/frame_toolbar/web_app_frame_toolbar_utils.h"
+@@ -637,6 +641,12 @@ - (NSTouchBar*)makeTouchBar {
+   BrowserWindowInterface* const browser = browser_view_->browser();
+ 
+   if (is_before_first_responder) {
++    // Arcla: while the shortcut editor is open, keys are for it to record.
++    if (ArclaSheet* sheet = browser_view_->arcla_sheet_if_made();
++        sheet && sheet->IsOpen() && sheet->shortcuts_open()) {
++      return false;
++    }
++
+     // The specification for this private extensions API is incredibly vague.
+     // For now, we avoid triggering chrome commands prior to giving the
+     // firstResponder a chance to handle the event.
+@@ -674,6 +684,23 @@ - (NSTouchBar*)makeTouchBar {
+ 
+   BrowserWindowInterface* browser = browser_view_->browser();
+ 
++  // Arcla: Ctrl+Tab goes through the tabs in the order they were used, and
++  // Command+W closes a Peek, not the tab under it.
++  if ((command == IDC_CYCLE_TO_NEXT_TAB || command == IDC_CYCLE_TO_PREV_TAB) &&
++      browser_view_->arcla_recent_tabs()) {
++    browser_view_->arcla_recent_tabs()->StepFromCommand(
++        /*back=*/command == IDC_CYCLE_TO_NEXT_TAB);
++    return true;
++  }
++  if (command == IDC_CLOSE_TAB && browser_view_->multi_contents_view()) {
++    if (ArclaPeekView* peek =
++            browser_view_->multi_contents_view()->arcla_peek_view();
++        peek && peek->IsOpen()) {
++      peek->Close(true);
++      return true;
++    }
++  }
++
+   if (command == IDC_TOGGLE_VERTICAL_TABS) {
+     if (auto* controller =
+             tabs::VerticalTabStripStateController::From(browser)) {
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 0dabb77645..87a0afa903 100644
+index 0dabb77645..2cd593cebe 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -4,6 +4,18 @@
@@ -1534,7 +1719,7 @@ index 0dabb77645..87a0afa903 100644
    // It's possible to reach here before we've been notified of being added to a
    // widget, so |toolbar_| is still null.  Return false in this case so callers
    // don't assume they can access the toolbar yet.
-@@ -3303,6 +3409,38 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
+@@ -3303,6 +3409,54 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
      return content::KeyboardEventProcessingResult::NOT_HANDLED;
    }
  
@@ -1551,15 +1736,22 @@ index 0dabb77645..87a0afa903 100644
 +  // gives them other keys): they are Arcla's even inside a page. (Asked here
 +  // and not left to the accelerators: Windows keeps Ctrl+Alt keys from
 +  // those, for AltGr.)
++#if BUILDFLAG(IS_MAC)
++  // Command is a Mac's shortcut key, and there is no AltGr.
++  constexpr int kArclaNever = 0;
++#else
++  constexpr int kArclaNever =
++      blink::WebInputEvent::kMetaKey | blink::WebInputEvent::kAltGrKey;
++#endif
 +  if (event.GetType() == blink::WebInputEvent::Type::kRawKeyDown &&
-+      !arcla_keys_.empty() &&
-+      !(event.GetModifiers() & (blink::WebInputEvent::kMetaKey |
-+                                blink::WebInputEvent::kAltGrKey))) {
++      !arcla_keys_.empty() && !(event.GetModifiers() & kArclaNever)) {
 +    const int modifiers = event.GetModifiers();
 +    const ui::Accelerator pressed(
 +        static_cast<ui::KeyboardCode>(event.windows_key_code),
 +        ((modifiers & blink::WebInputEvent::kControlKey) ? ui::EF_CONTROL_DOWN
 +                                                         : 0) |
++            ((modifiers & blink::WebInputEvent::kMetaKey) ? ui::EF_COMMAND_DOWN
++                                                          : 0) |
 +            ((modifiers & blink::WebInputEvent::kAltKey) ? ui::EF_ALT_DOWN
 +                                                         : 0) |
 +            ((modifiers & blink::WebInputEvent::kShiftKey) ? ui::EF_SHIFT_DOWN
@@ -1568,12 +1760,69 @@ index 0dabb77645..87a0afa903 100644
 +        key != arcla_keys_.end() && arcla_keys::Run(this, key->second)) {
 +      return content::KeyboardEventProcessingResult::HANDLED;
 +    }
++#if BUILDFLAG(IS_MAC)
++    // A Mac's browser keys are the menu bar's, which sees only what a
++    // keyboard sent. In the interface tests the keys come from the debugging
++    // port, named as Windows names them: their commands are run here, as the
++    // menu bar would.
++    if (ArclaRunMenuKey(event, pressed, /*before_page=*/true)) {
++      return content::KeyboardEventProcessingResult::HANDLED;
++    }
++#endif
 +  }
 +
    ui::Accelerator accelerator =
        ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
  
-@@ -4670,6 +4808,13 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
+@@ -3402,7 +3556,47 @@ void BrowserView::HandleDragEnded() {
+   }
+ }
+ 
++#if BUILDFLAG(IS_MAC)
++bool BrowserView::ArclaRunMenuKey(const NativeWebKeyboardEvent& event,
++                                  const ui::Accelerator& pressed,
++                                  bool before_page) {
++  if (!base::CommandLine::ForCurrentProcess()->HasSwitch("arcla-test-hooks")) {
++    return false;
++  }
++  const auto key = arcla_menu_keys_.find(pressed);
++  // (Before the page only the commands it may not have, as from the menu bar.)
++  return key != arcla_menu_keys_.end() &&
++         arcla_keys::RunMenuBarCommand(this, key->second, before_page);
++}
++#endif
++
+ bool BrowserView::HandleKeyboardEvent(const NativeWebKeyboardEvent& event) {
++#if BUILDFLAG(IS_MAC)
++  // Arcla: a key from the debugging port that the page did not use
++  // (PreHandleKeyboardEvent).
++  if (event.GetType() == blink::WebInputEvent::Type::kRawKeyDown) {
++    const int modifiers = event.GetModifiers();
++    if (ArclaRunMenuKey(
++            event,
++            ui::Accelerator(
++                static_cast<ui::KeyboardCode>(event.windows_key_code),
++                ((modifiers & blink::WebInputEvent::kControlKey)
++                     ? ui::EF_CONTROL_DOWN
++                     : 0) |
++                    ((modifiers & blink::WebInputEvent::kMetaKey)
++                         ? ui::EF_COMMAND_DOWN
++                         : 0) |
++                    ((modifiers & blink::WebInputEvent::kAltKey)
++                         ? ui::EF_ALT_DOWN
++                         : 0) |
++                    ((modifiers & blink::WebInputEvent::kShiftKey)
++                         ? ui::EF_SHIFT_DOWN
++                         : 0)),
++            /*before_page=*/false)) {
++      return true;
++    }
++  }
++#endif
+   if (browser_widget_->HandleKeyboardEvent(event)) {
+     return true;
+   }
+@@ -4670,6 +4864,13 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
      return views::CloseRequestResult::kCannotClose;
    }
  
@@ -1587,7 +1836,7 @@ index 0dabb77645..87a0afa903 100644
    // Give beforeunload handlers, the user, or policy the chance to cancel the
    // close before we hide the window below.
    if (!UnloadController::From(browser_)->HandleBeforeClose()) {
-@@ -4814,6 +4959,26 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4814,6 +5015,26 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
        }
        return HTCLIENT;
      } else {
@@ -1614,19 +1863,23 @@ index 0dabb77645..87a0afa903 100644
        gfx::Point test_point2(point);
        if (ConvertedHitTest(parent(), top_container_, &test_point2) &&
            top_container_->IsPositionInWindowCaption(test_point2)) {
-@@ -5080,6 +5245,11 @@ void BrowserView::AddedToWidget() {
+@@ -5080,6 +5301,15 @@ void BrowserView::AddedToWidget() {
  
    views::ClientView::AddedToWidget();
  
 +  if (arcla_recent_tabs_) {
++#if BUILDFLAG(IS_MAC)
++    arcla_recent_tabs_->Watch(GetWidget()->GetNativeWindow());
++#else
 +    GetWidget()->GetNativeWindow()->AddPreTargetHandler(
 +        arcla_recent_tabs_.get());
++#endif
 +  }
 +
  #if BUILDFLAG(IS_WIN)
    // Register for screen capture exclusion updates. This is specific to
    // Document PiP windows, which are fully-fledged BrowserViews.
-@@ -5154,6 +5324,12 @@ void BrowserView::AddedToWidget() {
+@@ -5154,6 +5384,12 @@ void BrowserView::AddedToWidget() {
  #endif
  
    LoadAccelerators();
@@ -1639,18 +1892,24 @@ index 0dabb77645..87a0afa903 100644
  
    // ImmersiveModeController may depend on the presence of a Widget, so it
    // is initialized here.
-@@ -5283,6 +5459,10 @@ void BrowserView::AddedToWidget() {
+@@ -5283,6 +5519,16 @@ void BrowserView::AddedToWidget() {
  
  void BrowserView::RemovedFromWidget() {
    CHECK(GetFocusManager());
++#if BUILDFLAG(IS_MAC)
++  if (arcla_recent_tabs_) {
++    arcla_recent_tabs_->StopWatching();
++  }
++#else
 +  if (arcla_recent_tabs_ && GetWidget()->GetNativeWindow()) {
 +    GetWidget()->GetNativeWindow()->RemovePreTargetHandler(
 +        arcla_recent_tabs_.get());
 +  }
++#endif
  #if BUILDFLAG(IS_WIN)
    pip_exclusion_observer_.reset();
  #endif
-@@ -5360,6 +5540,12 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
+@@ -5360,6 +5606,12 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
    }
  #endif
  
@@ -1663,7 +1922,7 @@ index 0dabb77645..87a0afa903 100644
    int command_id;
    // Though AcceleratorManager should not send unknown |accelerator| to us, it's
    // still possible the command cannot be executed now.
-@@ -5369,6 +5555,14 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
+@@ -5369,6 +5621,14 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
  
    UpdateAcceleratorMetrics(accelerator, command_id);
  
@@ -1678,7 +1937,7 @@ index 0dabb77645..87a0afa903 100644
    if (command_id == IDC_CLEAR_BROWSING_DATA) {
      views::ElementTrackerViews::GetInstance()->NotifyCustomEvent(
          browsing_data_important_sites_util::
-@@ -5766,6 +5960,17 @@ void BrowserView::RequestFullscreen(bool fullscreen, int64_t display_id) {
+@@ -5766,6 +6026,17 @@ void BrowserView::RequestFullscreen(bool fullscreen, int64_t display_id) {
  #endif  // BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_CHROMEOS)
  }
  
@@ -1696,7 +1955,7 @@ index 0dabb77645..87a0afa903 100644
  void BrowserView::LoadAccelerators() {
    views::FocusManager* focus_manager = GetFocusManager();
    CHECK(focus_manager, base::NotFatalUntil::M162);
-@@ -5777,8 +5982,16 @@ void BrowserView::LoadAccelerators() {
+@@ -5777,8 +6048,16 @@ void BrowserView::LoadAccelerators() {
        browser_->GetProfile()->IsOffTheRecord() &&
        browser_->GetProfile()->GetOTRProfileID().IsCaptivePortal();
  #endif
@@ -1713,7 +1972,7 @@ index 0dabb77645..87a0afa903 100644
      // In app mode, only allow accelerators of allowlisted commands to pass
      // through.
      if (is_app_mode &&
-@@ -5812,6 +6025,15 @@ void BrowserView::LoadAccelerators() {
+@@ -5812,6 +6091,30 @@ void BrowserView::LoadAccelerators() {
      focus_manager->RegisterAccelerator(
          accelerator, ui::AcceleratorManager::kNormalPriority, this);
    }
@@ -1726,11 +1985,26 @@ index 0dabb77645..87a0afa903 100644
 +    focus_manager->RegisterAccelerator(
 +        accelerator, ui::AcceleratorManager::kNormalPriority, this);
 +  }
++#if BUILDFLAG(IS_MAC)
++  // A Mac's browser keys are the menu bar's: it shows and uses the same.
++  if (arcla_table.sidebar) {
++    arcla_keys::ApplyToMenuBar(arcla_table);
++  }
++  arcla_menu_keys_.clear();
++  for (const auto& [key, command] : arcla_keys::MenuBarKeys()) {
++    if (!arcla_table.Drops(key, command)) {
++      arcla_menu_keys_.emplace(key, command);
++    }
++  }
++  for (const auto& [key, command] : arcla_table.moved_to) {
++    arcla_menu_keys_[key] = command;
++  }
++#endif
  
  #if BUILDFLAG(IS_MAC)
    // Register the Esc accelerators (both press and release) to ensure they are
 diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
-index 39f1b1c431..ce987e58a3 100644
+index 39f1b1c431..1b4bd156b5 100644
 --- a/chrome/browser/ui/views/frame/browser_view.h
 +++ b/chrome/browser/ui/views/frame/browser_view.h
 @@ -8,6 +8,8 @@
@@ -1756,7 +2030,7 @@ index 39f1b1c431..ce987e58a3 100644
  class BrowserView : public BrowserWindow,
                      public TabStripModelObserver,
                      public ui::AcceleratorProvider,
-@@ -279,6 +288,30 @@ class BrowserView : public BrowserWindow,
+@@ -279,6 +288,31 @@ class BrowserView : public BrowserWindow,
    // browsers even if it is not the active TabStrip. Prefer to use
    // VerticalTabsBrowserTestMixin or VerticalTabsInteractiveTestMixin to be
    // automatically placed into VerticalTabs mode.
@@ -1780,6 +2054,7 @@ index 39f1b1c431..ce987e58a3 100644
 +  // every other window.
 +  // Arcla: the sheet over the window (made when first asked for).
 +  ArclaSheet* arcla_sheet();
++  ArclaSheet* arcla_sheet_if_made() { return arcla_sheet_; }
 +  ArclaLittleBar* arcla_little_bar();
 +  ArclaLittleBar* arcla_little_bar_if_made() { return arcla_little_bar_; }
 +  // The AI panel's card, in this view; empty while it is closed.
@@ -1787,7 +2062,7 @@ index 39f1b1c431..ce987e58a3 100644
    VerticalTabStripRegionView* vertical_tab_strip_region_view_for_testing()
        const {
      return vertical_tab_strip_region_view_.get();
-@@ -984,6 +1017,8 @@ class BrowserView : public BrowserWindow,
+@@ -984,6 +1018,8 @@ class BrowserView : public BrowserWindow,
    // Copy the accelerator table from the app resources into something we can
    // use.
    void LoadAccelerators();
@@ -1796,7 +2071,7 @@ index 39f1b1c431..ce987e58a3 100644
  
    // Retrieves the command id for the specified Windows app command.
    int GetCommandIDForAppCommandID(int app_command_id) const;
-@@ -1234,6 +1269,19 @@ class BrowserView : public BrowserWindow,
+@@ -1234,6 +1270,19 @@ class BrowserView : public BrowserWindow,
  
    // The view responsible for housing the contents of the vertical tab strip.
    raw_ptr<VerticalTabStripRegionView> vertical_tab_strip_region_view_ = nullptr;
@@ -1816,12 +2091,22 @@ index 39f1b1c431..ce987e58a3 100644
    raw_ptr<VerticalTabStripBackgroundBlurBackdrop>
        vertical_tab_strip_background_blur_backdrop_ = nullptr;
  
-@@ -1271,6 +1319,9 @@ class BrowserView : public BrowserWindow,
+@@ -1271,6 +1320,19 @@ class BrowserView : public BrowserWindow,
  
    // A mapping between accelerators and command IDs.
    std::map<ui::Accelerator, int> accelerator_table_;
 +  // Arcla: this window's own keys (chrome/browser/arcla/shortcuts.h).
 +  std::map<ui::Accelerator, arcla::Hit> arcla_keys_;
++#if BUILDFLAG(IS_MAC)
++  // The menu bar's keys as this window has them, for a key no keyboard sent
++  // (PreHandleKeyboardEvent).
++  std::map<ui::Accelerator, int> arcla_menu_keys_;
++  // Runs the command the menu bar has for `pressed`, in a browser started
++  // for the interface tests (their keys come from the debugging port).
++  bool ArclaRunMenuKey(const input::NativeWebKeyboardEvent& event,
++                       const ui::Accelerator& pressed,
++                       bool before_page);
++#endif
 +  PrefChangeRegistrar arcla_shortcuts_registrar_;
  
    // True if we have already been initialized.
@@ -1952,7 +2237,7 @@ index a44e84e3d4..4001e3f324 100644
    if (IsParentedTo(views().infobar_container, views().browser_view)) {
      gfx::Rect infobar_bounds;
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-index 87b2cca2a3..9abe66c94f 100644
+index 87b2cca2a3..f815d5a5a5 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 @@ -37,6 +37,8 @@
@@ -1964,12 +2249,18 @@ index 87b2cca2a3..9abe66c94f 100644
  #include "chrome/browser/ui/views/frame/multi_contents_view.h"
  #include "chrome/browser/ui/views/frame/shadow_frame_view.h"
  #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
-@@ -67,6 +69,22 @@
+@@ -67,6 +69,37 @@
  
  namespace {
  
 +// Arcla: the page's frame (docs/firefox-design.md, "Window").
++// (On a Mac the page starts 8 from the top: the window's buttons are at the
++// sidebar's top left. With the sidebar hidden they would be over the page, so
++// it starts under them.)
 +constexpr int kArclaPageTopInset = 36;
++#if BUILDFLAG(IS_MAC)
++constexpr int kArclaMacPageTopInset = 8;
++#endif
 +constexpr int kArclaPageEdgeInset = 8;
 +constexpr float kArclaPageCornerRadius = 10.0f;
 +
@@ -1979,6 +2270,15 @@ index 87b2cca2a3..9abe66c94f 100644
 +             ? static_cast<BrowserView*>(browser_view)->arcla_ai_panel_if_made()
 +             : nullptr;
 +}
++int ArclaPageTop(const VerticalTabStripRegionView* sidebar) {
++#if BUILDFLAG(IS_MAC)
++  if (sidebar && !sidebar->arcla_hidden()) {
++    return kArclaMacPageTopInset;
++  }
++#endif
++  return kArclaPageTopInset;
++}
++
 +int ArclaAiReserved(views::View* browser_view) {
 +  ArclaAiPanel* panel = ArclaAiPanelOf(browser_view);
 +  return panel ? panel->ReservedWidth() : 0;
@@ -1987,7 +2287,7 @@ index 87b2cca2a3..9abe66c94f 100644
  // Minimum area next to caption buttons to use as a grab handle.
  constexpr int kVerticalTabsGrabHandleSize = 40;
  
-@@ -324,6 +342,11 @@ BrowserViewTabbedLayoutImpl::CalculateSeparatorInfo() const {
+@@ -324,6 +357,11 @@ BrowserViewTabbedLayoutImpl::CalculateSeparatorInfo() const {
        break;
    }
  
@@ -1999,7 +2299,7 @@ index 87b2cca2a3..9abe66c94f 100644
    return info;
  }
  
-@@ -984,6 +1007,16 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -984,6 +1022,23 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
              0, horizontal_layout.vertical_tab_strip_width, 0, 0));
        }
      }
@@ -2010,13 +2310,20 @@ index 87b2cca2a3..9abe66c94f 100644
 +        views().vertical_tab_strip_region_view->arcla_hidden()) {
 +      // (And the AI panel's button after it, where the space has one.)
 +      ArclaAiPanel* ai = ArclaAiPanelOf(views().browser_view);
-+      vertical_tab_strip_bounds.set_size(
-+          gfx::Size(ai && !ai->IsOff() ? 70 : 40, 36));
++      const bool has_ai = ai && !ai->IsOff();
++#if BUILDFLAG(IS_MAC)
++      // After the window's own buttons (78; arcla.css).
++      vertical_tab_strip_bounds =
++          gfx::Rect(browser_params.visual_client_area.origin(),
++                    gfx::Size(has_ai ? 140 : 110, 36));
++#else
++      vertical_tab_strip_bounds.set_size(gfx::Size(has_ai ? 70 : 40, 36));
++#endif
 +    }
      layout.AddChild(views().vertical_tab_strip_region_view,
                      vertical_tab_strip_bounds,
                      layout_data_->tab_strip_type == TabStripType::kVertical);
-@@ -1004,8 +1037,10 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1004,8 +1059,10 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
                     views().browser_view)) {
      gfx::Rect corner_bounds;
      const double top_corner = layout_data_->vertical_tabs_top_corner();
@@ -2028,7 +2335,7 @@ index 87b2cca2a3..9abe66c94f 100644
          top_corner > 0.0;
  
      // The top corner is drawn when the tabstrip goes all the way to the top.
-@@ -1028,7 +1063,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1028,7 +1085,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      gfx::Rect corner_bounds;
      const double bottom_corner = layout_data_->vertical_tabs_bottom_corner();
      const bool bottom_corner_visible =
@@ -2037,7 +2344,7 @@ index 87b2cca2a3..9abe66c94f 100644
          bottom_corner > 0.0;
      if (bottom_corner_visible) {
        auto preferred =
-@@ -1217,7 +1252,22 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1217,7 +1274,22 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
            gfx::Rect(params.visual_client_area.x(),
                      params.visual_client_area.y() + additional_offset,
                      params.visual_client_area.width(), infobar_height);
@@ -2050,7 +2357,7 @@ index 87b2cca2a3..9abe66c94f 100644
 +      } else {
 +        const int top =
 +            std::max(params.visual_client_area.y(),
-+                     browser_params.visual_client_area.y() + kArclaPageTopInset);
++                     browser_params.visual_client_area.y() + ArclaPageTop(views().vertical_tab_strip_region_view));
 +        infobar_bounds = gfx::Rect(
 +            params.visual_client_area.x(), top,
 +            params.visual_client_area.width() - kArclaPageEdgeInset -
@@ -2061,7 +2368,7 @@ index 87b2cca2a3..9abe66c94f 100644
      }
      layout.AddChild(views().infobar_container, infobar_bounds, infobar_visible);
    }
-@@ -1286,11 +1336,40 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+@@ -1286,11 +1358,40 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
      content_right =
          std::min(content_right, browser_params.visual_client_area.right());
    }
@@ -2074,7 +2381,7 @@ index 87b2cca2a3..9abe66c94f 100644
 +  if (!is_fullscreen(layout_data_->window_state)) {
 +    const int top = std::max(arcla_contents_bounds.y(),
 +                             browser_params.visual_client_area.y() +
-+                                 kArclaPageTopInset);
++                                 ArclaPageTop(views().vertical_tab_strip_region_view));
 +    arcla_contents_bounds.Inset(gfx::Insets::TLBR(
 +        top - arcla_contents_bounds.y(), 0, kArclaPageEdgeInset,
 +        kArclaPageEdgeInset));
@@ -2088,7 +2395,7 @@ index 87b2cca2a3..9abe66c94f 100644
 +      arcla_contents_bounds.set_width(
 +          std::max(0, arcla_contents_bounds.width() - reserved));
 +      const int top = browser_params.visual_client_area.y() +
-+                      kArclaPageTopInset;
++                      ArclaPageTop(views().vertical_tab_strip_region_view);
 +      layout.AddChild(ai,
 +                      gfx::Rect(arcla_contents_bounds.right(), top, reserved,
 +                                arcla_contents_bounds.bottom() - top),
@@ -2106,7 +2413,7 @@ index 87b2cca2a3..9abe66c94f 100644
  
    // Maybe expand and clip the web contents to avoid issues during animation.
    if (browser_animations::GetPanelAnimationType() ==
-@@ -1604,6 +1683,25 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+@@ -1604,6 +1705,25 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
      }
      views().multi_contents_view->SetBackgroundRadii(content_corners);
    }
@@ -2768,6 +3075,19 @@ index 631fbe8903..66ad724fa2 100644
          "$root_gen_dir/chrome/organizer_panel_resources.pak",
          "$root_gen_dir/chrome/password_manager_resources.pak",
          "$root_gen_dir/chrome/profile_internals_resources.pak",
+diff --git a/chrome/common/chrome_paths_mac.mm b/chrome/common/chrome_paths_mac.mm
+index 6829c9cb92..6d78c588cc 100644
+--- a/chrome/common/chrome_paths_mac.mm
++++ b/chrome/common/chrome_paths_mac.mm
+@@ -37,7 +37,7 @@
+ #elif BUILDFLAG(GOOGLE_CHROME_BRANDING)
+       product_dir_name = "Google/Chrome";
+ #else
+-      product_dir_name = "Chromium";
++      product_dir_name = "Arcla Chromium";
+ #endif
+     }
+ 
 diff --git a/chrome/common/chrome_render_frame.mojom b/chrome/common/chrome_render_frame.mojom
 index de6e6c8d88..b683ab6a7c 100644
 --- a/chrome/common/chrome_render_frame.mojom
@@ -3008,6 +3328,21 @@ index 876df137b1..f6cc8e632c 100644
  }
  
  bool InfoBarContainer::ShouldHideInFullscreen() const {
+diff --git a/components/os_crypt/common/keychain_password_mac.mm b/components/os_crypt/common/keychain_password_mac.mm
+index 212b930952..cc100ddced 100644
+--- a/components/os_crypt/common/keychain_password_mac.mm
++++ b/components/os_crypt/common/keychain_password_mac.mm
+@@ -35,8 +35,8 @@
+ const char kDefaultServiceName[] = "Chrome Safe Storage";
+ const char kDefaultAccountName[] = "Chrome";
+ #else
+-const char kDefaultServiceName[] = "Chromium Safe Storage";
+-const char kDefaultAccountName[] = "Chromium";
++const char kDefaultServiceName[] = "Arcla Safe Storage";
++const char kDefaultAccountName[] = "Arcla";
+ #endif
+ 
+ // These values are persisted to logs. Entries should not be renumbered and
 diff --git a/components/sessions/content/session_tab_helper.cc b/components/sessions/content/session_tab_helper.cc
 index b1926b65cd..b57b74338e 100644
 --- a/components/sessions/content/session_tab_helper.cc
@@ -3090,3 +3425,27 @@ index 0ec9775ff5..ec08713aaa 100644
    # END "everything else" section.
    # Everything but chrome/, components/, content/, and ios/
  
+diff --git a/ui/views/controls/menu/menu_runner_impl_cocoa.mm b/ui/views/controls/menu/menu_runner_impl_cocoa.mm
+index 2af9062837..3e876f0c09 100644
+--- a/ui/views/controls/menu/menu_runner_impl_cocoa.mm
++++ b/ui/views/controls/menu/menu_runner_impl_cocoa.mm
+@@ -6,6 +6,7 @@
+ 
+ #include <dispatch/dispatch.h>
+ 
++#include "base/command_line.h"
+ #include "base/i18n/rtl.h"
+ #include "base/mac/mac_util.h"
+ #import "base/message_loop/message_pump_apple.h"
+@@ -94,7 +95,10 @@
+   ui::ShowContextMenu(
+       menu_controller_.menu,
+       ui::EventForPositioningContextMenu(bounds.CenterPoint(), window), view,
+-      /*allow_nested_tasks=*/false,
++      // Arcla: in a browser started for the interface tests the browser goes
++      // on answering them while the menu is open (arcla_test_hooks_mac.mm).
++      /*allow_nested_tasks=*/base::CommandLine::ForCurrentProcess()->HasSwitch(
++          "arcla-test-hooks"),
+       views::ElementTrackerViews::GetContextForWidget(parent));
+ 
+   closing_event_time_ = ui::EventTimeForNow();

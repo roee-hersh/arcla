@@ -19,7 +19,7 @@ import time
 
 import cdp
 
-user32 = ctypes.windll.user32
+user32 = cdp.user32()
 
 
 def step(text):
@@ -28,6 +28,8 @@ def step(text):
 
 def popups(pid):
     """Visible top-level windows of the browser: {handle: (left, top, right, bottom)} on the screen."""
+    if cdp.MAC:
+        return cdp.popups(pid)
     found = {}
 
     @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
@@ -67,6 +69,9 @@ def button_on_screen(browser, sidebar, selector):
     """(x, y, width, height) of a sidebar button on the screen; asked before a menu opens (a menu is a
     window of the browser's too)."""
     x, y, w, h = sidebar.rect(selector)
+    if cdp.MAC:
+        left, top = cdp.popups(browser.pid)[browser.window()][:2]
+        return left + x, top + y, w, h
     origin = wintypes.POINT(0, 0)
     user32.ClientToScreen(browser.window(), ctypes.byref(origin))
     return origin.x + x, origin.y + y, w, h
@@ -79,6 +84,11 @@ def near_button(button, box, name):
     left, top, right, bottom = box
     assert left < bx + w + 40 and right > bx, (name, box, (bx, by, w, h))
     # Up against the button, or (the button below the screen's usable part) kept on the screen.
+    if cdp.MAC:
+        # (The system places its own menus: beside the button, or moved up or down to stay on the
+        # screen, but always across the button's row or within 48 points of it.)
+        assert top < by + h + 48 and bottom > by - 48, (name, box, button)
+        return
     work = wintypes.RECT()
     user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work), 0)  # SPI_GETWORKAREA
     near = min(abs(bottom - by), abs(top - (by + h)), abs(bottom - (by + h))) < 48

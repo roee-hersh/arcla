@@ -51,7 +51,7 @@ PORT = [0]
 HITS = []  # (host, path) of every request the server got
 HITS_LOCK = threading.Lock()
 VK_UP, VK_DOWN, VK_RETURN, VK_ESCAPE = 0x26, 0x28, 0x0D, 0x1B
-user32 = ctypes.windll.user32
+user32 = cdp.user32()
 
 PAGE = """<!doctype html><meta charset=utf-8><title>Ad test</title>
 <body style="font:16px system-ui;margin:48px;max-width:640px;color:#222">
@@ -197,12 +197,7 @@ def main():
 
     def menu_click(hwnd, x, y):
         """A left click at (x, y) of one of the browser's popup windows, sent to it as messages."""
-        user32.SendMessageW.restype = ctypes.c_ssize_t
-        user32.SendMessageW.argtypes = [ctypes.wintypes.HWND, ctypes.c_uint, ctypes.wintypes.WPARAM,
-                                        ctypes.wintypes.LPARAM]
-        at = (y << 16) | (x & 0xFFFF)
-        for message, held in ((0x0200, 0), (0x0201, 0x0001), (0x0202, 0)):
-            user32.SendMessageW(hwnd, message, held, at)
+        s["browser"].popup_click(hwnd, x, y)
 
     def extensions_menu():
         """Opens the extensions menu from the bottom row's button: (its window, the extension's card in it
@@ -344,17 +339,19 @@ def main():
         check(not b["adblock"], f"the sidebar has an ad blocker's button: {b}")
         check(b["shown"] == ["back", "forward", "reload", "ai-button", "sidebar-button"], f"the top row's buttons: {b}")
         if b["ai"] and b["sidebar"]:
-            check(b["ai"][0] + 28 + 2 == b["sidebar"][0], f"the AI button not 2 before the sidebar button: {b}")
+            # (A Mac: the AI button is the row's last, 2 after the sidebar button.)
+            first, second = (b["sidebar"], b["ai"]) if cdp.MAC else (b["ai"], b["sidebar"])
+            check(first[0] + 28 + 2 == second[0], f"the AI and sidebar buttons not 2 apart: {b}")
         shot("top-row")
         # The sidebar hidden: the corner keeps only the sidebar and AI buttons (70 wide, as with no ad blocker).
         s["sidebar"].click("#sidebar-button")
-        wait_for(top_row, lambda v: v["width"] <= 100, "the sidebar hidden")
+        wait_for(top_row, lambda v: v["width"] <= 150, "the sidebar hidden")
         time.sleep(0.5)
         h = top_row()
-        check(h["shown"] == ["ai-button", "sidebar-button"] and h["width"] == 70, f"hidden: the corner: {h}")
+        check(h["shown"] == ["ai-button", "sidebar-button"] and h["width"] == (140 if cdp.MAC else 70), f"hidden: the corner: {h}")
         shot("sidebar-hidden")
         s["sidebar"].click("#sidebar-button")
-        wait_for(top_row, lambda v: v["width"] > 100, "the sidebar back")
+        wait_for(top_row, lambda v: v["width"] > 150, "the sidebar back")
         time.sleep(0.5)
 
         step("A page with an ad: the ad server's script is blocked and never requested")

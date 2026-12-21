@@ -30,9 +30,21 @@ import cdp  # noqa: E402
 from arc import SHEET, dpapi, local_state_key, seal, unseal  # noqa: E402
 from menus import new_popup, popups  # noqa: E402
 
-user32 = ctypes.windll.user32
+user32 = cdp.user32()
 NOW = int(time.time())
 NOW_CHROME = (NOW + 11644473600) * 1000000
+
+
+# What a Mac's Arcla leaves out (docs/chromium-mac.md): Chrome's passwords and cookies. The rows and the
+# result lines for them are on Windows only.
+LEFT_OUT = ("Saved passwords", "Stay signed in to sites (cookies)")
+
+
+def here(rows):
+    """Rows of the chooser, or lines of the result, as this computer's Arcla has them."""
+    if not cdp.MAC:
+        return rows
+    return [r for r in rows if r[0] not in LEFT_OUT and "password" not in r[1] and "ookie" not in r[1]]
 
 
 def step(text):
@@ -130,6 +142,9 @@ def main():
             return wait(sheet, lambda v: v["shown"] and v["title"] == title, f"the sheet '{title}'")
 
         def press(label):
+            # (The sheet may still be drawing its buttons.)
+            s["sheet"].wait("[...document.querySelectorAll('#arcla-arc button')].some(b => b.textContent == "
+                           + json.dumps(label) + ")", what=f"the button {label}")
             s["sheet"].js(
                 "(() => { for (const b of document.querySelectorAll('#arcla-arc [data-press]')) b.removeAttribute('data-press');"
                 " const b = [...document.querySelectorAll('#arcla-arc button')].find(b => b.textContent == "
@@ -161,10 +176,10 @@ def main():
         browser.screenshot(os.path.join(args.out, "chrome-offer.png"))
         press("Import from Chrome\u2026")
         v = sheet_with("Import from Chrome")
-        want = [["Person 1", "", True, False], ["Work", "", False, False],
-                ["Form fill: what you typed into forms, saved addresses", "", True, False],
-                ["Saved passwords", "", True, False], ["History", "", True, False],
-                ["Stay signed in to sites (cookies)", "", True, False]]
+        want = here([["Person 1", "", True, False], ["Work", "", False, False],
+                     ["Form fill: what you typed into forms, saved addresses", "", True, False],
+                     ["Saved passwords", "", True, False], ["History", "", True, False],
+                     ["Stay signed in to sites (cookies)", "", True, False]])
         assert v["picks"] == want, v["picks"]
         assert v["sections"] == ["Chrome profiles", "What to bring"], v["sections"]
         assert v["buttons"] == ["Cancel", "Import*"], v
@@ -174,24 +189,31 @@ def main():
         step("2. Import: each step says what came over; the locked password is said to be so")
         press("Import")
         v = sheet_with("Chrome is in Arcla")
-        assert v["steps"] == [["ok", "2 form entries, 1 address"],
-                              ["warn", "1 password, 1 locked by Chrome"],
-                              ["ok", "1 history page"],
-                              ["ok", "0 cookies"]], v["steps"]
-        assert v["buttons"] == ["Close", "Import a password file\u2026*"], v["buttons"]
+        assert v["steps"] == here([["ok", "2 form entries, 1 address"],
+                                   ["warn", "1 password, 1 locked by Chrome"],
+                                   ["ok", "1 history page"],
+                                   ["ok", "0 cookies"]]), v["steps"]
+        if cdp.MAC:
+            assert v["buttons"] == ["Close*"], v["buttons"]
+        else:
+            assert v["buttons"] == ["Close", "Import a password file\u2026*"], v["buttons"]
         time.sleep(0.3)
         browser.screenshot(os.path.join(args.out, "chrome-result.png"))
 
         step("3. Import a password file... opens Chrome's password page in a tab, where its file is imported")
-        press("Import a password file\u2026")
-        wait(lambda: [t["url"] for t in browser.targets() if t["type"] == "page"],
-             lambda urls: any(u.startswith("chrome://password-manager/settings") for u in urls), "the password page")
+        if cdp.MAC:  # (No passwords on a Mac: the sheet just closes.)
+            press("Close")
+        else:
+            press("Import a password file\u2026")
+            wait(lambda: [t["url"] for t in browser.targets() if t["type"] == "page"],
+                 lambda urls: any(u.startswith("chrome://password-manager/settings") for u in urls),
+                 "the password page")
         wait(sheet, lambda v: not v["shown"], "the sheet closed")
 
         step("4. A second import from the menu, form fill alone: the address is not added again")
         from_menu()
         sheet_with("Import from Chrome")
-        for name in ("Saved passwords", "History", "Stay signed in to sites (cookies)"):
+        for name in ("History",) if cdp.MAC else ("Saved passwords", "History", "Stay signed in to sites (cookies)"):
             pick(name)
         press("Import")
         v = sheet_with("Chrome is in Arcla")
@@ -215,9 +237,13 @@ def main():
     db = sqlite3.connect(os.path.join(d, "Login Data"))
     logins = db.execute("SELECT origin_url, username_value, password_value FROM logins").fetchall()
     db.close()
-    mine = local_state_key(profile)
-    logins = [(o, u, unseal(mine, p).decode()) for o, u, p in logins]
-    assert logins == [("https://login.example.com/", "me@example.com", "chrome-secret-1")], [(o, u) for o, u, _ in logins]
+    if cdp.MAC:
+        assert logins == [], "a password came over on a Mac"
+    else:
+        mine = local_state_key(profile)
+        logins = [(o, u, unseal(mine, p).decode()) for o, u, p in logins]
+        assert logins == [("https://login.example.com/", "me@example.com", "chrome-secret-1")], [
+            (o, u) for o, u, _ in logins]
     db = sqlite3.connect(os.path.join(d, "History"))
     urls = [r[0] for r in db.execute("SELECT url FROM urls")]
     db.close()

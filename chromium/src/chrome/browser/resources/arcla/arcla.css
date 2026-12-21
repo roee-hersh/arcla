@@ -1327,6 +1327,30 @@ button {
   }
 }
 
+/* A Mac (docs/firefox-design.md): the window's own buttons are at the top left,
+ * so the row's are at its right end, the AI panel's after the sidebar's. */
+html[arcla-mac] #toprow {
+  padding-inline-start: 78px;
+}
+
+html[arcla-mac] #toprow > .grow {
+  order: -1;
+}
+
+html[arcla-mac] #ai-button {
+  margin-inline: 2px 0;
+  order: 1;
+}
+
+/* Hidden, the corner kept is as wide as the window's buttons and these two. */
+@media (max-width: 150px) {
+  html[arcla-mac] #sidebar > :not(#toprow),
+  html[arcla-mac] #toprow > :not(#sidebar-button, #ai-button),
+  html[arcla-mac] #edge {
+    display: none !important;
+  }
+}
+
 /* Dragging a row (docs/firefox-design.md, "Dragging a tab"): the others slide
  * aside to open the place it will land in; it is lifted with a shadow. */
 #rows[dragging] > * {

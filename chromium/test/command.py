@@ -21,7 +21,10 @@ import time
 import cdp
 
 INSIDE = (1440, 900)
-OUTSIDE = (INSIDE[0] + 16, INSIDE[1] + 8)
+OUTSIDE = cdp.outside(INSIDE)
+# How far inside a box its edge is looked at. A Mac's display has two pixels a point, and the box's
+# round edge is smoothed over the outer one: the point at the very edge is a mix of the box and its shadow.
+IN = 1 if cdp.MAC else 0
 
 TITLES = ["Alpha notes", "Alpine trip", "Album list"]
 
@@ -181,12 +184,13 @@ def main():
                                ((1420, 700), white, "the page's right side, not dimmed"),
                                ((120, 400), sidebar_before, "the sidebar, not dimmed")])
         check_pixels(browser, [
-            ((524, 222), white, "the box's left edge (no drawn line)"), ((1163, 222), white, "its right edge"),
-            ((800, 196), white, "its top edge"), ((800, 247), white, "its bottom edge"),
+            ((524 + IN, cdp.TOP + 186), white, "the box's left edge (no drawn line)"),
+            ((1163 - IN, cdp.TOP + 186), white, "its right edge"),
+            ((800, cdp.TOP + 160 + IN), white, "its top edge"), ((800, cdp.TOP + 211 - IN), white, "its bottom edge"),
         ])
-        shade(browser, [((800, 262), 0.10, (800, 700), "the shadow under the box"),
-                        ((800, 300), 0.04, (800, 700), "and far below it"),
-                        ((510, 222), 0.03, (800, 700), "the shadow beside it")])
+        shade(browser, [((800, cdp.TOP + 226), 0.10, (800, 700), "the shadow under the box"),
+                        ((800, cdp.TOP + 264), 0.04, (800, 700), "and far below it"),
+                        ((510, cdp.TOP + 186), 0.03, (800, 700), "the shadow beside it")])
         browser.screenshot(os.path.join(args.out, "command-shadow.png"))
         box = bar.rect("#box")
         input_ = bar.rect("#input")
@@ -248,8 +252,8 @@ def main():
                       " return i.selectionStart == 0 && i.selectionEnd == i.value.length; })()")
         fill = (237, 231, 250)
         check_pixels(browser, [(xy, fill, what) for xy, what in [
-            ((8, 56), "the box's left edge (no drawn line)"), ((247, 56), "its right edge"),
-            ((120, 38), "its top edge"), ((120, 73), "its bottom edge")]])
+            ((8 + IN, 56), "the box's left edge (no drawn line)"), ((247 - IN, 56), "its right edge"),
+            ((120, 38 + IN), "its top edge"), ((120, 73 - IN), "its bottom edge")]])
         shade(browser, [((120, 90), 0.08, (120, 400), "the shadow under the box")])
         check_pixels(browser, [((800, 700), white, "the page, not dimmed over the pill")])
         close([bar.rect("#input")[0] - bar.rect("#box")[0]], [12], "where the text starts (as in the pill, 20)")

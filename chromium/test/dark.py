@@ -61,7 +61,7 @@ def main():
         left, top = browser.frame()
         w, h = browser.window_size()
         spots = {"the sidebar, under the rows": (128, 600),
-                 "the strip above the page": (456, 18),
+                 "the strip above the page": (456, cdp.STRIP_Y),
                  "next to the page's top left corner (no outline there)": (266, 3),
                  "next to its bottom left corner": (262, h - 3)}
         deadline = time.time() + 3  # the window repaints once the space's look is known
@@ -93,7 +93,7 @@ def main():
         assert bar.js("document.documentElement.getAttribute('arcla-mode')") == "dark"
         assert bar.js("getComputedStyle(document.querySelector('#box')).backgroundColor") == "rgb(42, 42, 48)"
         assert bar.js("getComputedStyle(document.querySelector('#input')).color") == "rgb(242, 242, 244)"
-        check_pixels(browser, [((800, 222), (42, 42, 48), "inside the box")])
+        check_pixels(browser, [((800, cdp.TOP + 186), (42, 42, 48), "inside the box")])
         _, _, pixel = browser.pixels()
         blank = pixel(left + 800, top + 700)
         assert sum(blank) < 150, ("the blank tab under it is dark too", blank)

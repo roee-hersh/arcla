@@ -36,7 +36,7 @@ def main():
         w, h = browser.window_size()
 
         step("1. The bar is the card's top; the page starts under it")
-        bar = page.wait(f"innerHeight < {h - 44} && {h - 44} - innerHeight", what="a bar over the page")
+        bar = page.wait(f"innerHeight < {h - cdp.TOP - 8} && {h - cdp.TOP - 8} - innerHeight", what="a bar over the page")
         assert 30 <= bar <= 90, bar
         assert page.js("innerWidth") == w - 256 - 8, page.js("innerWidth")
         time.sleep(0.5)
@@ -56,31 +56,31 @@ def main():
 
         # The strip above the card is the window's background; the bar is light from its first row of pixels.
         for x in (256 + 200, w // 2, w - 60):  # (the card starts at the sidebar's edge)
-            ok, want, got = background(x, 30)
+            ok, want, got = background(x, cdp.TOP - 6)
             assert ok, ("the strip above the bar", x, want, got)
-            assert light(x, 37), ("the bar's top row", x, at(x, 37))
+            assert light(x, cdp.TOP + 1), ("the bar's top row", x, at(x, cdp.TOP + 1))
         # Its top corners are the card's (10): the corner pixel itself is the window's, a little in is the bar.
-        for name, corner, inside in (("left", (256, 36), (256 + 10, 36 + 10)),
-                                     ("right", (w - 8 - 1, 36), (w - 8 - 11, 36 + 10))):
+        for name, corner, inside in (("left", (256, cdp.TOP), (256 + 10, cdp.TOP + 10)),
+                                     ("right", (w - 8 - 1, cdp.TOP), (w - 8 - 11, cdp.TOP + 10))):
             assert not light(*corner), (f"the bar's top {name} corner is round", corner, at(*corner))
             assert light(*inside), (f"the bar inside its top {name} corner", inside, at(*inside))
         # In the card's shadow: just right of the bar, the background is a little darker.
-        x, y = w - 8 + 1, 36 + bar // 2
+        x, y = w - 8 + 1, cdp.TOP + bar // 2
         want, got = window_background(x + 0.5, y + 0.5, w, h), at(x, y)
         dark = 1 - sum(got) / sum(want)
         assert 0.01 <= dark <= 0.25, ("the card's shadow beside the bar", (x, y), want, got, dark)
 
         # The strip above moves the window; the bar is the page's, not the strip's.
-        assert browser.hit(w // 2, 18) == "caption", browser.hit(w // 2, 18)
-        assert browser.hit(w // 2, 36 + 4) == "client", browser.hit(w // 2, 36 + 4)
+        assert browser.hit(w // 2, cdp.STRIP_Y) == "caption", browser.hit(w // 2, cdp.STRIP_Y)
+        assert browser.hit(w // 2, cdp.TOP + 4) == "client", browser.hit(w // 2, cdp.TOP + 4)
 
         step("2. Its close button closes it: the page is the whole card again, with its own round corners")
-        browser.window_click(w - 8 - 30, 36 + bar // 2)
-        page.wait(f"innerHeight == {h - 44}", what="the bar closed")
+        browser.window_click(w - 8 - 30, cdp.TOP + bar // 2)
+        page.wait(f"innerHeight == {h - cdp.TOP - 8}", what="the bar closed")
         time.sleep(0.5)
         _, _, pixel = browser.pixels()
-        assert not light(256, 36), ("the page's top left corner is round", at(256, 36))
-        assert light(256 + 10, 36 + 10)
+        assert not light(256, cdp.TOP), ("the page's top left corner is round", at(256, cdp.TOP))
+        assert light(256 + 10, cdp.TOP + 10)
 
         print(f"bars test passed; screenshot in {os.path.join(args.out, 'bars-window.png')}")
     finally:

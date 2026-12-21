@@ -137,7 +137,7 @@ def main():
         start_w = round(0.5 * (card - 4))
         gamma.wait(f"innerWidth == {card - start_w - 4 - 4}", what="Gamma's page in the right half")
         alpha.wait(f"innerWidth == {start_w - 4}", what="Alpha's page in the left half")
-        assert gamma.js("innerHeight") == h - 44 - 4, gamma.js("innerHeight")
+        assert gamma.js("innerHeight") == h - cdp.TOP - 8 - 4, gamma.js("innerHeight")
         time.sleep(0.5)
         browser.screenshot(os.path.join(args.out, "split-window.png"))
         _, _, pixel = browser.pixels()
@@ -159,7 +159,7 @@ def main():
         assert not near(at(256, mid), accent(), 60), ("Alpha has no outline", at(256, mid))
         assert min(at(256 + 2 + 20, mid)) >= 235, ("Alpha's page", at(256 + 2 + 20, mid))
         # Each page has its own round corners: the corner pixel is the window's.
-        for corner in ((256, 36), (256 + start_w - 1, 36), (right_edge, 36), (w - 8 - 1, h - 8 - 1)):
+        for corner in ((256, cdp.TOP), (256 + start_w - 1, cdp.TOP), (right_edge, cdp.TOP), (w - 8 - 1, h - 8 - 1)):
             assert min(at(*corner)) < 235, ("a round corner", corner, at(*corner))
         # No card shadow: right of the pages, the window's own colour.
         sx, sy = w - 8 + 2, mid

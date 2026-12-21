@@ -21,7 +21,7 @@ import cdp
 
 # The frame Windows adds round a window: 8 left, right and bottom, none at the top.
 INSIDE = (1440, 900)
-OUTSIDE = (INSIDE[0] + 16, INSIDE[1] + 8)
+OUTSIDE = cdp.outside(INSIDE)
 
 MEASURE = """
 (() => {
@@ -79,10 +79,12 @@ def page_url(title):
 def design():
     """The design's numbers, [x, y, width, height]."""
     d = {
-        "back": [8, 4, 28, 28],
-        "forward": [36, 4, 28, 28],
-        "reload": [64, 4, 28, 28],
-        "sidebar button": [220, 4, 28, 28],
+        # On a Mac the window's own buttons are at the row's left, and the sidebar's are at its right end
+        # (docs/chromium-mac.md), the AI panel's last.
+        "back": [106, 4, 28, 28] if cdp.MAC else [8, 4, 28, 28],
+        "forward": [134, 4, 28, 28] if cdp.MAC else [36, 4, 28, 28],
+        "reload": [162, 4, 28, 28] if cdp.MAC else [64, 4, 28, 28],
+        "sidebar button": [190, 4, 28, 28] if cdp.MAC else [220, 4, 28, 28],
         "address pill": [8, 38, 240, 36],
         "menu button": [8, 862, 28, 28],
         "extensions button": [36, 862, 28, 28],
@@ -135,6 +137,14 @@ WINDOW_BUTTONS = {
     "left of the buttons": (RIGHT - 122, 18, "caption"), "right of the buttons": (RIGHT + 2, 18, "caption"),
     "under the buttons": (RIGHT - 60, 34, "caption"),
 }
+if cdp.MAC:
+    # A Mac has the system's own three, at the sidebar's top left: Arcla draws none. What is asked here is
+    # that the row beside them and the strip above the page move the window.
+    WINDOW_BUTTONS = {
+        "beside the window's buttons": (*cdp.SIDEBAR_GRIP, "caption"),
+        "above the page": (800, cdp.STRIP_Y, "caption"),
+        "above the page, at the right end": (RIGHT, cdp.STRIP_Y, "caption"),
+    }
 
 
 def same_style(got, want):
@@ -170,14 +180,14 @@ def main():
         got = sidebar.js(MEASURE % repr(TABS))
         style = sidebar.js(STYLE)
         page = browser.page(page_url(SELECTED))
-        got["page"] = [256, 36, *page.js("[innerWidth, innerHeight]")]  # its place is checked by smoke.py
+        got["page"] = [256, cdp.TOP, *page.js("[innerWidth, innerHeight]")]  # its place is checked by smoke.py
         hits = {name: browser.hit(x, y) for name, (x, y, _) in WINDOW_BUTTONS.items()}
         browser.screenshot(os.path.join(args.out, "design-main.png"))
     finally:
         cdp.quit(proc, browser, profile)
 
     want = design()
-    want["page"] = [256, 36, 1176, 856]
+    want["page"] = [256, cdp.TOP, 1176, 900 - cdp.TOP - 8]
     bad = 0
     for name, w in want.items():
         g = got.get(name)

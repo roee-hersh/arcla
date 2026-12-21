@@ -27,7 +27,7 @@ import urllib.parse
 import cdp
 import threading
 from command import type_in, ROWS, SHOWN, HIDDEN
-from menus import popups, new_popup, user32
+from menus import popups, new_popup, user32  # noqa: E402
 
 MARK = "Bernoulli-7731"  # only in the article: shows that its text reached the provider
 ARTICLE = f"""<!doctype html><meta charset="utf-8"><title>Ada Lovelace</title>
@@ -238,21 +238,7 @@ def ask_typed(ai, text):
 
 def drag_gap(browser, x, y, to_x):
     """Drags the gap at the panel's left from (x, y) of the client area to to_x, as window messages."""
-    import ctypes
-    import ctypes.wintypes
-    user32 = ctypes.windll.user32
-    user32.SendMessageW.restype = ctypes.c_ssize_t
-    user32.SendMessageW.argtypes = [ctypes.wintypes.HWND, ctypes.c_uint, ctypes.wintypes.WPARAM,
-                                    ctypes.wintypes.LPARAM]
-    WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON = 0x0200, 0x0201, 0x0202, 0x0001
-    at = lambda px: (y << 16) | (px & 0xFFFF)
-    hwnd = browser.window()
-    user32.SendMessageW(hwnd, WM_MOUSEMOVE, 0, at(x))
-    user32.SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, at(x))
-    steps = 8
-    for i in range(1, steps + 1):
-        user32.SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, at(x + (to_x - x) * i // steps))
-    user32.SendMessageW(hwnd, WM_LBUTTONUP, 0, at(to_x))
+    browser.window_drag(x, y, to_x, steps=8)
 
 
 def start(binary, profile, args):
@@ -300,8 +286,10 @@ def main():
 
         step("1. Closed: a button in the sidebar's top row, before the sidebar button; no panel")
         sidebar.wait(f"{BUTTON}.shown", what="the AI button")
-        assert sidebar.rect("#ai-button") == [190, 4, 28, 28], sidebar.rect("#ai-button")
-        assert sidebar.rect("#sidebar-button") == [220, 4, 28, 28], sidebar.rect("#sidebar-button")
+        # (A Mac: the window's buttons are at the row's left, and the AI button is the row's last.)
+        ai_at, sidebar_at = ([220, 4, 28, 28], [190, 4, 28, 28]) if cdp.MAC else ([190, 4, 28, 28], [220, 4, 28, 28])
+        assert sidebar.rect("#ai-button") == ai_at, sidebar.rect("#ai-button")
+        assert sidebar.rect("#sidebar-button") == sidebar_at, sidebar.rect("#sidebar-button")
         assert not sidebar.js(BUTTON)["checked"]
         wait_width(article, page_width, "the page at its full width")
 
@@ -310,7 +298,7 @@ def main():
         ai = browser.page("chrome://arcla/ai.html")
         wait_width(article, page_width - 408, "the page makes room")
         wait_width(ai, 400, "the panel 400 wide")
-        assert ai.js("innerHeight") == h - 36 - 8, ai.js("innerHeight")
+        assert ai.js("innerHeight") == h - cdp.TOP - 8, ai.js("innerHeight")
         wait_panel(ai, {"picking": True, "welcome": False, "who": "AI panel",
                         "providers": ["claude", "chatgpt", "gemini", "copilot", "lechat"]}, "the providers")
         hosts = ai.js("[...document.querySelectorAll('.arcla-ai-prov .host')].map(e => e.textContent)")
@@ -327,7 +315,7 @@ def main():
         assert ai.js("document.querySelector('#arcla-ai-input').placeholder") == "Ask Claude anything…"
         assert ai.js("document.querySelector('#arcla-ai-note').textContent") == \
             "Your own Claude account · Arcla never sees your password"
-        assert ai.js("innerHeight") == h - 36 - 8, "the start covers the card"
+        assert ai.js("innerHeight") == h - cdp.TOP - 8, "the start covers the card"
         # In the space's colours: the send button filled with the accent, the tile on its tint.
         assert ai.js("getComputedStyle(document.documentElement).getPropertyValue('--arcla-ai-accent')") != ""
         time.sleep(0.3)
@@ -335,7 +323,7 @@ def main():
         pixel_of = browser.pixels()[2]
         fx, fy = browser.frame()
         # The card is white, 8 from the window's right edge; the gap shows the window.
-        assert pixel_of(fx + w - 8 - 200, fy + 36 + 100) == (255, 255, 255), pixel_of(fx + w - 8 - 200, fy + 36 + 100)
+        assert pixel_of(fx + w - 8 - 200, fy + cdp.TOP + 100) == (255, 255, 255), pixel_of(fx + w - 8 - 200, fy + cdp.TOP + 100)
         assert pixel_of(fx + w - 4, fy + 300) != (255, 255, 255)
         assert pixel_of(fx + w - 8 - 400 - 4, fy + 300) != (255, 255, 255)
 
@@ -347,7 +335,7 @@ def main():
         wait_width(chat, 400, "the sign-in page in the panel")
         head = ai.js("innerHeight")
         assert 80 <= head <= 100, head  # the header, the strip and the line
-        assert chat.js("innerHeight") == h - 36 - 8 - head, (chat.js("innerHeight"), head)
+        assert chat.js("innerHeight") == h - cdp.TOP - 8 - head, (chat.js("innerHeight"), head)
         browser.screenshot(os.path.join(args.out, "ai-signin.png"))
 
         step("5. New chat: the provider's start page again, under Arcla's start")
@@ -366,7 +354,7 @@ def main():
         assert ai.js("innerHeight") == 59, ai.js("innerHeight")  # the header: 58 and the line
         chat = browser.page(urls["claude"])
         wait_width(chat, 400, "the chat in the panel")
-        assert chat.js("innerHeight") == h - 36 - 8 - 59, chat.js("innerHeight")
+        assert chat.js("innerHeight") == h - cdp.TOP - 8 - 59, chat.js("innerHeight")
         chat.wait(f"document.querySelector('#log').textContent.includes({json.dumps(MARK)})", what="the chat's log")
         browser.screenshot(os.path.join(args.out, "ai-chat.png"))
 
@@ -514,7 +502,7 @@ def main():
         fx, fy = browser.frame()
         pixel_of = browser.pixels()[2]
         left = int(256 + nx + 260 - bw // 2)
-        top = int(36 + ny + 10 - bh - 24)
+        top = int(cdp.TOP + ny + 10 - bh - 24)
         under = pixel_of(fx + left + bw // 2, fy + top + bh + 5)  # its shadow on the white page
         assert 3 * 255 - sum(under[:3]) >= 9, ("the popup's shadow under it", left, top, under)
         assert sum(pixel_of(fx + left + bw // 2, fy + top + bh + 60)[:3]) == 3 * 255, "the page beyond the shadow"
@@ -631,11 +619,12 @@ def main():
 
         step("17. The sidebar hidden: the button stands after the sidebar button")
         sidebar.js("arcla.top.handler.toggleSidebar()")
-        sidebar.wait("innerWidth <= 100", what="the sidebar hidden")
-        assert sidebar.rect("#sidebar-button") == [8, 4, 28, 28], sidebar.rect("#sidebar-button")
-        assert sidebar.rect("#ai-button") == [38, 4, 28, 28], sidebar.rect("#ai-button")
+        sidebar.wait("innerWidth <= 150", what="the sidebar hidden")
+        left = 78 if cdp.MAC else 8  # (after the window's own buttons)
+        assert sidebar.rect("#sidebar-button") == [left, 4, 28, 28], sidebar.rect("#sidebar-button")
+        assert sidebar.rect("#ai-button") == [left + 30, 4, 28, 28], sidebar.rect("#ai-button")
         sidebar.js("arcla.top.handler.toggleSidebar()")
-        sidebar.wait("innerWidth > 100", what="the sidebar back")
+        sidebar.wait("innerWidth > 150", what="the sidebar back")
 
         step("18. After a restart: providers kept, the panel open where it was")
         sidebar.js("document.querySelector('.arcla-space-dot[title=Personal]').click()")
@@ -686,7 +675,7 @@ def main():
         end = time.time() + 5
         while True:
             time.sleep(0.4)
-            got = browser.pixels()[2](fx + w - 8 - 200, fy + 36 + 100)
+            got = browser.pixels()[2](fx + w - 8 - 200, fy + cdp.TOP + 100)
             if all(abs(a - b) <= 3 for a, b in zip(got, (31, 29, 39))) or time.time() > end:
                 break
         browser.screenshot(os.path.join(args.out, "ai-panel-dark.png"))

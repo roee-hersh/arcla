@@ -7,7 +7,10 @@
 #define CHROME_BROWSER_UI_VIEWS_FRAME_ARCLA_KEYS_H_
 
 #include <map>
+#include <utility>
+#include <vector>
 
+#include "build/build_config.h"
 #include "chrome/browser/arcla/shortcuts.h"
 #include "ui/base/accelerators/accelerator.h"
 
@@ -50,6 +53,17 @@ bool Run(BrowserView* view, const arcla::Hit& hit);
 // Copies the address of the page on screen, cleaned (Ctrl+Shift+C), and
 // says so.
 bool CopyLink(BrowserView* view);
+
+#if BUILDFLAG(IS_MAC)
+// The menu bar shows and uses the browser's keys as the shortcut editor left
+// them, and none that Arcla has taken (Command+D, Command+S).
+void ApplyToMenuBar(const Table& table);
+// The browser's own keys on a Mac: the menu bar's and the hidden ones.
+std::vector<std::pair<ui::Accelerator, int>> MenuBarKeys();
+// Runs a command as the menu bar would for its key: before the page has the
+// key only a command pages may not have. False if it was not run.
+bool RunMenuBarCommand(BrowserView* view, int command, bool before_page);
+#endif
 
 }  // namespace arcla_keys
 

@@ -1,6 +1,6 @@
 """Puts Arcla's name and icons into a Chromium tree. Safe to run again.
 
-    py -3 chromium/scripts/brand.py C:/cr/chromium/src          do it
+    py -3 chromium/scripts/brand.py C:/cr/chromium/src          do it (python3 and ~/cr/chromium/src on a Mac)
     py -3 chromium/scripts/brand.py --list                      the tree's files it writes
 
 These files are made by rule from Chromium's own, so they are not in chromium/patches/arcla.patch:
@@ -35,6 +35,8 @@ ICONS = {
     ],
     "default128.png": ["chrome/app/theme/chromium/product_logo_128.png"],
     "default256.png": ["chrome/app/theme/chromium/product_logo_256.png"],
+    # (The Mac's Info.plist names no asset catalogue, so this is the icon it shows.)
+    "firefox.icns": ["chrome/app/theme/chromium/mac/app.icns"],
     "VisualElements_150.png": ["chrome/app/theme/chromium/win/tiles/Logo.png"],
     "VisualElements_70.png": ["chrome/app/theme/chromium/win/tiles/SmallLogo.png"],
 }
