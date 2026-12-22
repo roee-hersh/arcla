@@ -29,29 +29,32 @@ Arcla 0.1.x, the Firefox build, reads other files (`update-mac.xml`, `update-win
 | `update-chromium-mac.xml` | the feed: `<update displayVersion="<version>" appVersion="<Chromium's version>" detailsURL="…/releases/tag/arcla-<version>"/>` |
 | `SHA256SUMS-mac.txt` | the SHA-256 of the two |
 
-A Windows release would add `chromium/scripts/package.ps1`'s files (`Arcla-<version>-chromium-windows-setup.exe`,
-`update-chromium-win64.xml`, `SHA256SUMS-chromium.txt`). The tag is `arcla-<version>`; the card only opens a
+The Windows files, from 1.0.1 on, are `chromium/scripts/package.ps1`'s (`Arcla-<version>-chromium-windows-setup.exe`,
+`update-chromium-win64.xml`, `SHA256SUMS-chromium.txt`). Both feeds are read from the newest release, so every
+release needs both: without one, that system's Arcla finds no update. The tag is `arcla-<version>`; the card only opens a
 page whose address is such a tag's.
 
 ## Versions
 
 Arcla's own version, `X.Y.Z`, is written once, in `chromium/src/chrome/browser/arcla/version.h`
 (`kArclaVersion`); the update card compares the feed's `displayVersion` with it. The program's version is
-Chromium's with two digits more in its last part, one per Arcla release on that Chromium (`159.0.8154.5908` on
+Chromium's with two digits more in its last part, one per Arcla release on that Chromium (`159.0.8154.5909` on
 Chromium 159.0.8154.59): `PATCH` in `chrome/VERSION`, through `patches/arcla.patch`. A release raises both.
 
 ## Making a release (the maintainer)
 
-A build takes hours and a 100 GB Chromium tree, so releases are built on the maintainer's Mac, not by CI.
+A build takes hours and a 100 GB Chromium tree, so releases are built on the maintainer's Mac and Windows PC, not by CI.
 
 1. On `main`, raise `kArclaVersion` and `PATCH` in the tree, `sh chromium/scripts/export.sh`, and merge that
    change as any other (CLAUDE.md).
 2. `sh chromium/scripts/build.sh`, then run the interface tests on the build (`docs/chromium-mac.md`, "The
    tests on a Mac").
 3. `sh chromium/scripts/package.sh` writes the three files to `~/cr/release`.
+   On Windows: `chromium/scripts/build.ps1 -Target mini_installer`, the same tests on `out/Arcla/chrome.exe`, and
+   `chromium/scripts/package.ps1 -NoBuild`, which writes the Windows files to `C:/cr/release`.
 4. Open the `.dmg` on the Mac, start the app from it, and check that it opens a page.
-5. `gh release create arcla-<version> ~/cr/release/Arcla-<version>-mac-arm64.dmg ~/cr/release/update-chromium-mac.xml ~/cr/release/SHA256SUMS-mac.txt --title "Arcla <version>" --notes-file <notes>` (the
-   newest release is the one the feed is read from).
+5. `gh release create arcla-<version> ~/cr/release/Arcla-<version>-mac-arm64.dmg ~/cr/release/update-chromium-mac.xml ~/cr/release/SHA256SUMS-mac.txt --title "Arcla <version>" --notes-file <notes>`, with the
+   three Windows files named too (the newest release is the one both feeds are read from).
 
 A new Chromium release (`chromium/upstream.conf`) is a change of its own: fetch it, apply the patch, fix what no
 longer applies, build and test; `PATCH` starts again at `<Chromium's patch>01`.

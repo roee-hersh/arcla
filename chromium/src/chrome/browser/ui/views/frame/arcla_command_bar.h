@@ -13,6 +13,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_multi_source_observation.h"
 #include "build/build_config.h"
+#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/views/controls/webview/webview.h"
@@ -35,7 +36,8 @@ class WebContents;
 // box at the place it is told.
 class ArclaCommandBar : public views::WebView,
                         public views::ViewObserver,
-                        public views::FocusChangeListener {
+                        public views::FocusChangeListener,
+                        public TabStripModelObserver {
   METADATA_HEADER(ArclaCommandBar, views::WebView)
 
  public:
@@ -85,6 +87,13 @@ class ArclaCommandBar : public views::WebView,
   void OnDidChangeFocus(views::View* focused_before,
                         views::View* focused_now) override;
 
+  // TabStripModelObserver: another tab coming on screen closes the bar too. At
+  // a start the window is not active yet and the keyboard moves unheard.
+  void OnTabStripModelChanged(
+      TabStripModel* tab_strip_model,
+      const TabStripModelChange& change,
+      const TabStripSelectionChange& selection) override;
+
   // views::WebView:
   void AddedToWidget() override;
   void RemovedFromWidget() override;
@@ -101,6 +110,10 @@ class ArclaCommandBar : public views::WebView,
 #endif
 
  private:
+  // Closes the bar when the tab it was opened for is not on screen any more.
+  void HideIfTabLeft();
+  // The page of the Peek open in this window, if one is.
+  content::WebContents* PeekPage() const;
   void Reposition();
   // The page area (the tab on screen), in the parent's coordinates.
   gfx::Rect PageBounds() const;
@@ -117,6 +130,7 @@ class ArclaCommandBar : public views::WebView,
   std::optional<std::pair<bool, std::string>> pending_;
   base::ScopedMultiSourceObservation<views::View, views::ViewObserver>
       observations_{this};
+  base::WeakPtrFactory<ArclaCommandBar> weak_factory_{this};
 };
 
 #endif  // CHROME_BROWSER_UI_VIEWS_FRAME_ARCLA_COMMAND_BAR_H_

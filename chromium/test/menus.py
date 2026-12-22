@@ -145,9 +145,10 @@ def main():
         f.write("<!doctype html><title>Panel</title><body style='width:200px;height:120px'>Panel")
     # Black, as some logos are: drawn light in a dark space.
     cdp._write_png(os.path.join(extension, "icon.png"), 16, 16, bytes([20, 20, 20, 255]) * 256)
-    # Pinned, as Chromium's extensions menu pins it: the id of an unpacked extension is from its folder.
-    ext_id = "".join(chr(ord("a") + int(c, 16)) for c in
-                     hashlib.sha256(os.path.realpath(extension).encode()).hexdigest()[:32])
+    # Pinned, as Chromium's extensions menu pins it: the id of an unpacked extension is from its folder's
+    # path, in the bytes the system keeps paths in (two a letter on Windows).
+    ext_id = "".join(chr(ord("a") + int(c, 16)) for c in hashlib.sha256(
+        os.path.realpath(extension).encode("utf-8" if cdp.MAC else "utf-16-le")).hexdigest()[:32])
     profile = tempfile.mkdtemp(prefix="arcla-cr-")
     os.makedirs(os.path.join(profile, "Default"))
     with open(os.path.join(profile, "Default", "Preferences"), "w") as f:

@@ -395,6 +395,7 @@ def main():
         open_editor()
         press_in_sidebar("document.querySelector('#arcla-editor .pop-danger')")
         wait(sheet, lambda v: v["shown"], "the question")
+        time.sleep(0.5)  # (a click before it is drawn is lost)
         press_sheet("Delete Space")
         wait(spaces, lambda v: [sp["name"] for sp in v] == [first, work], "Work 2 deleted")
         v = wait(state, lambda v: v["space"] == work, "Work on screen")

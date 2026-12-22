@@ -17,7 +17,7 @@ git ls-files --others --exclude-standard | while read -r f; do
   cp "$f" "$here/src/$f"
 done
 # Changes to Chromium's files, against the pinned release. Not the files brand.py writes: those
-# are made by rule (the name) or copied from firefox/branding/arcla (the icons).
+# are made by rule (the name) or copied from chromium/branding (the icons).
 set -- .
 for f in $($py "$here/scripts/brand.py" --list | tr -d '\r'); do
   set -- "$@" ":(exclude)$f"

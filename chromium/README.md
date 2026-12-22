@@ -14,7 +14,7 @@ Arcla itself, on Chromium (since 1.0; the Firefox build ended at 0.1.6). The pla
 | `patches/arcla.patch` | changes to Chromium's own files |
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
-| `scripts/brand.py` | Arcla's name and icons, by rule (not in the patch) |
+| `scripts/brand.py` | Arcla's name and icons (`branding/`), by rule (not in the patch) |
 | `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `update.py` (driver: `cdp.py`; on a Mac see [`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
 
 ## Status
@@ -74,14 +74,17 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   in the middle of the page on screen (640 wide, 160 under the page's top), as in Arc: no tab is made until
   something is chosen, which opens in a new tab (an open tab chosen is switched to), and Esc leaves all as it
   was; with no page on screen, a blank tab (`chrome://arcla/blank.html`) has the bar over it. As in Arc,
-  nothing behind it is dimmed: the box floats on a large soft shadow, and a click on the page closes it.
+  nothing behind it is dimmed: the box floats on a large soft shadow, and a click on the page, or another tab
+  coming on screen, closes it.
   Ctrl+L and a click on the pill open it exactly over the pill. Differences from the Firefox build: there, Ctrl+T opened a
   blank tab under the bar; its rows come from Chromium's own
   suggestions (history, open tabs as "Switch to Tab", the search engine), drawn to the Firefox build's numbers;
 - a blank new tab is no row (the bar over it stands for it) until a page loads in it, and it closes when you
   leave it (`command.py`, `smoke.py`);
 - hiding the sidebar (`hide.py`): the sidebar button or Ctrl+S leaves only the button, the page takes the
-  window's width, the command bar opens in the middle of the page; a new window always has its sidebar;
+  window's width, the command bar opens in the middle of the page; a new window always has its sidebar.
+  With a favorite open it no longer closes the browser: Chromium's pinned-tab layout, under the sidebar
+  page, divided by 0 when the strip shrank to Arcla's 8 px, narrower than one pinned tab;
 - Ctrl+Tab in the order tabs were used (`recent.py`): the tab used last, and with Ctrl held each Tab one further
   back (Shift+Tab forward); the tabs walked past do not count as used, and a folder's holder is never gone to;
 - loading and sound on rows (`marks.py`): a spinner in the icon's place while a page loads; a tab playing sound

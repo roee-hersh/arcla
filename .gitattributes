@@ -2,3 +2,4 @@
 chromium/** text eol=lf
 chromium/**/*.png binary
 chromium/**/*.ico binary
+chromium/**/*.icns binary

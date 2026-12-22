@@ -1,5 +1,5 @@
 diff --git a/chrome/VERSION b/chrome/VERSION
-index fe9cea4977..815ca5ce8d 100644
+index fe9cea4977..07c0791815 100644
 --- a/chrome/VERSION
 +++ b/chrome/VERSION
 @@ -1,4 +1,4 @@
@@ -7,7 +7,7 @@ index fe9cea4977..815ca5ce8d 100644
  MINOR=0
  BUILD=8154
 -PATCH=59
-+PATCH=5908
++PATCH=5909
 diff --git a/chrome/app/app-Info.plist b/chrome/app/app-Info.plist
 index 6fada0a2b1..632d8fc73e 100644
 --- a/chrome/app/app-Info.plist
@@ -3018,6 +3018,36 @@ index 4f46f5cd83..2676887cf8 100644
    // Returns the order in which this button will be displayed (with 0 being
    // drawn farthest to the left, and larger indices being drawn to the right of
    // smaller indices).
+diff --git a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc
+index 8b3b8210cd..7ca1d80ce6 100644
+--- a/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc
++++ b/chrome/browser/ui/views/tabs/common/pinned_tab_container_view_vertical_layout.cc
+@@ -90,15 +90,19 @@ PinnedTabContainerViewVerticalLayout::CalculateProposedLayout(
+ 
+     // When we are in collapsed state, only one child should be shown per row.
+     // During collapse animation and other cases, fit as many as possible.
++    // Arcla: at least one, as when collapsed. Arcla's hidden sidebar is 8 px
++    // wide (Chromium's collapsed strip is wider than a tab), so mid-animation
++    // the width can be less than one tab, which made this 0 and the division
++    // below crash the browser.
+     children_on_row =
+         collapse_state == tabs::VerticalTabStripCollapseState::kCollapsed
+             ? 1
+-            : std::min(children_on_row,
+-                       static_cast<int>(
+-                           std::floor((available_width - child_width) /
+-                                      (child_width +
+-                                       PinnedTabContainerView::kTabPadding)) +
+-                           1));
++            : std::clamp(static_cast<int>(
++                             std::floor((available_width - child_width) /
++                                        (child_width +
++                                         PinnedTabContainerView::kTabPadding)) +
++                             1),
++                         1, children_on_row);
+ 
+     // Allocate extra space to the tabs.
+     available_width -=
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.h b/chrome/browser/ui/views/toolbar/toolbar_view.h
 index be2907861d..ba6461fc66 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.h
