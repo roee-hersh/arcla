@@ -97,6 +97,10 @@ const LIVE_MAX = 40;
 // together), and not more often than every few seconds.
 const PUSH_WAIT = 800;
 const PUSH_GAP = 3000;
+// GitHub's lists lag its pushes by a few seconds (a reopened pull request
+// is in them 3-6 s later): after a push the folder asks again at these
+// times too.
+const PUSH_AGAIN = [5000, 15000];
 
 function unescapeAttr(text: string): string {
   return text.replace(/&(amp|quot|#39|#x3D|#61);/g, (_, e: string) => ({
@@ -197,6 +201,7 @@ export class Github {
   private readonly liveBusy_ = new Set<string>();
   private readonly pushTimers_ = new Map<string, number>();
   private readonly lastPush_ = new Map<string, number>();
+  private readonly pushAgain_ = new Map<string, number[]>();
   private private_ = false;
   private ready_ = false;
   private readonly busy_ = new Set<string>();
@@ -602,6 +607,11 @@ export class Github {
       this.pushTimers_.delete(key);
       this.lastPush_.set(key, Date.now());
       this.refresh(key, true);
+      (this.pushAgain_.get(key) || []).forEach(t => clearTimeout(t));
+      this.pushAgain_.set(key, PUSH_AGAIN.map(after => setTimeout(() => {
+        this.lastPush_.set(key, Date.now());
+        this.refresh(key, true);
+      }, after)));
     }, wait));
   }
 
