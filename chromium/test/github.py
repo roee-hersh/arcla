@@ -1026,8 +1026,19 @@ def main():
         wait_labels("Pull requests", ["Review asked of you", "Restart keeps the folder"], "the new row pushed")
         took = time.time() - began
         check(took < 4, f"the new row took {took:.1f} s after the push")
-        # News on a channel no folder hears asks nothing.
-        time.sleep(3.5)
+        # GitHub's list lags its push (a reopened pull request is in it seconds later): asked again, it comes.
+        LATE = gh.pr("acme/api", 18, "In the list late", roles=("review",), updated="2026-11-30T10:00:00Z")
+        began = time.time()
+        gh.push("notification-changed:42")
+        time.sleep(3)
+        gh.prs.insert(0, LATE)
+        wait_labels("Pull requests", ["In the list late", "Review asked of you", "Restart keeps the folder"],
+                    "the late row")
+        took = time.time() - began
+        # The first ask may wait up to 3 s (PUSH_GAP after the push above), the next is 5 s after it.
+        check(took < 10, f"the late row took {took:.1f} s after the push")
+        # News on a channel no folder hears asks nothing (after the push's own asking again is over).
+        time.sleep(16)
         count = asked()
         gh.push("pull_request:999999")
         time.sleep(2.5)

@@ -355,7 +355,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   notifications (`notification-changed:N`), and the socket's address. The browser keeps one socket
   for each set of logins (`arcla_github_live.cc`: as the site, with its cookies, only to
   `alive.<site>` over wss), subscribes to those channels and tells the page which one had news; the
-  folders that hear it ask GitHub again within a second (not more than every 3 s). A socket that
+  folders that hear it ask GitHub again within a second (not more than every 3 s), and again 5 s
+  and 15 s later, since GitHub's lists show a change a few seconds after its push. A socket that
   drops is made again after 2 s, then longer, and the folders ask once it is back. The interval
   refresh stays as the fallback; the menu's last line starts with "Live" while the socket is open.
   Differences from the Firefox build: "Sign in to GitHub" is a row drawn by the sidebar, not a tab
