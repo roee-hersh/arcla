@@ -261,6 +261,13 @@ def main():
         m.wait("return SessionStore.getClosedTabCountForWindow(window) > 0", what="the closed tab in the session")
         m.js("SessionStore.undoCloseTab(window, 0)")
         m.wait("return gBrowser.selectedTab.label == 'Second link'", what="Second link again")
+        # The tab comes back with its title from the session, then Firefox loads the page again and the tab
+        # shows its address until the page's title arrives (on 161.0.1 that load can start a moment later,
+        # so a check right away can fall in it). The place is checked at once; the label once the page is in.
+        check(m.js(FIRST), f"the link's tab, opened again, is not back in the first place: {m.js(LOOSE)}")
+        m.wait("""const t = gBrowser.selectedTab;
+          return !t.hasAttribute('busy') && !t.hasAttribute('pending') && t.linkedBrowser.contentTitle == 'Second link'""",
+               what="the link's page, opened again, loaded")
         check(m.js(LOOSE)[0] == "Second link", f"the link's tab, opened again, is not back in the first place: {m.js(LOOSE)}")
         time.sleep(0.5)
         m.js("const home = gBrowser.tabs.find(t => t.label == 'Home'); Arcla.setPinned(home, true); Arcla.setPinned(home, false);")

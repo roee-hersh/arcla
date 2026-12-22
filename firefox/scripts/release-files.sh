@@ -2,7 +2,7 @@
 # The names of a release's files, in one place (docs/updates.md, "A release's files").
 #
 #   release-files.sh names
-#       The seven files of the release of firefox/VERSION, one per line.
+#       The eight files of the release of firefox/VERSION, one per line.
 #   release-files.sh collect windows|mac DIST OUT
 #       Copy what package.sh left in DIST (Firefox's packaging names its files after the Firefox
 #       version: arcla-161.0.en-US.win64.zip) to OUT under the release names, which carry Arcla's
@@ -13,7 +13,8 @@
 #
 # The downloads are named for people: Arcla-<version>-windows-setup.exe, Arcla-<version>-windows.zip,
 # Arcla-<version>-mac.dmg. The update files keep the names every installed Arcla asks for:
-# arcla-<version>-win64.complete.mar (named in update-win64.xml), update-win64.xml and update-mac.xml.
+# arcla-<version>-win64.complete.mar and arcla-<version>-mac.complete.mar (named in update-win64.xml
+# and update-mac.xml), update-win64.xml and update-mac.xml.
 set -euo pipefail
 LAYER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 version="$(tr -d '[:space:]' < "${ARCLA_VERSION_FILE:-$LAYER/VERSION}")"
@@ -22,7 +23,8 @@ version="$(tr -d '[:space:]' < "${ARCLA_VERSION_FILE:-$LAYER/VERSION}")"
 setup="Arcla-$version-windows-setup.exe"
 zip="Arcla-$version-windows.zip"
 dmg="Arcla-$version-mac.dmg"
-names=("$setup" "$zip" "$dmg" "arcla-$version-win64.complete.mar" update-win64.xml update-mac.xml SHA256SUMS.txt)
+names=("$setup" "$zip" "$dmg" "arcla-$version-win64.complete.mar" "arcla-$version-mac.complete.mar" update-win64.xml
+  update-mac.xml SHA256SUMS.txt)
 
 # one DIR PATTERN: the single file in DIR matching, or fail saying how many there were.
 one() {
@@ -84,7 +86,7 @@ case "${1:-}" in
     echo "release files: the ${#names[@]} files of Arcla $version, checksums match"
     ;;
   *)
-    sed -n '2,16s/^# \{0,1\}//p' "$0" >&2
+    sed -n '2,17s/^# \{0,1\}//p' "$0" >&2
     exit 2
     ;;
 esac

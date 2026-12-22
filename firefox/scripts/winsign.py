@@ -310,7 +310,8 @@ def build_version(node):
 
 def set_version_strings(data, changes):
     """`data` with the version details in `changes` (name: text) replaced. The new details have to
-    fit where the old ones are: nothing else in the file moves."""
+    fit where the old ones are, or go at the end of the resource section when that is the end of the
+    file: nothing else in the file moves."""
     pe = PE(data)
     entry = pe.version_entry()
     if not entry:
@@ -329,11 +330,37 @@ def set_version_strings(data, changes):
     if left:
         raise Problem(f"no such version details: {', '.join(sorted(left))}")
     new = build_version(tree)
-    if len(new) > size:
-        raise Problem(f"the new version details need {len(new)} bytes and there are {size}")
     out = bytearray(data)
-    out[at:at + size] = new + b"\0" * (size - len(new))
-    struct.pack_into("<I", out, entry_at + 4, len(new))
+    if len(new) <= size:
+        out[at:at + size] = new + b"\0" * (size - len(new))
+        struct.pack_into("<I", out, entry_at + 4, len(new))
+        return bytes(out)
+    # Longer than the old details (a Firefox version such as 161.0.1 where the stub's own was 18.05): put
+    # them at the end of the resource section, grown for them. Only where that section is the file's last
+    # and nothing follows it, so that nothing else in the file moves.
+    rsrc_rva, rsrc_size = struct.unpack_from("<II", data, pe.resources_at)
+    last = max(range(len(pe.sections)), key=lambda i: pe.sections[i][3])
+    vsize, va, raw_size, raw = pe.sections[last]
+    if not (va <= rsrc_rva < va + max(vsize, raw_size)) or raw + raw_size != len(data):
+        raise Problem(f"the new version details need {len(new)} bytes and there are {size}, "
+                      "and the resources are not at the end of the file")
+    pe_at = struct.unpack_from("<I", data, 0x3C)[0]
+    optional = pe_at + 24
+    section_align, file_align = struct.unpack_from("<II", data, optional + 32)
+    header = optional + struct.unpack_from("<H", data, pe_at + 20)[0] + 40 * last
+    used = (max(vsize, rsrc_rva - va + rsrc_size) + 3) & ~3  # the new details start on 4 bytes
+    new_vsize = used + len(new)
+    new_raw_size = -(-new_vsize // file_align) * file_align
+    out[at:at + size] = b"\0" * size
+    out += b"\0" * (raw + new_raw_size - len(out))
+    out[raw + used:raw + used + len(new)] = new
+    struct.pack_into("<II", out, entry_at, va + used, len(new))
+    struct.pack_into("<II", out, header + 8, new_vsize, va)
+    struct.pack_into("<I", out, header + 16, new_raw_size)
+    struct.pack_into("<I", out, pe.resources_at + 4, va + new_vsize - rsrc_rva)
+    image = max(s[1] + max(s[0], s[2]) for s in pe.sections[:last] + pe.sections[last + 1:]) if len(pe.sections) > 1 else 0
+    image = max(image, va + new_vsize)
+    struct.pack_into("<I", out, optional + 56, -(-image // section_align) * section_align)
     return bytes(out)
 
 

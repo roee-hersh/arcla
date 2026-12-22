@@ -43,6 +43,7 @@ NAMES = [
     "Arcla-7.8.9-windows.zip",
     "Arcla-7.8.9-mac.dmg",
     "arcla-7.8.9-win64.complete.mar",
+    "arcla-7.8.9-mac.complete.mar",
     "update-win64.xml",
     "update-mac.xml",
     "SHA256SUMS.txt",
@@ -104,7 +105,7 @@ def main():
     with tempfile.TemporaryDirectory() as t:
         release(t)
         r = run("check", t)
-        check(r.returncode == 0 and "7 files of Arcla 7.8.9" in r.stdout, f"a good release was refused: {r.stderr!r}")
+        check(r.returncode == 0 and "8 files of Arcla 7.8.9" in r.stdout, f"a good release was refused: {r.stderr!r}")
         with open(os.path.join(t, "SHA256SUMS.txt"), encoding="utf-8") as f:
             sums = f.read()
         check(all(name in sums for name in NAMES[:-1]) and "SHA256SUMS.txt" not in sums, f"SHA256SUMS.txt: {sums!r}")
@@ -123,7 +124,8 @@ def main():
             "missing: Arcla-7.8.9-windows.zip")
     refused("a lower-case name", lambda t: os.rename(os.path.join(t, NAMES[0]), os.path.join(t, NAMES[0].lower())),
             "missing: Arcla-7.8.9-windows-setup.exe")
-    refused("an empty file", lambda t: write(os.path.join(t, NAMES[4]), ""), "empty: update-win64.xml")
+    refused("a missing Mac update", lambda t: os.remove(os.path.join(t, NAMES[4])), "missing: arcla-7.8.9-mac.complete.mar")
+    refused("an empty file", lambda t: write(os.path.join(t, NAMES[5]), ""), "empty: update-win64.xml")
     refused("a file changed after the checksums", lambda t: write(os.path.join(t, NAMES[0]), "changed"),
             "does not have the checksum of Arcla-7.8.9-windows-setup.exe")
     refused("no SHA256SUMS.txt", lambda t: os.remove(os.path.join(t, "SHA256SUMS.txt")), "missing: SHA256SUMS.txt")
@@ -138,7 +140,7 @@ def main():
     def extra_line(t):
         with open(os.path.join(t, "SHA256SUMS.txt"), "a", encoding="utf-8", newline="\n") as f:
             f.write("0" * 64 + "  something-else.zip\n")
-    refused("SHA256SUMS.txt with a line too many", extra_line, "has 7 lines, not 6")
+    refused("SHA256SUMS.txt with a line too many", extra_line, "has 8 lines, not 7")
 
     if problems:
         print(f"\n{len(problems)} PROBLEM(S)")

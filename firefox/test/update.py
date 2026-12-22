@@ -3,19 +3,19 @@
 
   update.py BINARY [--inject] [--out DIR]
 
-1. Arcla's own check (macOS builds): a feed served here offers a newer version. The card shows it,
+1. Arcla's own check (a build without Firefox's updater; only a test's feed turns it on in Arcla's
+   own builds, which all have the updater): a feed served here offers a newer version. The card shows it,
    Download opens the release page, Later hides it. An offer that is not newer, or whose page is not
    one of Arcla's releases, shows nothing. When it reads the feed: once after each start, then about
    every hour (clock set by hand, not waited for).
-2. Firefox's updater (Windows builds): it checks every hour (app.update.interval) and Arcla asks it
+2. Firefox's updater (Windows and macOS builds): it checks every hour (app.update.interval) and Arcla asks it
    once about 10 s after a start, unless it checked in the last 10 minutes or its last check failed
    (the updater is replaced by a counting stand-in, so no server is asked). With no feed set, a "restart to update" notification from
    Firefox becomes the card, Firefox's own prompt on the menu button stays shut, and Restart runs
    Firefox's restart action (replaced here, so nothing restarts).
 3. Firefox's "update available" and "update couldn't install" notifications: their cards, and their
    buttons running Firefox's actions (also replaced).
-On a build without Firefox's updater (macOS), 2 and 3 do not exist; it checks instead that Firefox's
-notification does not become a card.
+A build without Firefox's updater fails.
 About: the About window shows Arcla's version (the pref arcla.version: a build's own, or 7.8.9 set here
 for stock Firefox) where Firefox shows its own, and "Based on Firefox <version>" below it; without an
 Arcla version (a preview copy) it is left as Firefox made it.
@@ -151,7 +151,8 @@ def main():
         check(Feed.hits == 1, f"the feed was read {Feed.hits} times")
         check(card and card["shown"], "the card is not on screen")
         check(card and card["title"] == "New Arcla version" and card["go"] == "Download", f"wrong card: {card}")
-        check(card and card["detail"] == "Arcla 9.9.9, based on Firefox 999.0", f"wrong detail: {card}")
+        check(card and card["detail"] == "Arcla 9.9.9, based on Firefox 999.0. Install this one by hand; after it, Arcla updates itself.",
+              f"wrong detail: {card}")
         bottom = m.js("return [document.getElementById('arcla-update').getBoundingClientRect().bottom,"
                       " document.getElementById('arcla-bottom').getBoundingClientRect().top]")
         check(bottom[0] <= bottom[1] + 0.5, f"the card is not above the space switcher: {bottom}")
@@ -227,7 +228,7 @@ def main():
         m.js("Services.prefs.setStringPref('arcla.update.offer', JSON.stringify({version: '9.9.9',"
              " firefox: Services.appinfo.version, build: '20991231000000',"
              " url: 'https://github.com/roee-hersh/arcla/releases/tag/arcla-9.9.9'}))")
-        check(m.js(CARD)["detail"] == "Arcla 9.9.9", f"wrong detail for an Arcla-only release: {m.js(CARD)}")
+        check(m.js(CARD)["detail"].startswith("Arcla 9.9.9. "), f"wrong detail for an Arcla-only release: {m.js(CARD)}")
 
         print("About: Arcla's version, and Firefox's as what it is based on", flush=True)
         about = m.js_async(ABOUT)
@@ -245,34 +246,10 @@ def main():
             print("   About, no Arcla version:", plain, flush=True)
             check(plain.get("version", "").startswith(firefox + " (") and not plain.get("basedShown"),
                   f"the About window was changed without an Arcla version: {plain}")
-        has_updater = m.js("return AppConstants.MOZ_UPDATER")
-        # Only the macOS build is made without it. Anywhere else that is a broken build, not a
-        # reason to test less.
-        if not has_updater:
-            check(m.js("return AppConstants.platform") == "macosx", "this build has no Firefox updater, and it is not a macOS build")
+        # Every build has it, the macOS one too since issue #89: without it a build is broken.
+        check(m.js("return AppConstants.MOZ_UPDATER"), "this build has no Firefox updater")
     finally:
         close(proc, m, profile)
-
-    if not has_updater:
-        # A build without Firefox's updater (macOS: mozconfigs/macos-cross). Parts 3 and 4 are about
-        # that updater's notifications, which such a build never gets; what it must do instead is
-        # leave them alone. The feed here answers 404, so nothing is read from github.com.
-        print("3. No Firefox updater in this build: its notifications must not become the card", flush=True)
-        proc, m, profile = start({"arcla.update.feed": feed.replace("/update-mac.xml", "/missing.xml")})
-        try:
-            time.sleep(1)
-            check(not m.js(CARD)["shown"], "the card showed with no update")
-            m.js("""
-              const { AppMenuNotifications } = ChromeUtils.importESModule("resource://gre/modules/AppMenuNotifications.sys.mjs");
-              AppMenuNotifications.showNotification("update-restart",
-                { callback() {}, dismiss: true }, { callback() {}, dismiss: true }, {});
-            """)
-            time.sleep(2)
-            check(not m.js(CARD)["shown"], f"Firefox's notification became a card: {m.js(CARD)}")
-        finally:
-            close(proc, m, profile)
-        finish(server, problems, "update: all checks passed (a build without Firefox's updater: parts 1 to 3 of this build)")
-        return
 
     print("3. Firefox's updater: when it checks (issue #90), and an update ready to install", flush=True)
     # An Arcla version, as a build has: only Arcla's own builds ask at start.

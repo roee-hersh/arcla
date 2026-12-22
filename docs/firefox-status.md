@@ -167,6 +167,42 @@ play at a lower quality; only a signed-in try on the real site would tell which.
 
 ## Windows 11, on a real PC
 
+### 2026-12-05: Firefox 161.0.1 (#61)
+
+The pin moved from 161.0 to 161.0.1, Mozilla's current release with its security fixes. `bump-firefox.sh
+161.0.1` checked the signature on Mozilla's `SHA256SUMS` against Mozilla's release key; the source and Linux
+checksums are the same as on the Firefox watch's branch `firefox-161.0.1`, which also raised `firefox/VERSION`
+to 0.1.3 and was not merged. Arcla's version is left as it is here. All five patches apply to the 161.0.1 source.
+CI reads the version and the Linux checksum from `firefox/upstream.conf`, so it tests on 161.0.1 without a
+change of its own.
+
+- Stock Firefox 161.0.1 for Windows (`Firefox Setup 161.0.1.exe`, its SHA-256 the one in Mozilla's signed
+  `SHA256SUMS`) is unpacked in `C:\arcla-test\firefox-stock-161.0.1`, for preview copies.
+- On a preview copy of it, headless (`MOZ_HEADLESS=1`, 1440 x 900): `smoke.py`, `e2e.py`, `peek.py` and
+  `update.py` passed on this branch before and after it was rebased onto the mini player (#91), and
+  `miniplayer.py` after (the About window says `Based on Firefox 161.0.1`). After `main` was merged in again
+  (#93, #95, #96, #97, #99): `smoke.py`, `update.py`, `miniplayer.py`, `littlearc.py`, `exportspaces.py` and
+  `boosts.py` passed. A preview copy made before #97 fails `update.py`'s hourly-check step, because
+  `preview.py` writes Arcla's preferences into the copy when it makes it: run `preview.py` over the copy again.
+- `blank.py` step 4b failed once in CI on 161.0.1. A tab closed and opened again comes back with its title from
+  the session; Firefox then loads the page again and the tab shows its address until the page's title arrives.
+  On 161.0.1 that load can start a moment later, and the step read the label in between. The tab was in first
+  place throughout. On Linux (WSL, `xvfb-run`) the step failed in 4 of 14 runs on 161.0.1 and in none of 6 on
+  161.0 with the same code; it now checks the place at once and the label once the page has loaded, and passed
+  8 of 8 there. After `main` was merged in again (#92), on a Windows preview copy of 161.0.1 with uBlock Origin
+  in it: `adblock.py`, `blank.py` (four times), `smoke.py` and `e2e.py` passed. The copy reports version 161.0.1;
+  its user agent says `Firefox/161.0`, as Firefox gives only the major version.
+- `split.py` failed three times there, each time on frame counts and pacing in steps 26, 27, 29 and 31
+  ("only 54 frames", "did not come to its half by degrees"), while other sessions ran browser tests on this
+  PC. A preview copy of stock 161.0 with the same code, run right after, failed the same steps the same way,
+  so it is this PC's load and not 161.0.1. `split.py` on 161.0.1 in CI is the check.
+- The update from an installed 161.0 to 161.0.1: [docs/updates.md](updates.md#tested) (5 December).
+- The release workflow's signing rehearsal on this pull request failed: `winsign.py repack` writes the Firefox
+  version into the installer's own details, which had room for `161.0` but not `161.0.1`. Longer details now go
+  at the end of the installer part's resources ([Updates](updates.md#windows-code-signing)). `test_winsign.py`
+  has a step for it and passed in WSL with all eight steps; Windows 11 read the moved details, and an
+  installer made from Firefox 161.0.1's part with them unpacked and started its `setup.exe`.
+
 ### 2026-12-05: the shortcut editor (#86)
 
 Arcla's shortcuts, and Firefox's most used ones, can be given other keys (`docs/firefox-design.md`, "Keyboard

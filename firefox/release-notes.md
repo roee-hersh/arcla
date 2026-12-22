@@ -7,7 +7,7 @@ Arcla @VERSION@, built on **Firefox @FIREFOX@** by the release workflow. It is a
 | `Arcla-@VERSION@-windows-setup.exe` | Windows (64-bit) installer. |
 | `Arcla-@VERSION@-windows.zip` | Windows (64-bit), without installing. Unzip it and run `arcla.exe` in the `arcla` folder. |
 | `Arcla-@VERSION@-mac.dmg` | Macs with Apple Silicon (M1 or later), not Intel. |
-| `arcla-@VERSION@-win64.complete.mar`, `update-win64.xml`, `update-mac.xml` | Updates. Arcla reads these by itself; there is nothing to download by hand. |
+| `arcla-@VERSION@-win64.complete.mar`, `arcla-@VERSION@-mac.complete.mar`, `update-win64.xml`, `update-mac.xml` | Updates. Arcla reads these by itself; there is nothing to download by hand. |
 | `SHA256SUMS.txt` | Checksums of the files above. |
 
 **Help → About Arcla** shows this version, @VERSION@, with "Based on Firefox @FIREFOX@" under it. To websites and add-ons Arcla is Firefox @FIREFOX@.
@@ -41,6 +41,6 @@ After the first time Arcla opens like any other app. The same steps are needed a
 
 ## Updates
 
-- **Windows:** Arcla checks for updates by itself, downloads them in the background and checks their signature. When one is ready, the sidebar shows **Update ready**, and **Restart** installs it. Arcla installed in Program Files asks for administrator permission at that point.
-- **Mac:** the sidebar shows **New Arcla version**, and **Download** opens this page. Install the new `.dmg` as above, over the old one.
-- Arcla 0.1.0 does not update itself: install this version by hand once.
+- **Windows and Mac:** Arcla checks for updates by itself, downloads them in the background and checks their signature. When one is ready, the sidebar shows **Update ready**, and **Restart** installs it. Arcla installed in Program Files on Windows asks for administrator permission at that point.
+- **Mac with Arcla 0.1.5 or older:** those versions cannot update themselves. Their sidebar shows **New Arcla version**, and **Download** opens this page: install this version's `.dmg` by hand once, as above, over the old one. From then on Arcla updates itself.
+- Arcla 0.1.0 does not update itself on Windows either: install this version by hand once.

@@ -5,5 +5,19 @@
  #if MOZ_UPDATER
  [AppUpdate]
 -URL=https://@MOZ_APPUPDATE_HOST@/update/6/%PRODUCT%/%VERSION%/%BUILD_ID%/%BUILD_TARGET%/%LOCALE%/%CHANNEL%/%OS_VERSION%/%SYSTEM_CAPABILITIES%/%DISTRIBUTION%/%DISTRIBUTION_VERSION%/update.xml
-+URL=https://github.com/roee-hersh/arcla/releases/latest/download/update-win64.xml
++URL=https://github.com/roee-hersh/arcla/releases/latest/download/@ARCLA_UPDATE_FEED@
  #endif
+--- a/build/moz.build
++++ b/build/moz.build
+@@ -93,6 +93,11 @@
+             appini_defines[var] = True
+ 
+     appini_defines["MOZ_APPUPDATE_HOST"] = "aus5.mozilla.org"
++    # Arcla: each platform's update feed, from Arcla's GitHub releases (docs/updates.md).
++    if CONFIG["MOZ_WIDGET_TOOLKIT"] == "cocoa":
++        appini_defines["ARCLA_UPDATE_FEED"] = "update-mac.xml"
++    else:
++        appini_defines["ARCLA_UPDATE_FEED"] = "update-win64.xml"
+     if CONFIG["MOZ_APPUPDATE_HOST"]:
+         appini_defines["MOZ_APPUPDATE_HOST"] = CONFIG["MOZ_APPUPDATE_HOST"]
+ 

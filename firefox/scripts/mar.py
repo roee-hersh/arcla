@@ -12,6 +12,8 @@ certificates built into it.
       signs with the private key in $ARCLA_MAR_KEY; refuses to run without one
   mar.py verify --cert CERT.der FILE.mar   check the signature, print channel and version
   mar.py list FILE.mar                     print channel, version and the files
+  mar.py same A.mar B.mar                  fail unless both hold the same channel, version and
+                                           files, byte for byte (their signatures may differ)
 """
 import argparse
 import hashlib
@@ -138,7 +140,25 @@ def verify(path, cert):
     return False, channel, version
 
 
+def same(a, b):
+    """Whether two MAR files differ in nothing but their signatures."""
+    pa, pb = parse(a), parse(b)
+    raw_a, sigs_a, end_a = pa[:3]
+    raw_b, sigs_b, end_b = pb[:3]
+    shape = lambda sigs: [(alg, size) for alg, size, _ in sigs]  # noqa: E731
+    return raw_a[:8] == raw_b[:8] and shape(sigs_a) == shape(sigs_b) and raw_a[end_a:] == raw_b[end_b:]
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "same":
+        p = argparse.ArgumentParser(prog="mar.py same")
+        p.add_argument("a")
+        p.add_argument("b")
+        a = p.parse_args(sys.argv[2:])
+        if not same(a.a, a.b):
+            sys.exit(f"{a.a} and {a.b} do not hold the same files")
+        print(f"{a.a} and {a.b} hold the same files; only their signatures may differ")
+        return
     if len(sys.argv) > 1 and sys.argv[1] in ("verify", "list"):
         p = argparse.ArgumentParser(prog="mar.py " + sys.argv[1])
         if sys.argv[1] == "verify":
