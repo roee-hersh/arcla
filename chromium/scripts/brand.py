@@ -5,7 +5,7 @@
 
 These files are made by rule from Chromium's own, so they are not in chromium/patches/arcla.patch:
 a patch over several hundred string lines would break at every Chromium release, and the icons are
-already in firefox/branding/arcla.
+in chromium/branding.
 """
 
 import os
@@ -14,11 +14,11 @@ import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ICONS_FROM = os.path.join(HERE, "..", "..", "firefox", "branding", "arcla")
+ICONS_FROM = os.path.join(HERE, "..", "branding")
 
 # Arcla's icon, by size, to the places Chromium keeps its own.
 ICONS = {
-    "firefox.ico": ["chrome/app/theme/chromium/win/chromium.ico"],
+    "arcla.ico": ["chrome/app/theme/chromium/win/chromium.ico"],
     "default16.png": [
         "chrome/app/theme/chromium/product_logo_16.png",
         "chrome/app/theme/default_100_percent/chromium/product_logo_16.png",
@@ -36,7 +36,7 @@ ICONS = {
     "default128.png": ["chrome/app/theme/chromium/product_logo_128.png"],
     "default256.png": ["chrome/app/theme/chromium/product_logo_256.png"],
     # (The Mac's Info.plist names no asset catalogue, so this is the icon it shows.)
-    "firefox.icns": ["chrome/app/theme/chromium/mac/app.icns"],
+    "arcla.icns": ["chrome/app/theme/chromium/mac/app.icns"],
     "VisualElements_150.png": ["chrome/app/theme/chromium/win/tiles/Logo.png"],
     "VisualElements_70.png": ["chrome/app/theme/chromium/win/tiles/SmallLogo.png"],
 }
