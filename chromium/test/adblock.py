@@ -528,7 +528,8 @@ def main():
         hits()
         check(go(other) == "blocked", "not blocking in the older profile")
         check(not hits(), "the request reached the ad server")
-        check(tabs() == ["Ad test"], f"a tab was opened for it: {tabs()}")
+        # (The last session's tab may be back too: a start reopens it.)
+        check(set(tabs()) == {"Ad test"}, f"a tab was opened for it: {tabs()}")
     except Exception as e:  # noqa: BLE001
         problems.append(f"step {s['n']} ({s['name']}): {type(e).__name__}: {e}")
         try:

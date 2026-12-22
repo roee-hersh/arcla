@@ -74,7 +74,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   in the middle of the page on screen (640 wide, 160 under the page's top), as in Arc: no tab is made until
   something is chosen, which opens in a new tab (an open tab chosen is switched to), and Esc leaves all as it
   was; with no page on screen, a blank tab (`chrome://arcla/blank.html`) has the bar over it. As in Arc,
-  nothing behind it is dimmed: the box floats on a large soft shadow, and a click on the page closes it.
+  nothing behind it is dimmed: the box floats on a large soft shadow, and a click on the page, or another tab
+  coming on screen, closes it.
   Ctrl+L and a click on the pill open it exactly over the pill. Differences from the Firefox build: there, Ctrl+T opened a
   blank tab under the bar; its rows come from Chromium's own
   suggestions (history, open tabs as "Switch to Tab", the search engine), drawn to the Firefox build's numbers;

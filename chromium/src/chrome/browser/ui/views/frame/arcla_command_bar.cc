@@ -8,12 +8,15 @@
 #include <algorithm>
 #include <utility>
 
+#include "base/functional/bind.h"
 #include "base/strings/escape.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/sequenced_task_runner.h"
 #include "build/build_config.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/arcla_peek_view.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/multi_contents_view.h"
@@ -68,6 +71,7 @@ ArclaCommandBar::ArclaCommandBar(BrowserView* browser_view)
   LoadInitialURL(GURL(chrome::kChromeUIArclaCommandURL));
   // Loaded, but not on screen until it is opened.
   contents->WasHidden();
+  browser_view->browser()->GetTabStripModel()->AddObserver(this);
 }
 
 ArclaCommandBar::~ArclaCommandBar() {
@@ -79,11 +83,8 @@ ArclaCommandBar::~ArclaCommandBar() {
 void ArclaCommandBar::ShowForActiveTab() {
   content::WebContents* page = browser_view_->GetActiveWebContents();
   // With a Peek open, its address.
-  ArclaPeekView* peek = browser_view_->multi_contents_view()
-                            ? browser_view_->multi_contents_view()->arcla_peek_view()
-                            : nullptr;
-  if (peek && peek->IsOpen()) {
-    page = peek->contents();
+  if (content::WebContents* peek = PeekPage()) {
+    page = peek;
   }
   // Asked again while open for this tab (a blank tab asks once more when it
   // has loaded): what is typed stays.
@@ -202,6 +203,35 @@ void ArclaCommandBar::OnDidChangeFocus(views::View* focused_before,
       focused_now != this) {
     Hide(/*refocus_page=*/false);
   }
+}
+
+void ArclaCommandBar::OnTabStripModelChanged(
+    TabStripModel* tab_strip_model,
+    const TabStripModelChange& change,
+    const TabStripSelectionChange& selection) {
+  if (selection.active_tab_changed() && GetVisible()) {
+    // Once the window has the new tab in place.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ArclaCommandBar::HideIfTabLeft,
+                                  weak_factory_.GetWeakPtr()));
+  }
+}
+
+void ArclaCommandBar::HideIfTabLeft() {
+  const content::WebContents* page = opened_for_.get();
+  if (GetVisible() &&
+      (!page || (page != browser_view_->GetActiveWebContents() &&
+                 page != PeekPage()))) {
+    Hide(/*refocus_page=*/false);
+  }
+}
+
+content::WebContents* ArclaCommandBar::PeekPage() const {
+  ArclaPeekView* peek =
+      browser_view_->multi_contents_view()
+          ? browser_view_->multi_contents_view()->arcla_peek_view()
+          : nullptr;
+  return peek && peek->IsOpen() ? peek->contents() : nullptr;
 }
 
 void ArclaCommandBar::AddedToWidget() {
