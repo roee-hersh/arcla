@@ -474,7 +474,7 @@ export class Github {
   // old (each row's own page, one after another) and has the browser hear
   // them on GitHub's live socket. A signed-out or private folder hears
   // nothing.
-  private async listen_(key: string) {
+  private async listen_(key: string, force = false) {
     const st = this.state[key];
     if (!st || this.liveBusy_.has(key)) {
       return;
@@ -503,7 +503,9 @@ export class Github {
       const had = live.items.get(i.id);
       return !had || Date.now() - had.at > LIVE_FRESH;
     });
-    if (!stale.length && !changed) {
+    // (After a refresh the browser is told again even with nothing new: the
+    // folder may be in a space with other logins now.)
+    if (!stale.length && !changed && !force) {
       return;
     }
     this.liveBusy_.add(key);
@@ -565,6 +567,17 @@ export class Github {
         }
       }
       this.liveOpened_ ||= open;
+      // Dropped: the socket's address may have run out. One row's page is
+      // read again for a fresh one (and fresh channels) before it reconnects.
+      if (!open && was) {
+        for (const [key, live] of this.live_) {
+          const first = live.items.values().next().value;
+          if (first) {
+            first.at = 0;
+          }
+          this.listen_(key);
+        }
+      }
       return;
     }
     this.pushes++;
@@ -951,7 +964,7 @@ export class Github {
     st.signedOut = result.status === 'signin';
     if (result.status === 'ok') {
       this.fill_(key, st, result.items);
-      this.listen_(key);
+      this.listen_(key, true);
     } else {
       // What was seen of each row is kept for when you are signed in again.
       this.rows_(key, st, true);

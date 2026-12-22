@@ -53,6 +53,8 @@ class FakeGitHub:
         self.live_reads = []  # (path, cookie): pages read for their channels (Accept: text/html)
         self.sockets = []  # open sockets: (write function, closer)
         self.connections = 0
+        self.opened = []  # when each socket was opened
+        self.reject = False  # close each socket as soon as it opens
         self.subscribed = []  # channel names, in the order the browser asked for them
 
     @staticmethod
@@ -155,7 +157,14 @@ def make_handler(gh):
             entry = (write, close)
             with gh.lock:
                 gh.connections += 1
-                gh.sockets.append(entry)
+                gh.opened.append(time.time())
+                reject = gh.reject
+                if not reject:
+                    gh.sockets.append(entry)
+            if reject:
+                close()
+                self.close_connection = True
+                return
             try:
                 while True:
                     head = self.rfile.read(2)
@@ -1027,10 +1036,27 @@ def main():
         with gh.lock:
             before, gh.subscribed = gh.connections, []
             count = len(gh.requests)
+        with gh.lock:
+            read_before = len(gh.live_reads)
         gh.drop()
         wait_for(lambda: gh.connections, lambda n: n > before, "the socket made again", timeout=12)
         wait_for(lambda: set(gh.subscribed), lambda v: "notification-changed:42" in v, "subscribed again")
         wait_for(lambda: asked(), lambda n: n > count, "a refresh after the socket came back", timeout=8)
+        # (A row's page was read again for a fresh socket address: the old one may have run out.)
+        with gh.lock:
+            check(len(gh.live_reads) > read_before, "no row's page was read again after the drop")
+        # A socket closed as soon as it opens is retried ever later, not every 2 s.
+        with gh.lock:
+            gh.reject = True
+            first = len(gh.opened)
+        gh.drop()
+        wait_for(lambda: len(gh.opened), lambda n: n >= first + 3, "three tries", timeout=30)
+        with gh.lock:
+            times = gh.opened[first:first + 3]
+            gh.reject = False
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        check(gaps[1] > gaps[0] * 1.5, f"the wait between tries did not grow: {gaps}")
+        wait_for(lambda: js("arcla.github.liveOpen"), bool, "the live socket open again", timeout=80)
         gh.live = False
 
         do("Delete folder, from the folder's menu")

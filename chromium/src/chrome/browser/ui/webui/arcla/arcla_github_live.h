@@ -110,6 +110,7 @@ class ArclaGithubLive : public network::mojom::WebSocketHandshakeClient,
   State state_ = State::kIdle;
   int failures_ = 0;
   base::OneShotTimer retry_timer_;
+  base::OneShotTimer stable_timer_;
 
   mojo::Receiver<network::mojom::WebSocketHandshakeClient> handshake_{this};
   mojo::Receiver<network::mojom::WebSocketClient> client_{this};

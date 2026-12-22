@@ -147,6 +147,7 @@ void ArclaGithubLive::Connect() {
 void ArclaGithubLive::Drop() {
   const bool was_open = state_ == State::kOpen;
   state_ = State::kIdle;
+  stable_timer_.Stop();
   socket_.reset();
   readable_watcher_.Cancel();
   readable_.reset();
@@ -299,7 +300,16 @@ void ArclaGithubLive::OnConnectionEstablished(
       &ArclaGithubLive::OnPipeClosed, base::Unretained(this)));
   socket_->StartReceiving();
   state_ = State::kOpen;
-  failures_ = 0;
+  // The wait before a reconnect starts again only once the socket has stayed
+  // open: one that is closed as soon as it opens is retried ever later.
+  stable_timer_.Start(FROM_HERE, base::Seconds(30),
+                      base::BindOnce(
+                          [](base::WeakPtr<ArclaGithubLive> self) {
+                            if (self) {
+                              self->failures_ = 0;
+                            }
+                          },
+                          weak_factory_.GetWeakPtr()));
   SendSubscribe(std::vector<std::string>(channels_.begin(), channels_.end()));
   // Told after the subscription went out: the page asks for its lists again,
   // for what changed while there was no connection.
