@@ -1,6 +1,6 @@
 # Arcla on Chromium
 
-The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromium-port.md`](../docs/chromium-port.md).
+Arcla itself, on Chromium (since 1.0; the Firefox build ended at 0.1.6). The plan, feature by feature, is in [`docs/chromium-port.md`](../docs/chromium-port.md).
 
 | | |
 |---|---|
@@ -9,7 +9,7 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 | `args.mac.gn` | build settings on a Mac ([`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
 | `scripts/fetch.ps1`, `fetch.sh` | fetch depot_tools and the pinned source into `C:\cr` (Windows) or `~/cr` (Mac) |
 | `scripts/build.ps1`, `build.sh` | hooks, `gn gen`, build; on a Mac also without Xcode (`patches/angle-metal.patch`) |
-| `scripts/package.ps1` | the Windows release files: the installer, the update feed, their SHA-256 |
+| `scripts/package.sh`, `package.ps1` | the release files, Mac (`.dmg`) and Windows (installer), with the update feed and their SHA-256 ([`docs/updates.md`](../docs/updates.md)) |
 | `ublock.conf`, `scripts/ublock.ps1`, `ublock.sh` | the ad blocker's package: pinned, downloaded, checked, put beside the program |
 | `patches/arcla.patch` | changes to Chromium's own files |
 | `src/` | Arcla's new files, copied into the tree |
@@ -19,9 +19,9 @@ The port of Arcla to Chromium. The plan, feature by feature, is in [`docs/chromi
 
 ## Status
 
-**The Mac, 2026-12-21:** 0.2.6 builds on Apple Silicon, without Xcode, and passes 29 of the 30 tests; what
-differs from Windows, what is left out and the one problem found are in
-[`docs/chromium-mac.md`](../docs/chromium-mac.md). No Mac release yet (no `.dmg` script, signed ad hoc only).
+**1.0, 2026-12-22:** the first release, for Macs with Apple Silicon: a `.dmg` made by `scripts/package.sh`,
+signed ad hoc. It builds without Xcode and passes 29 of the 30 tests; what differs from Windows, what is left
+out and the one problem found are in [`docs/chromium-mac.md`](../docs/chromium-mac.md).
 
 **Milestone 0, done 2026-12-06:** an unchanged Chromium 159.0.8154.59 fetched and built on Windows with these
 scripts' steps (6 h 40 min, first build), and `out\Arcla\chrome.exe` starts and loads a page headless.
@@ -385,8 +385,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   private window neither reads the feed nor shows the card. The feed has the Firefox build's form
   (`<updates><update displayVersion appVersion detailsURL …>`). Differences from the Firefox build's
   Windows updates: nothing is downloaded or installed by Arcla itself; installing is by hand, as on
-  the Mac (Chromium's own updater is Google's and is not built). No release has the Chromium feed
-  yet: publishing a Chromium build is left to the owner.
+  the Mac (Chromium's own updater is Google's and is not built). Releases from 1.0 on have the Mac feed
+  (`update-chromium-mac.xml`, `scripts/package.sh`).
 - Installer (`scripts/package.ps1`): builds Chromium's own installer (`mini_installer`) with Arcla in it and
   writes the release files to `C:\cr\release`: `Arcla-<version>-chromium-windows-setup.exe`,
   `update-chromium-win64.xml` (the feed above: Arcla's version, Chromium's as `appVersion`, the release's

@@ -3,7 +3,7 @@
 What is Windows-only in the Chromium build and what stands in for it on a Mac. The look follows the
 Firefox build's Mac rules in [`firefox-design.md`](firefox-design.md).
 
-**Status, 2026-12-21: version 0.2.6 builds and passes 29 of the 30 tests in `chromium/test/`.** Built
+**Status, 2026-12-22: version 1.0.0, released as a `.dmg` (`scripts/package.sh`), passes 29 of the 30 tests in `chromium/test/`.** Built
 without Xcode on an Apple Silicon Mac. The one left, `arc.py`, finds a real difference (below, "Known
 problems").
 
@@ -32,7 +32,8 @@ More that follows from it:
   asks for the login password once before Arcla can read saved passwords and cookies.
 - Passkeys kept in iCloud Keychain need an entitlement only a Developer ID gives. Passkeys in the profile
   and on security keys work.
-- There is no updater on the Mac yet: a new version is a new download.
+- There is no updater: the update card offers the new version's page, and a new version is a new download
+  ([Updates](updates.md)).
 
 | Place | Windows | Mac |
 |---|---|---|
@@ -110,11 +111,9 @@ What differs in the scripts:
 
 - Saved passwords and cookies from Arc and Chrome: their key is in the Keychain, which Arcla does not read.
   The two choices are not shown.
-- The installer (`mini_installer`, `package.ps1`): a `.dmg` script is still to be written.
 - Signing with an Apple Developer account.
 
 ## Still to do
 
-- `package.sh`: sign ad hoc and make the `.dmg`.
 - The sidebar in full screen: the room kept for the window's buttons stays.
 - The favourite loaded at a restart (Known problems).

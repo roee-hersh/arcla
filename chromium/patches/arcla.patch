@@ -1,5 +1,5 @@
 diff --git a/chrome/VERSION b/chrome/VERSION
-index fe9cea4977..a1546ba490 100644
+index fe9cea4977..815ca5ce8d 100644
 --- a/chrome/VERSION
 +++ b/chrome/VERSION
 @@ -1,4 +1,4 @@
@@ -7,7 +7,7 @@ index fe9cea4977..a1546ba490 100644
  MINOR=0
  BUILD=8154
 -PATCH=59
-+PATCH=5907
++PATCH=5908
 diff --git a/chrome/app/app-Info.plist b/chrome/app/app-Info.plist
 index 6fada0a2b1..632d8fc73e 100644
 --- a/chrome/app/app-Info.plist
