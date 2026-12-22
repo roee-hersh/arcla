@@ -259,7 +259,14 @@ button {
 /* A dark, colourless extension icon (a black logo) is drawn light in a dark
  * space, where it would not be seen. */
 :root[arcla-mode='dark'] .pill-btn[arcla-dark-icon] img {
-  filter: invert(1);
+  filter: invert(1) hue-rotate(180deg);
+}
+
+/* So is a tab's: a black logo in a dark space, a white one in a light space
+ * (GitHub's icons are both). The hue is kept (a red cross stays red). */
+:root[arcla-mode='dark'] img.icon[arcla-icon-tone='dark'],
+:root:not([arcla-mode='dark']) img.icon[arcla-icon-tone='light'] {
+  filter: invert(1) hue-rotate(180deg);
 }
 
 #arcla-copy-btn::before,

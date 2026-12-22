@@ -30,12 +30,19 @@ export const NEW_TAB = new Set([
 
 // An icon that is mostly dark and without colour (a black logo): drawn light
 // in a dark space. (Its pixels can be read: it is a data: URL.)
-function darkIcon(img: HTMLImageElement): boolean {
+export function darkIcon(img: HTMLImageElement): boolean {
+  return iconTone(img) === 'dark';
+}
+
+// 'dark' for a black logo, 'light' for a white one (GitHub's icon when the
+// system is dark), '' otherwise: each is drawn inverted where it would not be
+// seen (a dark space; a light one).
+export function iconTone(img: HTMLImageElement): 'dark'|'light'|'' {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 16;
   const context = canvas.getContext('2d', {willReadFrequently: true});
   if (!context) {
-    return false;
+    return '';
   }
   context.drawImage(img, 0, 0, 16, 16);
   const data = context.getImageData(0, 0, 16, 16).data;
@@ -51,7 +58,10 @@ function darkIcon(img: HTMLImageElement): boolean {
     light += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
     colour += (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
   }
-  return seen > 0 && light / seen < 0.3 && colour / seen < 0.15;
+  if (seen === 0 || colour / seen >= 0.15) {
+    return '';
+  }
+  return light / seen < 0.3 ? 'dark' : light / seen > 0.9 ? 'light' : '';
 }
 
 export class Top {

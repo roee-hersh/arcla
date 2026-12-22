@@ -28,7 +28,7 @@ import {Boosts} from './boosts.js';
 import {Github} from './github.js';
 import {Mini} from './mini.js';
 import {Spaces} from './spaces.js';
-import {BLANK, NEW_TAB, Top} from './top.js';
+import {BLANK, iconTone, NEW_TAB, Top} from './top.js';
 import {Update} from './update.js';
 
 // A tab's id in the tab service is "number:type"; the page handler knows tabs
@@ -1846,6 +1846,17 @@ class Sidebar implements TabStripObserver {
     const favicon = BLANK.has(tab.url) ? '' : tab.favicon.dataUrl;
     if (favicon) {
       if (icon.getAttribute('src') !== favicon) {
+        // A black (or white) logo is drawn inverted where it would not be
+        // seen, as Arc does: GitHub's pages have both.
+        icon.removeAttribute('arcla-icon-tone');
+        icon.addEventListener('load', () => {
+          if (icon.getAttribute('src') === favicon) {
+            const tone = iconTone(icon);
+            if (tone) {
+              icon.setAttribute('arcla-icon-tone', tone);
+            }
+          }
+        }, {once: true});
         icon.src = favicon;
       }
     } else {

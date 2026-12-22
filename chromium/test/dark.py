@@ -19,8 +19,11 @@ import cdp
 from command import check_pixels, key, SHOWN
 from smoke import hsl, mix
 
+import base64
 import math
+import struct
 import time
+import zlib
 
 
 def step(text):
@@ -36,6 +39,16 @@ def dark_background(x, y, w, h, hue=258, saturation=72):
     length = abs(w * dx) + abs(h * dy)
     along = ((x - w / 2) * dx + (y - h / 2) * dy) / length + 0.5
     return tuple(round(c) for c in mix(bg1, bg2, min(1, max(0, along))))
+
+
+def png(rgb):
+    """A 16x16 PNG of one colour, as a data: URL."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\0" + bytes(rgb) * 16 for _ in range(16))
+    data = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    return "data:image/png;base64," + base64.b64encode(data).decode()
 
 
 def main():
@@ -98,6 +111,18 @@ def main():
         blank = pixel(left + 800, top + 700)
         assert sum(blank) < 150, ("the blank tab under it is dark too", blank)
         browser.screenshot(os.path.join(args.out, "dark-window.png"))
+
+        step("5. A tab's black logo is drawn light in the dark space; a white or coloured one is left as it is")
+        for title, rgb in (("Black", (0, 0, 0)), ("White", (255, 255, 255)), ("Red", (220, 30, 30))):
+            browser.new_tab(f"data:text/html,<title>{title}</title><link rel=icon href='{png(rgb)}'>")
+        tone = ("(t => { const row = [...document.querySelectorAll('.row.tab')].find("
+                "r => r.querySelector('.title').textContent === t); const img = row && row.querySelector('img.icon');"
+                " return img && img.getAttribute('src') && img.complete ? [img.getAttribute('arcla-icon-tone'),"
+                " getComputedStyle(img).filter] : null; })")
+        for title, want, filtered in (("Black", "dark", True), ("White", "light", False), ("Red", None, False)):
+            sidebar.wait(f"!!{tone}('{title}')", what=f"the {title} tab's icon drawn")
+            got = sidebar.js(f"{tone}('{title}')")
+            assert got[0] == want and (got[1] != "none") == filtered, (title, got)
         print(f"dark test passed; screenshot in {args.out}")
     finally:
         cdp.quit(proc, browser, profile)
