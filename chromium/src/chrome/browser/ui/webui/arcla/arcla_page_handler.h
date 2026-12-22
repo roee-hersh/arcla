@@ -28,6 +28,7 @@
 #include "base/callback_list.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/task/cancelable_task_tracker.h"
 #include "base/power_monitor/power_observer.h"
 #include "base/timer/timer.h"
 #include "components/split_tabs/split_tab_visual_data.h"
@@ -116,6 +117,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                           int32_t width,
                           int32_t height) override;
   void CopyLink() override;
+  void HistoryIcon(const GURL& page, HistoryIconCallback callback) override;
   void RunExtension(const std::string& id,
                     int32_t x,
                     int32_t y,
@@ -684,6 +686,8 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   std::vector<arcla::LinkRule> link_rules_;
   std::vector<std::string> link_spaces_;
   std::string link_here_;
+  // HistoryIcon's requests, cancelled with the page.
+  base::CancelableTaskTracker history_icons_;
   base::WeakPtrFactory<ArclaPageHandler> weak_factory_{this};
 };
 

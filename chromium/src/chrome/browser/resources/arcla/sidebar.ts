@@ -1838,12 +1838,34 @@ class Sidebar implements TabStripObserver {
   }
 
   // The site's icon; without one, a letter tile (or a globe) in its place.
+  // Pages' icons as the browser keeps them, for tabs not loaded yet.
+  private historyIcons_ = new Map<string, string>();
+
   private fillIcon_(row: HTMLElement, tab: Tab) {
     const text = tab.title || tab.url;
     const icon = row.querySelector<HTMLImageElement>('img.icon')!;
     const stand = row.querySelector<HTMLElement>('span.icon')!;
     // A blank tab has a globe, not a letter for "New Tab".
-    const favicon = BLANK.has(tab.url) ? '' : tab.favicon.dataUrl;
+    let favicon = BLANK.has(tab.url) ? '' : tab.favicon.dataUrl;
+    // A tab restored but not loaded yet has no icon of its own: the one the
+    // browser keeps for its page, as Arc shows it (asked once a page).
+    if (!favicon && tab.networkState === TabNetworkState.kNone &&
+        /^https?:/.test(tab.url)) {
+      const known = this.historyIcons_.get(tab.url);
+      if (known === undefined) {
+        this.historyIcons_.set(tab.url, '');
+        const url = tab.url;
+        this.top_.handler.historyIcon(url).then(({dataUrl}) => {
+          if (dataUrl) {
+            this.historyIcons_.set(url, dataUrl);
+            if (row.isConnected && !icon.getAttribute('src')) {
+              this.fillIcon_(row, tab);
+            }
+          }
+        });
+      }
+      favicon = known || '';
+    }
     if (favicon) {
       if (icon.getAttribute('src') !== favicon) {
         // A black (or white) logo is drawn inverted where it would not be

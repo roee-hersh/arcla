@@ -5,16 +5,44 @@
 As the Firefox build: a favorite is one of the browser's own pinned tabs, drawn as a tile above the
 space's name; a pinned row stays above the divider; a new tab is the first row under New Tab.
 
-No real sites: the pages are data: URLs.
+No real sites: the pages are data: URLs, and one page with an icon on a server of the test's (127.0.0.1).
 """
 
 import argparse
+import http.server
 import json
+import threading
 import os
 import sys
 import time
 
 import cdp
+from dark import png
+
+ECHO_HITS = []
+
+
+class Echo(http.server.BaseHTTPRequestHandler):
+    """A page with a red icon: /echo, and its icon."""
+
+    def do_GET(self):
+        if self.path == "/echo":
+            ECHO_HITS.append(self.path)
+            body, kind = b"<title>Echo</title><link rel=icon href=/echo.png><h1>Echo</h1>", "text/html"
+        elif self.path == "/echo.png":
+            import base64
+            body, kind = base64.b64decode(png((220, 30, 30)).split(",", 1)[1]), "image/png"
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
 
 
 def step(text):
@@ -112,6 +140,18 @@ def main():
         time.sleep(3)  # the session is written every few seconds
 
         step("8. After a restart, favorites and pinned rows are where they were")
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Echo)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        echo = f"http://127.0.0.1:{server.server_port}/echo"
+        browser.new_tab(echo)
+        wait_state(sidebar, {"favorites": ["Alpha"], "pinned": ["Delta"], "below": ["Echo", "Beta", "Gamma"]}, "Echo")
+        sidebar.wait("!![...document.querySelectorAll('.row.tab')].find(r => r.querySelector('.title').textContent"
+                     " == 'Echo')?.querySelector('img.icon:not([hidden])')", what="Echo's icon")
+        # Another tab is the one in front at quit, so Echo is restored but not loaded.
+        beta = browser.page(page_url("Beta"))
+        beta.send("Page.bringToFront")
+        beta.wait("document.visibilityState == 'visible'", what="Beta in front")
+        time.sleep(1)
         cdp.quit(proc, browser, profile, keep_profile=True)
         kept = True
         # Started as a person starts it, with no switch: Arcla reopens the last session by itself.
@@ -119,8 +159,16 @@ def main():
         kept = False
         sidebar = browser.page("chrome://arcla/")
         sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")
-        wait_state(sidebar, {"favorites": ["Alpha"], "pinned": ["Delta"], "below": ["Beta", "Gamma"]},
+        wait_state(sidebar, {"favorites": ["Alpha"], "pinned": ["Delta"], "below": ["Echo", "Beta", "Gamma"]},
                    "the restored sidebar")
+
+        step("9. A restored tab not loaded yet has its page's icon (the one the browser kept), not a letter")
+        hits = len(ECHO_HITS)
+        sidebar.wait("[...document.querySelectorAll('.row.tab')].find(r => r.querySelector('.title').textContent"
+                     " == 'Echo')?.querySelector('img.icon:not([hidden])')?.getAttribute('src')"
+                     "?.startsWith('data:image/png') === true", what="Echo's icon from history")
+        assert len(ECHO_HITS) == hits, "Echo was loaded: its icon did not come from history"
+        server.shutdown()
 
         print(f"pins test passed; screenshot in {os.path.join(args.out, 'pins-window.png')}")
     finally:

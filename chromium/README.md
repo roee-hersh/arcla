@@ -34,6 +34,8 @@ scripts' steps (6 h 40 min, first build), and `out\Arcla\chrome.exe` starts and 
   app that starts Arcla still goes where its site's rule says (`littlearc.py`);
 - a tab's black logo is drawn light in a dark space, and a white one dark in a light space, as Arc does
   (GitHub's icons are both; `dark.py`);
+- a tab restored but not loaded yet shows its page's icon as the browser kept it, not a letter (`pins.py`);
+  as in Arc, a tab's title is regular and only a folder's name is bold (`design.py`);
 - no Chromium tab strip or toolbar; the page is a card, 36 from the top, 8 from the right and bottom, corners 10;
 - one window background behind everything, the Firefox build's three gradients, checked pixel by pixel;
 - the page card has the Firefox build's soft shadow (a 0.5 px ring and 0 2px 10px, black);

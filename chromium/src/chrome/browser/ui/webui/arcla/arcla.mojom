@@ -540,6 +540,10 @@ interface PageHandler {
   // The pill's Copy link: the page's address on the clipboard, as the Copy
   // URL shortcut does it ("Copied link").
   CopyLink();
+  // The icon the browser keeps for a page (http or https) it has visited, as
+  // a data: URL, or "" when it has none. Nothing is asked of any server. (A
+  // tab restored but not loaded yet has no icon of its own until it loads.)
+  HistoryIcon(url.mojom.Url page) => (string data_url);
 
   // Spaces. The window shows one space's tabs; favorites are in every space.
   // Goes to the space: its tab used last, or a blank one.

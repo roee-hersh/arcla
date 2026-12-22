@@ -294,9 +294,12 @@ def main():
             time.sleep(0.4)
             state["browser"].screenshot(os.path.join(args.out, name))
 
-        def restart(extra=(), first="chrome://newtab/"):
+        def restart(extra=(), first=None):
+            # Arcla reopens the last session, so the tab the test drives is one opened on a page only
+            # it is on (the address is the test's server's).
+            state["restarts"] = state.get("restarts", 0) + 1
             cdp.quit(state["proc"], state["browser"], state["profile"], keep_profile=True)
-            start(state["profile"], extra, first)
+            start(state["profile"], extra, first or f"{site_b}/?restart={state['restarts']}")
 
         def saved():
             with open(os.path.join(state["profile"], "Default", "Preferences"), encoding="utf-8") as f:

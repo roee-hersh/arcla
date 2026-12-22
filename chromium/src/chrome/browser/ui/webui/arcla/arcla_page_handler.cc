@@ -43,6 +43,10 @@
 #include "components/sessions/core/serialized_user_agent_override.h"
 #include "content/public/browser/navigation_entry.h"
 #include "chrome/browser/arcla/ai.h"
+#include "chrome/browser/favicon/favicon_service_factory.h"
+#include "components/favicon/core/favicon_service.h"
+#include "components/favicon_base/favicon_types.h"
+#include "components/keyed_service/core/service_access_type.h"
 #include "base/command_line.h"
 #include "base/files/file_util.h"
 #include "base/path_service.h"
@@ -3907,6 +3911,33 @@ void ArclaPageHandler::CopyLink() {
   if (BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_)) {
     arcla_keys::CopyLink(view);
   }
+}
+
+void ArclaPageHandler::HistoryIcon(const GURL& page,
+                                   HistoryIconCallback callback) {
+  favicon::FaviconService* const favicons =
+      page.SchemeIsHTTPOrHTTPS() && !browser_->GetProfile()->IsOffTheRecord()
+          ? FaviconServiceFactory::GetForProfile(
+                browser_->GetProfile(), ServiceAccessType::EXPLICIT_ACCESS)
+          : nullptr;
+  if (!favicons) {
+    std::move(callback).Run(std::string());
+    return;
+  }
+  favicons->GetFaviconImageForPageURL(
+      page,
+      base::BindOnce(
+          [](HistoryIconCallback callback,
+             const favicon_base::FaviconImageResult& result) {
+            const gfx::ImageSkia* const image =
+                result.image.IsEmpty() ? nullptr : result.image.ToImageSkia();
+            std::move(callback).Run(
+                image ? webui::GetBitmapDataUrl(
+                            image->GetRepresentation(2.0f).GetBitmap())
+                      : std::string());
+          },
+          std::move(callback)),
+      &history_icons_);
 }
 
 void ArclaPageHandler::RunExtension(const std::string& id,
