@@ -348,6 +348,16 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   folder); a row dragged out is an ordinary tab and is not listed again while open. Each folder's
   options and what was seen are in `arcla.github.folders`; a private window's folder asks with its
   private session and leaves nothing in the profile. Export Spaces leaves GitHub folders out.
+  Live: GitHub's own pages hear their changes on GitHub's live socket (`alive.github.com`, the
+  published `@github/alive-client` protocol), and so does the folder. After a refresh it reads each
+  row's own page (up to 40 rows, again after 45 minutes) for the signed channels GitHub gives it:
+  the pull request's (`pull_request:N`), the issue's state (`issue:N:state`) and the user's
+  notifications (`notification-changed:N`), and the socket's address. The browser keeps one socket
+  for each set of logins (`arcla_github_live.cc`: as the site, with its cookies, only to
+  `alive.<site>` over wss), subscribes to those channels and tells the page which one had news; the
+  folders that hear it ask GitHub again within a second (not more than every 3 s). A socket that
+  drops is made again after 2 s, then longer, and the folders ask once it is back. The interval
+  refresh stays as the fallback; the menu's last line starts with "Live" while the socket is open.
   Differences from the Firefox build: "Sign in to GitHub" is a row drawn by the sidebar, not a tab
   (so it can never be the tab on screen); a row taken out of its folder shows its page's own title;
   the menu is the system's.

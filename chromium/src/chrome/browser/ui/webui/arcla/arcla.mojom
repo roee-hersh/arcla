@@ -637,6 +637,10 @@ interface PageHandler {
   GithubSignIn(string key);
   // `kind`: "pulls" or "issues".
   NewGithubFolder(string kind);
+  // Live updates for a folder: GitHub's live socket (the address a page of
+  // the site gave) and the signed channels of its rows and of the user's
+  // notifications. Empty `channels`: the folder hears nothing.
+  GithubListen(string key, string socket_url, array<string> channels);
 
   // The update card (arcla_page_handler_update.cc). Arcla's version, the
   // browser's, what the last read offered (JSON; empty: nothing), and
@@ -707,4 +711,8 @@ interface Page {
   GithubMenuChose(string key, string what, string arg);
   // A row was closed by hand.
   GithubRowClosed(string key, string id);
+  // GitHub's live socket had news on `channel` (its name, as
+  // "pull_request:123"), or `channel` is empty and the socket has just
+  // opened (`open`) or dropped.
+  GithubPushed(string channel, bool open);
 };

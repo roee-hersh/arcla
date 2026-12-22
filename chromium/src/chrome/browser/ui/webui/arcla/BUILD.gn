@@ -34,6 +34,8 @@ source_set("arcla") {
     "arcla_page_handler.cc",
     "arcla_page_handler_arc.cc",
     "arcla_page_handler_chrome.cc",
+    "arcla_github_live.cc",
+    "arcla_github_live.h",
     "arcla_page_handler_github.cc",
     "arcla_page_handler_logins.cc",
     "arcla_page_handler_update.cc",

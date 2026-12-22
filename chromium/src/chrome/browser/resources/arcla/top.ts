@@ -97,6 +97,7 @@ export class Top {
   onGithubFolderMade: (key: string, kind: string) => void = () => {};
   onGithubMenu: (key: string, what: string, arg: string) => void = () => {};
   onGithubRowClosed: (key: string, id: string) => void = () => {};
+  onGithubPushed: (channel: string, open: boolean) => void = () => {};
   private readonly router_ = new PageCallbackRouter();
   private readonly back_ = document.querySelector<HTMLButtonElement>('#back')!;
   private readonly forward_ =
@@ -164,6 +165,8 @@ export class Top {
             this.onGithubMenu(key, what, arg));
     this.router_.githubRowClosed.addListener(
         (key: string, id: string) => this.onGithubRowClosed(key, id));
+    this.router_.githubPushed.addListener(
+        (channel: string, open: boolean) => this.onGithubPushed(channel, open));
     this.back_.addEventListener('click', () => this.handler.goBack());
     this.forward_.addEventListener('click', () => this.handler.goForward());
     this.reload_.addEventListener('click', () => this.handler.reloadOrStop());

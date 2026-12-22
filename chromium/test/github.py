@@ -15,13 +15,16 @@ state go to DIR as github-NN-*.png.
 """
 
 import argparse
+import base64
 import ctypes
+import hashlib
 import http.server
 import json
 import os
 import shutil
 import sys
 import threading
+import struct
 import time
 import urllib.parse
 
@@ -44,6 +47,44 @@ class FakeGitHub:
         self.merged = []  # pull requests merged lately, for an is:merged search
         self.delay = 0  # seconds each list takes to answer
         self.pages = []  # the pull requests' and issues' own pages that were asked for
+        # Live updates, as GitHub's live socket (alive.github.com) gives them to its pages: with `live`,
+        # a pull request's or issue's own page carries the socket's address and signed channels.
+        self.live = False
+        self.live_reads = []  # (path, cookie): pages read for their channels (Accept: text/html)
+        self.sockets = []  # open sockets: (write function, closer)
+        self.connections = 0
+        self.opened = []  # when each socket was opened
+        self.reject = False  # close each socket as soon as it opens
+        self.subscribed = []  # channel names, in the order the browser asked for them
+
+    @staticmethod
+    def signed(name):
+        """A channel as GitHub signs it for a page: base64 of {"c", "t"}, "--", a signature."""
+        body = base64.b64encode(json.dumps({"c": name, "t": int(time.time())}).encode()).decode()
+        return body + "--" + hashlib.sha256(body.encode()).hexdigest()[:40]
+
+    @staticmethod
+    def channels(path):
+        """The channels of a pull request's or issue's page: its changes and its state."""
+        parts = path.strip("/").split("/")
+        n = int(parts[3])
+        return [f"pull_request:{100000 + n}", f"issue:{200000 + n}:state"]
+
+    def push(self, channel):
+        """News on a channel, to every open socket, as GitHub sends it."""
+        message = json.dumps({"e": "msg", "ch": channel, "off": str(time.time()),
+                              "data": {"reason": "updated", "timestamp": int(time.time())}})
+        with self.lock:
+            sockets = list(self.sockets)
+        for write, _ in sockets:
+            write(message)
+
+    def drop(self):
+        """GitHub closes every socket (a redeploy)."""
+        with self.lock:
+            sockets, self.sockets = list(self.sockets), []
+        for _, close in sockets:
+            close()
 
     def pr(self, repo, number, title, roles=("assignee",), draft=False, author="octo", updated=""):
         return {"repo": repo, "number": number, "title": title, "roles": set(roles), "draft": draft,
@@ -81,8 +122,82 @@ def make_handler(gh):
             self.end_headers()
             self.wfile.write(body)
 
+        def live_socket(self):
+            """GitHub's live socket: the handshake, then the browser's subscribe messages are read and
+            noted while the test pushes news (FakeGitHub.push)."""
+            key = self.headers.get("Sec-WebSocket-Key", "")
+            accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode())
+                                      .digest()).decode()
+            self.send_response(101)
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Connection", "Upgrade")
+            self.send_header("Sec-WebSocket-Accept", accept)
+            self.end_headers()
+            self.wfile.flush()
+            sock = self.connection
+            write_lock = threading.Lock()
+
+            def write(text):
+                data = text.encode()
+                head = bytes([0x81]) + (bytes([len(data)]) if len(data) < 126 else
+                                        bytes([126]) + struct.pack(">H", len(data)))
+                with write_lock:
+                    try:
+                        sock.sendall(head + data)
+                    except OSError:
+                        pass
+
+            def close():
+                try:
+                    sock.sendall(bytes([0x88, 0x02, 0x03, 0xE8]))
+                    sock.shutdown(2)
+                except OSError:
+                    pass
+
+            entry = (write, close)
+            with gh.lock:
+                gh.connections += 1
+                gh.opened.append(time.time())
+                reject = gh.reject
+                if not reject:
+                    gh.sockets.append(entry)
+            if reject:
+                close()
+                self.close_connection = True
+                return
+            try:
+                while True:
+                    head = self.rfile.read(2)
+                    if len(head) < 2:
+                        break
+                    opcode, length = head[0] & 0x0F, head[1] & 0x7F
+                    if length == 126:
+                        length = struct.unpack(">H", self.rfile.read(2))[0]
+                    elif length == 127:
+                        length = struct.unpack(">Q", self.rfile.read(8))[0]
+                    mask = self.rfile.read(4) if head[1] & 0x80 else b"\0\0\0\0"
+                    data = bytes(b ^ mask[i % 4] for i, b in enumerate(self.rfile.read(length)))
+                    if opcode == 8:
+                        break
+                    if opcode == 1:
+                        message = json.loads(data)
+                        names = [json.loads(base64.b64decode(c.split("--")[0]))["c"]
+                                 for c in message.get("subscribe", {})]
+                        with gh.lock:
+                            gh.subscribed += names
+                        write(json.dumps({"e": "ack", "off": str(time.time()), "health": True}))
+            except (OSError, ValueError):
+                pass
+            finally:
+                with gh.lock:
+                    if entry in gh.sockets:
+                        gh.sockets.remove(entry)
+            self.close_connection = True
+
         def do_GET(self):
             url = urllib.parse.urlparse(self.path)
+            if url.path.startswith("/_sockets/") and self.headers.get("Upgrade", "").lower() == "websocket":
+                return self.live_socket()
             q = urllib.parse.parse_qs(url.query).get("q", [""])[0]
             cookie = self.headers.get("Cookie") or ""
             signed_in = "user_session=ok" in cookie
@@ -155,9 +270,21 @@ def make_handler(gh):
                 return self.send(200, f"<!doctype html><title>Issues</title><ul>{rows}</ul>{'' if rows else EMPTY}")
             parts = url.path.strip("/").split("/")
             if len(parts) == 4 and parts[2] in ("pull", "issues"):
+                # Read by the folder for its live channels (Accept: text/html), or opened in a tab.
+                live_read = self.headers.get("Accept") == "text/html"
                 with gh.lock:
-                    gh.pages.append(url.path)
-                return self.send(200, f"<!doctype html><title>{parts[0]}/{parts[1]} #{parts[3]}</title><h1>{url.path}</h1>")
+                    (gh.live_reads.append((url.path, cookie)) if live_read else gh.pages.append(url.path))
+                    live = gh.live and signed_in
+                extra = ""
+                if live:
+                    port = self.server.server_port
+                    extra = (f'<link rel="shared-web-socket" href="ws://localhost:{port}/_sockets/u/42/ws?session=abc&amp;s=1"'
+                             f' data-refresh-url="/_alive">'
+                             f'<notification-shelf-watcher data-channel="{gh.signed("notification-changed:42")}">'
+                             f'</notification-shelf-watcher>'
+                             + "".join(f'<div data-channel="{gh.signed(c)}"></div>' for c in gh.channels(url.path))
+                             + f'<div data-channel="{gh.signed("pull_request:" + parts[3] + ":timeline")}"></div>')
+                return self.send(200, f"<!doctype html><title>{parts[0]}/{parts[1]} #{parts[3]}</title>{extra}<h1>{url.path}</h1>")
             title = urllib.parse.unquote(url.path.strip("/")) or "Home"
             return self.send(200, f"<!doctype html><title>{title}</title><h1>{title}</h1>")
 
@@ -864,6 +991,73 @@ def main():
         refreshed("Pull requests")
         check(labels("Pull requests") == ["Closed by hand", "Restart keeps the folder"],
               f"with the newer list again: {labels('Pull requests')}")
+
+        do("Live: a push on a row's channel or on the notifications asks GitHub again at once")
+        gh.live = True
+        key = rows("Pull requests")["key"]
+        # The rows' pages were read without channels so far (live was off): read again now.
+        js(f"(() => {{ arcla.github.live_.clear(); arcla.github.listen_({json.dumps(key)}); }})()")
+        wait_for(lambda: js("arcla.github.liveOpen"), bool, "the live socket open")
+        rows_now = [p for p in gh.prs if p["title"] in labels("Pull requests")]
+        wanted = {c for p in rows_now for c in gh.channels(f"/{p['repo']}/pull/{p['number']}")}
+        wanted.add("notification-changed:42")
+        heard = wait_for(lambda: set(gh.subscribed), lambda v: wanted <= v, "the subscriptions")
+        check(not any(c.endswith(":timeline") for c in heard), f"a comment-level channel was asked for: {heard}")
+        with gh.lock:
+            reads = list(gh.live_reads)
+        check(reads and all("user_session=ok" in c for _, c in reads),
+              f"the rows' pages were not read with the site's cookie: {reads}")
+        shot("live")
+        # Closed on the site: GitHub pushes on the pull request's channel, the row goes in seconds.
+        with gh.lock:
+            count = len(gh.requests)
+            gh.prs = [p for p in gh.prs if p is not NEW]
+        began = time.time()
+        gh.push(f"pull_request:{100000 + NEW['number']}")
+        wait_labels("Pull requests", ["Restart keeps the folder"], "the pushed row gone")
+        took = time.time() - began
+        check(took < 3, f"the row took {took:.1f} s to go after the push")
+        check(asked() > count, "the push did not ask GitHub again")
+        # A review asked of you: GitHub pushes on your notifications; the new row comes in seconds.
+        ASKED = gh.pr("acme/api", 17, "Review asked of you", roles=("review",), updated="2026-11-30T09:00:00Z")
+        gh.prs.insert(0, ASKED)
+        began = time.time()
+        gh.push("notification-changed:42")
+        wait_labels("Pull requests", ["Review asked of you", "Restart keeps the folder"], "the new row pushed")
+        took = time.time() - began
+        check(took < 4, f"the new row took {took:.1f} s after the push")
+        # News on a channel no folder hears asks nothing.
+        time.sleep(3.5)
+        count = asked()
+        gh.push("pull_request:999999")
+        time.sleep(2.5)
+        check(asked() == count, "news on another channel asked GitHub again")
+        # GitHub closes the socket: it connects again, asks for the same channels and refreshes.
+        with gh.lock:
+            before, gh.subscribed = gh.connections, []
+            count = len(gh.requests)
+        with gh.lock:
+            read_before = len(gh.live_reads)
+        gh.drop()
+        wait_for(lambda: gh.connections, lambda n: n > before, "the socket made again", timeout=12)
+        wait_for(lambda: set(gh.subscribed), lambda v: "notification-changed:42" in v, "subscribed again")
+        wait_for(lambda: asked(), lambda n: n > count, "a refresh after the socket came back", timeout=8)
+        # (A row's page was read again for a fresh socket address: the old one may have run out.)
+        with gh.lock:
+            check(len(gh.live_reads) > read_before, "no row's page was read again after the drop")
+        # A socket closed as soon as it opens is retried ever later, not every 2 s.
+        with gh.lock:
+            gh.reject = True
+            first = len(gh.opened)
+        gh.drop()
+        wait_for(lambda: len(gh.opened), lambda n: n >= first + 3, "three tries", timeout=30)
+        with gh.lock:
+            times = gh.opened[first:first + 3]
+            gh.reject = False
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        check(gaps[1] > gaps[0] * 1.5, f"the wait between tries did not grow: {gaps}")
+        wait_for(lambda: js("arcla.github.liveOpen"), bool, "the live socket open again", timeout=80)
+        gh.live = False
 
         do("Delete folder, from the folder's menu")
         root = folder_menu("Pull requests")

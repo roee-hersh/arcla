@@ -40,7 +40,9 @@ move with **Export Spaces** there and **Import Spaces** here.
 - **Buttons in the pill** – as in Arc, at the end of the address pill: each extension you pinned in the
   extensions menu, **Copy link** and the Boosts bolt.
 - **Folders** – drag tabs in and out; a folder can hold other folders. A **GitHub folder** (right-click an empty
-  part of the sidebar) fills itself with your pull requests or the issues assigned to you.
+  part of the sidebar) fills itself with your pull requests or the issues assigned to you, and stays live: it
+  hears GitHub's own live updates, so a pull request that is closed, merged, made ready or asks for your review
+  shows within seconds, not at the next refresh.
 - **Archive** – a tab below the line not looked at for 12 hours goes to the Archive by itself (24 hours, 7 or 30
   days: per space). The box at the bottom left opens it: searchable, newest first; a click brings a tab back
   with its history.
