@@ -1,12 +1,12 @@
 name: CI
 
-# Tests Arcla's interface on stock Firefox of the pinned version (firefox/upstream.conf), made into a
-# preview copy by firefox/test/preview.py, on Linux. Which test scripts run here and which do not, and
-# why: docs/firefox-status.md.
+# What can be checked without a Chromium tree: a build of Arcla takes hours and a 100 GB checkout, so
+# the interface tests in chromium/test/ are run by hand on a build (CLAUDE.md, "Finishing a change").
+# Here: the test scripts and build scripts parse, the patch is in the form apply.sh needs, and the
+# version is written where a release reads it.
 
 on:
   pull_request:
-  # The Firefox watch starts it on its own pull requests, which a pull request event would not.
   workflow_dispatch:
   push:
     branches: [main]
@@ -19,109 +19,26 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  preview-files:
-    name: test_preview.py, test_mar.py
+  checks:
+    name: scripts, patch, version
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - run: python3 firefox/test/test_preview.py
-      - run: python3 firefox/test/test_mar.py
-
-  mac-signing:
-    name: test_macsign.py
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    env:
-      ARCLA_WORK: ${{ github.workspace }}/../work
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      # Fetches the pinned rcodesign (scripts/get-rcodesign.sh checks its SHA-256).
-      - run: python3 firefox/test/test_macsign.py
-
-  release-files:
-    name: test_release_files.py
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - run: python3 firefox/test/test_release_files.py
-
-  windows-signing:
-    name: test_winsign.py
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      # For the parts that build an installer again and rehearse signing with a throwaway certificate.
-      - run: sudo apt-get update -q && sudo apt-get install -y -q osslsigncode p7zip-full
-      - run: python3 firefox/test/test_winsign.py
-
-  firefox:
-    name: ${{ matrix.script }}.py
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        script: [smoke, e2e, blank, edges, look, github, split, pill, arc, exportspaces, touches, peek, logins, archive, sync, ai, update, miniplayer, littlearc, boosts, adblock, shortcuts]
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - name: Download Firefox
+      - name: Python scripts compile
+        run: python3 -m py_compile chromium/test/*.py chromium/scripts/*.py
+      - name: Shell scripts parse
+        run: for f in chromium/scripts/*.sh; do sh -n "$f" || exit 1; done
+      - name: The patch has LF line ends and is a git diff
         run: |
-          set -euo pipefail
-          # The pinned version and Mozilla's checksum of its Linux build (firefox/upstream.conf).
-          FIREFOX_VERSION=$(sed -n 's/^FIREFOX_VERSION=//p' firefox/upstream.conf)
-          FIREFOX_LINUX_SHA256=$(sed -n 's/^FIREFOX_LINUX_SHA256=//p' firefox/upstream.conf)
-          [[ "$FIREFOX_VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ && "$FIREFOX_LINUX_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          base="https://archive.mozilla.org/pub/firefox/releases/${FIREFOX_VERSION}"
-          file="linux-x86_64/en-US/firefox-${FIREFOX_VERSION}.tar.xz"
-          dir="$RUNNER_TEMP/download"
-          mkdir -p "$dir"
-          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$dir/SHA256SUMS" "$base/SHA256SUMS"
-          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$dir/firefox.tar.xz" "$base/$file"
-          # The checksum pinned above must be the one Mozilla publishes, and the file must match it.
-          published=$(awk -v f="$file" '$2 == f { print $1 }' "$dir/SHA256SUMS")
-          [ "$published" = "$FIREFOX_LINUX_SHA256" ] || { echo "SHA256SUMS lists '$published' for $file"; exit 1; }
-          echo "$FIREFOX_LINUX_SHA256  $dir/firefox.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/stock"
-          tar -xJf "$dir/firefox.tar.xz" -C "$RUNNER_TEMP/stock"
-          "$RUNNER_TEMP/stock/firefox/firefox" --version
-      - name: Install xvfb
-        run: command -v xvfb-run || { sudo apt-get update -q && sudo apt-get install -yq xvfb; }
-      # The runner has no sound card; without one Firefox plays no sound, so there is no media to control.
-      # A silent PulseAudio sink stands in for speakers.
-      - name: A silent sound device (miniplayer.py)
-        if: matrix.script == 'miniplayer'
+          for p in chromium/patches/*.patch; do
+            if grep -q $'\r' "$p"; then echo "$p has CRLF line ends"; exit 1; fi
+            grep -q '^diff --git ' "$p" || { echo "$p is not a git diff"; exit 1; }
+          done
+      - name: Arcla's version is written once, as X.Y.Z
         run: |
-          set -euo pipefail
-          sudo apt-get update -q && sudo apt-get install -yq pulseaudio
-          pulseaudio -D --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=arcla_silent
-          pactl set-default-sink arcla_silent
-      # With uBlock Origin in it, as a build has (firefox/ublock.conf: downloaded from addons.mozilla.org,
-      # its SHA-256 checked).
-      - name: Make a preview copy
-        run: python3 firefox/test/preview.py "$RUNNER_TEMP/stock/firefox" "$RUNNER_TEMP/preview"
-      - name: ${{ matrix.script }}.py
-        env:
-          SCRIPT: ${{ matrix.script }}
-        run: xvfb-run -a -s "-screen 0 1440x900x24" python3 "firefox/test/$SCRIPT.py" "$RUNNER_TEMP/preview/firefox"
-      - name: Upload screenshots
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: screenshots-${{ matrix.script }}
-          path: firefox/test/out
-          if-no-files-found: ignore
-          retention-days: 14
+          grep -Eq '^inline constexpr char kArclaVersion\[\] = "[0-9]+\.[0-9]+\.[0-9]+";$' \
+            chromium/src/chrome/browser/arcla/version.h
+          grep -Eq '^\+PATCH=[0-9]{4}$' chromium/patches/arcla.patch

@@ -1,0 +1,87 @@
+/* Copyright 2026 The Arcla Authors
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/* The popup over selected text: Explain, Ask..., Copy, and "..." for "Don't
+ * show this popup" (#arcla-ai-sel in the Firefox build's arcla.css). The
+ * page is see-through; the browser puts it over the page with room for the
+ * box's shadow and says where the box is (--box-x, --box-y). */
+
+:root {
+  --arcla-accent: hsl(258 51.2% 52%);
+  color-scheme: light;
+}
+
+:root[arcla-mode='dark'] {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: transparent;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  font: 12px system-ui, 'Segoe UI', sans-serif;
+  user-select: none;
+}
+
+#arcla-ai-sel {
+  background: light-dark(rgb(255 255 255 / 0.97), rgb(40 40 46 / 0.97));
+  border-radius: 9px;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.25), 0 8px 24px rgb(0 0 0 / 0.25);
+  color: light-dark(#1d1d1f, #f2f2f4);
+  display: flex;
+  gap: 2px;
+  left: var(--box-x, 32px);
+  padding: 3px;
+  position: fixed;
+  top: var(--box-y, 32px);
+}
+
+button {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  height: 26px;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+
+button:hover {
+  background: color-mix(in srgb, var(--arcla-accent) 16%, transparent);
+}
+
+.explain::before {
+  background-color: currentColor;
+  content: '';
+  display: inline-block;
+  height: 12px;
+  margin-inline-end: 5px;
+  mask: url(icons/sparkle.svg) center / contain no-repeat;
+  vertical-align: -1px;
+  width: 12px;
+}
+
+.more::before {
+  content: '⋯';
+}
+
+.hide {
+  display: none;
+}
+
+#arcla-ai-sel[more] :is(.explain, .ask, .copy) {
+  display: none;
+}
+
+#arcla-ai-sel[more] .hide {
+  display: block;
+}

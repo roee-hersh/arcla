@@ -1,0 +1,97 @@
+# Copyright 2026 The Arcla Authors
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+import("//ui/webui/resources/tools/build_webui.gni")
+
+build_webui("build") {
+  grd_prefix = "arcla"
+
+  static_files = [
+    "ai.css",
+    "ai.html",
+    "arcla.css",
+    "arcla.html",
+    "blank.html",
+    "command.css",
+    "command.html",
+    "little.css",
+    "little.html",
+    "sel.css",
+    "sel.html",
+    "sheet.css",
+    "sheet.html",
+    "icons/arrow-down-12.svg",
+    "icons/arrow-left.svg",
+    "icons/back.svg",
+    "icons/boost.svg",
+    "icons/check.svg",
+    "icons/close.svg",
+    "icons/defaultFavicon.svg",
+    "icons/delete.svg",
+    "icons/downloads.svg",
+    "icons/edit.svg",
+    "icons/extension.svg",
+    "icons/folder.svg",
+    "icons/forward.svg",
+    "icons/history.svg",
+    "icons/link.svg",
+    "icons/menu.svg",
+    "icons/new-space.svg",
+    "icons/new-tab.svg",
+    "icons/more.svg",
+    "icons/plus.svg",
+    "icons/reload.svg",
+    "icons/search-glass.svg",
+    "icons/security.svg",
+    "icons/sparkle.svg",
+    "icons/split.svg",
+    "icons/settings.svg",
+    "icons/sidebar-expanded.svg",
+    "icons/tab-audio-muted-small.svg",
+    "icons/tab-audio-playing-small.svg",
+    "icons/undo.svg",
+  ]
+
+  ts_files = [
+    "add_menu.ts",
+    "ai.ts",
+    "command.ts",
+    "little.ts",
+    "look.ts",
+    "platform.ts",
+    "boosts.ts",
+    "github.ts",
+    "mini.ts",
+    "update.ts",
+    "sel.ts",
+    "keys.ts",
+    "sheet.ts",
+    "sidebar.ts",
+    "archive.ts",
+    "spaces.ts",
+    "top.ts",
+  ]
+
+  mojo_files_deps =
+      [ "//chrome/browser/ui/webui/arcla:mojo_bindings_ts__generator" ]
+  mojo_files =
+      [ "$root_gen_dir/chrome/browser/ui/webui/arcla/arcla.mojom-webui.ts" ]
+
+  ts_composite = true
+  webui_context_type = "trusted"
+
+  ts_deps = [
+    "//components/browser_apis/tab_strip/resources:build_ts",
+    "//ui/webui/resources/js:build_ts",
+    "//ui/webui/resources/mojo:build_ts",
+  ]
+
+  # The shared tabs_api bindings, served from /tab_strip_api/ (see
+  # //components/browser_apis/tab_strip/resources).
+  ts_path_mappings =
+      [ "/tab_strip_api/*|" + rebase_path(
+            "$root_gen_dir/components/browser_apis/tab_strip/resources/tsc/*",
+            target_gen_dir) ]
+}

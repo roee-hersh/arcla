@@ -1,0 +1,143 @@
+# Copyright 2026 The Arcla Authors
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+import("//mojo/public/tools/bindings/mojom.gni")
+
+assert(is_linux || is_win || is_mac)
+
+mojom("mojo_bindings") {
+  sources = [ "arcla.mojom" ]
+  webui_module_path = "/"
+  public_deps = [ "//url/mojom:url_mojom_gurl" ]
+}
+
+source_set("arcla") {
+  sources = [
+    "arcla_adblock.cc",
+    "arcla_adblock.h",
+    "arcla_ai_handler.cc",
+    "arcla_ai_handler.h",
+    "arcla_command_handler.cc",
+    "arcla_command_handler.h",
+    "arcla_little_handler.cc",
+    "arcla_little_handler.h",
+    "arcla_sheet_handler.cc",
+    "arcla_sheet_handler.h",
+    "arcla_space_history.cc",
+    "arcla_space_history.h",
+    "arcla_mini_player.cc",
+    "arcla_mini_player.h",
+    "arcla_arc_data.cc",
+    "arcla_arc_data.h",
+    "arcla_page_handler.cc",
+    "arcla_page_handler_arc.cc",
+    "arcla_page_handler_chrome.cc",
+    "arcla_page_handler_github.cc",
+    "arcla_page_handler_logins.cc",
+    "arcla_page_handler_update.cc",
+    "arcla_sel_handler.cc",
+    "arcla_sel_handler.h",
+    "arcla_page_handler.h",
+    "arcla_ui.cc",
+    "arcla_ui.h",
+  ]
+
+  public_deps = [
+    ":mojo_bindings",
+    "//base",
+    "//base:i18n",
+    "//chrome/browser/arcla:ai",
+    "//chrome/browser/arcla:arc_data",
+    "//chrome/browser/arcla:archive",
+    "//components/password_manager/core/browser",
+    "//net",
+    "//chrome/browser/arcla:logins",
+    "//chrome/browser/arcla:spaces",
+    "//components/prefs",
+    "//components/tab_groups",
+    "//ui/shell_dialogs",
+    "//chrome/common",
+    "//components/browser_apis/tab_strip:mojom",
+    "//content/public/browser",
+    "//mojo/public/cpp/bindings",
+    "//ui/webui",
+  ]
+
+  deps = [
+    "//chrome/browser/arcla:adblock_constants",
+    "//components/version_info",
+    "//chrome/browser/autofill",
+    "//chrome/browser/favicon",
+    "//chrome/browser/webdata_services",
+    "//components/autofill/core/browser",
+    "//chrome/browser/history",
+    "//chrome/browser/password_manager/factories",
+    "//components/favicon/content",
+    "//components/favicon/core",
+    "//components/favicon_base",
+    "//components/history/core/browser",
+    "//components/keyed_service/core",
+    "//services/network/public/cpp",
+    "//services/network/public/mojom",
+    "//third_party/re2",
+    "//ui/gfx",
+    "//chrome/browser/arcla:tab_data",
+    "//chrome/browser/ui:browser_tabrestore",
+    "//components/sessions",
+    "//components/split_tabs",
+    "//components/tabs:public",
+    "//chrome/browser/autocomplete",
+    "//chrome/browser/sessions",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ssl",
+    "//chrome/browser/resources/arcla:resources",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/navigator",
+    "//chrome/browser/ui/tabs:tab_group",
+    "//chrome/browser/ui/tabs:utils",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/browser/ui/tabs:tab_strip_model_observer",
+    "//chrome/browser/ui/tabs/tab_strip_api",
+    "//chrome/browser/ui/views/frame:browser_view_header",
+    "//chrome/browser/ui/views/frame:vertical_tab_strip_region_view",
+    "//chrome/browser/search_engines",
+    "//chrome/browser/ui/webui:favicon_source",
+    "//chrome/browser/ui/webui:theme_source",
+    "//components/favicon_base",
+    "//components/search_engines",
+    "//services/network/public/cpp",
+    "//services/network/public/mojom",
+    "//chrome/browser/ui/webui:webui_util",
+    "//components/browser_apis/tab_strip/resources",
+    "//components/omnibox/browser",
+    "//components/security_state/core",
+    "//components/tab_groups",
+    "//components/sessions",
+    "//components/tabs:public",
+    "//components/url_formatter",
+    "//third_party/metrics_proto",
+    "//ui/base/mojom",
+    "//ui/menus",
+    "//ui/views",
+    "//url",
+  ]
+
+  if (is_mac) {
+    # What the interface tests ask a window (chromium/test/cdp.py).
+    sources += [
+      "arcla_test_hooks.h",
+      "arcla_test_hooks_mac.mm",
+    ]
+    deps += [
+      "//skia",
+      "//ui/snapshot",
+    ]
+    frameworks = [
+      "AppKit.framework",
+      "Carbon.framework",
+      "ScreenCaptureKit.framework",
+    ]
+  }
+}

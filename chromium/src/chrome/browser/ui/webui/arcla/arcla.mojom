@@ -1,0 +1,710 @@
+// Copyright 2026 The Arcla Authors
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+// What Arcla's sidebar page (chrome://arcla/) asks of the browser beyond the
+// list of tabs, which it gets from tabs_api.mojom.TabStripService.
+module arcla.mojom;
+
+import "url/mojom/url.mojom";
+
+// The tab on screen, as the top of the sidebar shows it: the buttons and the
+// address pill.
+// A sheet over the window (Export Spaces, Import Spaces): what it shows, top
+// to bottom. All of it is shown as text.
+struct SheetItem {
+  // One of a space's colours, or empty for no swatch.
+  string swatch;
+  string name;
+  string count;
+  // A swatch of another colour: "r,g,b".
+  string rgb;
+  // Not empty: the line has a tick box, and this is what it is called.
+  string pick;
+  bool checked;
+  bool disabled;
+  // A heading before this line.
+  string section;
+};
+
+// A step of something being done: "wait", "now", "ok", "warn" or "skip".
+struct SheetStep {
+  string kind;
+  string text;
+  // Under it, when something is to be said.
+  string note;
+};
+
+// A line of a list of what will and will not happen.
+struct SheetBullet {
+  string text;
+  bool minus;
+};
+
+struct SheetButton {
+  string id;
+  string label;
+  bool primary;
+};
+
+struct SheetContent {
+  string title;
+  // A line with a mark: "ok" or "warn"; empty for none.
+  string status_kind;
+  string status_text;
+  string file;
+  // A list: its heading, then its lines.
+  string section;
+  array<SheetItem> items;
+  array<string> paragraphs;
+  array<string> notes;
+  // Something is being done: a bar.
+  bool busy;
+  // A mark above the title.
+  bool logo;
+  // After the first paragraph.
+  array<SheetBullet> bullets;
+  array<SheetStep> steps;
+  // How far along, 0 to 100; -1: no such bar.
+  int32 percent;
+  // The main button is off until a tick box is ticked.
+  bool needs_pick;
+  array<SheetButton> buttons;
+  // The colour of the window's space.
+  string color;
+};
+
+// The shortcut editor (docs/firefox-design.md, "Keyboard shortcuts"). Keys
+// are written as chrome/browser/arcla/shortcuts.h writes them.
+struct ShortcutKeys {
+  // Of "accel" (Ctrl), "alt", "shift": sorted, joined by commas.
+  string modifiers;
+  // A letter, digit or sign; or a keycode ("VK_RIGHT"); or neither, with
+  // `digits`: a number key, 1 to 9.
+  string key;
+  string keycode;
+  bool digits;
+};
+
+struct ShortcutRow {
+  string id;
+  string label;
+  // One of the browser's own shortcuts, and its command.
+  bool browser;
+  int32 command;
+  // Shown, never changed.
+  bool fixed;
+  // Acts only in a Peek.
+  bool peek;
+  ShortcutKeys keys;
+  ShortcutKeys defaults;
+  // Not its default keys.
+  bool custom;
+};
+
+// A key the browser uses for something that is not in the editor's list.
+struct TakenKey {
+  ShortcutKeys keys;
+  int32 command;
+};
+
+// Browser side of a sheet.
+interface SheetHandler {
+  // A button's id; empty for Esc. `picked`: the tick boxes that are ticked.
+  Choose(string id, array<string> picked);
+
+  // The shortcut editor.
+  GetShortcuts() => (array<ShortcutRow> rows, array<TakenKey> taken);
+  // Other keys for a shortcut; none: its default. False when the keys are
+  // not valid for it.
+  SetShortcut(string id, ShortcutKeys? keys) => (bool ok);
+  // Two shortcuts at once: `first` gets `first_keys`, `second` gets
+  // `second_keys`.
+  SwapShortcuts(string first, ShortcutKeys first_keys,
+                string second, ShortcutKeys second_keys) => ();
+  ResetShortcuts() => ();
+  CloseShortcuts();
+};
+
+// A sheet's page.
+interface SheetPage {
+  // An empty sheet: closed.
+  Show(SheetContent sheet);
+  // The shortcut editor, in place of a sheet.
+  ShowShortcuts();
+  // A shortcut's keys changed, here or in another window.
+  ShortcutsChanged();
+};
+
+// Boosts (docs/firefox-design.md, "Boosts") of the site of the page on
+// screen.
+struct Boost {
+  // "https://host[:port]"; empty when the page cannot have Boosts.
+  string origin;
+  // The card may be opened (not in a private window).
+  bool can_open;
+  // The site has Boosts kept, and they are on and do something.
+  bool exists;
+  bool active;
+  bool on;
+  array<string> zaps;
+  string css;
+  string font;
+  string tint;
+};
+
+struct PageState {
+  // The address a person would say the tab is at (the visible one).
+  url.mojom.Url url;
+  // The site's name as people read it: the address's host, or for a page a
+  // site's script made (blob:) the host of that site; in its own script when
+  // that is safe to show, never as "xn--". Empty when there is none.
+  string site;
+  bool can_go_back;
+  bool can_go_forward;
+  bool loading;
+  // The browser warns about this page's connection: no https, a certificate
+  // that was accepted by hand or is wrong, content loaded without https.
+  bool not_secure;
+};
+
+// A space (docs/firefox-design.md; arcla.spaces in the Firefox build).
+struct Space {
+  string id;
+  string name;
+  // An emoji, or empty.
+  string icon;
+  // One of the eight colours: lavender, rose, peach, sand, mint, sky, ocean,
+  // graphite.
+  string color;
+  // "auto", "light" or "dark".
+  string mode;
+  // Tabs below the line unused this long go to the Archive: 12, 24, 168 or
+  // 720 hours.
+  int32 archive_after;
+  // The AI panel's provider: "claude", "chatgpt", "gemini", "copilot",
+  // "lechat"; "none" (no AI in this space); "" (chosen when first opened).
+  string ai;
+  // Its logins: the id of a set of cookies and site storage ("" is the
+  // browser's own). Spaces with the same id are signed in together. Changed
+  // with SetSpaceLogins only.
+  string logins;
+  // Its history: "own" (the address bar suggests only pages visited in this
+  // space, and the other spaces do not suggest them) or "" (shared).
+  string history;
+};
+
+// A tab in the Archive (docs/firefox-design.md, "Auto-archive").
+struct ArchivedTab {
+  string id;
+  string title;
+  url.mojom.Url url;
+  // The space it was in, and that space's name then (for a space deleted
+  // since).
+  string space;
+  string space_name;
+  // When it was archived, in milliseconds since 1970.
+  double at;
+  // "auto" or "clear".
+  string why;
+};
+
+// GitHub folders (docs/firefox-design.md, "A GitHub folder").
+// A row of a GitHub folder, by its tab: its folder's key, its pull request
+// ("owner/name#12"), and `gone` when the pull request left the list while
+// the row was on screen (it goes when another tab is).
+struct GithubTab {
+  string key;
+  string id;
+  bool gone;
+};
+
+struct GithubMarks {
+  // Holder (tab handle) to folder key.
+  map<string, string> folders;
+  // Tab handle to row.
+  map<string, GithubTab> rows;
+  // Pull requests whose row was taken out of its folder and is open as an
+  // ordinary tab.
+  array<string> outside;
+};
+
+// A row the folder should have.
+struct GithubRow {
+  string id;
+  string url;
+  string title;
+};
+
+// What the site answered; `ok` is false when no answer came.
+struct GithubAnswer {
+  bool ok;
+  int32 status;
+  string type;
+  string final_url;
+  string text;
+};
+
+// The folder's menu as it is to be shown.
+struct GithubMenu {
+  // Pull requests (false: issues, which have no options).
+  bool pulls;
+  bool assigned;
+  bool review;
+  bool created;
+  bool drafts;
+  // Every repository seen, and those left out.
+  array<string> repos;
+  array<string> hidden;
+  int32 interval;
+  // "Last refreshed 4 min ago".
+  string last;
+};
+
+interface PageHandlerFactory {
+  CreatePageHandler(pending_remote<Page> page,
+                    pending_receiver<PageHandler> handler);
+  // For the command bar's page (chrome://arcla/command.html).
+  CreateCommandHandler(pending_remote<CommandPage> page,
+                       pending_receiver<CommandHandler> handler);
+  // For the AI panel's page (chrome://arcla/ai.html).
+  CreateAiHandler(pending_remote<AiPage> page,
+                  pending_receiver<AiHandler> handler);
+  // For the popup over selected text (chrome://arcla/sel.html).
+  CreateSelHandler(pending_remote<SelPage> page,
+                   pending_receiver<SelHandler> handler);
+  // For Little Arcla's bar (chrome://arcla/little.html).
+  CreateLittleHandler(pending_remote<LittlePage> page,
+                      pending_receiver<LittleHandler> handler);
+  // For a sheet over the window (chrome://arcla/sheet.html).
+  CreateSheetHandler(pending_remote<SheetPage> page,
+                     pending_receiver<SheetHandler> handler);
+};
+
+// What Little Arcla's bar shows.
+struct LittleState {
+  // The page's address, as the address box shows it; empty for an empty
+  // page.
+  string url;
+  // The same, for the page's icon.
+  string page_url;
+  bool empty;
+  // The space on screen in the main window: its name (the button says "Open
+  // in <name>") and colour.
+  string space_name;
+  string color;
+  // False with no main window open: the button has nowhere to send the page.
+  bool has_main;
+  // The quick search: the address box takes the cursor.
+  bool focus;
+};
+
+// Little Arcla's bar asks the browser.
+interface LittleHandler {
+  // Enter in the address box: an address, or a search.
+  Go(string text);
+  // The page becomes a tab of this space of the main window (empty: the
+  // space on screen there), at the top of its list, and the window closes.
+  OpenIn(string space);
+  // The list of spaces, under the arrow at (x, y) of the bar.
+  ShowSpaces(int32 x, int32 y);
+  // Esc in the address box.
+  FocusPage();
+};
+
+interface LittlePage {
+  StateChanged(LittleState state);
+};
+
+// Browser side of the popup over selected text.
+interface SelHandler {
+  // Asks the space's provider to explain the selected text.
+  Explain();
+  // Gives it the selected text, to be asked about.
+  Ask();
+  // The selected text to the clipboard.
+  Copy();
+  // "Don't show this popup".
+  DontShow();
+  // A click round the box.
+  Dismiss();
+  // How big the box is now, so the popup can be placed.
+  SetBoxSize(int32 width, int32 height);
+};
+
+// The popup's page.
+interface SelPage {
+  // The popup shows, as it first is, in the colour of the window's space.
+  Open(string color);
+  // Where the box is drawn in the page (its left and top).
+  Place(int32 x, int32 y);
+};
+
+// A provider the AI panel can chat with (docs/firefox-design.md, "AI
+// panel").
+struct AiProvider {
+  string id;
+  string name;
+  // Where its chat is, as the first-run list shows it.
+  string host;
+};
+
+// What the AI panel's header and start show, for the space on screen.
+struct AiState {
+  // The space's provider; empty before one is chosen (the list of them
+  // shows).
+  string provider;
+  string provider_name;
+  string space_name;
+  // The space's colour (as in Space).
+  string color;
+  // No question yet in this chat: Arcla's start shows.
+  bool welcome;
+  // The page on screen is a web page, and its title.
+  bool can_ask;
+  string title;
+  // Text is selected in it.
+  bool has_selection;
+  // The chat's address while it is not the provider's own chat page (its
+  // sign-in, another site's); empty otherwise. `where_secure`: https.
+  string where;
+  bool where_secure;
+  array<AiProvider> providers;
+};
+
+// Browser side of the AI panel's page.
+interface AiHandler {
+  // The space's provider: an id, or "none" (no AI in this space).
+  Choose(string provider);
+  // Asks the provider. `kind`: "summarize" (the page on screen), "page"
+  // (`question` about it), "selection" (`question` about the text selected
+  // in it) or "question" (`question` alone).
+  Ask(string kind, string question);
+  NewChat();
+  // The conversation in a tab of its own.
+  OpenInTab();
+  Close();
+  // The provider chip's menu, at (x, y) of the page.
+  ShowProviderMenu(int32 x, int32 y);
+  // How tall the header is, the address strip included.
+  SetHeadHeight(int32 height);
+  // Asks for StateChanged again (the box got the keyboard: is text selected
+  // now?).
+  Refresh();
+};
+
+// The AI panel's page.
+interface AiPage {
+  StateChanged(AiState state);
+  // The keyboard goes to the question box.
+  FocusInput();
+};
+
+// A piece of a suggestion's title; `bold` where it matches what was typed.
+struct TextPiece {
+  string text;
+  bool bold;
+};
+
+// One row of the command bar's list.
+struct Suggestion {
+  array<TextPiece> title;
+  // Beside the title, after a dot: "Search with Google", "Switch to Tab", or
+  // the page's address.
+  string detail;
+  bool detail_is_url;
+  // "search", "page" or "tab": which icon the row gets.
+  string kind;
+  url.mojom.Url url;
+  // The page's own icon, when the browser has one (chrome://favicon2/...).
+  url.mojom.Url icon;
+};
+
+// Browser side of the command bar.
+interface CommandHandler {
+  // What is typed now; suggestions come back in SuggestionsChanged.
+  Query(string text);
+  // Goes to suggestion `index` of the last list for `text` (-1: to the text
+  // itself, as an address or a search), in the tab on screen or a new one.
+  Choose(string text, int32 index, bool in_new_tab);
+  // Escape, a click outside the box, or the bar losing focus.
+  Dismiss(bool refocus_page);
+  // How tall the box is now, list included, so the bar can be sized to it.
+  SetBoxHeight(int32 height);
+};
+
+// The command bar's page.
+interface CommandPage {
+  // The bar opens: in the middle of the page (`centered`) or over the
+  // address pill, holding `text`, all of it selected; in the colours of the
+  // window's space (`color`, `mode` as in Space).
+  Open(bool centered, string text, string color, string mode);
+  // Where the box is drawn in the page (its left and top) and how wide.
+  Place(int32 x, int32 y, int32 width);
+  SuggestionsChanged(string input, array<Suggestion> list);
+};
+
+// The mini player's card (docs/firefox-design.md, "Mini player"): a tab that
+// plays sound and is not on screen.
+// A pinned extension's button in the address pill, as in Arc.
+struct ExtensionButton {
+  string id;
+  // Its name, for the tooltip.
+  string name;
+  // Its icon for the page on screen (badge included), a data: URL.
+  string icon;
+};
+
+struct MiniPlayer {
+  string tab_id;
+  string title;
+  // The artist, then the site.
+  string sub;
+  bool playing;
+  bool has_previous;
+  bool has_next;
+  bool muted;
+  // The page's picture (a data: address), or empty: the tab's icon shows.
+  string art;
+  url.mojom.Url icon;
+};
+
+// Browser side.
+interface PageHandler {
+  // A button of the mini player: "play", "pause", "previous", "next" (as a
+  // media key would ask), "mute" (the tab's own), or "go" (to the tab).
+  MiniPlayerAct(string what);
+
+  GoBack();
+  GoForward();
+  // Loads the page again; while it is loading, stops it instead.
+  ReloadOrStop();
+  // Goes to what was typed, an address or words to search for, in the tab on
+  // screen or in a new one.
+  Open(string text, bool in_new_tab);
+  // The sidebar's edge is being dragged: `amount` pixels wider (or narrower,
+  // negative) than when the drag began; `done` when the button is let go.
+  ResizeSidebar(int32 amount, bool done);
+  // A pinned row stays above the divider (and is saved with the session).
+  // Tab ids are the tab service's.
+  SetPinnedRow(string tab_id, bool pinned);
+  // A favorite is one of the browser's own pinned tabs, shown as a tile.
+  SetFavorite(string tab_id, bool favorite);
+  // The sound button on a row: mutes or unmutes the tab.
+  SetTabMuted(string tab_id, bool muted);
+
+  // Folders are the browser's tab groups, above the divider. A folder is
+  // named by any tab in it (the page uses its holder).
+  // An empty folder at the top of the pinned section, its name to be typed.
+  NewFolder();
+  MoveToNewFolder(string tab_id);
+  // A tab dropped in the sidebar. `place` is "favorite", "pinned" (above the
+  // divider), "folder" (into the folder whose holder is `folder`) or "loose"
+  // (below the divider); it goes right before the tab `before` there (a
+  // folder's holder: before that folder), or last when `before` is empty.
+  MoveTab(string tab_id, string place, string folder, string before);
+  RemoveFromFolder(string tab_id);
+  RenameFolder(string tab_id, string name);
+  SetFolderOpen(string tab_id, bool open);
+  ShowFolderMenu(string tab_id, int32 x, int32 y);
+  // Folders inside folders: the folder (by its holder) goes into the folder
+  // whose holder is `parent_id`, after what is in it; with `parent_id` empty
+  // it comes out to the pinned section, right after the folder it was in.
+  // Nothing for a GitHub folder, either way, or into itself or a folder in it.
+  NestFolder(string holder_id, string parent_id);
+  // A new empty folder in the folder whose holder this is, its name to be
+  // typed.
+  NewFolderIn(string holder_id);
+  // The tab's menu, at (x, y) of the sidebar.
+  ShowTabMenu(string tab_id, int32 x, int32 y);
+  // The pill was clicked: the command bar opens over it with the address.
+  EditAddress();
+  // The sidebar's New Tab: as Ctrl+T.
+  NewTabBar();
+  // The "+" menu's New Split, as in Arc: the tab on screen split with a new
+  // blank tab beside it, which has the command bar over it. Nothing for a
+  // favorite, a folder's holder or a tab in a split already.
+  NewSplit();
+  // The sidebar button: hides the sidebar, or shows it again.
+  ToggleSidebar();
+  // The AI button: opens this space's AI panel, or closes it.
+  ToggleAi();
+  // The bottom row's buttons, at (x, y, width, height) of the sidebar:
+  // Chromium's app menu and its extensions menu, opened there.
+  ShowAppMenu(int32 x, int32 y, int32 width, int32 height);
+  ShowExtensionsMenu(int32 x, int32 y, int32 width, int32 height);
+  // A pinned extension's button in the pill, at (x, y, width, height): the
+  // extension acts on the page, its panel opening under the button.
+  RunExtension(string id, int32 x, int32 y, int32 width, int32 height);
+  // The pill's Copy link: the page's address on the clipboard, as the Copy
+  // URL shortcut does it ("Copied link").
+  CopyLink();
+  // The icon the browser keeps for a page (http or https) it has visited, as
+  // a data: URL, or "" when it has none. Nothing is asked of any server. (A
+  // tab restored but not loaded yet has no icon of its own until it loads.)
+  HistoryIcon(url.mojom.Url page) => (string data_url);
+
+  // Spaces. The window shows one space's tabs; favorites are in every space.
+  // Goes to the space: its tab used last, or a blank one.
+  SwitchSpace(string space_id);
+  // A new space after the others, with the first colour no space has yet,
+  // and goes to it.
+  AddSpace();
+  // The space's name, icon, colour or appearance changed (its menu).
+  UpdateSpace(Space space);
+  // Its tabs go to the space before it (the next one for the first) and
+  // open again with that space's logins; logins no space has any more are
+  // deleted.
+  DeleteSpace(string space_id);
+  // The space's logins (its menu's Logins switch): those of `like_space_id`,
+  // or, with "", its own again (the ones it had before it shared, or new
+  // ones). Its open tabs open again in place; the answer is how many did.
+  SetSpaceLogins(string space_id, string like_space_id) => (int32 reopened);
+  // The tab goes to that space: the first of its tabs below the line. The
+  // window stays in its space.
+  MoveTabToSpace(string tab_id, string space_id);
+
+  // Split view (docs/firefox-design.md, "Split view"): `other` joins the
+  // tab `onto` in a split, in that tab's place; `onto` is on the left,
+  // `other` on the right and on screen.
+  MakeSplit(string onto, string other);
+  // The split the tab is in comes apart; both tabs stay where it was.
+  SeparateSplit(string tab_id);
+  // The tab, dragged from the sidebar, is over the page at (screen_x,
+  // screen_y): the split it would make with the page on screen is shown, the
+  // tab in the half under the pointer. False when none is offered there (not
+  // over the page, or that page cannot be in a split).
+  DragOverPage(string tab_id, int32 screen_x, int32 screen_y)
+      => (bool offered);
+  // Let go there: the split is made, in the place of the other tab's row,
+  // the dragged tab in that half and on screen.
+  DropOnPage(string tab_id, int32 screen_x, int32 screen_y);
+  // The drag left the page, or ended: nothing shown over it.
+  EndDragOverPage();
+
+  // The Archive. Clear: these tabs (below the line) go to it at once.
+  ClearTabs(array<string> tab_ids);
+  // Opens the archived tab again, with its history: the first tab below the
+  // line in the space on screen, selected. It leaves the Archive.
+  OpenArchived(string id);
+  RemoveArchived(string id);
+
+  // The sidebar's own menu, from a right-click where there is no row, at
+  // (x, y) of the sidebar: New Tab, New Folder, New Space, Archived Tabs,
+  // and where links from pinned tabs and favorites open.
+  ShowSidebarMenu(int32 x, int32 y);
+
+  // "Add a Site…" (Links from other apps): links to this site from other
+  // apps open in the space on screen. False when it is not a web site.
+  AddLinkSite(string site) => (bool ok);
+
+  // Boosts: the site's, as the card has them now. `sheet` is all of it as
+  // a stylesheet, made by the card from parsed rules. A site left with
+  // nothing is forgotten. False when it was not kept (too many sites, a
+  // private window).
+  SaveBoost(string origin, bool on, array<string> zaps, string css,
+            string font, string tint, string sheet) => (bool ok);
+  RemoveBoost(string origin);
+  // Zap on the page on screen, until EndZap, another page, or Esc or Done on
+  // the page. False when the page cannot be zapped.
+  StartZap() => (bool ok);
+  EndZap();
+
+  // Export Spaces and Import Spaces (docs/firefox-design.md, "Spaces
+  // file"), as the sidebar's menu does them. `path` is for tests, with
+  // --arcla-test-files: the file, in place of the file dialog.
+  ExportSpaces(string path);
+  ImportSpaces(string path);
+  // Import from Arc: reads what Arc has and shows the sheets.
+  ImportFromArc();
+
+  // The shortcut editor, as the sidebar's menu opens it.
+  ShowShortcuts();
+
+  // GitHub folders. The site (an origin), whether this is a private window
+  // (nothing of its folders is kept), and each saved folder's state by key.
+  GithubInit() => (string base, bool private_window,
+                   map<string, string> folders);
+  // Keeps a folder's state (JSON); empty forgets it.
+  GithubSave(string key, string state);
+  // Asks the site, as the site itself, signed in as the folder's space is.
+  // Only its lists are asked.
+  GithubFetch(string key, string url, string accept) => (GithubAnswer answer);
+  // The folder's tabs are made to match, in this order.
+  GithubSetRows(string key, array<GithubRow> rows);
+  // Not signed in: the site's sign-in page in a tab of its own.
+  GithubSignIn(string key);
+  // `kind`: "pulls" or "issues".
+  NewGithubFolder(string kind);
+
+  // The update card (arcla_page_handler_update.cc). Arcla's version, the
+  // browser's, what the last read offered (JSON; empty: nothing), and
+  // whether a test gave its own feed.
+  UpdateState() => (string version, string engine, string offer,
+                    bool test_feed);
+  // Reads the feed of Arcla's releases if it is time; empty: not read.
+  UpdateCheck() => (string feed);
+  // What the feed offers, for every window.
+  UpdateOffer(string offer);
+  // Opens the page of one of Arcla's releases in a tab.
+  UpdateOpen(string url);
+  ShowGithubMenu(string key, int32 x, int32 y, GithubMenu menu);
+};
+
+// The sidebar page.
+interface Page {
+  // The mini player's card; none when no tab plays off screen.
+  MiniPlayerChanged(MiniPlayer? player);
+  // The pinned extensions (Chromium's extensions menu pins them), in order.
+  ExtensionsChanged(array<ExtensionButton> buttons);
+  // What the feed of Arcla's releases offers changed (JSON).
+  UpdateOfferChanged(string offer);
+  // Sent once at the start and whenever anything in it changes.
+  PageStateChanged(PageState state);
+  // The window's pinned rows and folder holders (ids are tab handles), and
+  // each tab's space (by tab handle). `parents`: a folder inside another
+  // folder, by its holder, to that folder's holder.
+  // `other_logins`: the favorites made with other logins than those of the
+  // space on screen: they are not shown in it.
+  TabMarksChanged(array<string> pinned_rows, array<string> holders,
+                  map<string, string> spaces, array<string> other_logins,
+                  map<string, string> parents);
+  // The spaces, in order, and the one this window shows. Sent at the start
+  // and whenever either changes.
+  SpacesChanged(array<Space> spaces, string active_id);
+  // The folder with this holder has a new name to be typed.
+  EditFolderName(string holder_id);
+  // The Archive, newest first. Sent at the start and whenever it changes.
+  ArchiveChanged(array<ArchivedTab> tabs);
+  // Peek (docs/firefox-design.md, "Peek"): the tab a Peek is open over, to
+  // be outlined; empty when none is open.
+  PeekChanged(string over_tab_id);
+  // An item of the sidebar's menu that the page does itself: "newTab",
+  // "archive", "addSite" or "boost".
+  SidebarMenuChose(string what);
+  // The Boosts of the site of the page on screen.
+  BoostChanged(Boost boost);
+  // While zapping: an element of the page was clicked; its selector as the
+  // page's process gave it (to be parsed before it is kept).
+  Zapped(string origin, string selector);
+  // Zap is over; `reopen`: it was ended on the page, the card comes back.
+  ZapEnded(bool reopen);
+  // The keyboard went to the page on screen (a press on it): a card open
+  // over the sidebar for that page closes, as for a press in the sidebar.
+  PageFocused();
+  // The AI panel of the space on screen: `available` (not a private window),
+  // `open`, and `off` ("No AI in this space": no button).
+  AiChanged(bool available, bool open, bool off);
+  // GitHub folders: which folders and rows are theirs.
+  GithubMarksChanged(GithubMarks marks);
+  // A new GitHub folder, to be filled.
+  GithubFolderMade(string key, string kind);
+  // A line of the folder's menu: "assigned", "review", "created", "drafts",
+  // "repo" (arg: the repository), "every" (arg: minutes), "refresh";
+  // "deleted" when the folder was deleted; and "closed" when the menu has
+  // closed.
+  GithubMenuChose(string key, string what, string arg);
+  // A row was closed by hand.
+  GithubRowClosed(string key, string id);
+};

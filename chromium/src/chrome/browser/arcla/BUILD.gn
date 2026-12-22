@@ -1,0 +1,118 @@
+# Copyright 2026 The Arcla Authors
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+# What Arcla keeps per tab. A leaf: the tab strip, the session service and
+# the sidebar all read it.
+source_set("tab_data") {
+  sources = [
+    "tab_data.cc",
+    "tab_data.h",
+  ]
+  public_deps = [
+    "//base",
+    "//content/public/browser",
+  ]
+}
+
+# The ad blocker shipped with Arcla: its id and the names it is kept under.
+source_set("adblock_constants") {
+  sources = [ "adblock_constants.h" ]
+}
+
+# The Archive: tabs closed by auto-archive and Clear, kept in the profile.
+source_set("archive") {
+  sources = [
+    "archive.cc",
+    "archive.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    "//content/public/browser",
+    "//url",
+  ]
+}
+
+# The spaces: the list in the profile, and each window's space on screen.
+source_set("spaces") {
+  sources = [
+    "arc_import.cc",
+    "arc_import.h",
+    "boosts.cc",
+    "boosts.h",
+    "clean_link.cc",
+    "clean_link.h",
+    "links.cc",
+    "links.h",
+    "spaces.cc",
+    "spaces.h",
+    "shortcuts.cc",
+    "shortcuts.h",
+    "spaces_file.cc",
+    "spaces_file.h",
+  ]
+  public_deps = [ "//ui/events:events_base" ]
+  deps = [
+    ":ai",
+    "//base",
+    "//base:i18n",
+    "//chrome/app:command_ids",
+    "//components/prefs",
+    "//url",
+  ]
+}
+
+# Logins per space: a space's cookies and site storage, kept apart from the
+# other spaces' in a storage partition of the profile.
+source_set("logins") {
+  sources = [
+    "logins.cc",
+    "logins.h",
+  ]
+  public_deps = [
+    "//base",
+    "//content/public/browser",
+  ]
+  deps = [
+    ":spaces",
+    ":tab_data",
+    "//chrome/browser/profiles:profile",
+    "//chrome/common:constants",
+    "//components/prefs",
+    "//third_party/blink/public/common",
+    "//url",
+  ]
+}
+
+# Import from Arc: reading Arc's browser data (its Chromium profiles).
+source_set("arc_data") {
+  sources = [
+    "arc_data.cc",
+    "arc_data.h",
+  ]
+  public_deps = [
+    "//base",
+    "//url",
+  ]
+  deps = [
+    "//crypto",
+    "//sql",
+  ]
+  if (is_win) {
+    libs = [ "crypt32.lib" ]
+  }
+}
+
+# The AI panel's providers, and what is handed to them.
+source_set("ai") {
+  sources = [
+    "ai.cc",
+    "ai.h",
+  ]
+  public_deps = [
+    "//base",
+    "//url",
+  ]
+  deps = [ "//components/prefs" ]
+}

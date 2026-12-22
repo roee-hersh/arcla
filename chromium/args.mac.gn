@@ -1,0 +1,14 @@
+# Build settings for Arcla on Chromium. scripts/build.sh copies this (the Mac's args.gn) to out/Arcla/args.gn.
+is_debug = false
+# Chromium's developer checks (DCHECK) are on in every build that is not Google's own unless turned off:
+# a failed one closes the browser (a passkey sign-in did, 2026-12-13). Off, as in Chrome.
+dcheck_always_on = false
+is_component_build = false
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+target_cpu = "arm64"
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+enable_widevine = true
+chrome_pgo_phase = 0

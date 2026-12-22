@@ -1,0 +1,265 @@
+/* Copyright 2026 The Arcla Authors
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/* The command bar (docs/firefox-design.md, "Command bar (new tab)" and
+ * "Editing an address"), to the Firefox build 0.1.6's numbers. The page is
+ * see-through; the browser puts it over the window with room for the box's
+ * shadow and says where the box is (--box-x, --box-y, --box-width). */
+
+:root {
+  /* The lavender space, light, as the sidebar (arcla.css), until look.ts
+   * sets the space's colours. */
+  --arcla-bg1: hsl(258 64.8% 85%);
+  --arcla-fg: rgb(43 34 63);
+  --arcla-muted: rgb(78 69 104);
+  /* The box: on a blank tab white (dark: #2A2A30), over the pill the
+   * sidebar's colour a shade lighter. */
+  --bar-surface: light-dark(#fff, #2a2a30);
+  --bar-text: light-dark(rgb(29 29 31), #f2f2f4);
+  --bar-highlight: light-dark(rgb(237 237 241), rgb(255 255 255 / 0.1));
+  --bar-url: light-dark(rgb(118 78 221), var(--arcla-muted));
+  --pill-surface: light-dark(rgb(237 231 250),
+                             color-mix(in srgb, var(--arcla-bg1), white 14%));
+  color-scheme: light;
+}
+
+:root[arcla-mode='dark'] {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: transparent;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  cursor: default;
+  font-family: system-ui;
+  user-select: none;
+}
+
+#box {
+  box-sizing: border-box;
+  left: var(--box-x, 48px);
+  position: absolute;
+  top: var(--box-y, 48px);
+  width: var(--box-width, 640px);
+}
+
+/* No drawn line round the box: it floats on a large, soft, dark shadow, as in
+ * Arc, with only a faint ring to edge it. The 2 px border stays, in the box's
+ * own colour, so everything inside keeps its place. */
+
+/* In the middle of a blank tab: plain white. */
+:root[mode='centered'] #box {
+  background: var(--bar-surface);
+  background-clip: border-box;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  box-shadow:
+      0 0 0 1px light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.10)),
+      0 4px 12px rgb(0 0 0 / 0.10),
+      0 24px 72px rgb(0 0 0 / 0.38);
+  color: var(--bar-text);
+}
+
+/* Over the pill: the sidebar's colour a shade lighter. */
+:root[mode='anchored'] #box {
+  background: var(--pill-surface);
+  background-clip: border-box;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--arcla-fg) 10%, transparent),
+      0 4px 12px rgb(0 0 0 / 0.10),
+      0 20px 60px rgb(0 0 0 / 0.34);
+  color: var(--arcla-fg);
+}
+
+#row {
+  align-items: center;
+  display: flex;
+}
+
+/* The outer box's height is the row's and the 2 px line's: 52 centred, 36
+ * over the pill. */
+:root[mode='centered'] #row {
+  height: 48px;
+  padding-inline: 14px 18px;
+}
+
+:root[mode='anchored'] #row {
+  height: 32px;
+  padding-inline: 10px 9px;
+}
+
+#glass {
+  background-color: currentColor;
+  flex: none;
+  height: 18px;
+  margin-inline-end: 12px;
+  mask: url(icons/search-glass.svg) center / 18px 18px no-repeat;
+  opacity: 0.55;
+  width: 18px;
+}
+
+:root[mode='anchored'] #glass {
+  display: none;
+}
+
+#input {
+  background: none;
+  border: 0;
+  color: inherit;
+  flex: 1;
+  font: inherit;
+  min-width: 0;
+  outline: none;
+  padding: 0;
+}
+
+:root[mode='centered'] #input {
+  font-size: 17px;
+}
+
+:root[mode='anchored'] #input {
+  font-size: 13px;
+}
+
+#input::placeholder {
+  color: inherit;
+  opacity: 0.55;
+}
+
+#go {
+  background-color: currentColor;
+  border: 0;
+  flex: none;
+  height: 16px;
+  margin-inline-start: 8px;
+  mask: url(icons/forward.svg) center / 16px 16px no-repeat;
+  padding: 0;
+  width: 16px;
+}
+
+#go[hidden] {
+  display: none;
+}
+
+#results:empty {
+  display: none;
+}
+
+/* The list starts 6 under the row (with its line: 8 inside the box) and the
+ * box ends 5 under its last row (3 and the line). */
+#results {
+  padding-bottom: 3px;
+  padding-top: 8px;
+}
+
+:root[mode='centered'] #results {
+  padding-inline: 7px;
+}
+
+:root[mode='anchored'] #results {
+  padding-inline: 3px;
+}
+
+.result {
+  padding-block: 3px;
+}
+
+.result .inner {
+  align-items: baseline;
+  box-sizing: border-box;
+  display: flex;
+  padding: 6px 4px;
+  white-space: nowrap;
+}
+
+:root[mode='centered'] .result .inner {
+  border-radius: 9px;
+  font-size: 17px;
+  height: 35.8px;
+  line-height: 23.8px;
+}
+
+:root[mode='anchored'] .result .inner {
+  border-radius: 7px;
+  font-size: 13px;
+  height: 32px;
+  line-height: 18.2px;
+}
+
+:root[mode='centered'] .result[selected] .inner {
+  background: var(--bar-highlight);
+}
+
+:root[mode='anchored'] .result[selected] .inner {
+  background: color-mix(in srgb, var(--arcla-fg) 9%, transparent);
+}
+
+.result .icon {
+  align-self: center;
+  flex: none;
+  height: 16px;
+  margin-inline: 6px 14px;
+  width: 16px;
+}
+
+.result .icon.mask {
+  background-color: currentColor;
+  mask: url(icons/search-glass.svg) center / 16px 16px no-repeat;
+}
+
+.result[data-kind='ai'] .icon.mask {
+  mask-image: url(icons/sparkle.svg);
+}
+
+.result .title {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.result .title b {
+  font-weight: 600;
+}
+
+.result .sep {
+  flex: none;
+  font-size: 14.45px;
+  margin-inline: 0.72em;
+}
+
+:root[mode='anchored'] .result .sep {
+  font-size: 11.05px;
+}
+
+.result .detail {
+  flex: 0 1000 auto;
+  font-size: 14.45px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[mode='anchored'] .result .detail {
+  font-size: 11.05px;
+}
+
+.result .detail:not(.after-sep) {
+  margin-inline-start: 8px;
+}
+
+:root[mode='centered'] .result .detail.url {
+  color: var(--bar-url);
+}
+
+:root[mode='anchored'] .result .detail.url {
+  color: var(--arcla-muted);
+}

@@ -1,0 +1,450 @@
+/* Copyright 2026 The Arcla Authors
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/* The AI panel's own page (docs/firefox-design.md, "AI panel";
+ * docs/firefox/themes/ai-panel.png), to the Firefox build's numbers
+ * (arcla.css, "AI panel"): Arcla's header with the provider pill, and before
+ * the first question Arcla's start. The browser draws the card (its corners,
+ * shadow and edge) and puts the provider's own chat page under the header.
+ * Colours follow the space: its accent, and the dark version in dark
+ * spaces (ai.ts, aiColors). */
+
+:root {
+  color-scheme: light;
+  --ai-card: light-dark(#fff, #1f1d27);
+  --ai-fg: light-dark(#1d1b1f, #e8e4f0);
+  --ai-muted: light-dark(#8b8590, #a9a3b8);
+  --ai-soft: light-dark(#f6f3ef, #2b2836);
+  --ai-line: light-dark(#ece8e3, #3a3647);
+  /* From the space's accent; neutral grey where it cannot be made readable. */
+  --ai-accent: var(--arcla-ai-accent, light-dark(#6b6570, #a9a3b8));
+  --ai-on-accent: var(--arcla-ai-on-accent, var(--ai-card));
+  --ai-tint: var(--arcla-ai-tint, var(--ai-soft));
+  --ai-tint-fg: var(--arcla-ai-tint-fg, var(--ai-fg));
+}
+
+:root[arcla-mode='dark'] {
+  color-scheme: dark;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: var(--ai-card);
+  color: var(--ai-fg);
+  cursor: default;
+  font: 14px system-ui;
+  user-select: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button {
+  outline: 0;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--ai-accent);
+  outline-offset: 1px;
+}
+
+#arcla-ai {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* Icons drawn as masks, so they take the text colour. */
+.arcla-ai-btn,
+#arcla-ai-who .caret,
+.arcla-ai-suggest .icon {
+  --icon: none;
+  mask: var(--icon) center / 17px no-repeat;
+}
+
+#arcla-ai-head {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 12px 12px 12px 14px;
+}
+
+#arcla-ai-head .grow {
+  flex: 1;
+}
+
+#arcla-ai-who {
+  align-items: center;
+  appearance: none;
+  background: var(--ai-soft);
+  border: 0;
+  border-radius: 999px;
+  color: var(--ai-fg);
+  display: flex;
+  font: inherit;
+  gap: 8px;
+  height: 34px;
+  min-width: 0;
+  padding: 0 10px 0 5px;
+  white-space: nowrap;
+}
+
+#arcla-ai-who:hover {
+  background: color-mix(in srgb, var(--ai-fg) 9%, var(--ai-soft));
+}
+
+/* The provider's mark: its first letter (the Firefox build shows Firefox's
+ * own pictures of the brands, which this build does not have). */
+.logo {
+  background: light-dark(#fff, #3a3647);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--ai-line);
+  color: var(--ai-fg);
+  display: grid;
+  flex: none;
+  font: 600 12px system-ui;
+  height: 24px;
+  place-items: center;
+  width: 24px;
+}
+
+.logo.none {
+  color: var(--ai-muted);
+}
+
+#arcla-ai-who .name {
+  font-weight: 500;
+}
+
+#arcla-ai-who .acc {
+  color: var(--ai-muted);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#arcla-ai-who .caret {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background: var(--ai-muted);
+  flex: none;
+  height: 14px;
+  mask-size: 14px;
+  width: 14px;
+}
+
+.arcla-ai-btn {
+  appearance: none;
+  background: light-dark(#6b6570, #a9a3b8);
+  border: 0;
+  border-radius: 8px;
+  flex: none;
+  height: 32px;
+  width: 32px;
+}
+
+.arcla-ai-btn:hover {
+  background: var(--ai-fg);
+}
+
+.arcla-ai-btn.new {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'/%3E%3C/svg%3E");
+}
+
+.arcla-ai-btn.tab {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5'/%3E%3C/svg%3E");
+}
+
+.arcla-ai-btn.close {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E");
+}
+
+/* The address while the panel is on a page that is not the provider's chat:
+ * its sign-in page, or another site's (Continue with Google). */
+#arcla-ai-where {
+  background: var(--ai-soft);
+  border-radius: 8px;
+  color: var(--ai-muted);
+  flex: none;
+  font-size: 12px;
+  margin: -4px 14px 8px;
+  overflow: hidden;
+  padding: 5px 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#arcla-ai-where.secure::before {
+  background: currentColor;
+  content: '';
+  display: inline-block;
+  height: 11px;
+  margin-inline-end: 6px;
+  mask: url(icons/security.svg) center / contain no-repeat;
+  vertical-align: -1px;
+  width: 11px;
+}
+
+#arcla-ai-stack {
+  border-top: 1px solid var(--ai-line);
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+#arcla-ai[welcome] #arcla-ai-stack,
+#arcla-ai[picking] #arcla-ai-stack {
+  border-top-color: transparent;
+}
+
+/* The start of a chat, over the provider's page while it loads behind. */
+#arcla-ai-welcome,
+#arcla-ai-pick {
+  background: var(--ai-card);
+  display: flex;
+  flex-direction: column;
+  inset: 0;
+  position: absolute;
+  z-index: 2;
+}
+
+#arcla-ai-hello {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 18px;
+  justify-content: center;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 24px;
+}
+
+#arcla-ai-hero {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+}
+
+#arcla-ai-hero .tile {
+  background: var(--ai-tint);
+  border-radius: 12px;
+  height: 44px;
+  position: relative;
+  width: 44px;
+}
+
+#arcla-ai-hero .tile::after {
+  background: var(--ai-tint-fg);
+  content: '';
+  inset: 0;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z'/%3E%3C/svg%3E") center / 22px no-repeat;
+  position: absolute;
+}
+
+#arcla-ai-about {
+  color: var(--ai-muted);
+  font-size: 13px;
+}
+
+#arcla-ai-title {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  display: -webkit-box;
+  font-family: 'Source Serif 4', 'Source Serif Pro', Georgia, 'DejaVu Serif', serif;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+#arcla-ai-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arcla-ai-suggest,
+.arcla-ai-prov {
+  align-items: center;
+  appearance: none;
+  background: var(--ai-card);
+  border: 1px solid var(--ai-line);
+  border-radius: 12px;
+  color: var(--ai-fg);
+  display: flex;
+  font: inherit;
+  gap: 12px;
+  padding: 12px 14px;
+  text-align: start;
+}
+
+.arcla-ai-suggest:hover,
+.arcla-ai-prov:hover {
+  background: color-mix(in srgb, var(--ai-accent) 5%, var(--ai-card));
+  border-color: color-mix(in srgb, var(--ai-accent) 45%, var(--ai-line));
+}
+
+.arcla-ai-suggest .icon {
+  background: var(--ai-accent);
+  flex: none;
+  height: 18px;
+  mask-size: 18px;
+  width: 18px;
+}
+
+.arcla-ai-suggest.summarize .icon {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M8 6h12M8 12h12M8 18h8M4 6h.01M4 12h.01M4 18h.01'/%3E%3C/svg%3E");
+}
+
+.arcla-ai-suggest.facts .icon {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.6.6 1 1.4 1 2.5h6c0-1.1.4-1.9 1-2.5A6 6 0 0 0 12 3z'/%3E%3C/svg%3E");
+}
+
+.arcla-ai-suggest.know .icon {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 8v4M12 16h.01'/%3E%3C/svg%3E");
+}
+
+#arcla-ai-compose {
+  flex: none;
+  padding: 12px;
+}
+
+#arcla-ai-box {
+  background: light-dark(#fff, #24222d);
+  border: 1px solid light-dark(#e4dfd9, #3a3647);
+  border-radius: 18px;
+  padding: 14px 14px 10px;
+}
+
+#arcla-ai-box:focus-within {
+  border-color: color-mix(in srgb, var(--ai-accent) 60%, var(--ai-line));
+}
+
+#arcla-ai-box .row {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+#arcla-ai-input {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  box-sizing: border-box;
+  color: var(--ai-fg);
+  font: inherit;
+  font-size: 15px;
+  outline: 0;
+  padding: 0;
+  user-select: text;
+  width: 100%;
+}
+
+#arcla-ai-input::placeholder {
+  color: var(--ai-muted);
+  opacity: 1;
+}
+
+.arcla-ai-with {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--ai-line);
+  border-radius: 999px;
+  color: var(--ai-muted);
+  font: inherit;
+  font-size: 12px;
+  height: 28px;
+  padding: 0 10px;
+}
+
+.arcla-ai-with[aria-pressed='true'] {
+  background: var(--ai-tint);
+  border-color: transparent;
+  color: var(--ai-tint-fg);
+  font-weight: 500;
+}
+
+.arcla-ai-with:disabled {
+  opacity: 0.45;
+}
+
+#arcla-ai-send {
+  appearance: none;
+  background: var(--ai-accent);
+  border: 0;
+  border-radius: 50%;
+  height: 34px;
+  margin-inline-start: auto;
+  position: relative;
+  width: 34px;
+}
+
+#arcla-ai-send::after {
+  background: var(--ai-on-accent);
+  content: '';
+  inset: 0;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M12 19V5M6 11l6-6 6 6'/%3E%3C/svg%3E") center / 17px no-repeat;
+  position: absolute;
+}
+
+#arcla-ai-send:disabled {
+  opacity: 0.5;
+}
+
+#arcla-ai-note {
+  color: var(--ai-muted);
+  font-size: 11px;
+  margin-top: 8px;
+  text-align: center;
+}
+
+/* First run in a space: the providers. */
+#arcla-ai-pick {
+  gap: 8px;
+  justify-content: center;
+  overflow: auto;
+  padding: 0 24px;
+}
+
+#arcla-ai-pick h3 {
+  font-family: 'Source Serif 4', 'Source Serif Pro', Georgia, 'DejaVu Serif', serif;
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0 0 2px;
+  text-align: center;
+}
+
+#arcla-ai-pick p {
+  color: var(--ai-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0 0 10px;
+  text-align: center;
+}
+
+.arcla-ai-prov .logo {
+  height: 18px;
+  font-size: 10px;
+  width: 18px;
+}
+
+.arcla-ai-prov .host {
+  color: var(--ai-muted);
+  font-size: 12px;
+  margin-inline-start: auto;
+}

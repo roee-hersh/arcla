@@ -1,0 +1,49 @@
+<!doctype html>
+<html dir="ltr" lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>AI panel</title>
+  <link rel="stylesheet" href="ai.css">
+</head>
+<body>
+  <div id="arcla-ai">
+    <div id="arcla-ai-head">
+      <button id="arcla-ai-who"></button>
+      <span class="grow"></span>
+      <button class="arcla-ai-btn new" title="New chat" aria-label="New chat"></button>
+      <button class="arcla-ai-btn tab" title="Open in a tab" aria-label="Open in a tab"></button>
+      <button class="arcla-ai-btn close" title="Close" aria-label="Close"></button>
+    </div>
+    <div id="arcla-ai-where" hidden></div>
+    <div id="arcla-ai-stack">
+      <div id="arcla-ai-pick" hidden></div>
+      <div id="arcla-ai-welcome" hidden>
+        <div id="arcla-ai-hello">
+          <div id="arcla-ai-hero">
+            <div class="tile"></div>
+            <div id="arcla-ai-about">Ask about</div>
+            <div id="arcla-ai-title"></div>
+          </div>
+          <div id="arcla-ai-suggestions">
+            <button id="arcla-ai-summarize" class="arcla-ai-suggest summarize"><span class="icon"></span><span>Summarize this page</span></button>
+            <button id="arcla-ai-facts" class="arcla-ai-suggest facts"><span class="icon"></span><span>The key facts, in three bullets</span></button>
+            <button id="arcla-ai-know" class="arcla-ai-suggest know"><span class="icon"></span><span>What should I know about it?</span></button>
+          </div>
+        </div>
+        <div id="arcla-ai-compose">
+          <div id="arcla-ai-box">
+            <input id="arcla-ai-input" type="text" aria-label="Your question" autocomplete="off">
+            <div class="row">
+              <button id="arcla-ai-with-page" class="arcla-ai-with" aria-pressed="true">This page</button>
+              <button id="arcla-ai-with-sel" class="arcla-ai-with" aria-pressed="false">Selection</button>
+              <button id="arcla-ai-send" title="Send" aria-label="Send"></button>
+            </div>
+          </div>
+          <div id="arcla-ai-note"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="ai.js"></script>
+</body>
+</html>

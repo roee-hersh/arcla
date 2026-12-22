@@ -1,0 +1,4 @@
+# The Chromium tree is LF; a patch with CRLF does not apply.
+chromium/** text eol=lf
+chromium/**/*.png binary
+chromium/**/*.ico binary
