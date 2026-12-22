@@ -1018,6 +1018,18 @@ def main():
         took = time.time() - began
         check(took < 3, f"the row took {took:.1f} s to go after the push")
         check(asked() > count, "the push did not ask GitHub again")
+        # Reopened: the row left the folder but its channels are still heard, so it comes back in seconds.
+        NEW["updated"] = "2026-11-29T15:00:00Z"
+        gh.prs.insert(0, NEW)
+        began = time.time()
+        gh.push(f"pull_request:{100000 + NEW['number']}")
+        wait_labels("Pull requests", ["Closed by hand", "Restart keeps the folder"], "the reopened row")
+        took = time.time() - began
+        check(took < 5, f"the reopened row took {took:.1f} s after the push")
+        with gh.lock:
+            gh.prs = [p for p in gh.prs if p is not NEW]
+        gh.push(f"pull_request:{100000 + NEW['number']}")
+        wait_labels("Pull requests", ["Restart keeps the folder"], "the row closed again")
         # A review asked of you: GitHub pushes on your notifications; the new row comes in seconds.
         ASKED = gh.pr("acme/api", 17, "Review asked of you", roles=("review",), updated="2026-11-30T09:00:00Z")
         gh.prs.insert(0, ASKED)

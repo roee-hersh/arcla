@@ -101,6 +101,11 @@ const PUSH_GAP = 3000;
 // is in them 3-6 s later): after a push the folder asks again at these
 // times too.
 const PUSH_AGAIN = [5000, 15000];
+// A row that leaves the folder (closed, merged, no longer asking for you) is
+// still heard for a day, the latest ones first, so that its coming back
+// (reopened, asking again) is heard too.
+const LIVE_GONE = 24 * 60 * 60 * 1000;
+const LIVE_GONE_MAX = 20;
 
 function unescapeAttr(text: string): string {
   return text.replace(/&(amp|quot|#39|#x3D|#61);/g, (_, e: string) => ({
@@ -152,8 +157,15 @@ export function readLive(text: string):
 interface Live {
   socket: string;
   notify: string;
-  // By item id: its signed channels, their names, and when they were read.
-  items: Map<string, {channels: string[], names: string[], at: number}>;
+  // By item id: its signed channels, their names, when they were read, its
+  // page, and when it left the folder (0 while it is in it).
+  items: Map<string, {
+    channels: string[],
+    names: string[],
+    at: number,
+    url: string,
+    gone: number,
+  }>;
 }
 
 // The page's policy lets text become a document only through this (the
@@ -498,16 +510,33 @@ export class Github {
     const items = (st.items || []).slice(0, LIVE_MAX);
     const ids = new Set(items.map(i => i.id));
     let changed = false;
-    for (const id of [...live.items.keys()]) {
-      if (!ids.has(id)) {
+    const now = Date.now();
+    for (const [id, v] of [...live.items]) {
+      if (ids.has(id)) {
+        v.gone = 0;
+        continue;
+      }
+      v.gone ||= now;
+      if (now - v.gone > LIVE_GONE) {
         live.items.delete(id);
         changed = true;
       }
     }
+    const gone = [...live.items].filter(([, v]) => v.gone)
+                     .sort(([, a], [, b]) => b.gone - a.gone);
+    for (const [id] of gone.slice(LIVE_GONE_MAX)) {
+      live.items.delete(id);
+      changed = true;
+    }
     const stale = items.filter(i => {
       const had = live.items.get(i.id);
-      return !had || Date.now() - had.at > LIVE_FRESH;
-    });
+      return !had || now - had.at > LIVE_FRESH;
+    }).map(i => ({id: i.id, url: i.url}));
+    for (const [id, v] of live.items) {
+      if (v.gone && now - v.at > LIVE_FRESH) {
+        stale.push({id, url: v.url});
+      }
+    }
     // (After a refresh the browser is told again even with nothing new: the
     // folder may be in a space with other logins now.)
     if (!stale.length && !changed && !force) {
@@ -516,6 +545,12 @@ export class Github {
     this.liveBusy_.add(key);
     try {
       for (const it of stale) {
+        // A row that left is read again or no longer heard: a page that
+        // cannot be read any more (its repository gone) is not tried again.
+        const was = live.items.get(it.id);
+        if (was?.gone) {
+          live.items.delete(it.id);
+        }
         let url: URL;
         try {
           url = new URL(it.url, this.base);
@@ -540,8 +575,13 @@ export class Github {
         const read = readLive(r.text);
         live.socket = read.socket || live.socket;
         live.notify = read.notify || live.notify;
-        live.items.set(
-            it.id, {channels: read.channels, names: read.names, at: Date.now()});
+        live.items.set(it.id, {
+          channels: read.channels,
+          names: read.names,
+          at: Date.now(),
+          url: it.url,
+          gone: was?.gone || 0,
+        });
       }
     } finally {
       this.liveBusy_.delete(key);
