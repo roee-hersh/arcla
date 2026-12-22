@@ -50,7 +50,7 @@ A build takes hours and a 100 GB Chromium tree, so releases are built on the mai
    tests on a Mac").
 3. `sh chromium/scripts/package.sh` writes the three files to `~/cr/release`.
 4. Open the `.dmg` on the Mac, start the app from it, and check that it opens a page.
-5. `gh release create arcla-<version> ~/cr/release/* --title "Arcla <version>" --notes-file <notes>` (the
+5. `gh release create arcla-<version> ~/cr/release/Arcla-<version>-mac-arm64.dmg ~/cr/release/update-chromium-mac.xml ~/cr/release/SHA256SUMS-mac.txt --title "Arcla <version>" --notes-file <notes>` (the
    newest release is the one the feed is read from).
 
 A new Chromium release (`chromium/upstream.conf`) is a change of its own: fetch it, apply the patch, fix what no
