@@ -545,6 +545,12 @@ export class Github {
     this.liveBusy_.add(key);
     try {
       for (const it of stale) {
+        // A row that left is read again or no longer heard: a page that
+        // cannot be read any more (its repository gone) is not tried again.
+        const was = live.items.get(it.id);
+        if (was?.gone) {
+          live.items.delete(it.id);
+        }
         let url: URL;
         try {
           url = new URL(it.url, this.base);
@@ -574,7 +580,7 @@ export class Github {
           names: read.names,
           at: Date.now(),
           url: it.url,
-          gone: live.items.get(it.id)?.gone || 0,
+          gone: was?.gone || 0,
         });
       }
     } finally {
