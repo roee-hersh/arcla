@@ -26,6 +26,9 @@
 #include <vector>
 
 #include "base/command_line.h"
+#include "base/no_destructor.h"
+#include "base/strings/strcat.h"
+#include "net/base/load_flags.h"
 #include "base/functional/bind.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
@@ -71,6 +74,7 @@
 #include "ui/menus/simple_menu_model.h"
 #include "url/gurl.h"
 #include "url/origin.h"
+#include "third_party/re2/src/re2/re2.h"
 
 namespace {
 
@@ -101,6 +105,22 @@ enum GithubCommand {
   kGhRepo = 9400,
   kGhEnd = 9400 + static_cast<int>(kMaxMenuRepos),
 };
+
+// A pull request's or an issue's own page, "/owner/name/pull/12": read only
+// for the live channels GitHub gives it (GithubListen).
+bool IsItemPage(std::string_view path) {
+  static const base::NoDestructor<re2::RE2> kItem(
+      R"(/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/(pull|issues)/[0-9]{1,10})");
+  return re2::RE2::FullMatch(path, *kItem);
+}
+
+// A signed channel as GitHub's pages carry it: base64 of {"c":..,"t":..},
+// "--", the signature.
+bool IsSignedChannel(const std::string& channel) {
+  static const base::NoDestructor<re2::RE2> kSigned(
+      R"([A-Za-z0-9+/]{8,400}={0,2}--[0-9a-f]{16,128})");
+  return re2::RE2::FullMatch(channel, *kSigned);
+}
 
 std::string IdOf(tabs::TabInterface* tab) {
   return base::NumberToString(tab->GetHandle().raw_value());
@@ -190,6 +210,12 @@ void ArclaPageHandler::GithubSave(const std::string& key,
 }
 
 void ArclaPageHandler::GithubForget(const std::string& key) {
+  // A deleted folder hears nothing more.
+  if (auto it = github_listening_.find(key); it != github_listening_.end()) {
+    const std::string logins = it->second.logins;
+    github_listening_.erase(it);
+    GithubLiveUpdate(logins);
+  }
   Profile* profile = browser_->GetProfile();
   if (profile->IsOffTheRecord() || key.empty()) {
     return;
@@ -207,7 +233,8 @@ void ArclaPageHandler::GithubFetch(const std::string& key,
   // Only the site's two lists, and only for a window that has a folder.
   const bool allowed =
       target.is_valid() && site.IsSameOriginWith(target) &&
-      (target.GetPath() == "/pulls" || target.GetPath() == "/issues/assigned") &&
+      (target.GetPath() == "/pulls" || target.GetPath() == "/issues/assigned" ||
+       IsItemPage(target.GetPath())) &&
       accept.size() <= 200 && net::HttpUtil::IsValidHeaderValue(accept) &&
       github_loaders_.size() < 16;
   if (!allowed) {
@@ -218,6 +245,12 @@ void ArclaPageHandler::GithubFetch(const std::string& key,
   request->url = target;
   request->method = "GET";
   request->headers.SetHeader("Accept", accept);
+  // A row's own page, read for its live channels: neither from the cache
+  // (the channels are signed with the time) nor into it (the tab that opens
+  // the row loads it afresh).
+  if (IsItemPage(target.GetPath())) {
+    request->load_flags = net::LOAD_DISABLE_CACHE;
+  }
   // As the site itself: its own cookies go with the request (a private
   // window's profile has its private session's).
   request->credentials_mode = network::mojom::CredentialsMode::kInclude;
@@ -235,16 +268,7 @@ void ArclaPageHandler::GithubFetch(const std::string& key,
   github_loaders_.push_back(std::move(loader));
   // With the logins of the folder's space (arcla/logins.h): GitHub answers
   // for whoever is signed in there.
-  std::string logins;
-  TabStripModel* model = browser_->GetTabStripModel();
-  for (int i = 0; i < model->count(); ++i) {
-    content::WebContents* contents = model->GetWebContentsAt(i);
-    if (arcla::TabData::IsHolder(contents) &&
-        arcla::TabData::Get(contents, arcla::kGithubFolderKey) == key) {
-      logins = LoginsOfSpace(SpaceOf(contents));
-      break;
-    }
-  }
+  const std::string logins = GithubLogins(key);
   raw->DownloadToString(
       arcla::LoginsPartition(browser_->GetProfile(), logins)
           ->GetURLLoaderFactoryForBrowserProcess()
@@ -269,6 +293,96 @@ void ArclaPageHandler::OnGithubAnswer(network::SimpleURLLoader* loader,
   std::erase_if(github_loaders_,
                 [loader](const auto& each) { return each.get() == loader; });
   std::move(callback).Run(std::move(answer));
+}
+
+std::string ArclaPageHandler::GithubLogins(const std::string& key) const {
+  TabStripModel* model = browser_->GetTabStripModel();
+  for (int i = 0; i < model->count(); ++i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    if (arcla::TabData::IsHolder(contents) &&
+        arcla::TabData::Get(contents, arcla::kGithubFolderKey) == key) {
+      return LoginsOfSpace(SpaceOf(contents));
+    }
+  }
+  return std::string();
+}
+
+void ArclaPageHandler::GithubListen(const std::string& key,
+                                    const std::string& socket_url,
+                                    const std::vector<std::string>& channels) {
+  // The site's own live socket: alive.<site> over wss, or, when the tests
+  // point the folders at a server on this computer, a socket on it.
+  const GURL site = GithubBase();
+  const GURL url(socket_url);
+  const bool url_ok =
+      url.is_valid() &&
+      ((url.SchemeIs("wss") && url.host() == base::StrCat({"alive.", site.host()})) ||
+       ((site.host() == "127.0.0.1" || site.host() == "localhost") &&
+        url.SchemeIs("ws") && url.host() == site.host() &&
+        url.EffectiveIntPort() == site.EffectiveIntPort()));
+  std::set<std::string> heard;
+  if (url_ok && GithubGroup(key) && channels.size() <= 400) {
+    for (const std::string& channel : channels) {
+      if (IsSignedChannel(channel)) {
+        heard.insert(channel);
+      }
+    }
+  }
+  std::set<std::string> touched;
+  if (auto it = github_listening_.find(key); it != github_listening_.end()) {
+    touched.insert(it->second.logins);
+    github_listening_.erase(it);
+  }
+  if (!heard.empty()) {
+    const std::string logins = GithubLogins(key);
+    github_listening_[key] = {logins, url, std::move(heard)};
+    touched.insert(logins);
+  }
+  for (const std::string& logins : touched) {
+    GithubLiveUpdate(logins);
+  }
+}
+
+void ArclaPageHandler::GithubLiveUpdate(const std::string& logins) {
+  GURL url;
+  std::set<std::string> channels;
+  for (const auto& [key, listening] : github_listening_) {
+    if (listening.logins == logins) {
+      url = listening.url;
+      channels.insert(listening.channels.begin(), listening.channels.end());
+    }
+  }
+  auto it = github_live_.find(logins);
+  if (channels.empty()) {
+    if (it != github_live_.end()) {
+      github_live_.erase(it);
+    }
+    return;
+  }
+  if (it == github_live_.end()) {
+    auto pushed = base::BindRepeating(
+        [](base::WeakPtr<ArclaPageHandler> self, const std::string& channel) {
+          if (self) {
+            self->page_->GithubPushed(channel, true);
+          }
+        },
+        weak_factory_.GetWeakPtr());
+    auto state = base::BindRepeating(
+        [](base::WeakPtr<ArclaPageHandler> self, bool open) {
+          if (self) {
+            self->page_->GithubPushed(std::string(), open);
+          }
+        },
+        weak_factory_.GetWeakPtr());
+    it = github_live_
+             .emplace(logins,
+                      std::make_unique<ArclaGithubLive>(
+                          arcla::LoginsPartition(browser_->GetProfile(),
+                                                 logins),
+                          url::Origin::Create(GithubBase()), pushed, state))
+             .first;
+  }
+  it->second->Set(url, std::move(channels));
 }
 
 std::optional<tab_groups::TabGroupId> ArclaPageHandler::GithubGroup(

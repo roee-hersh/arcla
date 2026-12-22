@@ -21,7 +21,10 @@ release's page. Private windows do not read it. How updates work: [updates.md](u
 ## GitHub folders
 
 A GitHub folder reads github.com with the GitHub login already in the browser, as the page would if you opened
-it: only GitHub's lists of your pull requests or issues. Nothing is sent anywhere else.
+it: only GitHub's lists of your pull requests or issues, and each listed pull request's or issue's own page. To
+hear changes as they happen it keeps a connection to GitHub's live-update service (`alive.github.com`), the one
+GitHub's own pages use, asking only about the pull requests and issues in the folder and your notifications.
+Nothing is sent anywhere else.
 
 ## AI panel
 

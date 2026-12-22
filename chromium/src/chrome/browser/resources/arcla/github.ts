@@ -88,6 +88,70 @@ type Loaded = {status: 'ok', items: GhItem[]}|{status: 'signin'}|
 const INTERVALS = [5, 15, 30, 60];
 const ACCEPT = 'application/json,text/html';
 
+// Live updates. A row's page is read again for its channels after this long
+// (GitHub signs them with the time; when that runs out is not said), and at
+// most this many rows of a folder are heard.
+const LIVE_FRESH = 45 * 60 * 1000;
+const LIVE_MAX = 40;
+// A push asks for the folder's list again after this (several pushes come
+// together), and not more often than every few seconds.
+const PUSH_WAIT = 800;
+const PUSH_GAP = 3000;
+
+function unescapeAttr(text: string): string {
+  return text.replace(/&(amp|quot|#39|#x3D|#61);/g, (_, e: string) => ({
+    'amp': '&',
+    'quot': '"',
+    '#39': "'",
+    '#x3D': '=',
+    '#61': '=',
+  } as Record<string, string>)[e]!);
+}
+
+// The name inside a signed channel ("pull_request:123"), or ''.
+export function channelName(signed: string): string {
+  try {
+    const c = JSON.parse(atob(signed.split('--')[0]!)).c;
+    return typeof c === 'string' ? c : '';
+  } catch (e) {
+    return '';
+  }
+}
+
+// What a pull request's or issue's own page gives for live updates: GitHub's
+// live socket, the signed channels of the item (its changes, its state) and
+// of the user's notifications. Nothing else of the page is read.
+export function readLive(text: string):
+    {socket: string, notify: string, channels: string[], names: string[]} {
+  const out = {socket: '', notify: '', channels: [] as string[],
+               names: [] as string[]};
+  for (const m of text.matchAll(/data-channel="([^"]{1,600})"/g)) {
+    const signed = unescapeAttr(m[1]!);
+    const name = channelName(signed);
+    if (/^(pull_request:\d+|issue:\d+:state)$/.test(name)) {
+      if (!out.channels.includes(signed)) {
+        out.channels.push(signed);
+        out.names.push(name);
+      }
+    } else if (/^notification-changed:\d+$/.test(name)) {
+      out.notify = signed;
+    }
+  }
+  const link = text.match(/<link\b[^>]*\brel="shared-web-socket"[^>]*>/);
+  const href = link?.[0].match(/\bhref="([^"]{1,2000})"/);
+  if (href) {
+    out.socket = unescapeAttr(href[1]!);
+  }
+  return out;
+}
+
+interface Live {
+  socket: string;
+  notify: string;
+  // By item id: its signed channels, their names, and when they were read.
+  items: Map<string, {channels: string[], names: string[], at: number}>;
+}
+
 // The page's policy lets text become a document only through this (the
 // document is never shown and runs nothing).
 interface HtmlPolicy {
@@ -122,7 +186,17 @@ export class Github {
   refreshes = 0;
   last: {key: string, status: string, why?: string}|null = null;
 
+  // Live updates: whether GitHub's live socket is open, and how many pushes
+  // came (for tests).
+  liveOpen = false;
+  pushes = 0;
+
   private marks_: GithubMarks = {folders: {}, rows: {}, outside: []};
+  private readonly live_ = new Map<string, Live>();
+  private liveOpened_ = false;
+  private readonly liveBusy_ = new Set<string>();
+  private readonly pushTimers_ = new Map<string, number>();
+  private readonly lastPush_ = new Map<string, number>();
   private private_ = false;
   private ready_ = false;
   private readonly busy_ = new Set<string>();
@@ -144,6 +218,7 @@ export class Github {
     top.onGithubFolderMade = (key, kind) => this.onFolderMade_(key, kind);
     top.onGithubMenu = (key, what, arg) => this.onMenu_(key, what, arg);
     top.onGithubRowClosed = (key, id) => this.onRowClosed_(key, id);
+    top.onGithubPushed = (channel, open) => this.onPushed_(channel, open);
     this.init_();
   }
 
@@ -178,6 +253,9 @@ export class Github {
   private tick_() {
     for (const key of this.keys()) {
       this.refreshIfDue(key);
+      // Heard from the first tick on, with the rows already known; and the
+      // channels read again when they are old.
+      this.listen_(key);
     }
   }
 
@@ -390,6 +468,130 @@ export class Github {
 
   // ---- Asking GitHub ----
 
+  // ---- Live updates ----
+
+  // Reads the channels of the folder's rows whose channels are missing or
+  // old (each row's own page, one after another) and has the browser hear
+  // them on GitHub's live socket. A signed-out or private folder hears
+  // nothing.
+  private async listen_(key: string) {
+    const st = this.state[key];
+    if (!st || this.liveBusy_.has(key)) {
+      return;
+    }
+    if (st.signedOut || this.private_) {
+      if (this.live_.delete(key)) {
+        this.top_.handler.githubListen(key, '', []);
+      }
+      return;
+    }
+    let live = this.live_.get(key);
+    if (!live) {
+      live = {socket: '', notify: '', items: new Map()};
+      this.live_.set(key, live);
+    }
+    const items = (st.items || []).slice(0, LIVE_MAX);
+    const ids = new Set(items.map(i => i.id));
+    let changed = false;
+    for (const id of [...live.items.keys()]) {
+      if (!ids.has(id)) {
+        live.items.delete(id);
+        changed = true;
+      }
+    }
+    const stale = items.filter(i => {
+      const had = live.items.get(i.id);
+      return !had || Date.now() - had.at > LIVE_FRESH;
+    });
+    if (!stale.length && !changed) {
+      return;
+    }
+    this.liveBusy_.add(key);
+    try {
+      for (const it of stale) {
+        let url: URL;
+        try {
+          url = new URL(it.url, this.base);
+        } catch (e) {
+          continue;
+        }
+        if (url.origin !== new URL(this.base).origin) {
+          continue;
+        }
+        let r: Answer;
+        try {
+          r = await this.fetch_(key, url.href, 'text/html');
+        } catch (e) {
+          continue;
+        }
+        if (this.state[key] !== st) {
+          return;
+        }
+        if (r.status !== 200 || this.fromElsewhere_(r)) {
+          continue;
+        }
+        const read = readLive(r.text);
+        live.socket = read.socket || live.socket;
+        live.notify = read.notify || live.notify;
+        live.items.set(
+            it.id, {channels: read.channels, names: read.names, at: Date.now()});
+      }
+    } finally {
+      this.liveBusy_.delete(key);
+    }
+    const channels = new Set<string>();
+    if (live.notify) {
+      channels.add(live.notify);
+    }
+    for (const v of live.items.values()) {
+      v.channels.forEach(c => channels.add(c));
+    }
+    this.top_.handler.githubListen(key, live.socket, [...channels]);
+  }
+
+  // GitHub pushed news on a channel: the folders that hear it ask for their
+  // list again, at once. The socket opening again asks too, for what changed
+  // while it was closed.
+  private onPushed_(channel: string, open: boolean) {
+    if (!channel) {
+      const was = this.liveOpen;
+      this.liveOpen = open;
+      this.changed_();
+      // Opened again after a drop: what changed meanwhile was not heard. (The
+      // first opening follows a refresh.)
+      if (open && !was && this.liveOpened_) {
+        for (const key of this.live_.keys()) {
+          this.push_(key);
+        }
+      }
+      this.liveOpened_ ||= open;
+      return;
+    }
+    this.pushes++;
+    const notification = /^notification-changed:\d+$/.test(channel);
+    for (const [key, live] of this.live_) {
+      const hears = notification ?
+          !!live.notify && channelName(live.notify) === channel :
+          [...live.items.values()].some(v => v.names.includes(channel));
+      if (hears) {
+        this.push_(key);
+      }
+    }
+  }
+
+  private push_(key: string) {
+    if (this.pushTimers_.has(key)) {
+      return;
+    }
+    const wait = Math.max(
+        PUSH_WAIT, (this.lastPush_.get(key) || 0) + PUSH_GAP - Date.now());
+    this.pushTimers_.set(key, setTimeout(() => {
+      this.pushTimers_.delete(key);
+      this.lastPush_.set(key, Date.now());
+      this.refresh(key, true);
+    }, wait));
+  }
+
   refreshIfDue(key: string) {
     const st = this.state[key];
     if (!st || this.busy_.has(key)) {
@@ -408,8 +610,9 @@ export class Github {
     }
   }
 
-  private async fetch_(key: string, url: string): Promise<Answer> {
-    const {answer} = await this.top_.handler.githubFetch(key, url, ACCEPT);
+  private async fetch_(key: string, url: string, accept = ACCEPT):
+      Promise<Answer> {
+    const {answer} = await this.top_.handler.githubFetch(key, url, accept);
     if (!answer.ok) {
       throw new Error('GitHub request failed');
     }
@@ -748,6 +951,7 @@ export class Github {
     st.signedOut = result.status === 'signin';
     if (result.status === 'ok') {
       this.fill_(key, st, result.items);
+      this.listen_(key);
     } else {
       // What was seen of each row is kept for when you are signed in again.
       this.rows_(key, st, true);
@@ -918,8 +1122,10 @@ export class Github {
               (st.lastRefresh ?
                    ' · last refreshed ' + ago(Date.now() - st.lastRefresh) :
                    '') :
-          st.lastRefresh ? `Last refreshed ${ago(Date.now() - st.lastRefresh)}` :
-                           'Not refreshed yet',
+          (this.liveOpen && this.live_.has(key) ? 'Live · ' : '') +
+              (st.lastRefresh ?
+                   `Last refreshed ${ago(Date.now() - st.lastRefresh)}` :
+                   'Not refreshed yet'),
     };
     this.menuOpen = key;
     this.changed_();

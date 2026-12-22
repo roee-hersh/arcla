@@ -21,6 +21,7 @@
 #include "chrome/browser/arcla/arc_import.h"
 #include "chrome/browser/ui/webui/arcla/arcla_adblock.h"
 #include "chrome/browser/ui/webui/arcla/arcla_arc_data.h"
+#include "chrome/browser/ui/webui/arcla/arcla_github_live.h"
 #include "chrome/browser/arcla/spaces_file.h"
 #include "components/tab_groups/tab_group_id.h"
 #include "ui/shell_dialogs/select_file_dialog.h"
@@ -201,6 +202,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                      std::vector<arcla::mojom::GithubRowPtr> rows) override;
   void GithubSignIn(const std::string& key) override;
   void NewGithubFolder(const std::string& kind) override;
+  void GithubListen(const std::string& key,
+                    const std::string& socket_url,
+                    const std::vector<std::string>& channels) override;
   void ShowGithubMenu(const std::string& key,
                       int32_t x,
                       int32_t y,
@@ -442,6 +446,18 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   std::unique_ptr<ui::SimpleMenuModel> github_new_model_;
   std::unique_ptr<ui::SimpleMenuModel> github_repos_model_;
   std::unique_ptr<ui::SimpleMenuModel> github_every_model_;
+  // Live GitHub folders (arcla_github_live.h): what each folder hears, and
+  // one socket for each set of logins that hears something.
+  struct GithubListening {
+    std::string logins;
+    GURL url;
+    std::set<std::string> channels;
+  };
+  std::map<std::string, GithubListening> github_listening_;
+  std::map<std::string, std::unique_ptr<ArclaGithubLive>> github_live_;
+  void GithubLiveUpdate(const std::string& logins);
+  // The logins of the space a folder is in.
+  std::string GithubLogins(const std::string& key) const;
 
   // The tab's menu while it is open, and the tab it is for.
   std::unique_ptr<ui::SimpleMenuModel> menu_model_;
