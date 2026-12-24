@@ -6,7 +6,9 @@ restart.
 A window shows one space at a time: its name above the divider, its dot lit in the bottom row, its colour and
 Appearance on the window and the sidebar, and only its tabs as rows. The "+" button opens Arc's menu (New Space, New Folder, New Boost, New Split, New Tab); New Space
 makes a space with the next unused colour, goes to it and opens its menu (icon, name, colour, Appearance, Delete Space). Deleting
-a space gives its tabs to the space before it (asked first when its logins go with it).
+a space gives its tabs to the space before it (asked first when its logins go with it). Two fingers sideways on
+the sidebar (touchpad wheel events, sent with CDP) go to the space beside: a short slow swipe springs back, one
+past a third of the sidebar or a flick switches, and there is none before the first.
 
 No real sites: the pages are data: URLs.
 """
@@ -152,6 +154,48 @@ def main():
                           "getComputedStyle(document.querySelector(q)).animationName).join()") == \
             "arcla-slide-next,arcla-slide-next", "the name and the rows slide in"
         assert browser.page(page_url("Beta")).js("document.visibilityState") == "visible", "Beta on screen"
+
+        step("5b. Two fingers sideways on the sidebar: the next or previous space, as in Arc")
+
+        def swipe(delta_x, events, gap, delta_y=0, during=None):
+            # Wheel events as a touchpad sends them, over the rows (CDP input, no real touchpad).
+            seen = None
+            start = time.time()
+            for i in range(events):
+                # Each event carries the time it would have had, `gap` after the one before: the speed of a
+                # flick is measured between events, and CDP's own delivery takes longer than a touchpad's.
+                sidebar.send("Input.dispatchMouseEvent", type="mouseWheel", x=120, y=300,
+                             deltaX=delta_x, deltaY=delta_y, timestamp=start + i * gap)
+                if during and i == events // 2:
+                    seen = sidebar.js(during)
+                time.sleep(gap)
+            time.sleep(0.6)  # the fingers have left (140 ms), the spring back is over, the coasting quiet ended
+            return seen
+
+        during = ("[document.querySelector('#sidebar').getAttribute('arcla-swiping'),"
+                  " document.querySelector('#arcla-swipe-clip').hasAttribute('shown'),"
+                  " document.querySelector('#arcla-swipe-ghost').textContent,"
+                  " getComputedStyle(document.querySelector('#rows')).transform != 'none']")
+        # A slow nudge to the right (toward Personal) of 60 px springs back.
+        seen = swipe(-10, 6, 0.04, during=during)
+        assert seen == ["true", True, "Personal", True], seen
+        wait_state(sidebar, "Work", ["Personal", "Work*"], ["Beta"], "still in Work after a nudge")
+        assert not sidebar.js("document.querySelector('#sidebar').hasAttribute('arcla-swiping')")
+        # Past a third of the sidebar: Personal, sliding in from the left.
+        swipe(-20, 15, 0.016)
+        wait_state(sidebar, "Personal", ["Personal*", "Work"], ["Alpha"], "Personal after a swipe right")
+        assert sidebar.js("document.querySelector('#sidebar').getAttribute('arcla-slide')") == "prev"
+        # Before the first space there is none: the list only gives a little.
+        seen = swipe(-20, 15, 0.016, during="document.querySelector('#arcla-swipe-clip').hasAttribute('shown')")
+        assert seen is False, "no space's name slides in before the first"
+        wait_state(sidebar, "Personal", ["Personal*", "Work"], ["Alpha"], "still in Personal")
+        # Up and down scroll the list; they switch nothing.
+        swipe(4, 10, 0.016, delta_y=40)
+        wait_state(sidebar, "Personal", ["Personal*", "Work"], ["Alpha"], "up and down switch nothing")
+        # A short quick flick to the left: Work.
+        swipe(15, 3, 0.008)
+        wait_state(sidebar, "Work", ["Personal", "Work*"], ["Beta"], "Work after a flick left")
+        assert sidebar.js("document.querySelector('#sidebar').getAttribute('arcla-slide')") == "next"
 
         step("6. Move to Space: the tab leaves for the other space's top; the window stays, another tab shown")
         browser.new_tab(page_url("Gamma"))

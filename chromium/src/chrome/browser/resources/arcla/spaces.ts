@@ -64,6 +64,123 @@ export class Spaces {
     };
     document.querySelector('#arcla-space-more')!.addEventListener(
         'click', () => this.openEditor());
+    this.setUpSwipe_();
+  }
+
+  // Swipe between spaces, as in Arc and the Firefox build: two fingers
+  // sideways on the sidebar's touchpad move the space's name row and tabs
+  // with them, and the name of the space they lead to slides in beside. Let
+  // go past a third of the sidebar, or with a flick, and that space opens;
+  // otherwise it springs back. There is no space before the first or after
+  // the last: the list only gives a little there. The favorites and the pill
+  // stay put. Only sideways scrolling is read (wheel events, as a touchpad
+  // sends them): up and down still scroll the list.
+  private setUpSwipe_() {
+    const END_MS = 140;   // no event for this long: the fingers have left
+    const FLICK = 0.6;    // pixels per millisecond
+    const FLICK_MIN = 24; // pixels: a flick shorter than this is a nudge
+    const sidebar = document.querySelector<HTMLElement>('#sidebar')!;
+    const head = document.querySelector<HTMLElement>('#arcla-space-head')!;
+    const clip = document.createElement('div');
+    clip.id = 'arcla-swipe-clip';
+    const ghost = document.createElement('div');
+    ghost.id = 'arcla-swipe-ghost';
+    clip.append(ghost);
+    sidebar.append(clip);
+    let swipe: {dx: number, target: Space|undefined, width: number,
+                velocity: number, at: number|null}|null = null;
+    let endTimer = 0;
+    // The rest of a gesture that has already switched (a touchpad coasting).
+    let quietUntil = 0;
+
+    const show = () => {
+      const {dx, target, width} = swipe!;
+      // With a space that way the list follows the fingers; without one it
+      // only gives a little.
+      const x = target ? Math.max(-width, Math.min(width, dx)) :
+                         dx / (1 + Math.abs(dx) / 60);
+      sidebar.setAttribute('arcla-swiping', 'true');
+      sidebar.style.setProperty('--arcla-swipe-x', `${x}px`);
+      sidebar.style.setProperty(
+          '--arcla-swipe-fade', String(1 - 0.7 * Math.min(1, Math.abs(x) / width)));
+      clip.toggleAttribute('shown', !!target);
+      if (target) {
+        clip.style.top = `${head.offsetTop}px`;
+        clip.style.height = `${head.offsetHeight}px`;
+        ghost.textContent = (target.icon ? target.icon + ' ' : '') + target.name;
+        ghost.style.paddingInlineStart = `${head.offsetLeft + 10}px`;
+        ghost.style.transform = `translateX(${(x < 0 ? width : -width) + x}px)`;
+        ghost.style.opacity = String(Math.min(1, 1.5 * Math.abs(x) / width));
+      }
+    };
+    const finish = () => {
+      clearTimeout(endTimer);
+      if (!swipe) {
+        return;
+      }
+      const {dx, target, width, velocity} = swipe;
+      swipe = null;
+      clip.removeAttribute('shown');
+      const flick = Math.abs(dx) > FLICK_MIN && Math.abs(velocity) > FLICK &&
+          Math.sign(velocity) === Math.sign(dx);
+      if (target && (Math.abs(dx) > width / 3 || flick)) {
+        quietUntil = Date.now() + 300;
+        sidebar.removeAttribute('arcla-swiping');
+        sidebar.style.removeProperty('--arcla-swipe-x');
+        sidebar.style.removeProperty('--arcla-swipe-fade');
+        // The new space slides in from the side the fingers went.
+        this.top_.handler.switchSpace(target.id);
+        return;
+      }
+      // Spring back.
+      sidebar.setAttribute('arcla-swiping', 'back');
+      sidebar.style.setProperty('--arcla-swipe-x', '0px');
+      sidebar.style.setProperty('--arcla-swipe-fade', '1');
+      setTimeout(() => {
+        if (!swipe) {
+          sidebar.removeAttribute('arcla-swiping');
+        }
+      }, 240);
+    };
+
+    sidebar.addEventListener('wheel', e => {
+      if (e.ctrlKey || e.metaKey) {
+        return;  // zoom
+      }
+      const scale = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 30 :
+          e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? 300 : 1;
+      const deltaX = e.deltaX * scale;
+      if (!swipe) {
+        if (!deltaX || Math.abs(deltaX) <= Math.abs(e.deltaY * scale)) {
+          return;  // up and down: the list scrolls as usual
+        }
+        if (Date.now() < quietUntil) {
+          quietUntil = Date.now() + 300;
+          e.preventDefault();
+          return;
+        }
+        swipe = {dx: 0, target: undefined,
+                 width: sidebar.getBoundingClientRect().width || 240,
+                 velocity: 0, at: null};
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      // The speed is measured between events: the first has none before it.
+      if (swipe.at !== null) {
+        const dt = Math.max(1, e.timeStamp - swipe.at);
+        swipe.velocity = 0.7 * swipe.velocity + 0.3 * (-deltaX / dt);
+      }
+      swipe.at = e.timeStamp;
+      // Natural scrolling: fingers moving left send a positive deltaX, and
+      // the list moves left with them.
+      swipe.dx -= deltaX;
+      const i = this.spaces.findIndex(s => s.id === this.activeId);
+      swipe.target = swipe.dx < 0 ? this.spaces[i + 1] :
+          swipe.dx > 0 ? this.spaces[i - 1] : undefined;
+      show();
+      clearTimeout(endTimer);
+      endTimer = setTimeout(finish, END_MS);
+    }, {capture: true, passive: false});
   }
 
   // New Space (the "+" menu): a space is added, and its menu opens once it is
