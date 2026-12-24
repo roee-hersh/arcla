@@ -74,7 +74,7 @@ index 5386c5281d..a3de2659c3 100644
        "//chrome/browser/ui/webui/organizer_panel:mojo_bindings",
        "//chrome/browser/ui/webui/page_action_internals",
 diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
-index 0513dec6f9..81220b20c9 100644
+index 0513dec6f9..821860c693 100644
 --- a/chrome/browser/app_controller_mac.mm
 +++ b/chrome/browser/app_controller_mac.mm
 @@ -2074,10 +2074,13 @@ - (void)application:(NSApplication*)sender openURLs:(NSArray<NSURL*>*)urls {
@@ -91,7 +91,7 @@ index 0513dec6f9..81220b20c9 100644
      }
    }
  
-@@ -2683,8 +2686,15 @@ void OpenStartupTabsInBrowserWithProfile(const StartupTabs& tabs,
+@@ -2683,8 +2686,22 @@ void OpenStartupTabsInBrowserWithProfile(const StartupTabs& tabs,
    launch.OpenTabsInBrowser(browser, chrome::startup::IsProcessStartup::kNo,
                             tabs, StartupBrowserCreatorImpl::TabOverWrite::kNo);
  
@@ -102,6 +102,13 @@ index 0513dec6f9..81220b20c9 100644
 +  }
 +
    // This NTP check should be replaced once https://crbug.com/41261582 is fixed.
++  // Arcla: the New Tab is found again, not taken at the index it had: a link
++  // sent to a space is inserted above it (as the first row under New Tab),
++  // and closing that index closed the link's tab.
++  if (startupIndex != TabStripModel::kNoTab) {
++    startupIndex =
++        browser->GetTabStripModel()->GetIndexOfWebContents(startupContent);
++  }
    if (startupIndex != TabStripModel::kNoTab &&
 +      browser->GetTabStripModel()->count() > 1 &&
        (startupContent->GetVisibleURL() == chrome::kChromeUINewTabURL ||

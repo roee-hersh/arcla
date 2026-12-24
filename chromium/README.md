@@ -229,7 +229,10 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   (`site → place`, each with Little Arcla, the spaces and Remove), **Send <site> to** and **Add a Site…**.
   The rules are the Firefox build's (`arcla.links.rules`, `arcla.links.default`; a site covers its
   subdomains and `www.`, a path the addresses under it, the most specific wins, a rule whose space is gone
-  is ignored). A Little Arcla open at quit comes back as one. Differences: the window is 900 x 640 inside
+  is ignored). A Little Arcla open at quit comes back as one. On a Mac, macOS hands a link over as an Apple
+  event (`app_controller_mac.mm`): a link sent to a space there goes above the window's New Tab, and the
+  New Tab Chromium closes after it is found by its page, not by the index it had (which was the link's
+  tab; `littlearc.py` step 14). Differences: the window is 900 x 640 inside
   Chromium's own frame and title bar (the Firefox build's is the system's); **Add a Site…** is a card in
   the sidebar, not a system prompt; a link that starts Arcla goes straight to its Little Arcla or space (it
   is not shown in the main window first); the rules are a list in the profile's preferences, not a JSON

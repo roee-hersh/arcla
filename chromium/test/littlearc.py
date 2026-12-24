@@ -25,6 +25,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -412,7 +413,30 @@ def main():
         time.sleep(2)
         assert page.js("document.hasFocus()"), "the restored main window came in front of the Little Arcla"
         assert len(targets("chrome://arcla/")) == 1 and "Page K" not in main_state()["below"], main_state()
-        print("littlearc: all 13 steps passed")
+
+        step("14. On a Mac, a link macOS hands over (an Apple event) to a window with only a New Tab opens there")
+        # The link is inserted above the New Tab, which then closes: the index it had was the link's tab.
+        # (`open -a` reaches the copy of the app that is running: only when no other Arcla runs.)
+        others = subprocess.run(["pgrep", "-f", "Arcla.app/Contents/MacOS/Arcla( |$)"], capture_output=True,
+                                text=True).stdout.split()
+        mine = {str(proc.pid)}
+        if sys.platform != "darwin" or set(others) - mine:
+            print("  (skipped: not a Mac, or another Arcla is running)")
+        else:
+            cdp.quit(proc, browser, profile)
+            fresh = tempfile.mkdtemp(prefix="arcla-cr-")
+            os.makedirs(os.path.join(fresh, "Default"))
+            with open(os.path.join(fresh, "Default", "Preferences"), "w") as f:
+                json.dump({"arcla": {"links": {"default": "space"}}}, f)
+            proc, browser, profile, sidebar = start(fresh)
+            assert [t["url"] for t in targets() if t["url"].startswith("http")] == [], targets()
+            app = os.path.abspath(os.path.join(os.path.dirname(args.binary), "..", ".."))
+            subprocess.run(["open", "-a", app, other + "/l"], check=True, timeout=30)
+            wait_main({"selected": "Page L"}, "page L as a tab of the window")
+            wait(lambda: targets(other + "/l"), "page L kept open")
+            time.sleep(1)
+            assert targets(other + "/l") and not targets(LITTLE), main_state()
+        print("littlearc: all 14 steps passed")
     finally:
         cdp.quit(proc, browser, profile, keep_profile=kept)
         server.shutdown()
