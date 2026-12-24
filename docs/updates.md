@@ -29,7 +29,7 @@ Arcla 0.1.x, the Firefox build, reads other files (`update-mac.xml`, `update-win
 | `update-chromium-mac.xml` | the feed: `<update displayVersion="<version>" appVersion="<Chromium's version>" detailsURL="…/releases/tag/arcla-<version>"/>` |
 | `SHA256SUMS-mac.txt` | the SHA-256 of the two |
 
-The Windows files, from 1.0.1 on, are `chromium/scripts/package.ps1`'s (`Arcla-<version>-chromium-windows-setup.exe`,
+The Windows files, from the first Windows release on (1.0 and 1.1.0 are for the Mac only), are `chromium/scripts/package.ps1`'s (`Arcla-<version>-chromium-windows-setup.exe`,
 `update-chromium-win64.xml`, `SHA256SUMS-chromium.txt`). Both feeds are read from the newest release, so every
 release needs both: without one, that system's Arcla finds no update. The tag is `arcla-<version>`; the card only opens a
 page whose address is such a tag's.
