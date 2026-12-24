@@ -345,7 +345,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   locked too, or with Google).
 - GitHub folders (`github.py`): **New GitHub folder** in the sidebar's menu (Pull requests, Issues
   assigned to me) makes a folder whose rows are your open pull requests or issues, newest change
-  first. The reading of GitHub's answers is the Firefox build's, in `resources/arcla/github.ts`: the
+  first. As in Arc, a pull-request folder lists only those updated in the last 14 days (Arc's own
+  search is `is:pr is:open updated:>=` today less 14 days), so ones left open and untouched stay out. The reading of GitHub's answers is the Firefox build's, in `resources/arcla/github.ts`: the
   JSON form of `/pulls`, the older HTML lists (one search per kind, merged), 404 or the sign-in page
   as "not signed in", anything else as a failure that keeps the rows and waits 1, 2, 4 … minutes.
   The browser makes the request itself (`arcla_page_handler_github.cc`: as the site, so its own

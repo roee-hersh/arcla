@@ -87,6 +87,8 @@ type Loaded = {status: 'ok', items: GhItem[]}|{status: 'signin'}|
 
 const INTERVALS = [5, 15, 30, 60];
 const ACCEPT = 'application/json,text/html';
+// A pull-request folder lists those updated within this many days, as Arc's.
+const PULLS_DAYS = 14;
 
 // Live updates. A row's page is read again for its channels after this long
 // (GitHub signs them with the time; when that runs out is not said), and at
@@ -697,8 +699,15 @@ export class Github {
       'archived:false',
       'sort:updated-desc',
     ];
-    if (st.kind !== 'issues' && !st.options.drafts) {
-      q.push('draft:false');
+    if (st.kind !== 'issues') {
+      // As Arc's: only pull requests updated in the last 14 days (Arc asks
+      // for `is:pr is:open updated:>=` today less 14 days), so pull requests
+      // left open and untouched for long do not fill the folder.
+      const since = new Date(Date.now() - PULLS_DAYS * 24 * 60 * 60 * 1000);
+      q.push('updated:>=' + since.toISOString().slice(0, 10));
+      if (!st.options.drafts) {
+        q.push('draft:false');
+      }
     }
     for (const repo of st.hiddenRepos || []) {
       q.push('-repo:' + repo);
