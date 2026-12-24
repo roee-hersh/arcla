@@ -219,6 +219,10 @@ def main():
         step("1. A link from another app opens in Little Arcla: a small window, no sidebar, Arcla's bar")
         send(base + "/a")
         bar, page = little_on(base + "/a", "a Little Arcla on page A")
+        # In front of the main window, which is shown after the link went its way (a sign-in page a VPN
+        # app opens must not be hidden behind it).
+        wait(lambda: page.js("document.hasFocus()") and not sidebar.js("document.hasFocus()"),
+             "the Little Arcla in front of the main window")
         s = bar.js(BAR)
         assert s["size"][1] == 36 and s["bar"] == [0, 0, s["size"][0], 36], s
         assert s["address"] == base + "/a" and s["button"] == "Open in Personal" and not s["off"] and s["icon"], s

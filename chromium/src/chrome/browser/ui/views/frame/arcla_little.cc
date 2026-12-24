@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <string>
 
+#include "base/functional/bind.h"
+#include "base/task/single_thread_task_runner.h"
 #include "chrome/browser/arcla/links.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/sessions/session_service.h"
@@ -113,9 +115,29 @@ void OpenFromMain(int main_window_id, const GURL& url) {
         }
         return true;
       });
-  if (profile) {
-    Open(profile, url);
+  if (!profile) {
+    return;
   }
+  BrowserWindowInterface* little = Open(profile, url);
+  if (!little) {
+    return;
+  }
+  // The link's window comes to the front: the main window it was handed to is
+  // shown after its links went their ways (StartupBrowserCreatorImpl), which
+  // would otherwise leave the Little Arcla behind it.
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(
+                     [](SessionID::id_type id) {
+                       ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+                           [&](BrowserWindowInterface* browser) {
+                             if (browser->GetSessionID().id() != id) {
+                               return true;
+                             }
+                             browser->GetWindow()->Activate();
+                             return false;
+                           });
+                     },
+                     little->GetSessionID().id()));
 }
 
 }  // namespace arcla_little
