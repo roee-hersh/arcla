@@ -43,7 +43,8 @@ move with **Export Spaces** there and **Import Spaces** here.
 - **Buttons in the pill** – as in Arc, at the end of the address pill: each extension you pinned in the
   extensions menu, **Copy link** and the Boosts bolt.
 - **Folders** – drag tabs in and out; a folder can hold other folders. A **GitHub folder** (right-click an empty
-  part of the sidebar) fills itself with your pull requests or the issues assigned to you, and stays live: it
+  part of the sidebar) fills itself with your pull requests or the issues assigned to you (as in Arc, pull requests
+  updated in the last 14 days, so old ones left open stay out), and stays live: it
   hears GitHub's own live updates, so a pull request that is closed, merged, made ready or asks for your review
   shows within seconds, not at the next refresh. A folder of your own becomes one with **Make a GitHub Folder**
   in its menu, and Arc's live GitHub folder comes over from Arc as one; the pull requests already in it stay as

@@ -17,6 +17,7 @@ state go to DIR as github-NN-*.png.
 import argparse
 import base64
 import ctypes
+import datetime
 import hashlib
 import http.server
 import json
@@ -96,6 +97,9 @@ class FakeGitHub:
         if "draft:false" in words and item.get("draft"):
             return False
         for w in words:
+            if w.startswith("updated:>=") and item.get("updated", "")[:10] < w[10:]:
+                return False
+        for w in words:
             if w.startswith("-repo:") and item["repo"] == w[6:]:
                 return False
         roles = {"author:@me": "author", "assignee:@me": "assignee", "user-review-requested:@me": "review"}
@@ -108,6 +112,22 @@ class FakeGitHub:
 
 # How GitHub's lists say that they are empty.
 EMPTY = "<div class='blankslate'><h3>No results matched your search.</h3></div>"
+
+
+# The pull requests' times are written as on 2026-11-30 and moved to today, so
+# that the folder's 14 days (as Arc's) keep them in whatever day the test runs.
+SHIFT = datetime.date.today() - datetime.date(2026, 11, 30)
+
+
+def day(when):
+    """A time written as on 2026-11-30, moved by as many days as today is later."""
+    t = datetime.datetime.strptime(when, "%Y-%m-%dT%H:%M:%SZ") + SHIFT
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def since():
+    """The first day the folder asks for: today less 14 days (UTC), as Arc does."""
+    return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=14)).strftime("%Y-%m-%d")
 
 
 def make_handler(gh):
@@ -533,14 +553,14 @@ def main():
         with open(os.path.join(s["profile"], "Default", "Preferences"), encoding="utf-8") as f:
             return json.load(f).get("arcla", {}).get("github", {}).get("folders", {})
 
-    FIX = gh.pr("acme/web", 41, "Fix sidebar width when it is resized", updated="2026-11-29T08:00:00Z")
-    MAC = gh.pr("acme/web", 40, "Add the Mac preview script", roles=("review",), updated="2026-11-29T09:00:00Z")
-    LOOK = gh.pr("acme/api", 12, "Space look: colour or theme", roles=(), updated="2026-11-29T07:00:00Z")
-    DROP = gh.pr("acme/api", 11, "Drop tabs into folders", updated="2026-11-27T09:00:00Z")
+    FIX = gh.pr("acme/web", 41, "Fix sidebar width when it is resized", updated=day("2026-11-29T08:00:00Z"))
+    MAC = gh.pr("acme/web", 40, "Add the Mac preview script", roles=("review",), updated=day("2026-11-29T09:00:00Z"))
+    LOOK = gh.pr("acme/api", 12, "Space look: colour or theme", roles=(), updated=day("2026-11-29T07:00:00Z"))
+    DROP = gh.pr("acme/api", 11, "Drop tabs into folders", updated=day("2026-11-27T09:00:00Z"))
     gh.prs = [MAC, FIX, LOOK, DROP]
     gh.issues = [
         {"repo": "acme/web", "number": 7, "title": "Sidebar flickers on resize", "roles": {"assignee"},
-         "author": "mona", "updated": "2026-11-29T08:00:00Z"},
+         "author": "mona", "updated": day("2026-11-29T08:00:00Z")},
     ]
 
     start(page_url("Alpha"))
@@ -565,7 +585,7 @@ def main():
         check(r["github"] == "pulls" and r["rows"] == [["Sign in to GitHub", "signin", False, False]],
               f"not signed in, the folder holds {r}")
         q = last_query()
-        check(q == "is:pr is:open archived:false sort:updated-desc "
+        check(q == f"is:pr is:open archived:false sort:updated-desc updated:>={since()} "
                    "(author:@me OR assignee:@me OR user-review-requested:@me)", f"first query: {q!r}")
         with gh.lock:
             check(all(a == "application/json,text/html" for *_, a in gh.requests), f"Accept: {gh.requests}")
@@ -625,9 +645,9 @@ def main():
 
         do("Two pull requests change: a dot on each and a count on the folder")
         # 41 changed (it moves up past 40, as the list is newest change first); 12 is new to the folder.
-        FIX["updated"] = "2026-11-29T10:00:00Z"
+        FIX["updated"] = day("2026-11-29T10:00:00Z")
         LOOK["roles"] = {"assignee", "author"}
-        LOOK["updated"] = "2026-11-29T08:30:00Z"
+        LOOK["updated"] = day("2026-11-29T08:30:00Z")
         gh.prs = [FIX, MAC, LOOK, DROP]
         status = refreshed("Pull requests")
         check(status == "ok", f"refresh: {status}")
@@ -674,8 +694,10 @@ def main():
         check(labels("Pull requests") == ["Add the Mac preview script", "Drop tabs into folders"],
               f"after a failed refresh: {labels('Pull requests')}")
         gh.mode = "json"
-        gh.prs += [gh.pr("acme/api", 10, "Your own pull request", roles=("author",), updated="2026-11-26T09:00:00Z"),
-                   gh.pr("acme/api", 9, "Try a new sidebar", draft=True, updated="2026-11-25T09:00:00Z")]
+        gh.prs += [gh.pr("acme/api", 10, "Your own pull request", roles=("author",), updated=day("2026-11-26T09:00:00Z")),
+                   gh.pr("acme/api", 9, "Try a new sidebar", draft=True, updated=day("2026-11-25T09:00:00Z")),
+                   # Open, yours, untouched for 20 days: out of the folder, as in Arc.
+                   gh.pr("acme/api", 8, "Left open for weeks", roles=("author",), updated=day("2026-11-10T09:00:00Z"))]
 
         do("Right-click the folder: its options; each one changes the search")
         root = folder_menu("Pull requests")
@@ -698,8 +720,8 @@ def main():
         refreshed("Pull requests", lambda key: keys(root, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN))
         gone(root)
         q = last_query()
-        check(q.endswith("(author:@me OR assignee:@me OR user-review-requested:@me)") and "draft:false" not in q,
-              f"with Created by me: {q!r}")
+        check(q.endswith("(author:@me OR assignee:@me OR user-review-requested:@me)") and "draft:false" not in q
+              and f"updated:>={since()}" in q.split(), f"with Created by me: {q!r}")
         wait_labels("Pull requests", ["Add the Mac preview script", "Drop tabs into folders", "Your own pull request",
                                       "Try a new sidebar"], "with Created by me")
         draft, open_ = js(ICON % json.dumps("Try a new sidebar")), js(ICON % json.dumps("Your own pull request"))
@@ -903,7 +925,7 @@ def main():
         check("assignee:@me" in last_query(), f"with Assigned to me on again: {last_query()!r}")
 
         do("A pull request taken out and put into an ordinary folder does not come back as a second one")
-        gh.prs.append(gh.pr("acme/api", 15, "Moved to a folder", updated="2026-11-20T09:00:00Z"))
+        gh.prs.append(gh.pr("acme/api", 15, "Moved to a folder", updated=day("2026-11-20T09:00:00Z")))
         refreshed("Pull requests")
         wait_for(lambda: labels("Pull requests"), lambda v: "Moved to a folder" in v, "the new row")
         js("(() => { const id = e => e.dataset.id.split(':')[0]; "
@@ -940,7 +962,7 @@ def main():
         refreshed("Pull requests")
 
         # A change to come back to after the restart.
-        gh.prs.insert(0, gh.pr("acme/api", 14, "Restart keeps the folder", updated="2026-11-29T12:00:00Z"))
+        gh.prs.insert(0, gh.pr("acme/api", 14, "Restart keeps the folder", updated=day("2026-11-29T12:00:00Z")))
         refreshed("Pull requests")
         wait_for(lambda: labels("Pull requests"), lambda v: v == ["Restart keeps the folder", "Your own pull request"],
                  "the rows before the restart")
@@ -985,7 +1007,7 @@ def main():
         do("A row closed by hand stays away until its pull request changes")
         # (The older list says when each one last changed; the newer one only their order.)
         gh.mode = "html"
-        NEW = gh.pr("acme/api", 16, "Closed by hand", updated="2026-11-29T13:00:00Z")
+        NEW = gh.pr("acme/api", 16, "Closed by hand", updated=day("2026-11-29T13:00:00Z"))
         gh.prs.insert(0, NEW)
         refreshed("Pull requests")
         wait_labels("Pull requests", ["Closed by hand", "Restart keeps the folder"], "the new row")
@@ -995,7 +1017,7 @@ def main():
         refreshed("Pull requests")
         check(labels("Pull requests") == ["Restart keeps the folder"],
               f"the closed row came back at the next refresh: {labels('Pull requests')}")
-        NEW["updated"] = "2026-11-29T14:00:00Z"
+        NEW["updated"] = day("2026-11-29T14:00:00Z")
         refreshed("Pull requests")
         wait_labels("Pull requests", ["Closed by hand", "Restart keeps the folder"], "back once it changed")
         gh.mode = "json"
@@ -1030,7 +1052,7 @@ def main():
         check(took < 3, f"the row took {took:.1f} s to go after the push")
         check(asked() > count, "the push did not ask GitHub again")
         # Reopened: the row left the folder but its channels are still heard, so it comes back in seconds.
-        NEW["updated"] = "2026-11-29T15:00:00Z"
+        NEW["updated"] = day("2026-11-29T15:00:00Z")
         gh.prs.insert(0, NEW)
         began = time.time()
         gh.push(f"pull_request:{100000 + NEW['number']}")
@@ -1042,7 +1064,7 @@ def main():
         gh.push(f"pull_request:{100000 + NEW['number']}")
         wait_labels("Pull requests", ["Restart keeps the folder"], "the row closed again")
         # A review asked of you: GitHub pushes on your notifications; the new row comes in seconds.
-        ASKED = gh.pr("acme/api", 17, "Review asked of you", roles=("review",), updated="2026-11-30T09:00:00Z")
+        ASKED = gh.pr("acme/api", 17, "Review asked of you", roles=("review",), updated=day("2026-11-30T09:00:00Z"))
         gh.prs.insert(0, ASKED)
         began = time.time()
         gh.push("notification-changed:42")
@@ -1050,7 +1072,7 @@ def main():
         took = time.time() - began
         check(took < 4, f"the new row took {took:.1f} s after the push")
         # GitHub's list lags its push (a reopened pull request is in it seconds later): asked again, it comes.
-        LATE = gh.pr("acme/api", 18, "In the list late", roles=("review",), updated="2026-11-30T10:00:00Z")
+        LATE = gh.pr("acme/api", 18, "In the list late", roles=("review",), updated=day("2026-11-30T10:00:00Z"))
         began = time.time()
         gh.push("notification-changed:42")
         time.sleep(3)
@@ -1114,8 +1136,8 @@ def main():
         start(profile=s["profile"])
         kept = False
         sidebar = s["sidebar"]
-        gh.prs.insert(0, gh.pr("acme/api", 16, "Kept as it was", updated="2026-11-30T12:00:00Z"))
-        gh.prs.insert(1, gh.pr("acme/api", 17, "Browsed away from", updated="2026-11-30T11:00:00Z"))
+        gh.prs.insert(0, gh.pr("acme/api", 16, "Kept as it was", updated=day("2026-11-30T12:00:00Z")))
+        gh.prs.insert(1, gh.pr("acme/api", 17, "Browsed away from", updated=day("2026-11-30T11:00:00Z")))
         for path in (base + "/acme/api/pull/16", base + "/acme/api/pull/17", page_url("Robots")):
             was = js("document.querySelector('.row.tab[selected]')?.dataset.id || ''")
             s["browser"].new_tab(path)
