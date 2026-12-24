@@ -632,6 +632,8 @@ enum MenuCommand {
   kNewFolderInside,
   kMoveOutOfFolder,
   kBackHome,
+  kMakeGithubPulls,
+  kMakeGithubIssues,
   // The sidebar's own menu.
   kSidebarNewTab = 2000,
   kSidebarNewFolder,
@@ -794,6 +796,15 @@ void ArclaPageHandler::ShowFolderMenu(const std::string& tab_id,
   menu_model_->AddItem(kNewFolderInside, u"New Folder Inside");
   if (ParentFolder(*model->GetTabGroupForTab(index))) {
     menu_model_->AddItem(kMoveOutOfFolder, u"Move Out of Folder");
+  }
+  // A folder of your own becomes a GitHub folder: its tabs that are pull
+  // requests (or issues) it lists stay, as its rows (as Arc's live folders).
+  const tab_groups::TabGroupId group = *model->GetTabGroupForTab(index);
+  if (!browser_->GetProfile()->IsOffTheRecord() && !IsGithubFolder(group) &&
+      ChildFolders(group).empty()) {
+    menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+    menu_model_->AddItem(kMakeGithubPulls, u"Make a GitHub Folder: Pull Requests");
+    menu_model_->AddItem(kMakeGithubIssues, u"Make a GitHub Folder: Issues");
   }
   menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
   menu_model_->AddItem(kUngroupFolder, u"Ungroup Tabs");
@@ -2051,6 +2062,14 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
     case kNewFolderInside:
       NewFolderIn(id);
       break;
+    case kMakeGithubPulls:
+    case kMakeGithubIssues:
+      if (group && !browser_->GetProfile()->IsOffTheRecord() &&
+          !IsGithubFolder(*group) && ChildFolders(*group).empty()) {
+        MakeGithubFolderOf(
+            *group, command_id == kMakeGithubIssues ? "issues" : "pulls");
+      }
+      break;
     case kMoveOutOfFolder:
       NestFolder(id, std::string());
       break;
@@ -2824,7 +2843,9 @@ bool ArclaPageHandler::AwayFromHome(content::WebContents* contents) {
                   std::string_view::npos));
   }
   // Another page: another site or another path (not another part of the
-  // same page, or the same page asked otherwise).
+  // same page, or the same page asked otherwise). A page under its own is
+  // on it too (a pull request's commits under the pull request), unless its
+  // own is the site's front page.
   const auto path = [](const GURL& url) {
     std::string_view p = url.path();
     while (p.size() > 1 && p.back() == '/') {
@@ -2832,8 +2853,12 @@ bool ArclaPageHandler::AwayFromHome(content::WebContents* contents) {
     }
     return std::string(p);
   };
-  return now.DeprecatedGetOriginAsURL() != home.DeprecatedGetOriginAsURL() ||
-         path(now) != path(home);
+  if (now.DeprecatedGetOriginAsURL() != home.DeprecatedGetOriginAsURL()) {
+    return true;
+  }
+  const std::string at = path(now);
+  const std::string own = path(home);
+  return at != own && !(own != "/" && at.starts_with(own + "/"));
 }
 
 void ArclaPageHandler::GoHome(const std::string& tab_id) {

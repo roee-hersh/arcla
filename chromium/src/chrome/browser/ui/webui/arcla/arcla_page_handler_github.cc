@@ -34,6 +34,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
+#include "base/strings/string_util.h"
 #include "base/uuid.h"
 #include "base/values.h"
 #include "chrome/browser/arcla/spaces.h"
@@ -57,6 +58,8 @@
 #include "components/tab_groups/tab_group_visual_data.h"
 #include "components/tabs/public/tab_group.h"
 #include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/web_contents.h"
 #include "net/base/isolation_info.h"
@@ -112,6 +115,37 @@ bool IsItemPage(std::string_view path) {
   static const base::NoDestructor<re2::RE2> kItem(
       R"(/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/(pull|issues)/[0-9]{1,10})");
   return re2::RE2::FullMatch(path, *kItem);
+}
+
+// The pull request or issue a page of the site is of ("/owner/name/pull/12",
+// in lower case: GitHub's names are not case sensitive), for any of its
+// pages (its files, its commits); empty for another page.
+std::string ItemOf(const GURL& url, const GURL& base) {
+  static const base::NoDestructor<re2::RE2> kItem(
+      R"((/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/(?:pull|issues)/[0-9]{1,10})(?:/.*)?)");
+  std::string item;
+  if (!url.is_valid() || !url::IsSameOriginWith(url, base) ||
+      !re2::RE2::FullMatch(url.path(), *kItem, &item)) {
+    return std::string();
+  }
+  return base::ToLowerASCII(item);
+}
+
+// The pull request a tab of a folder made a GitHub folder is of: of the page
+// it was pinned with, else of the one it is on, else of the first one in its
+// history that is one (a row browsed away to its organization's page before
+// it had a page of its own).
+std::string ItemOfTab(content::WebContents* contents, const GURL& base) {
+  std::string item =
+      ItemOf(GURL(arcla::TabData::Get(contents, arcla::kHomeKey)), base);
+  if (item.empty()) {
+    item = ItemOf(contents->GetVisibleURL(), base);
+  }
+  content::NavigationController& history = contents->GetController();
+  for (int i = 0; item.empty() && i < history.GetEntryCount(); ++i) {
+    item = ItemOf(history.GetEntryAtIndex(i)->GetURL(), base);
+  }
+  return item;
 }
 
 // A signed channel as GitHub's pages carry it: base64 of {"c":..,"t":..},
@@ -507,6 +541,19 @@ void ArclaPageHandler::NewGithubFolder(const std::string& kind) {
   page_->GithubFolderMade(key, kind == "issues" ? "issues" : "pulls");
 }
 
+void ArclaPageHandler::MakeGithubFolderOf(const tab_groups::TabGroupId& group,
+                                          const std::string& kind) {
+  const int holder = HolderIndex(group);
+  if (holder < 0 || IsGithubFolder(group)) {
+    return;
+  }
+  const std::string key = base::Uuid::GenerateRandomV4().AsLowercaseString();
+  MarkValue(holder, arcla::kGithubFolderKey, key);
+  gh_adopting_.insert(key);
+  SendPinnedRows();
+  page_->GithubFolderMade(key, kind == "issues" ? "issues" : "pulls");
+}
+
 void ArclaPageHandler::GithubSetRows(
     const std::string& key,
     std::vector<arcla::mojom::GithubRowPtr> rows) {
@@ -529,6 +576,57 @@ void ArclaPageHandler::GithubSetRows(
   std::set<std::string> want;
   for (const arcla::mojom::GithubRowPtr& row : rows) {
     want.insert(row->id);
+  }
+  // A tab the folder had before it was a GitHub folder (made one, or Arc's
+  // live folder imported) is the row of its pull request, kept as it is;
+  // one whose pull request is not listed goes under the folder.
+  if (gh_adopting_.erase(key)) {
+    std::map<std::string, const arcla::mojom::GithubRow*> by_item;
+    for (const arcla::mojom::GithubRowPtr& row : rows) {
+      if (const std::string item = ItemOf(GURL(row->url), base);
+          !item.empty() && !row->id.empty() && row->id.size() <= 300) {
+        by_item.emplace(item, row.get());
+      }
+    }
+    std::set<std::string> taken;
+    for (tabs::TabInterface* tab : inside) {
+      content::WebContents* contents = tab->GetContents();
+      if (!arcla::TabData::Get(contents, arcla::kGithubKey).empty()) {
+        taken.insert(arcla::TabData::Get(contents, arcla::kGithubKey));
+      }
+    }
+    std::vector<tabs::TabInterface*> loose;
+    bool adopted = false;
+    for (tabs::TabInterface* tab : inside) {
+      content::WebContents* contents = tab->GetContents();
+      if (!arcla::TabData::Get(contents, arcla::kGithubKey).empty()) {
+        continue;
+      }
+      const auto found = by_item.find(ItemOfTab(contents, base));
+      const int at = model->GetIndexOfTab(tab);
+      if (found == by_item.end() || taken.contains(found->second->id) ||
+          at < 0) {
+        loose.push_back(tab);
+        continue;
+      }
+      const arcla::mojom::GithubRow& row = *found->second;
+      taken.insert(row.id);
+      MarkValue(at, arcla::kGithubKey, row.id);
+      MarkValue(at, arcla::kGithubFolderKey, key);
+      MarkValue(at, arcla::kHomeKey, GURL(row.url).spec());
+      MarkValue(at, arcla::kHomeTitleKey, row.title.substr(0, 300));
+      adopted = true;
+    }
+    for (tabs::TabInterface* tab : loose) {
+      PutUnderFolder(tab, *group);
+    }
+    if (adopted || !loose.empty()) {
+      SendPinnedRows();
+    }
+    std::erase_if(inside, [](tabs::TabInterface* tab) {
+      return arcla::TabData::Get(tab->GetContents(), arcla::kGithubKey)
+          .empty();
+    });
   }
   // The rows there are: kept, or closed when their pull request left the
   // list. One that is on screen stays until another tab is (merged or closed
@@ -700,7 +798,12 @@ bool ArclaPageHandler::GithubTidy() {
       MarkValue(i, arcla::kGithubWasKey, id);
       changed = true;
     }
-    // Nothing goes into a GitHub folder but its own rows.
+    // Nothing goes into a GitHub folder but its own rows. (A pull request's
+    // tab it had before it was one waits for its first list: GithubSetRows.)
+    if (!in.empty() && id.empty() && gh_adopting_.contains(in) &&
+        !ItemOfTab(contents, GithubBase()).empty()) {
+      continue;
+    }
     if (!in.empty() && (id.empty() || in != key)) {
       foreign.emplace_back(model->GetTabAtIndex(i), *group);
     }

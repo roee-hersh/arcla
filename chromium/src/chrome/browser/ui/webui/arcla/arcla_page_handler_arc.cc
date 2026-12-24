@@ -620,6 +620,9 @@ void ArclaPageHandler::AddArcFolder(
   if (here) {
     state.folders[folder.arc_id] = here->ToString();
     PlaceArcRows(folder.items, space, /*pinned=*/true, here, label);
+    if (!folder.github.empty() && !IsGithubFolder(*here)) {
+      MakeGithubFolderOf(*here, folder.github);
+    }
     return;
   }
   state.ids.insert(folder.arc_id);
@@ -635,6 +638,11 @@ void ArclaPageHandler::AddArcFolder(
   }
   state.folders[folder.arc_id] = group->ToString();
   PlaceArcRows(folder.items, space, /*pinned=*/true, group, label);
+  // Arc's live GitHub folder is Arcla's: its rows that are pull requests it
+  // lists stay as its rows.
+  if (!folder.github.empty()) {
+    MakeGithubFolderOf(*group, folder.github);
+  }
   // As tidy as Arc keeps them: closed until opened.
   if (model->group_model() && model->group_model()->ContainsTabGroup(*group)) {
     model->ChangeTabGroupVisuals(

@@ -69,6 +69,9 @@ struct ArcItem {
   std::vector<ArcItem> items;
   // A favourite: the Arc profile it is in.
   std::string profile;
+  // A folder that was Arc's live GitHub folder: "pulls" (Arc's lists your
+  // pull requests); it becomes Arcla's GitHub folder.
+  std::string github;
 };
 
 struct ArcSpace {

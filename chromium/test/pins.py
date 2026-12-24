@@ -32,6 +32,10 @@ class Echo(http.server.BaseHTTPRequestHandler):
         elif self.path == "/echo.png":
             import base64
             body, kind = base64.b64decode(png((220, 30, 30)).split(",", 1)[1]), "image/png"
+        elif self.path == "/echo/commits":
+            body, kind = b"<title>Echo's commits</title><h1>Commits</h1>", "text/html"
+        elif self.path == "/echoes":
+            body, kind = b"<title>Echoes</title><h1>Echoes</h1>", "text/html"
         elif self.path == "/other":
             body, kind = b"<title>Other page</title><link rel=icon href=/other.png><h1>Other</h1>", "text/html"
         elif self.path == "/other.png":
@@ -186,6 +190,18 @@ def main():
         page = browser.page(echo)
         page.wait("document.title == 'Echo'", what="Echo loaded")
         assert sidebar.js(f"!{row}.hasAttribute('away') && {row}.querySelector('.slash').hidden"), "away on its own page"
+        # A page under its own is on it too (a pull request's commits); one whose name only starts the same is not.
+        echo_id = sidebar.js(f"{row}.dataset.id")
+        by_id = f"document.querySelector('.row.tab[data-id=\"' + {json.dumps(echo_id)} + '\"]')"
+        page.js("location.href = '/echo/commits'")
+        page.wait("document.title == \"Echo's commits\"", what="the page under Echo")
+        time.sleep(0.8)
+        assert sidebar.js(f"!{by_id}.hasAttribute('away')"), "away on a page under its own"
+        page.js("location.href = '/echoes'")
+        sidebar.wait(f"{by_id}?.hasAttribute('away') === true", what="the row away on /echoes")
+        page.js("history.go(-2)")
+        page.wait("document.title == 'Echo'", what="Echo again")
+        sidebar.wait(f"{row}?.hasAttribute('away') === false", what="the row back on its page")
         page.js("location.href = '/other'")
         sidebar.wait(f"{row}?.hasAttribute('away') === true", what="the row away from its page")
         away = sidebar.js(f"""(() => {{ const r = {row}; return {{

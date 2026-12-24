@@ -421,6 +421,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
       const std::string& key) const;
   std::string GithubKeyOf(const tab_groups::TabGroupId& group) const;
   bool IsGithubFolder(const tab_groups::TabGroupId& group) const;
+  // A folder there is becomes a GitHub folder of `kind` ("pulls", "issues").
+  void MakeGithubFolderOf(const tab_groups::TabGroupId& group,
+                          const std::string& kind);
   void SendGithubMarks();
   void GithubForget(const std::string& key);
   void OnGithubAnswer(network::SimpleURLLoader* loader,
@@ -448,6 +451,10 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
 
   // Rows (tab handles) that stay only while they are on screen.
   std::set<int32_t> gh_gone_;
+  // The GitHub folders made from a folder there was (MakeGithubFolderOf) that
+  // have not had their first list: the pull requests' tabs in them wait for
+  // it, to be its rows (GithubTidy, GithubSetRows).
+  std::set<std::string> gh_adopting_;
   // Folders being deleted: their rows are not "closed by hand".
   std::set<std::string> gh_deleting_;
   std::vector<std::unique_ptr<network::SimpleURLLoader>> github_loaders_;
