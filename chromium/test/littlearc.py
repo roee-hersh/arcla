@@ -407,6 +407,10 @@ def main():
         proc, browser, profile, sidebar = start(profile, [other + "/k"])
         kept = False
         bar, page = little_on(other + "/k", "a Little Arcla on page K")
+        # In front of the main window restored behind it, and it stays there.
+        wait(lambda: page.js("document.hasFocus()"), "the Little Arcla in front at start")
+        time.sleep(2)
+        assert page.js("document.hasFocus()"), "the restored main window came in front of the Little Arcla"
         assert len(targets("chrome://arcla/")) == 1 and "Page K" not in main_state()["below"], main_state()
         print("littlearc: all 13 steps passed")
     finally:

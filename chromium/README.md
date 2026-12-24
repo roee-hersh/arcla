@@ -213,7 +213,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 
 - Little Arcla and links from other apps (`littlearc.py`): a link another app hands to Arcla (an address on
   the command line, which is how Windows hands one over) goes where its site's rule says, else to a Little
-  Arcla: one of Chromium's popup windows (no sidebar, no tabs; its new tabs go to the main window) with the
+  Arcla, in front of the main window: one of Chromium's popup windows (no sidebar, no tabs; its new tabs go to the main window) with the
   Firefox build's bar in place of the popup's address line: the page's icon, its address (click to edit,
   Enter goes there or searches), **Open in <space>** and the arrow's list of spaces. The button moves the
   page into the space as the first row under New Tab, selected, without loading it again, and the small
