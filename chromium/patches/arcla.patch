@@ -3447,6 +3447,22 @@ index 6f06ca507e..35c034e5bb 100644
    // Owned by ChromeContentRendererClient and outlive us.
    raw_ptr<web_cache::WebCacheImpl> web_cache_impl_;
  
+diff --git a/components/content_settings/core/browser/content_settings_registry.cc b/components/content_settings/core/browser/content_settings_registry.cc
+index 7857beaf61..9a6f869f7d 100644
+--- a/components/content_settings/core/browser/content_settings_registry.cc
++++ b/components/content_settings/core/browser/content_settings_registry.cc
+@@ -629,8 +629,10 @@ void ContentSettingsRegistry::Init() {
+            ContentSettingsInfo::INHERIT_IN_INCOGNITO,
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
++  // Arcla: allowed unless the person blocks it, as in Arc, which asked no
++  // one before a video went to picture-in-picture by itself.
+   Register(ContentSettingsType::AUTO_PICTURE_IN_PICTURE,
+-           "auto-picture-in-picture", CONTENT_SETTING_ASK,
++           "auto-picture-in-picture", CONTENT_SETTING_ALLOW,
+            WebsiteSettingsInfo::UNSYNCABLE, /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK, CONTENT_SETTING_ASK},
 diff --git a/components/infobars/core/infobar_container.cc b/components/infobars/core/infobar_container.cc
 index 876df137b1..f6cc8e632c 100644
 --- a/components/infobars/core/infobar_container.cc
@@ -3542,6 +3558,23 @@ index 861b89ba9b..95b7ad8dc4 100644
      } else {
        site_instance = SiteInstance::Create(GetBrowserContext());
      }
+diff --git a/third_party/blink/renderer/platform/runtime_enabled_features.json5 b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+index 4a254ce267..59034bc6c4 100644
+--- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
++++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+@@ -1043,9 +1043,11 @@
+       status: "stable",
+     },
+     {
++      // Arcla: as in Arc, a playing video goes to picture-in-picture by
++      // itself when its tab is left, whether or not the site asks for it.
+       name: "BrowserInitiatedAutomaticPictureInPicture",
+       public: true,
+-      status: "experimental",
++      status: "stable",
+     },
+     {
+       name: "BufferedBytesConsumerLimitSize",
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
 index 0ec9775ff5..ec08713aaa 100644
 --- a/tools/gritsettings/resource_ids.spec
