@@ -419,6 +419,19 @@ void ArclaPageHandler::ResizeSidebar(int32_t amount, bool done) {
 
 namespace {
 
+// A tab above the divider, Arc's pinned tabs: a favorite, a pinned row or a
+// row in a folder (not a folder's holder).
+bool IsSaved(TabStripModel* model, int index) {
+  content::WebContents* contents = model->GetWebContentsAt(index);
+  return !arcla::TabData::IsHolder(contents) &&
+         (model->IsTabPinned(index) || arcla::TabData::IsPinnedRow(contents) ||
+          model->GetTabGroupForTab(index).has_value());
+}
+
+}  // namespace
+
+namespace {
+
 // Where the rows below the divider start: after the favorites, the pinned
 // rows and the folders, which the window keeps ahead of the others so that
 // its tab order is the order on screen (as the Firefox build's orderPinned).
@@ -1232,7 +1245,11 @@ arcla::SpacesFile ArclaPageHandler::GatherSpacesFile() {
   // session keeps.)
   auto tab_at = [&](int i) -> std::optional<arcla::FileItem> {
     content::WebContents* contents = model->GetWebContentsAt(i);
-    const GURL url = contents->GetVisibleURL();
+    // A pinned tab or a favorite is its own page (Arc's pinned URL), not the
+    // one it was browsed to.
+    const GURL home(arcla::TabData::Get(contents, arcla::kHomeKey));
+    const bool at_home = home.is_valid() && IsSaved(model, i);
+    const GURL url = at_home ? home : contents->GetVisibleURL();
     if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() ||
         arcla::TabData::IsHolder(contents)) {
       return std::nullopt;
@@ -1240,7 +1257,10 @@ arcla::SpacesFile ArclaPageHandler::GatherSpacesFile() {
     arcla::FileItem tab;
     tab.type = arcla::FileItem::Type::kTab;
     tab.url = url.spec();
-    tab.title = base::UTF16ToUTF8(contents->GetTitle());
+    const std::string home_title =
+        at_home ? arcla::TabData::Get(contents, arcla::kHomeTitleKey) : "";
+    tab.title = !home_title.empty() ? home_title
+                                    : base::UTF16ToUTF8(contents->GetTitle());
     return tab;
   };
   // The row that starts at `i` (a tab, or the two tabs of a split), and `i`
@@ -2726,19 +2746,6 @@ void ArclaPageHandler::TidyHolders() {
     }
   }
 }
-
-namespace {
-
-// A tab above the divider, Arc's pinned tabs: a favorite, a pinned row or a
-// row in a folder (not a folder's holder).
-bool IsSaved(TabStripModel* model, int index) {
-  content::WebContents* contents = model->GetWebContentsAt(index);
-  return !arcla::TabData::IsHolder(contents) &&
-         (model->IsTabPinned(index) || arcla::TabData::IsPinnedRow(contents) ||
-          model->GetTabGroupForTab(index).has_value());
-}
-
-}  // namespace
 
 void ArclaPageHandler::KeepHomes() {
   TabStripModel* model = browser_->GetTabStripModel();

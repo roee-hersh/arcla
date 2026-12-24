@@ -2232,7 +2232,12 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
 
 .row .home {
   inset-inline-start: 10px;
-  top: 8px;
+  top: calc(50% - 8px);
+}
+
+/* (Where the icon is in a folder's row.) */
+.row.tab[infolder] .home {
+  inset-inline-start: calc(10px + 16px * var(--arcla-depth, 1));
 }
 
 #favs .fav .home {

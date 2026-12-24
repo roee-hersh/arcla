@@ -1964,8 +1964,15 @@ class Sidebar implements TabStripObserver {
     if (!home || !tab.url || BLANK.has(tab.url)) {
       return null;
     }
-    // A GitHub folder's row is on its pull request on any of its pages.
-    if (this.github_.row(handle)) {
+    // A GitHub folder's row is on its pull request on any of its pages. (A
+    // row made before rows kept their page is given its pull request's.)
+    const gh = this.github_.row(handle);
+    if (gh?.item && gh.item.url && home.url !== gh.item.url &&
+        this.homeTitles_.get(`gh:${handle}`) !== gh.item.url) {
+      this.homeTitles_.set(`gh:${handle}`, gh.item.url);
+      this.top_.handler.setGithubHome(handle, gh.item.url, gh.item.title);
+    }
+    if (gh) {
       const rest = tab.url.startsWith(home.url) ?
           tab.url.slice(home.url.length) : null;
       return rest !== null && /^($|[/?#])/.test(rest) ? null : home;

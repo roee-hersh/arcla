@@ -208,6 +208,11 @@ def main():
                      f"document.querySelectorAll('.row.folder').length > 0", what="Echo in a folder")
         browser.page(echo).js("location.href = '/other'")
         sidebar.wait(f"{row}?.hasAttribute('away') === true", what="the folder's row away from its page")
+        # (Its arrow is over its icon, 16 further in than a pinned row's.)
+        spots = sidebar.js(f"""(() => {{ const r = {row}; const box = e => {{ const b = e.getBoundingClientRect();
+            return [b.x, b.y, b.width, b.height]; }}; return [box(r.querySelector('.home')),
+            box(r.querySelector('.icon:not([hidden])'))]; }})()""")
+        assert spots[0] == spots[1], spots
         sidebar.js(f"arcla.sidebar.setFavorite({json.dumps(tab_id(sidebar, 'Echo'))}, true)")
         wait_state(sidebar, {"favorites": ["Alpha", "Echo"], "pinned": ["Delta"], "below": ["Beta", "Gamma"]},
                    "Echo a favorite")
@@ -219,11 +224,25 @@ def main():
         step("12. After a restart, a favorite away from its page still knows its page")
         cdp.quit(proc, browser, profile, keep_profile=True)
         kept = True
-        proc, browser, _ = cdp.launch(args.binary, profile=profile)
+        # (--arcla-test-files: Export Spaces writes where the test says, with no file dialog.)
+        proc, browser, _ = cdp.launch(args.binary, args=["--arcla-test-files"], profile=profile)
         kept = False
         sidebar = browser.page("chrome://arcla/")
         sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")
         sidebar.wait(f"{tile}?.hasAttribute('away') === true", what="the restored favorite away from its page")
+        # Export Spaces writes its own page, not the one it is on.
+        out = os.path.abspath(os.path.join(args.out, "pins-spaces.json")).replace("\\", "/")
+        if os.path.exists(out):
+            os.remove(out)
+        sidebar.js(f"arcla.top.handler.exportSpaces({json.dumps(out)})")
+        end = time.time() + 15
+        while not os.path.exists(out) and time.time() < end:
+            time.sleep(0.2)
+        time.sleep(0.3)
+        with open(out, encoding="utf-8") as f:
+            favorites = json.load(f)["favorites"]
+        assert [f for f in favorites if f["url"].startswith(echo.rsplit("/", 1)[0])] == [
+            {"url": echo, "title": "Echo", "space": 0}], favorites
         sidebar.js(f"{tile}.querySelector('.home').click()")
         sidebar.wait(f"{tile}?.hasAttribute('away') === false", what="the favorite back on its page")
         server.shutdown()

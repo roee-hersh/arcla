@@ -93,6 +93,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void GoHome(const std::string& tab_id) override;
   void SetHomeTitle(const std::string& tab_id,
                     const std::string& title) override;
+  void SetGithubHome(const std::string& tab_id,
+                     const std::string& url,
+                     const std::string& title) override;
   void MiniPlayerAct(const std::string& what) override;
   void AddLinkSite(const std::string& site,
                    AddLinkSiteCallback callback) override;

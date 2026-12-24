@@ -505,6 +505,9 @@ interface PageHandler {
   // The title of a pinned row's or a favorite's own page, seen while its tab
   // is on it (the page's title when it was saved may not have been its last).
   SetHomeTitle(string tab_id, string title);
+  // A GitHub folder's row's own page is its pull request's (or issue's), as
+  // the folder lists it: for a row made before rows kept their page.
+  SetGithubHome(string tab_id, string url, string title);
 
   // Folders are the browser's tab groups, above the divider. A folder is
   // named by any tab in it (the page uses its holder).
