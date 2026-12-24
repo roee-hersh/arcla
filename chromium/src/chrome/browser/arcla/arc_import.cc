@@ -273,6 +273,11 @@ class Sidebar {
         folder.type = ArcItem::Type::kFolder;
         folder.arc_id = id;
         folder.title = Clip(title.empty() ? "Folder" : title, 200);
+        if (const base::DictValue* live = data->FindDictByDottedPath(
+                "list.automaticLiveFolderData.dataSource");
+            live && live->Find("github")) {
+          folder.github = "pulls";
+        }
         folder.items = Convert(id, depth + 1);
         out.push_back(std::move(folder));
       } else if (data && data->Find("splitView")) {

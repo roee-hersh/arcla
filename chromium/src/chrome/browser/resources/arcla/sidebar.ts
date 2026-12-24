@@ -1985,8 +1985,13 @@ class Sidebar implements TabStripObserver {
     } catch (e) {
       return null;
     }
+    // A page under its own is on it too (a pull request's commits under the
+    // pull request), unless its own is the site's front page.
     const path = (u: URL) => u.pathname.replace(/(.)\/+$/, '$1');
-    return now.origin !== own.origin || path(now) !== path(own) ? home : null;
+    const at = path(now);
+    const mine = path(own);
+    const under = at === mine || (mine !== '/' && at.startsWith(mine + '/'));
+    return now.origin !== own.origin || !under ? home : null;
   }
 
   // The row's own page, drawn as a tab not loaded: its icon is the one the

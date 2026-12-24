@@ -168,7 +168,7 @@ def sidebar_file(site, other, extra_personal=()):
     Favourites: two in Default, one in Profile 1 and the same address again in Profile 1 (one tile)."""
     tab = lambda i, title, parent, custom=None: arc_tab(i, title, f"{site}/p/{title}", parent, custom)  # noqa: E731
     items = [
-        container("p-pinned", ["t-news", "f-reading", "v-three", "f-empty", "t-arc", "e-easel",
+        container("p-pinned", ["t-news", "f-reading", "v-three", "f-empty", "f-prs", "t-arc", "e-easel",
                                *[e["id"] for e in extra_personal]]),
         tab("t-news", "News", "p-pinned"),
         {"id": "f-reading", "parentID": "p-pinned", "childrenIds": ["t-paper", "f-later"], "title": "Reading",
@@ -194,6 +194,11 @@ def sidebar_file(site, other, extra_personal=()):
         {"id": "v-two", "parentID": "w-pinned", "childrenIds": ["t-docs", "t-chat"], "data": {"splitView": {}}},
         tab("t-docs", "Docs", "v-two"),
         tab("t-chat", "Chat", "v-two"),
+        # Arc's live GitHub folder (its pull requests), with a row of one.
+        {"id": "f-prs", "parentID": "p-pinned", "childrenIds": ["t-pr"], "title": "Pull Requests",
+         "data": {"list": {"customInfo": {"iconType": {"icon": "github"}},
+                           "automaticLiveFolderData": {"hiddenItems": [], "dataSource": {"github": {}}}}}},
+        arc_tab("t-pr", "Fix the build", f"{other}/acme/api/pull/7", "f-prs"),
         container("w-unpinned", []),
         container("fav-default", ["t-mail", "t-cal"], {"topApps": {"_0": {"default": True}}}),
         tab("t-mail", "Mail", "fav-default"),
@@ -418,7 +423,8 @@ def main():
 
     def start(profile=None, extra=(), folder=arc):
         proc, browser, profile = cdp.launch(
-            args.binary, args=[f"--arcla-arc-folder={folder}", *extra], profile=profile)
+            args.binary, args=[f"--arcla-arc-folder={folder}", f"--arcla-github-base={other}", *extra],
+            profile=profile)
         sidebar = browser.page("chrome://arcla/")
         sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar")
         s.update(proc=proc, browser=browser, profile=profile, sidebar=sidebar, sheet=None)
@@ -529,7 +535,7 @@ def main():
         step("2. Choose what comes over")
         press("Import from Arc\u2026")
         v = sheet_with("Import from Arc")
-        want = here([["\U0001F3E0 Personal", "6 pinned \u00B7 3 folders \u00B7 1 split", True, False],
+        want = here([["\U0001F3E0 Personal", "7 pinned \u00B7 4 folders \u00B7 1 split", True, False],
                 ["\U0001F4BC Work", "3 pinned \u00B7 1 split", True, False],
                 ["Favourites", "3", True, False],
                 ["Today's unpinned tabs", "2", False, False],
@@ -558,7 +564,7 @@ def main():
         del REQUESTS[:]
         press("Import")
         v = sheet_with("Arc is in Arcla", timeout=60)
-        assert v["steps"] == here([["ok", "2 spaces, 11 tabs, 3 folders, 2 split views, 3 favourites"],
+        assert v["steps"] == here([["ok", "2 spaces, 12 tabs, 4 folders, 2 split views, 3 favourites"],
                                    ["ok", "3 history pages"], ["ok", "2 form entries, 0 addresses"],
                                    ["ok", "1 password"], ["ok", "3 cookies"]]), v["steps"]
         assert v["buttons"] == ["Show my spaces*"], v
@@ -581,10 +587,15 @@ def main():
         ids = dict(s["sidebar"].js("arcla.spaces.spaces.map(s => [s.name, s.id])"))
         assert saved.get("spaces") == {"s-personal": ids["Personal"], "s-work": ids["Work"]}, saved
         assert saved["date"] > 0 and "t-news" in saved["ids"] and set(saved["folders"]) == {
-            "f-reading", "f-later", "f-empty"}, saved
+            "f-reading", "f-later", "f-empty", "f-prs"}, saved
 
         step("5. Pinned rows in Arc's order, folders closed, a split of three as two and a row, today's tabs")
-        assert v["above"] == ["News", "folder:Reading", "split:Left+Right", "Third", "folder:Empty"], v["above"]
+        # Arc's live GitHub folder is Arcla's GitHub folder. Its tab's pull request is not in the list
+        # (this site answers with none): the tab stays, under the folder.
+        v = wait(state, lambda v: v["above"] == ["News", "folder:Reading", "split:Left+Right", "Third", "folder:Empty",
+                                                 "folder:Pull Requests", "Fix the build"], "the GitHub folder")
+        gh = s["sidebar"].js("Object.values(arcla.github.marks_.folders).map(k => arcla.github.state[k]?.kind)")
+        assert gh == ["pulls"], gh
         assert v["below"] == ["Today one", "Today two"], v["below"]
         assert v["favorites"] == ["Mail", "Calendar", "Music"], v["favorites"]
         # Arc's icons on tabs that have not loaded: Mail's own, the same for the other pages of its site;
@@ -597,7 +608,8 @@ def main():
         v = open_folders()
         # Later is inside Reading, as in Arc.
         assert v["above"] == ["News", "folder:Reading+", "  My Paper", "  folder:Later+", "    Novel",
-                              "split:Left+Right", "Third", "folder:Empty+"], v["above"]
+                              "split:Left+Right", "Third", "folder:Empty+", "folder:Pull Requests+",
+                              "Fix the build"], v["above"]
         space("Work")
         v = wait(state, lambda v: v["mode"] == "dark", "Work is dark")
         assert v["above"] == ["Board", "split:Docs+Chat"] and v["below"] == [], v
@@ -622,7 +634,7 @@ def main():
         # Straight to the chooser, with everything in Arc: the spaces already here are imported into.
         v = sheet_with("Import from Arc")
         picks = {p[0]: p[1:] for p in v["picks"]}
-        assert picks["\U0001F3E0 Personal"] == ["6 pinned \u00B7 3 folders \u00B7 1 split \u00B7 into the one here",
+        assert picks["\U0001F3E0 Personal"] == ["7 pinned \u00B7 4 folders \u00B7 1 split \u00B7 into the one here",
                                                  True, False], picks
         assert picks["Favourites"] == ["3", True, False], picks
         assert picks["History"] == ["", True, False], picks
@@ -632,8 +644,9 @@ def main():
         sheet_gone()
 
         step("8. After a restart: the same spaces, rows, folders, splits and favourites")
-        was = {"Personal": state()}
-        was["Work"] = space("Work")
+        was = {"Personal": settled()}
+        space("Work")
+        was["Work"] = settled()
         cdp.quit(s["proc"], browser, s["profile"], keep_profile=True)
         # Arcla's own files, now that it is closed: Arc's history and password are in them.
         db = sqlite3.connect(os.path.join(s["profile"], "Default", "History"))
@@ -680,7 +693,7 @@ def main():
         s["sidebar"].js("arcla.top.handler.importFromArc()")
         v = sheet_with("Import from Arc")
         picks = {p[0]: p[1:] for p in v["picks"]}
-        assert picks["\U0001F3E0 Personal"] == ["7 pinned \u00B7 3 folders \u00B7 1 split \u00B7 into the one here",
+        assert picks["\U0001F3E0 Personal"] == ["8 pinned \u00B7 4 folders \u00B7 1 split \u00B7 into the one here",
                                                  True, False], picks
         assert picks["\U0001F4BC Work"] == ["3 pinned \u00B7 1 split \u00B7 into the one here", True, False], picks
         assert picks["Favourites"] == ["3", True, False], picks
@@ -711,7 +724,8 @@ def main():
         sheet_gone()
         v = wait(state, lambda v: v["name"] == "Personal", "Personal on screen")
         assert v["above"] == ["folder:Reading+", "  My Paper", "  folder:Later+", "    Novel",
-                              "split:Left+Right", "Third", "folder:Empty+", "News", "New one"], v["above"]
+                              "split:Left+Right", "Third", "folder:Empty+", "folder:Pull Requests+",
+                              "Fix the build", "News", "New one"], v["above"]
         assert v["below"] == ["Today one", "Today two"] and v["dots"] == ["Personal*", "Work"], v
         assert v["favorites"] == ["Mail", "Calendar", "Music"], v["favorites"]
 

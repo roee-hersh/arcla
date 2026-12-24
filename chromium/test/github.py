@@ -1110,6 +1110,48 @@ def main():
         saved = saved_folders()
         check(list(saved) == [issues_key], f"the folders kept in the profile: {list(saved)}, wanted {[issues_key]}")
 
+        do("An ordinary folder made a GitHub folder (as Arc's live folder imported): its pull request's tab is its row")
+        start(profile=s["profile"])
+        kept = False
+        sidebar = s["sidebar"]
+        gh.prs.insert(0, gh.pr("acme/api", 16, "Kept as it was", updated="2026-11-30T12:00:00Z"))
+        gh.prs.insert(1, gh.pr("acme/api", 17, "Browsed away from", updated="2026-11-30T11:00:00Z"))
+        for path in (base + "/acme/api/pull/16", base + "/acme/api/pull/17", page_url("Robots")):
+            was = js("document.querySelector('.row.tab[selected]')?.dataset.id || ''")
+            s["browser"].new_tab(path)
+            sidebar.wait(f"(document.querySelector('.row.tab[selected]')?.dataset.id || '') != {json.dumps(was)}",
+                         what=f"the tab {path}")
+            time.sleep(0.8)
+            if path.endswith("/17"):
+                # Away to its organization's page before it was a row: its pull request is in its history.
+                page = s["browser"].page(path)
+                page.js(f"location.href = {json.dumps(base + '/orgs/acme')}")
+                page.wait("location.pathname == '/orgs/acme'", what="the organization's page")
+                time.sleep(0.5)
+            js("(() => { const row = document.querySelector('.row.tab[selected]'); "
+               f"arcla.top.handler.moveTab(row.dataset.id.split(':')[0], 'folder', {folder_js('Reading')}.dataset.holder, ''); }})()")
+            time.sleep(0.6)
+        wait_for(lambda: len(labels("Reading")), lambda n: n == 3, "three tabs in Reading")
+        tabs16 = pages("/acme/api/pull/16")
+        root = folder_menu("Reading")
+        keys(root, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN)  # Make a GitHub Folder: Pull Requests
+        gone(root)
+        r = wait_for(lambda: rows("Reading"), lambda r: r and r["github"] and "Kept as it was" in labels("Reading"),
+                     "Reading a GitHub folder with the pull request's tab as its row")
+        check(pages("/acme/api/pull/16") == tabs16 == 1, f"the pull request's tab was not kept: {tabs16} -> {pages('/acme/api/pull/16')}")
+        r = wait_for(lambda: js("(() => { const row = [...document.querySelectorAll('.row.tab')].find(e => "
+                                "e.querySelector('.title').textContent == 'Browsed away from'); "
+                                "return row && [row.hasAttribute('away'), !row.querySelector('.home').hidden]; })()"),
+                     lambda v: v == [True, True], "the row away from its pull request, with its way back")
+        check(pages("/orgs/acme") == 1 and pages("/acme/api/pull/17") == 0, "the browsed-away tab was not kept as it was")
+        check("Robots" not in labels("Reading") and js("[...document.querySelectorAll('.row.tab .title')].some(e => e.textContent == 'Robots')"),
+              f"the other tab went under the folder: {labels('Reading')}")
+        time.sleep(1)
+        stop(keep=True)
+        kept = True
+        saved = saved_folders()
+        check(len(saved) == 2, f"the folders kept in the profile: {list(saved)}")
+
         do("A private window's GitHub folder leaves nothing in the profile")
         start("--incognito", profile=s["profile"])
         kept = False

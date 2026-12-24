@@ -29,7 +29,7 @@ move with **Export Spaces** there and **Import Spaces** here.
   black logo is drawn light in a dark space. `⌘S` hides it.
 - **Pinned URL** – as in Arc, a favorite, pinned tab or folder's tab keeps the page it was saved with: browse
   away in it and its row keeps that page's icon and title, with a **/** before the title; click the icon (or
-  **Back to Pinned URL** in its menu) to go back.
+  **Back to Pinned URL** in its menu) to go back. A page under its own (a pull request's commits) is not away.
 - **Spaces** – each with its own tabs, name, icon, colour and Appearance (Auto, Light, Dark). Switch with the dots
   at the bottom or the shortcuts below; the **+** at the bottom makes one. A start reopens every space as it was
   left.
@@ -45,7 +45,9 @@ move with **Export Spaces** there and **Import Spaces** here.
 - **Folders** – drag tabs in and out; a folder can hold other folders. A **GitHub folder** (right-click an empty
   part of the sidebar) fills itself with your pull requests or the issues assigned to you, and stays live: it
   hears GitHub's own live updates, so a pull request that is closed, merged, made ready or asks for your review
-  shows within seconds, not at the next refresh.
+  shows within seconds, not at the next refresh. A folder of your own becomes one with **Make a GitHub Folder**
+  in its menu, and Arc's live GitHub folder comes over from Arc as one; the pull requests already in it stay as
+  its rows.
 - **Archive** – a tab below the line not looked at for 12 hours goes to the Archive by itself (24 hours, 7 or 30
   days: per space). The box at the bottom left opens it: searchable, newest first; a click brings a tab back
   with its history.

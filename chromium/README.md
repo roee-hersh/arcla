@@ -30,7 +30,9 @@ scripts' steps (6 h 40 min, first build), and `out\Arcla\chrome.exe` starts and 
 
 - the sidebar page (`chrome://arcla/`) docked left, 256 wide, listing the tabs live: open, close, switch, New Tab;
 - a start reopens the window as it was left, as in Arc (its spaces' tabs, pinned rows and folders): the
-  default startup is Continue where you left off (`pins.py` restarts with no switch); a link from another
+  default startup is Continue where you left off (`pins.py` restarts with no switch). Only the tab on
+  screen loads: it is restored first (Chromium makes the first tab put into an empty window the active
+  one, which loaded a favorite behind it at every start; `arc.py`); a link from another
   app that starts Arcla still goes where its site's rule says (`littlearc.py`);
 - a tab's black logo is drawn light in a dark space, and a white one dark in a light space, as Arc does
   (GitHub's icons are both; `dark.py`);
@@ -69,7 +71,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - Arc's pinned URL (`pins.py`, `github.py`): a favorite, a pinned row and a row in a folder keep the page they
   were saved with (`arcla.home`, its title `arcla.home.title`, with the session), from the moment they go above
   the divider (a tab under it forgets it). On another site or path, the row keeps that page's icon (the one the
-  browser kept for it) and title, with a slash before the title and the page it is on in its tip; a favorite
+  browser kept for it) and title, with a slash before the title and the page it is on in its tip (a page under
+  its own path is on it, unless its own is the site's front page); a favorite
   keeps its icon. Over the icon an arrow, and a click takes the tab back; the tab's menu starts with **Back to
   Pinned URL**. A GitHub folder's row is on its pull request on any of its pages, and keeps its title and state.
   Differences: Arc's way to save another page as the pinned one is not built yet.
@@ -355,7 +358,12 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   pull request changes. The folder's menu has the Firefox build's lines (which pull requests,
   Repositories, Refresh every 5/15/30/60 minutes, Refresh now, when it last refreshed, Rename, Delete
   folder), and the row is lit while it is open. Nothing can be dragged in (the tab lands under the
-  folder); a row dragged out is an ordinary tab and is not listed again while open. Each folder's
+  folder); a row dragged out is an ordinary tab and is not listed again while open. **Make a GitHub
+  Folder: Pull Requests / Issues** in an ordinary folder's menu (one with no folder inside) makes it one,
+  and Import from Arc makes Arc's live GitHub folder (`automaticLiveFolderData` with a `github` source)
+  one of pull requests: at its first refresh a tab in it whose pull request is listed (by the page it was
+  pinned with, the one it is on, or the first in its history) becomes that row as it is, its pinned page
+  the pull request; the others go under the folder. Each folder's
   options and what was seen are in `arcla.github.folders`; a private window's folder asks with its
   private session and leaves nothing in the profile. Export Spaces leaves GitHub folders out.
   Live: GitHub's own pages hear their changes on GitHub's live socket (`alive.github.com`, the
