@@ -126,6 +126,15 @@ void SetKeyHandler(int window_id, KeyHandler handler);
 // browser's own, as before).
 bool RunKey(int window_id, Key key, int place = 0);
 
+// The command bar's actions that the window's sidebar does (New Folder, Clear
+// Unpinned Tabs, Collapse All Folders, ...): `action` names one, as
+// ArclaPageHandler::OnAction knows them.
+using ActionHandler = base::RepeatingCallback<void(const std::string& action)>;
+// A null handler forgets the window.
+void SetActionHandler(int window_id, ActionHandler handler);
+// False when the window has no sidebar to take it.
+bool RunAction(int window_id, const std::string& action);
+
 }  // namespace arcla
 
 #endif  // CHROME_BROWSER_ARCLA_SPACES_H_

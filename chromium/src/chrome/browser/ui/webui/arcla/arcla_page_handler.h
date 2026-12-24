@@ -79,6 +79,10 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                    BrowserWindowInterface* browser);
   ArclaPageHandler(const ArclaPageHandler&) = delete;
   ArclaPageHandler& operator=(const ArclaPageHandler&) = delete;
+
+  // The tab is a pinned row or a favorite on another page than its own (also
+  // the command bar's Reset Tab to Original URL).
+  static bool AwayFromHome(content::WebContents* contents);
   ~ArclaPageHandler() override;
 
   // arcla::mojom::PageHandler:
@@ -349,6 +353,8 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
 
   // Arcla's keys for spaces and rows, from the browser's command table.
   void OnKey(arcla::Key key, int place);
+  // One of the command bar's actions for this window (arcla::RunAction).
+  void OnAction(const std::string& action);
   // What is sent to one of the window's spaces (arcla/links.h): an address
   // from another app, or the page of a Little Arcla.
   void OnLink(const GURL& url,
@@ -402,8 +408,6 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // it has none, and takes it from a tab that is neither any more.
   void KeepHomes();
   void ForgetLooseHomes();
-  // The tab is a pinned row or a favorite on another page than its own.
-  static bool AwayFromHome(content::WebContents* contents);
   void MoveToNewFolderOne(const std::string& tab_id);
   void MoveTabOne(const std::string& tab_id,
                   const std::string& place,

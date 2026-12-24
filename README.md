@@ -39,7 +39,8 @@ move with **Export Spaces** there and **Import Spaces** here.
 - **History per space** – **History → This Space Only** has the address bar suggest only what was visited in
   that space.
 - **Command bar** – `⌘T` opens it over the page; nothing is made until you choose. `⌘L` or a click on the pill
-  edits the address in place.
+  edits the address in place. As in Arc, it also runs actions by name: type "new folder", "copy url as
+  markdown", "dark" or "split" and press Enter.
 - **Buttons in the pill** – as in Arc, at the end of the address pill: each extension you pinned in the
   extensions menu, **Copy link** and the Boosts bolt.
 - **Folders** – drag tabs in and out; a folder can hold other folders. A **GitHub folder** (right-click an empty

@@ -5,7 +5,9 @@ address"), against the Firefox build 0.1.6's numbers.
 
 Ctrl+T opens the bar in the middle of the page on screen, as in Arc: no tab is made until something is
 chosen, which opens in a new tab, and Esc leaves all as it was. Ctrl+L and a click on the address pill open
-it over the pill with the address. What is typed lists searches and pages, open tabs as "Switch to Tab".
+it over the pill with the address. What is typed lists searches and pages, open tabs as "Switch to Tab", and
+Arc's menu actions by name: New Folder, Duplicate, Copy URL as Markdown (on a test clipboard, a file) and the
+space's Appearance are run from it.
 
 No real sites: the pages come from a server on this computer (127.0.0.1); every other name fails to resolve.
 """
@@ -15,6 +17,7 @@ import http.server
 import json
 import os
 import sys
+import tempfile
 import threading
 import time
 
@@ -136,7 +139,10 @@ def main():
     base = f"http://127.0.0.1:{server.server_address[1]}"
     url = lambda title: f"{base}/{title.replace(' ', '-')}.html"
 
-    proc, browser, profile = cdp.launch(args.binary, args=[url(TITLES[0])], size=OUTSIDE)
+    # Copy URL as Markdown writes to a file, not the system's clipboard.
+    clip = os.path.join(tempfile.mkdtemp(prefix="arcla-clip-"), "clipboard.txt")
+    proc, browser, profile = cdp.launch(args.binary, args=[url(TITLES[0]), f"--arcla-test-clipboard={clip}"],
+                                        size=OUTSIDE)
     try:
         sidebar = browser.page("chrome://arcla/")
         sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")
@@ -312,6 +318,74 @@ def main():
         bar.wait(HIDDEN, what="the bar closed by the click")
         page.wait("document.hasFocus()", what="the page focused")
         assert sidebar.js(f"{titles}.length") == 4 and not blank(), (sidebar.js(titles), browser.targets())
+
+        step("12. Arc's menu actions: found as they are typed, first when the name starts so; Enter does them")
+
+        def run(typed, title):
+            # The pill opens the bar for the tab on screen, whichever it is.
+            sidebar.click("#pill")
+            bar.wait(SHOWN, what="the bar shown")
+            # (The bar fills in the page's address as it opens: typed after that.)
+            bar.wait("document.querySelector('#input').value.startsWith('http')", what="the address in the bar")
+            type_in(bar, typed)
+            try:
+                bar.wait(f"(() => {{ const r = {ROWS}; return r.length && r[0][0] == 'action'"
+                         f" && r[0][1] == {json.dumps(title)}; }})()", what=f"{title} first for {typed!r}")
+            except AssertionError:
+                print("rows:", bar.js(ROWS), "typed:", bar.js("document.querySelector('#input').value"), flush=True)
+                raise
+            rows = bar.js(ROWS)
+            assert rows[0][1] == title, (typed, rows)
+            mask = bar.js("getComputedStyle(document.querySelector('.result[data-kind=action] .icon')).maskImage")
+            assert "chrome://arcla/icons/" in mask, mask
+            if typed == "new fol":
+                assert bar.js("document.querySelector('.result .title b').textContent") == "New Fol"
+                time.sleep(0.3)
+                browser.screenshot(os.path.join(args.out, "command-action.png"))
+            key(bar, "Enter", "Enter", 13)
+            bar.wait(HIDDEN, what=f"the bar closed after {title}")
+
+        folders = "document.querySelectorAll('#rows .row.folder').length"
+        before = sidebar.js(folders)
+        run("new fol", "New Folder")
+        sidebar.wait(f"{folders} == {before + 1}", what="a new folder")
+        sidebar.js("document.activeElement?.blur()")  # (the new folder's name is being edited)
+        count = sidebar.js(f"{titles}.length")
+        run("dupl", "Duplicate")
+        sidebar.wait(f"{titles}.length == {count + 1}", what="the tab duplicated")
+        # Archive Tab: the duplicate goes to the Archive, as Clear sends tabs there.
+        count = sidebar.js(f"{titles}.length")
+        run("archive t", "Archive Tab")
+        sidebar.wait(f"{titles}.length == {count - 1}", what="the tab archived")
+        run("view arch", "View Archive")
+        sidebar.wait("!document.querySelector('#arcla-archive').hidden", what="the Archive open")
+        sidebar.wait("[...document.querySelectorAll('#arcla-archive-list > *')].some(e => e.textContent.includes('Echo'))",
+                     what="the archived tab in the Archive")
+        sidebar.click("#arcla-archive-btn")
+        sidebar.wait("document.querySelector('#arcla-archive').hidden", what="the Archive closed")
+        page = browser.page(url("Echo"))
+        run("copy url as", "Copy URL as Markdown")
+        end = time.time() + 5
+        while not (os.path.exists(clip) and open(clip).read()):
+            assert time.time() < end, "nothing copied"
+            time.sleep(0.1)
+        assert open(clip).read() == f"[Echo]({url('Echo')})", open(clip).read()
+        run("dark", "Switch to Dark Mode")
+        sidebar.wait("document.documentElement.getAttribute('arcla-mode') == 'dark'", what="the space dark")
+        run("autom", "Switch to Automatic Appearance")
+        sidebar.wait("document.documentElement.getAttribute('arcla-mode') == 'light'", what="the space automatic")
+        # Two letters find by the start of words, after the first row; an address finds none.
+        key(page, "l", "KeyL", 76, ctrl=True)
+        bar.wait(SHOWN, what="the bar shown")
+        bar.wait("document.querySelector('#input').value.startsWith('http')", what="the address in the bar")
+        type_in(bar, "zo")
+        bar.wait(f"(() => {{ const r = {ROWS}; return r.length > 1 && r[1][0] == 'action'; }})()",
+                 what="actions after the first row for 'zo'")
+        assert bar.js(ROWS)[0][0] != "action", bar.js(ROWS)
+        type_in(bar, "dark.example.com")
+        bar.wait(f"{ROWS}.length > 0 && {ROWS}.every(r => r[0] != 'action')", what="no action for an address")
+        key(bar, "Escape", "Escape", 27)
+        bar.wait(HIDDEN, what="the bar closed")
 
         print(f"command test passed; screenshots in {args.out}")
     finally:

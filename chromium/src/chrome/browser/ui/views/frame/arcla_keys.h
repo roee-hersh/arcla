@@ -51,8 +51,8 @@ Table Load(BrowserView* view);
 bool Run(BrowserView* view, const arcla::Hit& hit);
 
 // Copies the address of the page on screen, cleaned (Ctrl+Shift+C), and
-// says so.
-bool CopyLink(BrowserView* view);
+// says so. With `markdown`, as Arc's Copy URL as Markdown: [Title](address).
+bool CopyLink(BrowserView* view, bool markdown = false);
 
 #if BUILDFLAG(IS_MAC)
 // The menu bar shows and uses the browser's keys as the shortcut editor left

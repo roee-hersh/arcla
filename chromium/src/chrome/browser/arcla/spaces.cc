@@ -248,4 +248,30 @@ bool RunKey(int window_id, Key key, int place) {
   return true;
 }
 
+namespace {
+
+std::map<int, ActionHandler>& ActionHandlers() {
+  static base::NoDestructor<std::map<int, ActionHandler>> handlers;
+  return *handlers;
+}
+
+}  // namespace
+
+void SetActionHandler(int window_id, ActionHandler handler) {
+  if (handler) {
+    ActionHandlers()[window_id] = std::move(handler);
+  } else {
+    ActionHandlers().erase(window_id);
+  }
+}
+
+bool RunAction(int window_id, const std::string& action) {
+  auto it = ActionHandlers().find(window_id);
+  if (it == ActionHandlers().end()) {
+    return false;
+  }
+  it->second.Run(action);
+  return true;
+}
+
 }  // namespace arcla

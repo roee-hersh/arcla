@@ -221,6 +221,30 @@ class Sidebar implements TabStripObserver {
         this.spaces_.openAddSite();
       } else if (what === 'boost') {
         this.boosts_.open();
+      } else if (what === 'newSpace') {
+        this.spaces_.newSpace();
+      } else if (what === 'editSpace') {
+        this.spaces_.openEditor();
+      } else if (what === 'clear') {
+        this.clear_();
+      } else if (what === 'collapseFolders' || what === 'expandFolders') {
+        // The command bar's Collapse All Folders and Expand All Folders: the
+        // folders of this space, nested ones too.
+        const open = what === 'expandFolders';
+        for (const row of this.rows_.querySelectorAll<HTMLElement>(
+                 '.row.folder[data-holder]')) {
+          if (row.hasAttribute('open') !== open) {
+            this.top_.handler.setFolderOpen(row.dataset['holder']!, open);
+          }
+        }
+      } else if (what.startsWith('mode:')) {
+        // Switch to Dark Mode, Light Mode, Automatic Appearance: the space's
+        // Appearance, as its menu sets it.
+        const space = this.spaces_.active;
+        const mode = what.slice(5);
+        if (space && ['auto', 'light', 'dark'].includes(mode)) {
+          this.top_.handler.updateSpace({...space, mode});
+        }
       }
     };
     // The sidebar's own menu, where there is no row or tile.

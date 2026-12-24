@@ -88,7 +88,18 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   coming on screen, closes it.
   Ctrl+L and a click on the pill open it exactly over the pill. Differences from the Firefox build: there, Ctrl+T opened a
   blank tab under the bar; its rows come from Chromium's own
-  suggestions (history, open tabs as "Switch to Tab", the search engine), drawn to the Firefox build's numbers;
+  suggestions (history, open tabs as "Switch to Tab", the search engine), drawn to the Firefox build's numbers.
+  As in Arc, it also finds Arc's menu actions as they are typed, by the names (and the second names) of Arc's
+  own menu (Arc's `MainMenu.nib`), for those Arcla has: New Space, New Folder, New Boost, Add Split View,
+  Separate Page from Split View, Next and Previous Space, Rename Space, Copy URL, Copy URL as Markdown
+  (`[Title](address)`, the address cleaned), Pin or Unpin Tab, Reset Tab to Original URL, Archive Tab,
+  Duplicate, Reopen Closed Tab, Clear Unpinned Tabs, Collapse and Expand All Folders, View Archive, Downloads
+  and History, Preferences, Manage Extensions, Toggle Sidebar, the developer tools, Find, Zoom, Print, Save
+  Page As, Cast, Toggle Full Screen, Switch to Dark or Light Mode or Automatic Appearance (the space's), New
+  Little Arcla Window, the window's. Only what can be done on the page on screen is listed. A name the typed
+  text starts (three letters or more) is the first row, which Enter does; one found by the start of its words
+  comes after the first row; nothing that looks like an address finds one. Arc's Easels, Notes, Library,
+  Profiles and meeting actions are not there (Arcla has none of them);
 - a blank new tab is no row (the bar over it stands for it) until a page loads in it, and it closes when you
   leave it (`command.py`, `smoke.py`);
 - hiding the sidebar (`hide.py`): the sidebar button or Ctrl+S leaves only the button, the page takes the
