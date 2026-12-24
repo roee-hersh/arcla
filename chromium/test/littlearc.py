@@ -219,6 +219,10 @@ def main():
         step("1. A link from another app opens in Little Arcla: a small window, no sidebar, Arcla's bar")
         send(base + "/a")
         bar, page = little_on(base + "/a", "a Little Arcla on page A")
+        # In front of the main window, which is shown after the link went its way (a sign-in page a VPN
+        # app opens must not be hidden behind it).
+        wait(lambda: page.js("document.hasFocus()") and not sidebar.js("document.hasFocus()"),
+             "the Little Arcla in front of the main window")
         s = bar.js(BAR)
         assert s["size"][1] == 36 and s["bar"] == [0, 0, s["size"][0], 36], s
         assert s["address"] == base + "/a" and s["button"] == "Open in Personal" and not s["off"] and s["icon"], s
@@ -403,6 +407,10 @@ def main():
         proc, browser, profile, sidebar = start(profile, [other + "/k"])
         kept = False
         bar, page = little_on(other + "/k", "a Little Arcla on page K")
+        # In front of the main window restored behind it, and it stays there.
+        wait(lambda: page.js("document.hasFocus()"), "the Little Arcla in front at start")
+        time.sleep(2)
+        assert page.js("document.hasFocus()"), "the restored main window came in front of the Little Arcla"
         assert len(targets("chrome://arcla/")) == 1 and "Page K" not in main_state()["below"], main_state()
         print("littlearc: all 13 steps passed")
     finally:
