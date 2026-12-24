@@ -230,6 +230,12 @@ struct GithubMarks {
   array<string> outside;
 };
 
+// A pinned row's or a favorite's own page (Arc's pinned URL).
+struct TabHome {
+  string url;
+  string title;
+};
+
 // A row the folder should have.
 struct GithubRow {
   string id;
@@ -493,6 +499,15 @@ interface PageHandler {
   SetFavorite(string tab_id, bool favorite);
   // The sound button on a row: mutes or unmutes the tab.
   SetTabMuted(string tab_id, bool muted);
+  // A pinned row's or a favorite's icon, clicked while its tab is on another
+  // page: the tab goes back to its own page.
+  GoHome(string tab_id);
+  // The title of a pinned row's or a favorite's own page, seen while its tab
+  // is on it (the page's title when it was saved may not have been its last).
+  SetHomeTitle(string tab_id, string title);
+  // A GitHub folder's row's own page is its pull request's (or issue's), as
+  // the folder lists it: for a row made before rows kept their page.
+  SetGithubHome(string tab_id, string url, string title);
 
   // Folders are the browser's tab groups, above the divider. A folder is
   // named by any tab in it (the page uses its holder).
@@ -671,9 +686,10 @@ interface Page {
   // folder, by its holder, to that folder's holder.
   // `other_logins`: the favorites made with other logins than those of the
   // space on screen: they are not shown in it.
+  // `homes`: each pinned row's and favorite's own page, by tab handle.
   TabMarksChanged(array<string> pinned_rows, array<string> holders,
                   map<string, string> spaces, array<string> other_logins,
-                  map<string, string> parents);
+                  map<string, string> parents, map<string, TabHome> homes);
   // The spaces, in order, and the one this window shows. Sent at the start
   // and whenever either changes.
   SpacesChanged(array<Space> spaces, string active_id);

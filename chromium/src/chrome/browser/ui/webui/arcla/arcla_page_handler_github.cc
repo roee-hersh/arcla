@@ -224,6 +224,30 @@ void ArclaPageHandler::GithubForget(const std::string& key) {
   update->Remove(key);
 }
 
+void ArclaPageHandler::SetGithubHome(const std::string& tab_id,
+                                     const std::string& url,
+                                     const std::string& title) {
+  const int index = IndexOf(tab_id);
+  if (index < 0) {
+    return;
+  }
+  content::WebContents* contents =
+      browser_->GetTabStripModel()->GetWebContentsAt(index);
+  const GURL home(url);
+  // Only a GitHub folder's row, and only to a pull request's or an issue's
+  // page on the folder's site.
+  if (arcla::TabData::Get(contents, arcla::kGithubKey).empty() ||
+      !home.is_valid() || !home.SchemeIsHTTPOrHTTPS() ||
+      !url::Origin::Create(GithubBase()).IsSameOriginWith(home) ||
+      !IsItemPage(home.GetPath()) ||
+      arcla::TabData::Get(contents, arcla::kHomeKey) == home.spec()) {
+    return;
+  }
+  MarkValue(index, arcla::kHomeKey, home.spec());
+  MarkValue(index, arcla::kHomeTitleKey, title.substr(0, 300));
+  SendPinnedRows();
+}
+
 void ArclaPageHandler::GithubFetch(const std::string& key,
                                    const std::string& url,
                                    const std::string& accept,
@@ -552,7 +576,10 @@ void ArclaPageHandler::GithubSetRows(
     const std::map<std::string, std::string> extra = {
         {arcla::kSpaceKey, space},
         {arcla::kGithubKey, row->id},
-        {arcla::kGithubFolderKey, key}};
+        {arcla::kGithubFolderKey, key},
+        // Its own page is the pull request's (Arc's pinned URL).
+        {arcla::kHomeKey, url.spec()},
+        {arcla::kHomeTitleKey, row->title.substr(0, 300)}};
     content::WebContents* contents = chrome::AddRestoredTab(
         browser_, navs, TabsOfFolder(model, *group).back() + 1,
         /*selected_navigation=*/0, /*extension_app_id=*/std::string(), group,

@@ -8,7 +8,7 @@
 // to bottom"; the Firefox build's updatePill and fitSite).
 
 import {PageCallbackRouter, PageHandlerFactory, PageHandlerRemote} from './arcla.mojom-webui.js';
-import type {ArchivedTab, Boost, ExtensionButton, GithubMarks, MiniPlayer, PageState, Space} from './arcla.mojom-webui.js';
+import type {ArchivedTab, Boost, ExtensionButton, GithubMarks, MiniPlayer, PageState, Space, TabHome} from './arcla.mojom-webui.js';
 import {isMac} from './platform.js';
 
 // A new tab with no page in it. Its pill holds a quiet prompt.
@@ -70,8 +70,8 @@ export class Top {
   // them); a folder's name is to be typed.
   onTabMarks:
       (pinned: string[], holders: string[], spaces: Map<string, string>,
-       otherLogins: string[], parents: Map<string, string>) => void =
-          () => {};
+       otherLogins: string[], parents: Map<string, string>,
+       homes: Map<string, TabHome>) => void = () => {};
   // The spaces and the one this window shows.
   onSpaces: (spaces: Space[], activeId: string) => void = () => {};
   onEditFolder: (holder: string) => void = () => {};
@@ -125,14 +125,16 @@ export class Top {
         (pinned: string[], holders: string[],
          spaces: {[key: string]: string}|Map<string, string>,
          otherLogins: string[],
-         parents: {[key: string]: string}|Map<string, string>) =>
+         parents: {[key: string]: string}|Map<string, string>,
+         homes: {[key: string]: TabHome}|Map<string, TabHome>) =>
             this.onTabMarks(
                 pinned, holders,
                 spaces instanceof Map ? spaces :
                                         new Map(Object.entries(spaces)),
                 otherLogins,
                 parents instanceof Map ? parents :
-                                         new Map(Object.entries(parents))));
+                                         new Map(Object.entries(parents)),
+                homes instanceof Map ? homes : new Map(Object.entries(homes))));
     this.router_.updateOfferChanged.addListener(
         (offer: string) => this.onUpdateOffer(offer));
     this.router_.miniPlayerChanged.addListener(

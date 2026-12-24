@@ -27,6 +27,9 @@ move with **Export Spaces** there and **Import Spaces** here.
 - **Sidebar** – the address as a pill, favorites, pinned tabs, folders and the day's tabs, newest first: a new
   tab is the first row under **New Tab**, as in Arc; **Clear** sends the unpinned tabs to the Archive. A tab's
   black logo is drawn light in a dark space. `⌘S` hides it.
+- **Pinned URL** – as in Arc, a favorite, pinned tab or folder's tab keeps the page it was saved with: browse
+  away in it and its row keeps that page's icon and title, with a **/** before the title; click the icon (or
+  **Back to Pinned URL** in its menu) to go back.
 - **Spaces** – each with its own tabs, name, icon, colour and Appearance (Auto, Light, Dark). Switch with the dots
   at the bottom or the shortcuts below; the **+** at the bottom makes one. A start reopens every space as it was
   left.

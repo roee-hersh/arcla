@@ -30,6 +30,7 @@ import {Mini} from './mini.js';
 import {Spaces} from './spaces.js';
 import {BLANK, iconTone, NEW_TAB, Top} from './top.js';
 import {Update} from './update.js';
+import type {TabHome} from './arcla.mojom-webui.js';
 
 // A tab's id in the tab service is "number:type"; the page handler knows tabs
 // by the number (the browser's handle of the tab).
@@ -179,11 +180,17 @@ class Sidebar implements TabStripObserver {
   private free_: HTMLElement|null = null;
   private swallowClick_ = false;
 
+  // Each pinned row's and favorite's own page, by tab handle (Arc's pinned
+  // URL), and the titles of them already sent to be kept.
+  private homes_ = new Map<string, TabHome>();
+  private readonly homeTitles_ = new Map<string, string>();
+
   constructor(rows: HTMLElement, top: Top) {
     this.rows_ = rows;
     this.top_ = top;
-    top.onTabMarks = (pinned, holders, spaces, otherLogins, parents) => {
+    top.onTabMarks = (pinned, holders, spaces, otherLogins, parents, homes) => {
       this.pinnedRows_ = new Set(pinned);
+      this.homes_ = homes;
       this.holders_ = new Set(holders);
       this.parents_ = parents;
       this.tabSpaces_ = spaces;
@@ -1625,11 +1632,13 @@ class Sidebar implements TabStripObserver {
         this.tileById_.set(tab.id, tile);
       }
       seen.add(tab.id);
-      tile.title = tab.title || tab.url;
+      const away = this.away_(handleOf(tab.id), tab);
+      tile.title = (away && away.title) || tab.title || tab.url;
       tile.setAttribute('aria-label', tile.title);
       tile.toggleAttribute('selected', tab.isActive);
       tile.toggleAttribute('peekover', handleOf(tab.id) === this.peekOver_);
-      this.fillIcon_(tile, tab);
+      this.fillIcon_(tile, away ? this.homeTab_(tab, away) : tab);
+      this.fillHome_(tile, handleOf(tab.id), tab, away);
       if (this.favs_.children[index] !== tile) {
         this.favs_.insertBefore(tile, this.favs_.children[index] ?? null);
       }
@@ -1660,6 +1669,7 @@ class Sidebar implements TabStripObserver {
     stand.className = 'icon';
     stand.hidden = true;
     tile.appendChild(stand);
+    this.homeOn_(tile, id);
     tile.addEventListener('click', () => this.service_.activateTab(id));
     this.menuOn_(tile, id);
     return tile;
@@ -1742,6 +1752,7 @@ class Sidebar implements TabStripObserver {
     spinner.className = 'icon spinner';
     spinner.hidden = true;
     row.appendChild(spinner);
+    this.homeOn_(row, id);
 
     // A tab playing sound (or muted) has a speaker after its icon; a click
     // mutes or unmutes it.
@@ -1786,11 +1797,13 @@ class Sidebar implements TabStripObserver {
     row.toggleAttribute('pinned', pinned);
 
     this.fillMarks_(row, tab);
-    this.fillIcon_(row, tab);
+    const handle = handleOf(tab.id);
+    const away = this.away_(handle, tab);
+    this.fillIcon_(row, away ? this.homeTab_(tab, away) : tab);
+    this.fillHome_(row, handle, tab, away);
     // A row of a GitHub folder: its pull request's state in its icon, a dot
     // when it changed since it was last opened, and the pull request's title
     // (the page's own repeats the repository and the number).
-    const handle = handleOf(tab.id);
     const gh = this.github_.row(handle);
     if (gh) {
       row.setAttribute('gh', gh.state);
@@ -1811,8 +1824,20 @@ class Sidebar implements TabStripObserver {
       row.removeAttribute('title');
     }
     row.toggleAttribute('ghnew', !!gh?.changed);
-    const text =
-        (gh && this.github_.title(handle, tab.url)) || tab.title || tab.url;
+    // On another page than its own, the row keeps its own page's title, as
+    // Arc's pinned tabs do; the page it is on is in its tip.
+    if (!gh) {
+      const tip = away ? `${tab.title || tab.url}\n${tab.url}` : '';
+      if ((row.getAttribute('title') ?? '') !== tip) {
+        if (tip) {
+          row.title = tip;
+        } else {
+          row.removeAttribute('title');
+        }
+      }
+    }
+    const text = (gh && (away ? gh.item?.title : this.github_.title(handle, tab.url))) ||
+        (away && away.title) || tab.title || tab.url;
     const title = row.querySelector<HTMLElement>('.title')!;
     if (title.textContent !== text) {
       title.textContent = text;
@@ -1908,6 +1933,88 @@ class Sidebar implements TabStripObserver {
     const loading = row.hasAttribute('busy');
     icon.hidden = !favicon || loading;
     stand.hidden = !!favicon || loading;
+  }
+
+  // Arc's pinned URL: a pinned row or a favorite whose tab went to another
+  // page keeps its own page's icon (and a row its title), with a slash
+  // before the title; a click on the icon takes the tab back.
+  private homeOn_(element: HTMLElement, id: string) {
+    const slash = document.createElement('span');
+    slash.className = 'slash';
+    slash.textContent = '/';
+    slash.hidden = true;
+    element.appendChild(slash);
+    const back = document.createElement('button');
+    back.className = 'home';
+    back.title = 'Back to Pinned URL';
+    back.setAttribute('aria-label', 'Back to Pinned URL');
+    back.hidden = true;
+    back.addEventListener('click', e => {
+      e.stopPropagation();
+      this.service_.activateTab(id);
+      this.top_.handler.goHome(handleOf(id));
+    });
+    element.appendChild(back);
+  }
+
+  // The tab's own page, when the tab is on another one; null otherwise (and
+  // for a tab that is neither a pinned row nor a favorite).
+  private away_(handle: string, tab: Tab): TabHome|null {
+    const home = this.homes_.get(handle);
+    if (!home || !tab.url || BLANK.has(tab.url)) {
+      return null;
+    }
+    // A GitHub folder's row is on its pull request on any of its pages. (A
+    // row made before rows kept their page is given its pull request's.)
+    const gh = this.github_.row(handle);
+    if (gh?.item && gh.item.url && home.url !== gh.item.url &&
+        this.homeTitles_.get(`gh:${handle}`) !== gh.item.url) {
+      this.homeTitles_.set(`gh:${handle}`, gh.item.url);
+      this.top_.handler.setGithubHome(handle, gh.item.url, gh.item.title);
+    }
+    if (gh) {
+      const rest = tab.url.startsWith(home.url) ?
+          tab.url.slice(home.url.length) : null;
+      return rest !== null && /^($|[/?#])/.test(rest) ? null : home;
+    }
+    let now: URL;
+    let own: URL;
+    try {
+      now = new URL(tab.url);
+      own = new URL(home.url);
+    } catch (e) {
+      return null;
+    }
+    const path = (u: URL) => u.pathname.replace(/(.)\/+$/, '$1');
+    return now.origin !== own.origin || path(now) !== path(own) ? home : null;
+  }
+
+  // The row's own page, drawn as a tab not loaded: its icon is the one the
+  // browser keeps for that page.
+  private homeTab_(tab: Tab, home: TabHome): Tab {
+    return {
+      ...tab,
+      url: home.url,
+      title: home.title || tab.title,
+      favicon: {...tab.favicon, dataUrl: ''},
+      networkState: TabNetworkState.kNone,
+    };
+  }
+
+  private fillHome_(
+      element: HTMLElement, handle: string, tab: Tab, away: TabHome|null) {
+    element.toggleAttribute('away', !!away);
+    element.querySelector<HTMLElement>('.slash')!.hidden = !away;
+    element.querySelector<HTMLElement>('.home')!.hidden = !away;
+    // Its own page's title as the page last had it, kept with the tab.
+    const home = this.homes_.get(handle);
+    const loading = tab.networkState === TabNetworkState.kWaiting ||
+        tab.networkState === TabNetworkState.kLoading;
+    if (home && !away && !loading && tab.title && tab.title !== tab.url &&
+        tab.title !== home.title && this.homeTitles_.get(handle) !== tab.title) {
+      this.homeTitles_.set(handle, tab.title);
+      this.top_.handler.setHomeTitle(handle, tab.title);
+    }
   }
 
   private dividerRow_(): HTMLElement {

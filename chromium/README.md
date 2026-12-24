@@ -66,6 +66,13 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - favorites (the browser's pinned tabs) as tiles, pinned rows above the divider, both kept through a restart and
   when a closed tab is reopened (`pins.py`); a new tab, from anywhere, is the first row under New Tab; the tab's
   menu (right click) with Add to Favorites, Pin, Move to New Folder, Remove from Folder, Reload, Close Tab;
+- Arc's pinned URL (`pins.py`, `github.py`): a favorite, a pinned row and a row in a folder keep the page they
+  were saved with (`arcla.home`, its title `arcla.home.title`, with the session), from the moment they go above
+  the divider (a tab under it forgets it). On another site or path, the row keeps that page's icon (the one the
+  browser kept for it) and title, with a slash before the title and the page it is on in its tip; a favorite
+  keeps its icon. Over the icon an arrow, and a click takes the tab back; the tab's menu starts with **Back to
+  Pinned URL**. A GitHub folder's row is on its pull request on any of its pages, and keeps its title and state.
+  Differences: Arc's way to save another page as the pinned one is not built yet.
 - folders (the browser's tab groups) above the divider: the folder button makes an empty one with its name being
   typed, a click opens or closes it (the tab on screen stays in sight), rows in it are 16 further in, it stays
   when its last tab leaves (each folder keeps a hidden blank "holder" tab, as in the Firefox build), and its menu
