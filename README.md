@@ -64,6 +64,8 @@ move with **Export Spaces** there and **Import Spaces** here.
 - **Boosts** – the ⚡ in the pill: zap parts of a site away, change its font, tint it or add your own CSS; it comes
   back on every visit.
 - **Mini player** – a tab playing sound that you left gets a player at the bottom of the sidebar.
+- **Picture-in-picture by itself** – as in Arc, a video playing in a tab you leave for another tab or space
+  moves to a small window of its own, and back into the page when you return.
 - **Ad blocker** – uBlock Origin Lite comes installed in every new profile, as an ordinary extension you can turn
   off or remove; **Block Ads and Trackers** in the sidebar's right-click menu.
 - **Import from Arc** – each space with its pinned tabs, folders, split views and favourites, plus history and

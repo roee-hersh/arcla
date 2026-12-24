@@ -15,7 +15,7 @@ Arcla itself, on Chromium (since 1.0; the Firefox build ended at 0.1.6). The pla
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons (`branding/`), by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `update.py` (driver: `cdp.py`; on a Mac see [`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `pip.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `update.py` (driver: `cdp.py`; on a Mac see [`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
 
 ## Status
 
@@ -218,8 +218,16 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   nothing runs in the page. Differences: the picture is loaded by Chromium's own loader for media pictures
   (as its media controls do), not Arcla's cookie-less fetch with a 1 MB limit; Chromium drops a muted tab's
   media from its session, so a tab muted from the card keeps its card as it was until it is unmuted; Arcla
-  does not move a video to Picture-in-Picture when its tab is left (a tab with a Picture-in-Picture video
-  has no card, which no test covers).
+  a tab whose video is in Picture-in-Picture has no card (`pip.py` checks it).
+
+- Picture-in-Picture by itself (`pip.py`): as in Arc and the Firefox build, a video playing with sound
+  goes to a Picture-in-Picture window of its own when its tab is left for another tab or space, and back
+  into the page when the tab is on screen again; a paused video stays. It is Chromium's own automatic
+  Picture-in-Picture with two defaults changed in the patch: the browser starts it for any site's video
+  (`BrowserInitiatedAutomaticPictureInPicture`, which Chromium has off), and the site setting "Automatic
+  picture-in-picture" is Allow, not Ask, so no prompt comes first and a site can still be blocked in its
+  site settings. Chromium's own conditions stay: https pages only, one video playing with sound, not while
+  the page uses the camera or microphone, and not over a Picture-in-Picture window already open.
 
 - Little Arcla and links from other apps (`littlearc.py`): a link another app hands to Arcla (an address on
   the command line, which is how Windows hands one over) goes where its site's rule says, else to a Little
