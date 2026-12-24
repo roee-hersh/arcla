@@ -926,6 +926,42 @@ button {
 
 /* Another space: its name and its tabs slide in from its side (the Firefox
  * build's arcla-slide). */
+/* A swipe on the touchpad (spaces.ts setUpSwipe_): the space's name row and
+ * tabs follow the fingers, and the next space's name slides in beside. */
+#sidebar[arcla-swiping] > :is(#arcla-space-head, #rows) {
+  opacity: var(--arcla-swipe-fade, 1);
+  transform: translateX(var(--arcla-swipe-x, 0));
+}
+
+#sidebar[arcla-swiping='back'] > :is(#arcla-space-head, #rows) {
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.22s ease;
+}
+
+#arcla-swipe-clip {
+  display: none;
+  left: 0;
+  overflow: clip;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  z-index: 5;
+}
+
+#arcla-swipe-clip[shown] {
+  display: block;
+}
+
+#arcla-swipe-ghost {
+  align-items: center;
+  box-sizing: border-box;
+  color: var(--arcla-muted);
+  display: flex;
+  font-size: 12px;
+  font-weight: 600;
+  height: 100%;
+  white-space: nowrap;
+}
+
 #sidebar[arcla-slide='next'] > :is(#arcla-space-head, #rows) {
   animation: arcla-slide-next 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
 }

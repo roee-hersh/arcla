@@ -118,7 +118,11 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - spaces (`spaces.py`): a first start has one, Personal, lavender. A window shows one space: its name above
   the divider, its dot lit in the bottom row, its colour and Appearance on the window and the sidebar, and only
   its tabs. A dot goes to its space and to the tab used there last (a space with none gets a blank tab). The name and the tabs
-  slide in from the new space's side (0.26 s, as in the Firefox build). The
+  slide in from the new space's side (0.26 s, as in the Firefox build). Two fingers sideways on the
+  sidebar's touchpad switch too, as in Arc and the Firefox build: the name and the tabs follow the
+  fingers, the next space's name slides in beside, and past a third of the sidebar or with a flick that
+  space opens; a shorter swipe springs back, and before the first or after the last space the list only
+  gives a little. Up and down still scroll the list; a swipe over the page still goes back and forward. The
   bottom row's "+" opens Arc's menu over it (the keys: Up, Down, Enter, Esc): New Space, New Folder | New
   Boost (greyed where the page can have none) | New Split, New Tab (Ctrl+T); Arc's New Easel is left out, as
   Arcla has no Easels. New Space makes "Space N" with the next unused colour, goes to it and opens its menu: icon, name,

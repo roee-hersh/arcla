@@ -31,7 +31,7 @@ move with **Export Spaces** there and **Import Spaces** here.
   away in it and its row keeps that page's icon and title, with a **/** before the title; click the icon (or
   **Back to Pinned URL** in its menu) to go back. A page under its own (a pull request's commits) is not away.
 - **Spaces** – each with its own tabs, name, icon, colour and Appearance (Auto, Light, Dark). Switch with the dots
-  at the bottom or the shortcuts below; the **+** at the bottom makes one. A start reopens every space as it was
+  at the bottom, two fingers sideways on the sidebar, or the shortcuts below; the **+** at the bottom makes one. A start reopens every space as it was
   left.
 - **Logins per space** – a new space has its own cookies and sign-ins, so you can be signed in to one site as
   two people; **Logins → Shared** in the space's **…** menu puts it on another space's. History, bookmarks,
