@@ -60,7 +60,11 @@ def main():
         step("5. The pages that name the browser call it Arcla")
         browser.new_tab("chrome://version/")
         version = browser.page("chrome://version/")
-        version.wait("document.readyState == 'complete'", what="chrome://version")
+        # readyState can be "complete" on the document the tab had before
+        # chrome://version replaced it, with no body yet: wait for the text.
+        version.wait("document.readyState == 'complete' && document.body"
+                     " && document.body.innerText.includes('Chromium Authors')",
+                     what="chrome://version")
         text = version.js("document.body.innerText")
         assert re.search(r"^Arcla\s+159\.", text, re.M), text[:200]
         assert "The Chromium Authors" in text  # the engine's authors keep their credit
