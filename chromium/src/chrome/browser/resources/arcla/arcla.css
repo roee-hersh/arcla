@@ -324,6 +324,7 @@ button {
   display: flex;
   justify-content: center;
   min-width: 0;
+  position: relative;
 }
 
 #favs .fav:hover {
@@ -2204,4 +2205,59 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
 
 #arcla-add-menu [data-item='tab'] {
   --icon: url(icons/new-tab.svg);
+}
+
+/* Arc's pinned URL: a pinned row or a favorite whose tab went to another page
+ * keeps its own page's icon, a row with a slash before its title; over the
+ * icon, an arrow takes the tab back. */
+.row .slash {
+  color: var(--arcla-fg-50);
+  flex: none;
+  margin-inline-end: 6px;
+}
+
+#favs .fav .slash {
+  display: none;
+}
+
+.row .home,
+#favs .fav .home {
+  background: transparent;
+  border: 0;
+  height: 16px;
+  padding: 0;
+  position: absolute;
+  width: 16px;
+}
+
+.row .home {
+  inset-inline-start: 10px;
+  top: 8px;
+}
+
+#favs .fav .home {
+  height: 20px;
+  inset: 0;
+  margin: auto;
+  width: 20px;
+}
+
+.row .home[hidden],
+#favs .fav .home[hidden] {
+  display: none;
+}
+
+.row .home:hover::before,
+#favs .fav .home:hover::before {
+  background: var(--arcla-fg-70);
+  content: '';
+  display: block;
+  height: 100%;
+  mask: url(icons/back.svg) center / 16px no-repeat;
+  width: 100%;
+}
+
+.row:has(> .home:hover) > .icon,
+#favs .fav:has(> .home:hover) > .icon {
+  visibility: hidden;
 }

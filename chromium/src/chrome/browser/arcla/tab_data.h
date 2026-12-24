@@ -36,6 +36,11 @@ inline constexpr char kParentKey[] = "arcla.parent";
 inline constexpr char kGithubFolderKey[] = "arcla.gh.folder";
 inline constexpr char kGithubKey[] = "arcla.gh";
 inline constexpr char kGithubWasKey[] = "arcla.gh.was";
+// A pinned row's or a favorite's own page, as Arc keeps it: the address it was
+// saved with and that page's title. Browsing away in the tab leaves them; the
+// row shows them and its icon takes the tab back.
+inline constexpr char kHomeKey[] = "arcla.home";
+inline constexpr char kHomeTitleKey[] = "arcla.home.title";
 
 // The tab's logins (arcla/logins.h), kept so that it comes back with them:
 // a set's id, or kOwnLoginsValue for the profile's own. A tab with no value

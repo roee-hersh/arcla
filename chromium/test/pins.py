@@ -32,6 +32,11 @@ class Echo(http.server.BaseHTTPRequestHandler):
         elif self.path == "/echo.png":
             import base64
             body, kind = base64.b64decode(png((220, 30, 30)).split(",", 1)[1]), "image/png"
+        elif self.path == "/other":
+            body, kind = b"<title>Other page</title><link rel=icon href=/other.png><h1>Other</h1>", "text/html"
+        elif self.path == "/other.png":
+            import base64
+            body, kind = base64.b64decode(png((30, 30, 220)).split(",", 1)[1]), "image/png"
         else:
             self.send_error(404)
             return
@@ -168,6 +173,59 @@ def main():
                      " == 'Echo')?.querySelector('img.icon:not([hidden])')?.getAttribute('src')"
                      "?.startsWith('data:image/png') === true", what="Echo's icon from history")
         assert len(ECHO_HITS) == hits, "Echo was loaded: its icon did not come from history"
+        echo_icon = sidebar.js("[...document.querySelectorAll('.row.tab')].find(r => r.querySelector('.title')"
+                               ".textContent == 'Echo').querySelector('img.icon').getAttribute('src')")
+
+        step("10. A pinned row browsed away keeps its page's icon and title, a slash before it; its icon goes back")
+        sidebar.js(f"arcla.sidebar.setPinnedRow({json.dumps(tab_id(sidebar, 'Echo'))}, true)")
+        wait_state(sidebar, {"favorites": ["Alpha"], "pinned": ["Delta", "Echo"], "below": ["Beta", "Gamma"]},
+                   "Echo pinned")
+        row = ("[...document.querySelectorAll('.row.tab')].find(r => r.querySelector('.title').textContent"
+               " == 'Echo')")
+        sidebar.js(f"{row}.click()")
+        page = browser.page(echo)
+        page.wait("document.title == 'Echo'", what="Echo loaded")
+        assert sidebar.js(f"!{row}.hasAttribute('away') && {row}.querySelector('.slash').hidden"), "away on its own page"
+        page.js("location.href = '/other'")
+        sidebar.wait(f"{row}?.hasAttribute('away') === true", what="the row away from its page")
+        away = sidebar.js(f"""(() => {{ const r = {row}; return {{
+            slash: !r.querySelector('.slash').hidden, back: !r.querySelector('.home').hidden,
+            tip: r.title, icon: r.querySelector('img.icon').getAttribute('src') }}; }})()""")
+        assert away["slash"] and away["back"] and away["tip"].startswith("Other page"), away
+        # (Echo's icon as the browser keeps it, not the blue one of the page on screen.)
+        sidebar.wait(f"{row}.querySelector('img.icon').getAttribute('src') == {json.dumps(echo_icon)} && "
+                     f"{row}.querySelector('img.icon:not([hidden])') != null", what="the row's own icon")
+        time.sleep(0.5)  # the frame on screen catches up with the page
+        browser.screenshot(os.path.join(args.out, "pins-away.png"))
+        sidebar.js(f"{row}.querySelector('.home').click()")
+        sidebar.wait(f"{row}?.hasAttribute('away') === false", what="back on its own page")
+        browser.page(echo).wait("document.title == 'Echo'", what="the tab back on Echo")
+        sidebar.wait(f"{row}.title == ''", what="no tip back home")
+
+        step("11. So does a row in a folder; made a favorite while away, it keeps its page; its icon goes back")
+        sidebar.js(f"arcla.sidebar.moveToNewFolder({json.dumps(tab_id(sidebar, 'Echo'))})")
+        sidebar.wait(f"{row}?.closest('[data-holder]') != null || {row}?.hasAttribute('infolder') || "
+                     f"document.querySelectorAll('.row.folder').length > 0", what="Echo in a folder")
+        browser.page(echo).js("location.href = '/other'")
+        sidebar.wait(f"{row}?.hasAttribute('away') === true", what="the folder's row away from its page")
+        sidebar.js(f"arcla.sidebar.setFavorite({json.dumps(tab_id(sidebar, 'Echo'))}, true)")
+        wait_state(sidebar, {"favorites": ["Alpha", "Echo"], "pinned": ["Delta"], "below": ["Beta", "Gamma"]},
+                   "Echo a favorite")
+        tile = "[...document.querySelectorAll('#favs .fav')].find(t => t.title == 'Echo')"
+        sidebar.wait(f"{tile}?.hasAttribute('away') === true", what="the favorite away from its page")
+        assert sidebar.js(f"!{tile}.querySelector('.home').hidden"), "no way back on the favorite"
+        time.sleep(3)  # the session is written every few seconds
+
+        step("12. After a restart, a favorite away from its page still knows its page")
+        cdp.quit(proc, browser, profile, keep_profile=True)
+        kept = True
+        proc, browser, _ = cdp.launch(args.binary, profile=profile)
+        kept = False
+        sidebar = browser.page("chrome://arcla/")
+        sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")
+        sidebar.wait(f"{tile}?.hasAttribute('away') === true", what="the restored favorite away from its page")
+        sidebar.js(f"{tile}.querySelector('.home').click()")
+        sidebar.wait(f"{tile}?.hasAttribute('away') === false", what="the favorite back on its page")
         server.shutdown()
 
         print(f"pins test passed; screenshot in {os.path.join(args.out, 'pins-window.png')}")

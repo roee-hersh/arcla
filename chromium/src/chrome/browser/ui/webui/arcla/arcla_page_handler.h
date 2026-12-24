@@ -90,6 +90,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void SetPinnedRow(const std::string& tab_id, bool pinned) override;
   void SetFavorite(const std::string& tab_id, bool favorite) override;
   void SetTabMuted(const std::string& tab_id, bool muted) override;
+  void GoHome(const std::string& tab_id) override;
+  void SetHomeTitle(const std::string& tab_id,
+                    const std::string& title) override;
   void MiniPlayerAct(const std::string& what) override;
   void AddLinkSite(const std::string& site,
                    AddLinkSiteCallback callback) override;
@@ -392,6 +395,12 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // The tab's own moves, one tab at a time (the mojom calls above hold its
   // split round them).
   void SetPinnedRowOne(const std::string& tab_id, bool pinned);
+  // Gives each pinned row and favorite its own page (the one it is on) when
+  // it has none, and takes it from a tab that is neither any more.
+  void KeepHomes();
+  void ForgetLooseHomes();
+  // The tab is a pinned row or a favorite on another page than its own.
+  static bool AwayFromHome(content::WebContents* contents);
   void MoveToNewFolderOne(const std::string& tab_id);
   void MoveTabOne(const std::string& tab_id,
                   const std::string& place,

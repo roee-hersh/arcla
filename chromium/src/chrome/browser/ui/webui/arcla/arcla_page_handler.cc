@@ -108,6 +108,7 @@
 #include "components/security_state/core/security_state.h"
 #include "components/url_formatter/url_formatter.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/common/referrer.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/reload_type.h"
 #include "content/public/browser/web_contents.h"
@@ -617,6 +618,7 @@ enum MenuCommand {
   kSeparateSplit,
   kNewFolderInside,
   kMoveOutOfFolder,
+  kBackHome,
   // The sidebar's own menu.
   kSidebarNewTab = 2000,
   kSidebarNewFolder,
@@ -714,6 +716,11 @@ void ArclaPageHandler::ShowTabMenu(const std::string& tab_id,
       !model->IsTabPinned(active) &&
       !model->GetSplitForTab(active).has_value() &&
       !arcla::TabData::IsHolder(model->GetWebContentsAt(active));
+  // On another page than its own: back to it, as Arc's "Back to Pinned URL".
+  if (AwayFromHome(model->GetWebContentsAt(index))) {
+    menu_model_->AddItem(kBackHome, u"Back to Pinned URL");
+    menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
+  }
   if (!favorite && !in_split) {
     menu_model_->AddItem(kFavorite, u"Add to Favorites");
   } else if (favorite) {
@@ -2011,6 +2018,9 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
     case kSeparateSplit:
       SeparateSplit(id);
       break;
+    case kBackHome:
+      GoHome(id);
+      break;
     case kReload:
       tab->GetContents()->GetController().Reload(content::ReloadType::NORMAL,
                                                  /*check_for_repost=*/true);
@@ -2717,7 +2727,148 @@ void ArclaPageHandler::TidyHolders() {
   }
 }
 
+namespace {
+
+// A tab above the divider, Arc's pinned tabs: a favorite, a pinned row or a
+// row in a folder (not a folder's holder).
+bool IsSaved(TabStripModel* model, int index) {
+  content::WebContents* contents = model->GetWebContentsAt(index);
+  return !arcla::TabData::IsHolder(contents) &&
+         (model->IsTabPinned(index) || arcla::TabData::IsPinnedRow(contents) ||
+          model->GetTabGroupForTab(index).has_value());
+}
+
+}  // namespace
+
+void ArclaPageHandler::KeepHomes() {
+  TabStripModel* model = browser_->GetTabStripModel();
+  bool loose = false;
+  for (int i = 0; i < model->count(); ++i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    if (arcla::TabData::IsHolder(contents)) {
+      continue;
+    }
+    const bool has = !arcla::TabData::Get(contents, arcla::kHomeKey).empty();
+    if (!IsSaved(model, i)) {
+      loose = loose || has;
+      continue;
+    }
+    if (has) {
+      continue;
+    }
+    // The page it is on, or the one it is going to (a tab not loaded yet).
+    GURL url = contents->GetLastCommittedURL();
+    if (url.is_empty() || url == GURL(url::kAboutBlankURL)) {
+      url = contents->GetVisibleURL();
+    }
+    // (A blank or browser page is no page to go back to.)
+    if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
+      continue;
+    }
+    MarkValue(i, arcla::kHomeKey, url.spec());
+    const std::string title = base::UTF16ToUTF8(contents->GetTitle());
+    if (!title.empty() && title != url.spec() &&
+        contents->GetLastCommittedURL() == url) {
+      MarkValue(i, arcla::kHomeTitleKey, title.substr(0, 300));
+    }
+  }
+  // A tab under the divider forgets its page, once it has stayed there (a row
+  // moved from a folder to the favorites is neither for a moment).
+  if (loose) {
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&ArclaPageHandler::ForgetLooseHomes,
+                                  weak_factory_.GetWeakPtr()));
+  }
+}
+
+void ArclaPageHandler::ForgetLooseHomes() {
+  TabStripModel* model = browser_->GetTabStripModel();
+  for (int i = 0; i < model->count(); ++i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    if (!IsSaved(model, i) &&
+        !arcla::TabData::Get(contents, arcla::kHomeKey).empty()) {
+      MarkValue(i, arcla::kHomeKey, std::string());
+      MarkValue(i, arcla::kHomeTitleKey, std::string());
+    }
+  }
+}
+
+// static
+bool ArclaPageHandler::AwayFromHome(content::WebContents* contents) {
+  const GURL home(arcla::TabData::Get(contents, arcla::kHomeKey));
+  if (!home.is_valid()) {
+    return false;
+  }
+  GURL now = contents->GetLastCommittedURL();
+  if (now.is_empty()) {
+    now = contents->GetVisibleURL();
+  }
+  if (!now.is_valid() || now == GURL(url::kAboutBlankURL)) {
+    return false;
+  }
+  // A GitHub folder's row is on its pull request on any of its pages (its
+  // files, its commits), as the folder has it.
+  if (!arcla::TabData::Get(contents, arcla::kGithubKey).empty()) {
+    const std::string& at = now.spec();
+    const std::string& own = home.spec();
+    return !(at.starts_with(own) &&
+             (at.size() == own.size() ||
+              std::string_view("/?#").find(at[own.size()]) !=
+                  std::string_view::npos));
+  }
+  // Another page: another site or another path (not another part of the
+  // same page, or the same page asked otherwise).
+  const auto path = [](const GURL& url) {
+    std::string_view p = url.path();
+    while (p.size() > 1 && p.back() == '/') {
+      p.remove_suffix(1);
+    }
+    return std::string(p);
+  };
+  return now.DeprecatedGetOriginAsURL() != home.DeprecatedGetOriginAsURL() ||
+         path(now) != path(home);
+}
+
+void ArclaPageHandler::GoHome(const std::string& tab_id) {
+  const int index = IndexOf(tab_id);
+  if (index < 0) {
+    return;
+  }
+  content::WebContents* contents =
+      browser_->GetTabStripModel()->GetWebContentsAt(index);
+  const GURL home(arcla::TabData::Get(contents, arcla::kHomeKey));
+  if (!home.is_valid() || !home.SchemeIsHTTPOrHTTPS() ||
+      !AwayFromHome(contents)) {
+    return;
+  }
+  contents->GetController().LoadURL(home, content::Referrer(),
+                                    ui::PAGE_TRANSITION_AUTO_BOOKMARK,
+                                    std::string());
+}
+
+void ArclaPageHandler::SetHomeTitle(const std::string& tab_id,
+                                    const std::string& title) {
+  const int index = IndexOf(tab_id);
+  if (index < 0 || title.empty()) {
+    return;
+  }
+  content::WebContents* contents =
+      browser_->GetTabStripModel()->GetWebContentsAt(index);
+  if (arcla::TabData::Get(contents, arcla::kHomeKey).empty() ||
+      AwayFromHome(contents) ||
+      base::UTF16ToUTF8(contents->GetTitle()) != title) {
+    return;
+  }
+  const std::string kept = title.substr(0, 300);
+  if (arcla::TabData::Get(contents, arcla::kHomeTitleKey) == kept) {
+    return;
+  }
+  MarkValue(index, arcla::kHomeTitleKey, kept);
+  SendPinnedRows();
+}
+
 void ArclaPageHandler::SendPinnedRows() {
+  KeepHomes();
   TabStripModel* model = browser_->GetTabStripModel();
   std::vector<std::string> pinned;
   std::vector<std::string> holders;
@@ -2761,9 +2912,18 @@ void ArclaPageHandler::SendPinnedRows() {
       }
     }
   }
+  base::flat_map<std::string, arcla::mojom::TabHomePtr> homes;
+  for (int i = 0; i < model->count(); ++i) {
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    std::string url = arcla::TabData::Get(contents, arcla::kHomeKey);
+    if (!url.empty() && IsSaved(model, i)) {
+      homes[IdOf(model->GetTabAtIndex(i))] = arcla::mojom::TabHome::New(
+          std::move(url), arcla::TabData::Get(contents, arcla::kHomeTitleKey));
+    }
+  }
   page_->TabMarksChanged(std::move(pinned), std::move(holders),
                          std::move(spaces), std::move(other_logins),
-                         std::move(parents));
+                         std::move(parents), std::move(homes));
   SendGithubMarks();
 }
 

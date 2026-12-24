@@ -611,6 +611,17 @@ def main():
         r = rows("Pull requests")
         check(r["rows"][0] == ["Add the Mac preview script", "open", False, True], f"the clicked row: {r}")
         check(pages(base + "/acme/web/pull/40") == 1, "the pull request's page is not in a tab")
+        # Browsed away in its tab (Arc's pinned tabs): the row keeps the pull request, a slash before its
+        # title; its icon takes the tab back.
+        row40 = ("[...document.querySelectorAll('.row.tab')].find(r => r.querySelector('.title').textContent"
+                 " == 'Add the Mac preview script')")
+        s["browser"].page(base + "/acme/web/pull/40").js(f"location.href = {json.dumps(base + '/acme/web')}")
+        wait_for(lambda: js(f"!!{row40}?.hasAttribute('away')"), bool, "the row away from its pull request")
+        check(js(f"!{row40}.querySelector('.slash').hidden && {row40}.hasAttribute('gh')"),
+              "the away row lost its slash or its pull request")
+        js(f"{row40}.querySelector('.home').click()")
+        wait_for(lambda: js(f"!{row40}?.hasAttribute('away')"), bool, "the row back on its pull request")
+        wait_for(lambda: pages(base + "/acme/web/pull/40"), lambda n: n == 1, "the tab back on the pull request")
 
         do("Two pull requests change: a dot on each and a count on the folder")
         # 41 changed (it moves up past 40, as the list is newest change first); 12 is new to the folder.
