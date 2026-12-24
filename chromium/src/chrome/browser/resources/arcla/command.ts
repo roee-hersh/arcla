@@ -99,9 +99,13 @@ class CommandBar {
     inner.className = 'inner';
     row.append(inner);
 
-    if (s.kind === 'search' || s.kind === 'ai') {
+    if (s.kind === 'search' || s.kind === 'ai' || s.kind === 'action') {
       const icon = document.createElement('span');
       icon.className = 'icon mask';
+      // One of Arc's menu actions: its own icon, in the text's colour.
+      if (s.kind === 'action' && s.icon) {
+        icon.style.maskImage = `url(${s.icon})`;
+      }
       inner.append(icon);
     } else {
       const icon = document.createElement('img');

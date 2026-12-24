@@ -67,7 +67,11 @@ class ArclaCommandHandler : public arcla::mojom::CommandHandler,
     int match = -1;
     std::string ai_kind;
     std::u16string ai_text;
+    // One of Arc's menu actions (kActions in the .cc), or -1.
+    int action = -1;
   };
+  // Runs action `index` of kActions in this window.
+  void RunAction(int index);
   std::vector<Row> rows_;
 };
 

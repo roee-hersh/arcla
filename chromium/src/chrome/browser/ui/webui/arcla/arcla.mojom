@@ -420,7 +420,8 @@ struct Suggestion {
   // the page's address.
   string detail;
   bool detail_is_url;
-  // "search", "page" or "tab": which icon the row gets.
+  // "search", "page", "tab", "ai" or "action" (one of Arc's menu actions,
+  // with `icon` its own): which icon the row gets.
   string kind;
   url.mojom.Url url;
   // The page's own icon, when the browser has one (chrome://favicon2/...).

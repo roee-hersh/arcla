@@ -168,6 +168,9 @@ ArclaPageHandler::ArclaPageHandler(
   arcla::SetKeyHandler(WindowId(),
                        base::BindRepeating(&ArclaPageHandler::OnKey,
                                            base::Unretained(this)));
+  arcla::SetActionHandler(WindowId(),
+                          base::BindRepeating(&ArclaPageHandler::OnAction,
+                                              base::Unretained(this)));
   AdoptTabs();
   MarkLogins();
   QueueEnforceLogins();
@@ -295,6 +298,7 @@ ArclaPageHandler::~ArclaPageHandler() {
     base::PowerMonitor::GetInstance()->RemovePowerSuspendObserver(this);
   }
   arcla::SetKeyHandler(WindowId(), arcla::KeyHandler());
+  arcla::SetActionHandler(WindowId(), arcla::ActionHandler());
   arcla::SetLinkHandler(WindowId(), arcla::LinkHandler());
   arcla::ForgetWindow(WindowId());
   browser_->GetTabStripModel()->RemoveObserver(this);
@@ -3233,6 +3237,32 @@ void ArclaPageHandler::OnKey(arcla::Key key, int place) {
       }
       break;
     }
+  }
+}
+
+void ArclaPageHandler::OnAction(const std::string& action) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  tabs::TabInterface* tab = model->GetActiveTab();
+  const std::string id = tab ? IdOf(tab) : std::string();
+  if (action == "newFolder") {
+    NewFolder();
+  } else if (action == "newSplit") {
+    NewSplit();
+  } else if (action == "separateSplit") {
+    SeparateSplit(id);
+  } else if (action == "resetTab") {
+    GoHome(id);
+  } else if (action == "pin") {
+    OnKey(arcla::Key::kPin, 0);
+  } else if (action == "archiveTab") {
+    // Arc's Archive Tab: to the Archive, as Clear sends tabs there.
+    ClearTabs({id});
+  } else if (action == "importArc") {
+    ImportFromArc();
+  } else {
+    // The rest the sidebar does, as for its own menu: newSpace, editSpace,
+    // archive, boost, clear, collapseFolders, expandFolders, mode:<mode>.
+    page_->SidebarMenuChose(action);
   }
 }
 

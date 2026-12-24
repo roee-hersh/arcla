@@ -12,6 +12,7 @@
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/thread_pool.h"
 #include "build/build_config.h"
@@ -171,7 +172,7 @@ bool Run(BrowserView* view, const arcla::Hit& hit) {
   return false;
 }
 
-bool CopyLink(BrowserView* view) {
+bool CopyLink(BrowserView* view, bool markdown) {
   content::WebContents* contents = view->GetActiveWebContents();
   const GURL url = contents ? contents->GetVisibleURL() : GURL();
   // Not an empty page.
@@ -183,7 +184,25 @@ bool CopyLink(BrowserView* view) {
   }
   // The encoded address, as the address bar copies it: a look-alike name
   // stays visible as xn--...
-  const std::string text = arcla::CleanLink(url).spec();
+  std::string text = arcla::CleanLink(url).spec();
+  if (markdown) {
+    // The title's own brackets are escaped, so that the link stays one.
+    std::string title = base::UTF16ToUTF8(contents->GetTitle());
+    if (title.empty()) {
+      title = text;
+    }
+    std::string escaped;
+    for (char c : title) {
+      if (c == '[' || c == ']' || c == '\\') {
+        escaped += '\\';
+      }
+      escaped += c;
+    }
+    // A bracket in the address would end the link early.
+    base::ReplaceSubstringsAfterOffset(&text, 0, "(", "%28");
+    base::ReplaceSubstringsAfterOffset(&text, 0, ")", "%29");
+    text = "[" + escaped + "](" + text + ")";
+  }
   const base::CommandLine* command_line =
       base::CommandLine::ForCurrentProcess();
   if (command_line->HasSwitch(arcla::kTestClipboardSwitch)) {
@@ -203,7 +222,7 @@ bool CopyLink(BrowserView* view) {
   }
   if (MultiContentsView* pages = view->multi_contents_view()) {
     if (ArclaToast* toast = pages->arcla_toast()) {
-      toast->Show(u"Copied link",
+      toast->Show(markdown ? u"Copied link as Markdown" : u"Copied link",
                   ArclaWindowLook::For(view->browser(), view->GetWidget())
                       .dark);
     }
