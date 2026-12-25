@@ -975,6 +975,11 @@ def main():
         wait_for(lambda: labels("Pull requests"), lambda v: v == ["Restart keeps the folder", "Your own pull request"],
                  "the rows before the restart")
         away()
+        # On screen when the browser quits, left on a blank page: it loads its pull request after the restart.
+        click("Restart keeps the folder")
+        wait_for(lambda: pages("/acme/api/pull/14"), lambda n: n == 1, "the row's pull request")
+        s["browser"].page(base + "/acme/api/pull/14").js("location.href = 'about:blank'")
+        wait_for(lambda: pages("/acme/api/pull/14"), lambda n: n == 0, "the row on a blank page")
         before = rows("Pull requests")
         shot("before-restart")
         time.sleep(3)  # the session is written every few seconds
@@ -987,6 +992,8 @@ def main():
         sidebar = s["sidebar"]
         wait_for(lambda: js("[...document.querySelectorAll('.row.folder .title')].map(e => e.textContent)"),
                  lambda v: v == ["Reading", "Pull requests", "Issues"], "the folders restored", timeout=30)
+        wait_for(lambda: pages("/acme/api/pull/14"), lambda n: n == 1,
+                 "the blank row on screen at the restart back on its pull request")
         time.sleep(2)
         away()
         r = rows("Reading")

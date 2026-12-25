@@ -204,6 +204,9 @@ ArclaPageHandler::ArclaPageHandler(
   SendPinnedRows();
   SendSpaces();
   Repaint();
+  // The tab on screen when the window is made (a restored window): no change
+  // of tab brings it on screen, so a blank row loads its own page now.
+  LoadHomeIfBlank(browser_->GetTabStripModel()->GetActiveWebContents());
   // Downloads (a private window's are its own).
   downloads_ = std::make_unique<ArclaDownloads>(
       browser_->GetProfile(),
