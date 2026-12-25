@@ -15,7 +15,7 @@ Arcla itself, on Chromium (since 1.0; the Firefox build ended at 0.1.6). The pla
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons (`branding/`), by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `pip.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `update.py` (driver: `cdp.py`; on a Mac see [`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `pip.py`, `capture.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `update.py` (driver: `cdp.py`; on a Mac see [`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
 
 ## Status
 
@@ -243,6 +243,20 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   picture-in-picture" is Allow, not Ask, so no prompt comes first and a site can still be blocked in its
   site settings. Chromium's own conditions stay: https pages only, one video playing with sound, not while
   the page uses the camera or microphone, and not over a Picture-in-Picture window already open.
+- Capture (`capture.py`): as in Arc, Cmd+Shift+2 (Ctrl+Shift+2 elsewhere; Arc's key, in the shortcut
+  editor) or Capture in the command bar dims the page on screen, the pointer is a cross with Arc's tip by it
+  ("Click or drag to capture a portion of this page"), and the part of the page under the pointer is
+  outlined; a drag marks out a part, a click takes the part outlined, and that part of the page is copied
+  to the clipboard as a picture at the screen's own pixels, with Arc's toast "Screenshot Copied to
+  Clipboard" (a private window's copy is kept out of the system's clipboard history). Esc, another tab or
+  another page ends it; the page never sees a press while it is on, and the browser's own keys still work.
+  A person who had already given Cmd+Shift+2 to another shortcut keeps it: a default that comes in an update
+  (`Shortcut::added`) gives way to keys chosen before, and has none until it is given some. The choosing is done in the page,
+  in Arcla's own script world, as Boosts' Zap (`arcla_capture_script.h`): Chromium's own region
+  screenshot (`image_editor::ScreenshotFlow`) hears only the real mouse on a Mac. Once a part is chosen the
+  marks go and, when the page has been drawn without them, the browser copies that part of the page as
+  drawn (`CopyFromSurface`). Not there yet: Arc's panel after a capture (Save, Edit, Retake), Capture Full
+  Page and Capture in Portrait Mode.
 
 - Little Arcla and links from other apps (`littlearc.py`): a link another app hands to Arcla (an address on
   the command line, which is how Windows hands one over) goes where its site's rule says, else to a Little

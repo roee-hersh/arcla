@@ -91,13 +91,16 @@ ArclaToast::ArclaToast() {
 
 ArclaToast::~ArclaToast() = default;
 
-void ArclaToast::Show(const std::u16string& text, bool dark) {
+void ArclaToast::Show(const std::u16string& text,
+                      bool dark,
+                      const gfx::VectorIcon* icon) {
   const SkColor bg = dark ? SkColorSetRGB(0xF3, 0xF1, 0xF8)
                           : SkColorSetRGB(0x2A, 0x27, 0x30);
   const SkColor fg = dark ? SkColorSetRGB(0x1F, 0x1A, 0x33) : SK_ColorWHITE;
   static_cast<Pill*>(pill_.get())->SetColor(bg);
   icon_->SetImage(
-      ui::ImageModel::FromVectorIcon(vector_icons::kLinkIcon, fg, kIcon));
+      ui::ImageModel::FromVectorIcon(icon ? *icon : vector_icons::kLinkIcon,
+                                     fg, kIcon));
   label_->SetText(text);
   label_->SetEnabledColor(fg);
   shown_ = true;

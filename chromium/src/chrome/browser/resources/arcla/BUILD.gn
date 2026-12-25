@@ -26,6 +26,7 @@ build_webui("build") {
     "icons/arrow-left.svg",
     "icons/back.svg",
     "icons/boost.svg",
+    "icons/camera.svg",
     "icons/check.svg",
     "icons/close.svg",
     "icons/defaultFavicon.svg",

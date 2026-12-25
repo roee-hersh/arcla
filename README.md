@@ -64,6 +64,8 @@ move with **Export Spaces** there and **Import Spaces** here.
   for a quick search.
 - **Boosts** – the ⚡ in the pill: zap parts of a site away, change its font, tint it or add your own CSS; it comes
   back on every visit.
+- **Capture** – `⌘⇧2`, as in Arc: drag over a part of the page, or click one, and it is copied to the
+  clipboard as a picture.
 - **Mini player** – a tab playing sound that you left gets a player at the bottom of the sidebar.
 - **Picture-in-picture by itself** – as in Arc, a video playing in a tab you leave for another tab or space
   moves to a small window of its own, and back into the page when you return.
@@ -88,6 +90,7 @@ move with **Export Spaces** there and **Import Spaces** here.
 | Next / previous space | `⌘⌥→` / `⌘⌥←` |
 | Go to space 1 to 9 | `⌘1 … 9` |
 | Copy the page's link, without tracking parameters | `⌘⇧C` |
+| Capture a part of the page | `⌘⇧2` |
 | Open or close the AI panel | `⌃X` |
 | A Little Arcla for a quick search | `⌘⌥N` |
 | In a Peek: keep it as a tab / close it | `⌘↩` / `Esc` |
@@ -117,8 +120,8 @@ move with **Export Spaces** there and **Import Spaces** here.
 A Developer ID signature (and with it no **Open Anyway** step, and iCloud Keychain passkeys), an Intel Mac
 build, a Windows release (the installer script exists: `chromium/scripts/package.ps1`), updates that install
 themselves, Arc's and Chrome's saved passwords and cookies on a Mac (their key is in the Keychain), syncing
-spaces between computers, Google Safe Browsing (it needs a key Arcla does not have), and custom JavaScript in
-Boosts.
+spaces between computers, Google Safe Browsing (it needs a key Arcla does not have), custom JavaScript in
+Boosts, and Arc's panel after a capture (Save, Edit), Capture Full Page and Capture in Portrait Mode.
 
 ## License
 

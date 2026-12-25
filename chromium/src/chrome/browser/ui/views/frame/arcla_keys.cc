@@ -24,6 +24,7 @@
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/views/frame/arcla_ai_panel.h"
+#include "chrome/browser/ui/views/frame/arcla_capture.h"
 #include "chrome/browser/ui/views/frame/arcla_little.h"
 #include "chrome/browser/ui/views/frame/arcla_toast.h"
 #include "chrome/browser/ui/views/frame/arcla_window_background.h"
@@ -151,6 +152,9 @@ bool Run(BrowserView* view, const arcla::Hit& hit) {
   }
   if (hit.id == "copyLink") {
     return CopyLink(view);
+  }
+  if (hit.id == "capture") {
+    return ArclaCapture::Start(view);
   }
   if (hit.id == "ai") {
     // (No panel in a private window: the key stays the page's.)
