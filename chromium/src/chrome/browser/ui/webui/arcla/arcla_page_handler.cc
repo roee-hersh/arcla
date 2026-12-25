@@ -2877,6 +2877,25 @@ bool ArclaPageHandler::AwayFromHome(content::WebContents* contents) {
   return at != own && !(own != "/" && at.starts_with(own + "/"));
 }
 
+// static
+void ArclaPageHandler::LoadHomeIfBlank(content::WebContents* contents) {
+  if (!contents || arcla::TabData::IsHolder(contents)) {
+    return;
+  }
+  const GURL home(arcla::TabData::Get(contents, arcla::kHomeKey));
+  if (!home.is_valid() || !home.SchemeIsHTTPOrHTTPS()) {
+    return;
+  }
+  // (Where it is going counts: a row not loaded yet is on its way home.)
+  const GURL now = contents->GetVisibleURL();
+  if (!now.is_empty() && now != GURL(url::kAboutBlankURL)) {
+    return;
+  }
+  contents->GetController().LoadURL(home, content::Referrer(),
+                                    ui::PAGE_TRANSITION_AUTO_BOOKMARK,
+                                    std::string());
+}
+
 void ArclaPageHandler::GoHome(const std::string& tab_id) {
   const int index = IndexOf(tab_id);
   if (index < 0) {
@@ -2990,6 +3009,7 @@ void ArclaPageHandler::OnTabStripModelChanged(
   }
   if (selection.active_tab_changed()) {
     Follow();
+    LoadHomeIfBlank(selection.new_contents);
     // A favorite of other logins brought on screen (Ctrl+Tab) takes the
     // window to a space that has them.
     if (const int fav = tab_strip_model->active_index();

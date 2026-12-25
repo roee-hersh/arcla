@@ -84,6 +84,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // The tab is a pinned row or a favorite on another page than its own (also
   // the command bar's Reset Tab to Original URL).
   static bool AwayFromHome(content::WebContents* contents);
+  // A pinned row or a favorite left on a blank page (no address, nothing to
+  // show) loads its own page again; it is brought on screen.
+  static void LoadHomeIfBlank(content::WebContents* contents);
   ~ArclaPageHandler() override;
 
   // arcla::mojom::PageHandler:

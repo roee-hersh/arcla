@@ -643,6 +643,14 @@ def main():
         wait_for(lambda: js(f"!{row40}?.hasAttribute('away')"), bool, "the row back on its pull request")
         wait_for(lambda: pages(base + "/acme/web/pull/40"), lambda n: n == 1, "the tab back on the pull request")
 
+        do("A row left on a blank page opens its pull request again when it comes on screen")
+        # (Its tab had no address and showed nothing, and its icon had nothing to take it back to.)
+        s["browser"].page(base + "/acme/web/pull/40").js("location.href = 'about:blank'")
+        wait_for(lambda: pages(base + "/acme/web/pull/40"), lambda n: n == 0, "the row's tab on a blank page")
+        click("Alpha")
+        click("Add the Mac preview script")
+        wait_for(lambda: pages(base + "/acme/web/pull/40"), lambda n: n == 1, "the row back on its pull request")
+
         do("Two pull requests change: a dot on each and a count on the folder")
         # 41 changed (it moves up past 40, as the list is newest change first); 12 is new to the folder.
         FIX["updated"] = day("2026-11-29T10:00:00Z")
