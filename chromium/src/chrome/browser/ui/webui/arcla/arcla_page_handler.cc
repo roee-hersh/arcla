@@ -136,8 +136,16 @@ ArclaPageHandler::ArclaPageHandler(
           ToolbarActionsModel::Get(browser_->GetProfile())) {
     extensions_observation_.Observe(actions);
   }
+  // Profiles (as in Arc): the sets of logins from before them become
+  // Profiles, named after their spaces; nothing is deleted or reopened.
+  if (!browser_->GetProfile()->IsOffTheRecord()) {
+    arcla::SyncProfiles(browser_->GetProfile()->GetPrefs());
+  }
   prefs_.Init(browser_->GetProfile()->GetPrefs());
   prefs_.Add(arcla::kSpacesPref,
+             base::BindRepeating(&ArclaPageHandler::OnSpacesPrefChanged,
+                                 base::Unretained(this)));
+  prefs_.Add(arcla::kProfilesPref,
              base::BindRepeating(&ArclaPageHandler::OnSpacesPrefChanged,
                                  base::Unretained(this)));
   prefs_.Add(arcla::kUpdateOfferPref,
@@ -280,8 +288,9 @@ class ArclaPageHandler::VisitWatcher : public content::WebContentsObserver {
       return;
     }
     const std::string space = ArclaPageHandler::SpaceOf(web_contents());
+    const std::string logins = arcla::LoginsOf(web_contents());
     for (const GURL& url : handle->GetRedirectChain()) {
-      history->Visited(space, url);
+      history->Visited(space, logins, url);
     }
   }
 };
@@ -720,6 +729,7 @@ enum MenuCommand {
   kSidebarGithub,
   kSidebarGithubPulls,
   kSidebarGithubIssues,
+  kSidebarProfiles,
   // "Send <site> to": Little Arcla (+0), then each space (+1...).
   kLinkSend = 2800,
   // One per rule (+ its place in the list).
@@ -952,6 +962,8 @@ void ArclaPageHandler::ShowSidebarMenu(int32_t x, int32_t y) {
     menu_model_->AddItem(kSidebarChrome, u"Import from Chrome\u2026");
     menu_model_->AddItem(kSidebarExport, u"Export Spaces\u2026");
     menu_model_->AddItem(kSidebarImport, u"Import Spaces\u2026");
+    // The Profiles list (as Arc's Preferences > Profiles).
+    menu_model_->AddItem(kSidebarProfiles, u"Profiles\u2026");
   }
   // The ad blocker that comes with Arcla: ticked while it is on. Removed, the
   // line says so; Arcla does not install it again.
@@ -1313,6 +1325,8 @@ arcla::SpacesFile ArclaPageHandler::GatherSpacesFile() {
   std::map<std::string, size_t> place;
   // The first space of the file with each set of logins.
   std::map<std::string, int> logins_place;
+  const std::vector<arcla::SpaceProfile> profiles =
+      arcla::LoadProfiles(browser_->GetProfile()->GetPrefs());
   for (const arcla::Space& space : Spaces()) {
     place[space.id] = file.spaces.size();
     arcla::FileSpace out;
@@ -1322,7 +1336,11 @@ arcla::SpacesFile ArclaPageHandler::GatherSpacesFile() {
     out.mode = space.mode;
     out.archive_after = space.archive_after;
     out.ai = space.ai;
-    // Its logins: the browser's, an earlier space's, or its own.
+    // Its Profile, by name.
+    const arcla::SpaceProfile* profile = arcla::ProfileOf(profiles, space.logins);
+    out.profile = profile ? profile->name : arcla::kDefaultProfileName;
+    // Its logins (as the Firefox build reads them): the browser's, an
+    // earlier space's, or its own.
     if (!space.logins.empty()) {
       const auto first = logins_place.find(space.logins);
       if (first == logins_place.end()) {
@@ -1574,9 +1592,14 @@ void ArclaPageHandler::OnSpacesRead(
   content.title = "Import Spaces";
   content.file = path.BaseName().AsUTF8Unsafe();
   bool own_logins = false;
+  const std::vector<arcla::SpaceProfile> profiles =
+      arcla::LoadProfiles(browser_->GetProfile()->GetPrefs());
   for (arcla::FileSpace& space : import_->file.spaces) {
     space.name = arcla::FreeSpaceName(space.name, taken);
-    own_logins |= space.own_logins;
+    // (Signed out: a Profile that is new here.)
+    own_logins |= space.profile.empty()
+                      ? space.own_logins
+                      : !arcla::ProfileNamed(profiles, space.profile);
     const arcla::FileCounts counts = arcla::CountRows(space.pinned);
     std::string count = base::NumberToString(counts.tabs) + " pinned";
     if (counts.folders) {
@@ -1603,8 +1626,8 @@ void ArclaPageHandler::OnSpacesRead(
                         "replaced or deleted."};
   if (own_logins) {
     content.notes.push_back(
-        "Spaces with their own logins start signed out: the file has "
-        "addresses and names, not cookies or passwords.");
+        "Spaces with their own logins (a Profile new here) start signed out: "
+        "the file has addresses and names, not cookies or passwords.");
   }
   if (const int skipped = import_->file.skipped) {
     content.notes.push_back(
@@ -1653,7 +1676,8 @@ content::WebContents* ArclaPageHandler::AddImportedTab(
     int index,
     bool pinned_row,
     std::optional<tab_groups::TabGroupId> group,
-    bool favorite) {
+    bool favorite,
+    const std::string* logins_of_favorite) {
   // Only what the file's reader let through: an http or https address. It
   // is one entry of history, loaded when the tab is first shown.
   const GURL url(tab.url);
@@ -1669,10 +1693,12 @@ content::WebContents* ArclaPageHandler::AddImportedTab(
   std::map<std::string, std::string> extra = {
       {arcla::kSpaceKey, space.empty() ? Active() : space}};
   if (favorite) {
-    // A favorite has the logins of the space the file names for it; with
-    // none named, the browser's own.
-    const std::string logins = space.empty() ? std::string()
-                                             : LoginsOfSpace(space);
+    // A favorite has the logins it is given, or those of the space the file
+    // names for it; with none named, the browser's own.
+    const std::string logins =
+        logins_of_favorite ? *logins_of_favorite
+        : space.empty()    ? std::string()
+                           : LoginsOfSpace(space);
     extra[arcla::kLoginsKey] = logins.empty() ? arcla::kOwnLoginsValue : logins;
   }
   if (pinned_row) {
@@ -1821,14 +1847,20 @@ void ArclaPageHandler::ImportNextSpace() {
                      .mode = from.mode,
                      .archive_after = from.archive_after,
                      .ai = from.ai};
-  // Its logins: an earlier space's of the file, new ones of its own (signed
-  // out), or the browser's.
-  if (from.share_with >= 0 &&
-      from.share_with < static_cast<int>(import_->made_spaces.size())) {
+  // Its Profile, by name (made when there is none of that name; Default
+  // is the browser's own). A file without Profiles (the Firefox build's, or
+  // an older Arcla's) says whose logins: an earlier space's of the file, new
+  // ones of its own (signed out: a new Profile named after it), or the
+  // browser's.
+  if (!from.profile.empty()) {
+    space.logins = ProfileForImport(from.profile);
+  } else if (from.share_with >= 0 &&
+             from.share_with < static_cast<int>(import_->made_spaces.size())) {
     space.logins =
         LoginsOfSpace(import_->made_spaces[from.share_with]);
   } else if (from.own_logins && !browser_->GetProfile()->IsOffTheRecord()) {
-    space.logins = arcla::NewLoginsId();
+    space.logins = ProfileForImport(arcla::FreeProfileName(
+        arcla::LoadProfiles(browser_->GetProfile()->GetPrefs()), from.name));
   }
   const std::string id = space.id;
   import_->made_spaces.push_back(id);
@@ -2061,6 +2093,9 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
       return;
     case kSidebarShortcuts:
       ShowShortcuts();
+      return;
+    case kSidebarProfiles:
+      page_->SidebarMenuChose("profiles");
       return;
     case kSidebarAdblock:
       adblock_->SetOn(adblock_->presence() != ArclaAdblock::Presence::kOn);
@@ -3237,13 +3272,25 @@ void ArclaPageHandler::AdoptTabs() {
 
 void ArclaPageHandler::SendSpaces() {
   std::vector<arcla::mojom::SpacePtr> list;
-  for (const arcla::Space& space : Spaces()) {
+  const std::vector<arcla::Space> spaces = Spaces();
+  for (const arcla::Space& space : spaces) {
     list.push_back(arcla::mojom::Space::New(space.id, space.name, space.icon,
                                             space.color, space.mode,
                                             space.archive_after, space.ai,
                                             space.logins, space.history));
   }
-  page_->SpacesChanged(std::move(list), Active());
+  // The Profiles, with how many spaces use each (none in a private window).
+  std::vector<arcla::mojom::SpaceProfilePtr> profiles;
+  if (!browser_->GetProfile()->IsOffTheRecord()) {
+    for (const arcla::SpaceProfile& profile :
+         arcla::LoadProfiles(browser_->GetProfile()->GetPrefs())) {
+      profiles.push_back(arcla::mojom::SpaceProfile::New(
+          profile.id, profile.name,
+          static_cast<int32_t>(std::ranges::count(spaces, profile.id,
+                                                  &arcla::Space::logins))));
+    }
+  }
+  page_->SpacesChanged(std::move(list), Active(), std::move(profiles));
 }
 
 void ArclaPageHandler::Repaint() {
@@ -3294,8 +3341,9 @@ void ArclaPageHandler::OnSpacesPrefChanged() {
     SwitchSpace(spaces.front().id);
   }
   AdoptTabs();
-  // A space's logins changed, here or in another window: its tabs follow.
-  reopened_ += EnforceLogins();
+  // A space's Profile changed, or a Profile was deleted, here or in another
+  // window: its tabs follow.
+  EnforceLogins();
   SendSpaces();
   SendPinnedRows();
   Repaint();
@@ -3447,9 +3495,10 @@ void ArclaPageHandler::AddSpace() {
                      .color = color,
                      .mode = "auto",
                      .archive_after = 12};
-  // A new space has its own logins: it starts signed out everywhere.
+  // A new space has the Profile of the space on screen (its logins,
+  // favorites and history); the space's menu moves it to another.
   if (!browser_->GetProfile()->IsOffTheRecord()) {
-    space.logins = arcla::NewLoginsId();
+    space.logins = LoginsOfSpace(Active());
   }
   const std::string id = space.id;
   spaces.push_back(std::move(space));
@@ -3484,47 +3533,9 @@ void ArclaPageHandler::UpdateSpace(arcla::mojom::SpacePtr changed) {
 }
 
 void ArclaPageHandler::DeleteSpace(const std::string& space_id) {
-  const std::vector<arcla::Space> spaces = Spaces();
-  const auto it = std::ranges::find_if(
-      spaces, [&](const auto& sp) { return sp.id == space_id; });
-  if (spaces.size() < 2 || it == spaces.end()) {
-    return;
-  }
-  // A space whose logins no other space uses is asked about first: they are
-  // deleted with it. (Never the browser's own.)
-  ArclaSheet* sheet = Sheet();
-  if (it->logins.empty() || !sheet ||
-      std::ranges::any_of(spaces, [&](const arcla::Space& sp) {
-        return sp.id != space_id && sp.logins == it->logins;
-      })) {
-    DeleteSpaceNow(space_id);
-    return;
-  }
-  const std::string& heir =
-      it == spaces.begin() ? spaces[1].name : std::prev(it)->name;
-  ArclaSheet::Content content;
-  content.title = "Delete \u201c" + it->name + "\u201d?";
-  content.paragraphs = {"Its tabs move to " + heir + " and open with " + heir +
-                        "\u2019s logins. " + it->name +
-                        "\u2019s cookies and sign-ins are deleted."};
-  content.buttons = {{"cancel", "Cancel", false},
-                     {"delete", "Delete Space", true}};
-  content.cancel = "cancel";
-  sheet->Show(std::move(content),
-              base::BindRepeating(
-                  [](base::WeakPtr<ArclaPageHandler> self,
-                     const std::string& space, const std::string& id) {
-                    if (!self) {
-                      return;
-                    }
-                    if (ArclaSheet* shown = self->Sheet()) {
-                      shown->Close();
-                    }
-                    if (id == "delete") {
-                      self->DeleteSpaceNow(space);
-                    }
-                  },
-                  weak_factory_.GetWeakPtr(), space_id));
+  // (Its Profile stays, with its logins: Delete unused Profiles in the
+  // Profiles list deletes them. Nothing to ask.)
+  DeleteSpaceNow(space_id);
 }
 
 void ArclaPageHandler::DeleteSpaceNow(const std::string& space_id) {
@@ -3552,18 +3563,6 @@ void ArclaPageHandler::DeleteSpaceNow(const std::string& space_id) {
     browser_->GetProfile()->GetPrefs()->SetString(arcla::kActiveSpacePref,
                                                   heir);
   }
-  // The logins no space has once it is gone (its own, and those it kept
-  // for going back to Own) are deleted with it. Never the browser's own.
-  std::vector<std::string> dropped;
-  for (const std::string& logins : {it->logins, it->own}) {
-    if (!logins.empty() && !std::ranges::contains(dropped, logins) &&
-        !std::ranges::any_of(spaces, [&](const arcla::Space& sp) {
-          return sp.id != space_id &&
-                 (sp.logins == logins || sp.own == logins);
-        })) {
-      dropped.push_back(logins);
-    }
-  }
   spaces.erase(it);
   // (Saving tells every window, which opens the tabs it had of that space
   // again with their new space's logins: OnSpacesPrefChanged.)
@@ -3572,9 +3571,6 @@ void ArclaPageHandler::DeleteSpaceNow(const std::string& space_id) {
     SwitchSpace(heir);
   }
   EnforceLogins();
-  for (const std::string& logins : dropped) {
-    arcla::DeleteLogins(browser_->GetProfile(), logins);
-  }
 }
 
 void ArclaPageHandler::MoveTabToSpaceOne(const std::string& tab_id,

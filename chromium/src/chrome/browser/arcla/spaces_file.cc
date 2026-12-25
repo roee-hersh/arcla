@@ -305,6 +305,7 @@ std::string WriteSpacesFile(const SpacesFile& file,
                                      "shareWith", space.share_with))
                                : base::Value(space.own_logins ? "own"
                                                               : "firefox"))
+                      .Set("profile", space.profile)
                       .Set("archiveAfterHours", space.archive_after)
                       .Set("aiPanel", space.ai)
                       .Set("pinned", std::move(pinned)));
@@ -402,6 +403,9 @@ base::expected<SpacesFile, std::string> ReadSpacesFile(std::string_view text) {
     }
     space.own_logins =
         space.share_with < 0 && !(logins && *logins == "firefox");
+    if (const std::string* profile = s->FindString("profile")) {
+      space.profile = CleanProfileName(*profile);
+    }
     space.pinned = reader.Rows(s->Find("pinned"), 0);
     out.spaces.push_back(std::move(space));
   }

@@ -30,13 +30,15 @@ class WebContents;
 
 namespace arcla {
 
-// Logins per space (docs/firefox-design.md, "Logins per space"). The Firefox
-// build keeps each space's cookies and site storage in a container; here a
-// set of logins is a storage partition of the profile, named by an id
-// (Space::logins). The empty id is the profile's own storage: the logins of
-// the first space and of every space made before this. History, bookmarks,
-// saved passwords, downloads and extensions are the profile's, shared by
-// all.
+// Profiles for spaces, as in Arc (docs/firefox-design.md, "Logins per
+// space", grown into Arc's Profiles). The Firefox build keeps each space's
+// cookies and site storage in a container; here a set of logins is a storage
+// partition of the Chromium profile, named by an id (Space::logins), and a
+// Profile is such a set with a name (arcla/spaces.h, kProfilesPref). The
+// empty id is Default, the Chromium profile's own storage. Favorites belong
+// to their logins and history suggestions to their Profile
+// (ui/webui/arcla/arcla_space_history.h); bookmarks, saved passwords,
+// downloads and extensions are the Chromium profile's, shared by all.
 //
 // A tab's logins are fixed when it is made: its pages, whatever site they
 // go to, stay in its partition (the browser's "fixed storage partition", as
@@ -65,7 +67,8 @@ std::string LoginsOf(content::WebContents* contents);
 std::string LoginsOfInstance(content::SiteInstance* instance);
 
 // The logins a tab comes back with, from the values saved with it
-// (arcla/tab_data.h): its own, if a space still has them; else its space's.
+// (arcla/tab_data.h): its own, if their Profile is still there; else its
+// space's.
 std::string RestoredLogins(
     Profile* profile,
     const std::map<std::string, std::string>& extra_data);
@@ -81,8 +84,8 @@ std::string WindowLogins(Profile* profile, int window_id);
 // is offered to ("Open in ..."), so going there does not load it again.
 bool IsLittleWindow(int window_id);
 
-// Where the sets the spaces have (and keep for going back to Own) are on
-// disk: the browser's sweep of unused storage leaves these.
+// Where the Profiles' sets (and any a space still has) are on disk: the
+// browser's sweep of unused storage leaves these.
 std::vector<base::FilePath> LoginsPathsInUse(Profile* profile);
 
 // Deletes a set's cookies and site storage for good. Not the profile's own.

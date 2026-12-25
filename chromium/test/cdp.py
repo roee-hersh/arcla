@@ -343,6 +343,15 @@ class Browser:
         """The open menu's items, [{title, enabled, checked, separator, items}], or None."""
         return json.loads(self._mac_ask("menu"))
 
+    def mac_main_menu(self, choose=None):
+        """The menu bar's items, [[menu, item, enabled], ...]; with choose=(menu, item), that item is chosen
+        for the first window, as a click on it would (no real mouse). Returns "ok" or "disabled" then."""
+        items = json.loads(self._mac_ask("mainmenu"))
+        if choose is None:
+            return [entry[:3] for entry in items]
+        m, i = next((entry[3], entry[4]) for entry in items if tuple(entry[:2]) == tuple(choose))
+        return self._mac_ask(f"mainmenu?menu={m}&item={i}")
+
     def mac_message(self, window, message, key):
         """What the tests send a window on Windows with PostMessage: a key (0x0100), or its close
         button (0x0010). A key for a menu does what it would do there (arcla_test_hooks_mac.mm)."""

@@ -237,6 +237,11 @@ class Sidebar implements TabStripObserver {
         this.spaces_.newSpace();
       } else if (what === 'editSpace') {
         this.spaces_.openEditor();
+      } else if (what === 'newProfile' || what === 'changeProfile') {
+        // Profiles, as in Arc's New Profile and Change Profile.
+        this.spaces_.openPicker(what === 'newProfile');
+      } else if (what === 'profiles') {
+        this.spaces_.openProfiles();
       } else if (what === 'clear') {
         this.clear_();
       } else if (what === 'collapseFolders' || what === 'expandFolders') {

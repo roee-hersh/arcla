@@ -8,7 +8,7 @@
 // to bottom"; the Firefox build's updatePill and fitSite).
 
 import {PageCallbackRouter, PageHandlerFactory, PageHandlerRemote} from './arcla.mojom-webui.js';
-import type {ArchivedTab, Boost, DownloadRow, ExtensionButton, GithubMarks, MiniPlayer, PageState, Space, TabHome} from './arcla.mojom-webui.js';
+import type {ArchivedTab, Boost, DownloadRow, ExtensionButton, GithubMarks, MiniPlayer, PageState, Space, SpaceProfile, TabHome} from './arcla.mojom-webui.js';
 import {isMac} from './platform.js';
 
 // A new tab with no page in it. Its pill holds a quiet prompt.
@@ -72,8 +72,10 @@ export class Top {
       (pinned: string[], holders: string[], spaces: Map<string, string>,
        otherLogins: string[], parents: Map<string, string>,
        homes: Map<string, TabHome>) => void = () => {};
-  // The spaces and the one this window shows.
-  onSpaces: (spaces: Space[], activeId: string) => void = () => {};
+  // The spaces, the one this window shows, and the Profiles (Default first;
+  // none in a private window).
+  onSpaces: (spaces: Space[], activeId: string, profiles: SpaceProfile[]) =>
+      void = () => {};
   onEditFolder: (holder: string) => void = () => {};
   // The Archive, newest first (never sent for a private window).
   onArchive: (tabs: ArchivedTab[]) => void = () => {};
@@ -144,7 +146,8 @@ export class Top {
     this.router_.extensionsChanged.addListener(
         (buttons: ExtensionButton[]) => this.showExtensions_(buttons));
     this.router_.spacesChanged.addListener(
-        (spaces: Space[], activeId: string) => this.onSpaces(spaces, activeId));
+        (spaces: Space[], activeId: string, profiles: SpaceProfile[]) =>
+            this.onSpaces(spaces, activeId, profiles));
     this.router_.editFolderName.addListener(
         (holder: string) => this.onEditFolder(holder));
     this.router_.archiveChanged.addListener(

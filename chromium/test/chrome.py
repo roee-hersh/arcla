@@ -160,12 +160,12 @@ def main():
 
         def from_menu():
             """The sidebar's menu, then its line Import from Chrome...: up from nothing, Keyboard Shortcuts...,
-            Block Ads and Trackers, Import Spaces..., Export Spaces..., Import from Chrome..."""
+            Block Ads and Trackers, Profiles..., Import Spaces..., Export Spaces..., Import from Chrome..."""
             before = popups(browser.pid)
             sidebar.js("arcla.top.handler.showSidebarMenu(120, 600)")
             root_, _ = new_popup(browser.pid, before, "the sidebar's menu")
             time.sleep(0.4)
-            for vk in (0x26, 0x26, 0x26, 0x26, 0x26, 0x0D):
+            for vk in (0x26, 0x26, 0x26, 0x26, 0x26, 0x26, 0x0D):
                 user32.PostMessageW(root_, 0x0100, vk, 0)
                 time.sleep(0.25)
 

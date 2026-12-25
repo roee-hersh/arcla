@@ -186,13 +186,24 @@ struct Space {
   // The AI panel's provider: "claude", "chatgpt", "gemini", "copilot",
   // "lechat"; "none" (no AI in this space); "" (chosen when first opened).
   string ai;
-  // Its logins: the id of a set of cookies and site storage ("" is the
-  // browser's own). Spaces with the same id are signed in together. Changed
-  // with SetSpaceLogins only.
+  // Its Profile (as in Arc): the id of a set of cookies and site storage,
+  // with its favorites and history ("" is Default, the browser's own).
+  // Spaces with the same id share them. Changed with SetSpaceProfile and
+  // NewProfile only.
   string logins;
   // Its history: "own" (the address bar suggests only pages visited in this
-  // space, and the other spaces do not suggest them) or "" (shared).
+  // space, and the other spaces do not suggest them) or "" (shared with the
+  // other spaces of its Profile).
   string history;
+};
+
+// A Profile (as in Arc): a named set of logins, favorites and history.
+struct SpaceProfile {
+  // "" for Default.
+  string id;
+  string name;
+  // How many spaces use it.
+  int32 spaces;
 };
 
 // A tab in the Archive (docs/firefox-design.md, "Auto-archive").
@@ -594,13 +605,23 @@ interface PageHandler {
   // The space's name, icon, colour or appearance changed (its menu).
   UpdateSpace(Space space);
   // Its tabs go to the space before it (the next one for the first) and
-  // open again with that space's logins; logins no space has any more are
-  // deleted.
+  // open again with that space's logins. Its Profile stays.
   DeleteSpace(string space_id);
-  // The space's logins (its menu's Logins switch): those of `like_space_id`,
-  // or, with "", its own again (the ones it had before it shared, or new
-  // ones). Its open tabs open again in place; the answer is how many did.
-  SetSpaceLogins(string space_id, string like_space_id) => (int32 reopened);
+  // Profiles (as in Arc). The space goes to that Profile, after a question
+  // in Arc's words (a sheet); its open tabs open again in place with the
+  // Profile's logins.
+  SetSpaceProfile(string space_id, string profile_id);
+  // A new Profile of this name; with a space, the space goes to it (no
+  // question: it is what was asked). The answer is empty, or what is wrong
+  // with the name ("A Profile with that name already exists.").
+  NewProfile(string name, string space_id) => (string error);
+  // A Profile's new name (not Default's); the answer as for NewProfile.
+  RenameProfile(string profile_id, string name) => (string error);
+  // After a question: the Profile's spaces go to Default and its cookies,
+  // site storage and history are deleted for good. Not Default.
+  DeleteProfile(string profile_id);
+  // After a question: every Profile no space uses is deleted so.
+  DeleteUnusedProfiles();
   // The tab goes to that space: the first of its tabs below the line. The
   // window stays in its space.
   MoveTabToSpace(string tab_id, string space_id);
@@ -726,9 +747,10 @@ interface Page {
   TabMarksChanged(array<string> pinned_rows, array<string> holders,
                   map<string, string> spaces, array<string> other_logins,
                   map<string, string> parents, map<string, TabHome> homes);
-  // The spaces, in order, and the one this window shows. Sent at the start
-  // and whenever either changes.
-  SpacesChanged(array<Space> spaces, string active_id);
+  // The spaces, in order, the one this window shows, and the Profiles
+  // (Default first). Sent at the start and whenever any changes.
+  SpacesChanged(array<Space> spaces, string active_id,
+                array<SpaceProfile> profiles);
   // The folder with this holder has a new name to be typed.
   EditFolderName(string holder_id);
   // The Archive, newest first. Sent at the start and whenever it changes.

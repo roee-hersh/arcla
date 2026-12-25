@@ -6,8 +6,8 @@ address"), against the Firefox build 0.1.6's numbers.
 Ctrl+T opens the bar in the middle of the page on screen, as in Arc: no tab is made until something is
 chosen, which opens in a new tab, and Esc leaves all as it was. Ctrl+L and a click on the address pill open
 it over the pill with the address. What is typed lists searches and pages, open tabs as "Switch to Tab", and
-Arc's menu actions by name: New Folder, Duplicate, Copy URL as Markdown (on a test clipboard, a file) and the
-space's Appearance are run from it.
+Arc's menu actions by name: New Folder, Duplicate, Change Profile, New Profile, Copy URL as Markdown (on a test
+clipboard, a file) and the space's Appearance are run from it.
 
 No real sites: the pages come from a server on this computer (127.0.0.1); every other name fails to resolve.
 """
@@ -378,6 +378,17 @@ def main():
         sidebar.wait("document.documentElement.getAttribute('arcla-mode') == 'dark'", what="the space dark")
         run("autom", "Switch to Automatic Appearance")
         sidebar.wait("document.documentElement.getAttribute('arcla-mode') == 'light'", what="the space automatic")
+        # Profiles, as in Arc (profiles.py does the rest): Change Profile lists them for the space on screen,
+        # New Profile asks for a name at once.
+        picker = "document.querySelector('#arcla-profile-picker')"
+        run("change prof", "Change Profile")
+        sidebar.wait(f"{picker}.matches(':popover-open') && !!{picker}.querySelector('[data-profile=\"\"].sel')",
+                     what="Change Profile open, Default ticked")
+        sidebar.js(f"{picker}.hidePopover()")
+        run("new prof", "New Profile")
+        sidebar.wait(f"{picker}.matches(':popover-open') && !{picker}.querySelector('.new-profile-form').hidden",
+                     what="New Profile asking for a name")
+        sidebar.js(f"{picker}.hidePopover()")
         # Two letters find by the start of words, after the first row; an address finds none.
         key(page, "l", "KeyL", 76, ctrl=True)
         bar.wait(SHOWN, what="the bar shown")

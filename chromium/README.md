@@ -15,7 +15,7 @@ Arcla itself, on Chromium (since 1.0; the Firefox build ended at 0.1.6). The pla
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons (`branding/`), by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `pip.py`, `capture.py`, `downloads.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `update.py`, `windows.py` (driver: `cdp.py`; on a Mac see [`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `pip.py`, `capture.py`, `downloads.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `profiles.py`, `update.py`, `windows.py` (driver: `cdp.py`; on a Mac see [`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
 
 ## Status
 
@@ -354,7 +354,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   build's format (`arcla-spaces`, version 1), so a file from either build is read by the other.
   **Import Spaces…** reads a file, shows what it holds (each space with its counts, the favourites, what
   could not be read) and, on **Import**, adds the spaces after the ones there: a name already taken gets a
-  number, a favourite already there is not added again, nothing is replaced. The tabs are not loaded until
+  number, a favourite already there is not added again, nothing is replaced; each space goes in the Profile the
+  file names (made if it is not here). The tabs are not loaded until
   they are clicked. A new profile's still-empty starting space goes. Files that are not JSON, not a Spaces
   file, from a newer Arcla or over 20 MB are refused with the reason, and nothing changes. These messages are
   a sheet over the window (`ArclaSheet`: `chrome://arcla/sheet.html` in a see-through view, the Firefox
@@ -395,8 +396,9 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   Arc. A space keeps its name and emoji (Arc's built-in icons become emoji), takes the nearest of the
   eight colours (graphite for greys) and is Dark when Arc's theme is; pinned tabs are pinned rows in Arc's
   order, not loaded until clicked; folders are folders, closed, and one inside another becomes its own
-  ("Reading › Later") right after; a split keeps up to four tabs, as in Arc (any more are rows); favourites come
-  once each; a new Arcla's empty starting space goes. Importing again lists everything in Arc, History
+  ("Reading › Later") right after; a split keeps up to four tabs, as in Arc (any more are rows); each space goes
+  in its Arc profile's Profile and favourites come once in each Profile; a new Arcla's empty starting space
+  goes. Importing again lists everything in Arc, History
   ticked as the first time: a ticked space still here gets the rows it does not have (by address, so
   a tab closed here comes back and nothing comes twice), one deleted here is made again, and folders
   go into the one of the same name (`arcla-arc-import.json` in the profile remembers which Arcla
@@ -531,31 +533,44 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
 - A start after a crash (`startup.py`): Chromium's **Restore pages?** bubble hangs from the window's top right,
   as in Chrome. Chromium anchors it to its menu button, hidden here, and stopped there: every start after a
   crash crashed again.
-- Logins per space (`logins.py`): each space's cookies and site storage are kept apart, as the
-  Firefox build keeps them in containers. Here a set of logins is a storage partition of the profile
-  (`chrome/browser/arcla/logins.h`; on disk `Storage/ext/arcla-logins-<id>`), and a tab is made in
-  its set's partition for good (the browser's "fixed storage partition", which a `<webview>` uses):
-  wherever its pages go, they stay signed in as that space. The first space, spaces from before
-  and spaces made by Import from Arc have the browser's own storage; a new space has a new set and
-  starts signed out. History, bookmarks, saved passwords, downloads and extensions are the
-  profile's, shared by all. A tab no page opened (New Tab, the command bar, a link from another
-  app, a new window's first tab, a Little Arcla) gets the logins of the window's space; a link
-  opened from a page, with or without `noopener`, and a Peek get the page's; a tab that comes back
-  (a restart, Reopen Closed Tab) keeps its own, saved with it in the session, and one from the
-  Archive has those of the space it comes back to; the AI
-  panel's chat and a GitHub folder's requests use their space's. The space's menu has the
-  **Logins** switch, Own | Shared, with the other spaces listed under Shared and the note under it;
-  changing it opens the space's tabs again in place with the other logins (same address and way
-  back, same pinned row, folder and split; the one on screen is loaded, the others wait), and Own
-  brings back the logins the space had before it shared. Favorites follow the logins: a space shows
-  the favorites made with its logins, and bringing up one of other logins goes to a space that has
-  them. Move to Space, and a Little Arcla sent to a space with other logins, open the tab again
-  with that space's. Deleting a space whose logins no other space uses asks first (a sheet) and
-  deletes them: its cookies at once, its folder on disk at the next start (the browser's own sweep
-  of storage nothing names, which is told to keep the sets the spaces have). The Spaces file
-  writes and reads each space's logins (`"own"`, `"firefox"`, `{"shareWith": i}`) and each
-  favourite's space. Differences from the Firefox build: the question before deleting is the
-  sheet, 400 wide, not the 300 wide box; a private window has no sets (everything in it is its
-  private session's); session storage (not cookies or local storage) of a tab with a space's own
-  logins is not brought back by a restart. Not checked by a test: the AI panel's chat (its
-  logins are set where it is made; no test signs in to a provider).
+- Profiles for spaces (`profiles.py`, `logins.py`), as in Arc: a Profile is a named set of logins (cookies
+  and site storage) with its favorites and its history, and any number of spaces use one. The list is the
+  pref `arcla.profiles` (`[{id, name}]`, `chrome/browser/arcla/spaces.h`); Default (id "") is the browser's
+  own storage and is not in the list. A space's Profile is its `logins` id. Each other Profile is a
+  storage partition of the profile (`chrome/browser/arcla/logins.h`; on disk
+  `Storage/ext/arcla-logins-<id>`), and a tab is made in its Profile's partition for good (the browser's
+  "fixed storage partition", which a `<webview>` uses): wherever its pages go, they stay signed in as that
+  Profile. A tab no page opened (New Tab, the command bar, a link from another app, a new window's first
+  tab, a Little Arcla) gets the Profile of the window's space; a link opened from a page, with or without
+  `noopener`, and a Peek get the page's; a tab that comes back (a restart, Reopen Closed Tab) keeps its own,
+  saved with it in the session, and one from the Archive has that of the space it comes back to; the AI
+  panel's chat and a GitHub folder's requests use their space's. The space's **…** menu has its Profile:
+  the Profiles with a tick on the space's, **New Profile…** (asks "What do you want to call this
+  Profile?", refuses a name in use with Arc's "A Profile with that name already exists." and puts the
+  space on the new Profile without asking) and **Profiles…**. Picking another Profile asks first, a sheet
+  in Arc's words ("Move “Side” to “Work”?", Cancel / Move Space; Arc's line about re-installing an
+  extension is left out, as extensions are shared here), then opens the space's tabs again in place with
+  the other Profile (same address and way back, same pinned row, folder and split; the one on screen is
+  loaded, the others wait). **New Profile** and **Change Profile** are also in the command bar and the
+  File menu (`main_menu_builder.mm`, done by `AppController` for the window in front); **Profiles** (the
+  command bar, the sidebar's menu) is the list: each Profile's name, renamed in place (not Default's), how
+  many spaces use it, **Delete this Profile** (not Default; asks, naming the spaces that move to Default,
+  then deletes its cookies at once, its history and its folder on disk at the next start: the browser's own
+  sweep of storage nothing names, told to keep the Profiles') and **Delete unused Profiles** (asks, listing
+  them). A new space takes the Profile of the space on screen; deleting a space deletes nothing of its
+  Profile. Favorites belong to their Profile: a space shows its Profile's, and bringing up another's goes
+  to a space that has it; a deleted Profile's go to Default. Move to Space, and a Little Arcla sent to a
+  space of another Profile, open the tab again with that space's. History: the command bar suggests what
+  was visited in the space's Profile (`arcla_space_history.h` records which, from the first start with
+  Profiles; history from before, when it was all shared, is suggested in every Profile), and **History →
+  This Space Only** narrows it to the space. Deleting a Profile deletes from the browser's history the pages
+  visited only in it since then. An Arcla from before Profiles keeps everything: each set of logins in use becomes a Profile
+  named after the first space using it (a name taken gets a number), and nothing is deleted or reopened.
+  The Spaces file writes each space's Profile by name (`"profile"`, beside the Firefox build's `"logins"`)
+  and the import finds it by name or makes it; Import from Arc puts each space in its Arc profile's
+  Profile (Arc's first is Default; another is a Profile named as Arc names it) with that profile's
+  favourites. Saved passwords, bookmarks, downloads and extensions are the browser profile's, shared by
+  every Profile, and the History page lists every Profile's visits. A private window has no Profiles
+  (everything in it is its private session's). Session storage (not cookies or local storage) of a tab of
+  a Profile other than Default is not brought back by a restart. Not checked by a test: the AI panel's chat
+  (its logins are set where it is made; no test signs in to a provider).

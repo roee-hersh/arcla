@@ -86,6 +86,10 @@ struct FileSpace {
   // (its place there; -1: not shared), else its own (true) or the browser's.
   int share_with = -1;
   bool own_logins = false;
+  // Its Profile's name ("Default" for the browser's own); empty in a file
+  // without Profiles (the Firefox build's, or an older Arcla's): then the
+  // logins above say.
+  std::string profile;
   std::vector<FileItem> pinned;
 };
 

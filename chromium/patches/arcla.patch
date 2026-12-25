@@ -62,7 +62,7 @@ index f8363d5b29..b4d1d27549 100644
  MAC_CREATOR_CODE=Cr24
  MAC_TEAM_ID=
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index 5386c5281d..a3de2659c3 100644
+index 5386c5281d..33bb7dec29 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -566,6 +566,7 @@ if (!is_android) {
@@ -73,11 +73,61 @@ index 5386c5281d..a3de2659c3 100644
        "//chrome/browser/ui/webui/organizer_panel",
        "//chrome/browser/ui/webui/organizer_panel:mojo_bindings",
        "//chrome/browser/ui/webui/page_action_internals",
+@@ -1043,6 +1044,7 @@ source_set("core") {
+   }
+ 
+   deps = [
++    "//chrome/browser/arcla:spaces",
+     ":active_use_util",
+     ":after_startup_task_utils",
+     ":bad_message",
 diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
-index 0513dec6f9..821860c693 100644
+index 0513dec6f9..18d3cb91b9 100644
 --- a/chrome/browser/app_controller_mac.mm
 +++ b/chrome/browser/app_controller_mac.mm
-@@ -2074,10 +2074,13 @@ - (void)application:(NSApplication*)sender openURLs:(NSArray<NSURL*>*)urls {
+@@ -42,6 +42,7 @@
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/apps/app_shim/app_shim_termination_manager.h"
+ #include "chrome/browser/apps/platform_apps/app_window_registry_util.h"
++#include "chrome/browser/arcla/spaces.h"
+ #include "chrome/browser/browser_features.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/browser_process_platform_part.h"
+@@ -1668,10 +1669,33 @@ - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+   } else if (action == @selector(toggleConfirmToQuit:)) {
+     [self updateConfirmToQuitPrefMenuItem:static_cast<NSMenuItem*>(item)];
+     enable = [self shouldEnableConfirmToQuitPrefMenuItem];
++  } else if (action == @selector(arclaProfileCommand:)) {
++    enable = [self arclaProfileWindow] != nullptr;
+   }
+   return enable;
+ }
+ 
++// Arcla: the window New Profile and Change Profile are for: the browser window
++// in front, not a private one.
++- (BrowserWindowInterface*)arclaProfileWindow {
++  BrowserWindowInterface* browser =
++      GlobalBrowserCollection::GetInstance()->GetLastActiveBrowser();
++  if (!browser || browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
++      browser->GetProfile()->IsOffTheRecord()) {
++    return nullptr;
++  }
++  return browser;
++}
++
++// Arcla: New Profile (tag 0) and Change Profile (tag 1) in the File menu, as
++// in Arc's: the window's sidebar asks for the name, or shows the Profiles.
++- (void)arclaProfileCommand:(id)sender {
++  if (BrowserWindowInterface* browser = [self arclaProfileWindow]) {
++    arcla::RunAction(browser->GetSessionID().id(),
++                     [sender tag] == 1 ? "changeProfile" : "newProfile");
++  }
++}
++
+ - (void)commandDispatch:(id)sender {
+   // Drop commands received after shutdown was initiated.
+   if (g_browser_process->IsShuttingDown() ||
+@@ -2074,10 +2098,13 @@ - (void)application:(NSApplication*)sender openURLs:(NSArray<NSURL*>*)urls {
        GURL gurl(urlStringView);
        if (startup::ValidateLaunchUrlWebSafe(gurl)) {
          startupTabs.emplace_back(gurl, /*is_untrusted_launch=*/true);
@@ -91,7 +141,7 @@ index 0513dec6f9..821860c693 100644
      }
    }
  
-@@ -2683,8 +2686,22 @@ void OpenStartupTabsInBrowserWithProfile(const StartupTabs& tabs,
+@@ -2683,8 +2710,22 @@ void OpenStartupTabsInBrowserWithProfile(const StartupTabs& tabs,
    launch.OpenTabsInBrowser(browser, chrome::startup::IsProcessStartup::kNo,
                             tabs, StartupBrowserCreatorImpl::TabOverWrite::kNo);
  
@@ -960,6 +1010,47 @@ index f36f7bd328..de7d4cf996 100644
    if (disposition == ui::mojom::WindowOpenDisposition::kNewSplitView &&
        !user_gesture) {
      disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+index 5e507eb268..8bb1d74957 100644
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -6,6 +6,8 @@
+ 
+ #include <AvailabilityVersions.h>
+ 
++#include <algorithm>
++
+ #include "base/feature_list.h"
+ #include "base/i18n/rtl.h"
+ #include "base/mac/mac_util.h"
+@@ -169,6 +171,27 @@
+           .Build();
+   // clang-format on
+ 
++  // Arcla: Profiles for spaces, with the titles of Arc's MainMenu, after the
++  // new windows. AppController does them (arclaProfileCommand:, tag 0 New
++  // Profile, 1 Change Profile) for the window in front.
++  if (!is_pwa) {
++    NSMenu* file = item.submenu;
++    NSInteger at = std::max({[file indexOfItemWithTag:IDC_NEW_WINDOW],
++                             [file indexOfItemWithTag:IDC_NEW_INCOGNITO_WINDOW],
++                             [file indexOfItemWithTag:IDC_NEW_ISOLATED_WINDOW]}) +
++                   1;
++    [file insertItem:[NSMenuItem separatorItem] atIndex:at++];
++    NSInteger tag = 0;
++    for (NSString* title : {@"New Profile", @"Change Profile"}) {
++      NSMenuItem* profile = [[NSMenuItem alloc]
++          initWithTitle:title
++                 action:NSSelectorFromString(@"arclaProfileCommand:")
++          keyEquivalent:@""];
++      profile.tag = tag++;
++      [file insertItem:profile atIndex:at++];
++    }
++  }
++
+   return item;
+ }
+ 
 diff --git a/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac.mm b/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac.mm
 index 47557e1c8d..89ace0e6c1 100644
 --- a/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac.mm

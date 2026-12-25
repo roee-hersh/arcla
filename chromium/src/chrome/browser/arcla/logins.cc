@@ -5,6 +5,8 @@
 
 #include "chrome/browser/arcla/logins.h"
 
+#include <set>
+
 #include "base/functional/callback_helpers.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
@@ -92,7 +94,10 @@ std::string RestoredLogins(
     if (saved->second == kOwnLoginsValue) {
       return std::string();
     }
-    // (Not a set deleted since, with its space.)
+    // (Not a set deleted since, with its Profile.)
+    if (ProfileOf(LoadProfiles(profile->GetPrefs()), saved->second)) {
+      return saved->second;
+    }
     for (const Space& space : spaces) {
       if (space.logins == saved->second || space.own == saved->second) {
         return saved->second;
@@ -148,11 +153,17 @@ std::vector<base::FilePath> LoginsPathsInUse(Profile* profile) {
   if (profile->IsOffTheRecord()) {
     return paths;
   }
+  std::set<std::string> ids;
+  for (const SpaceProfile& each : LoadProfiles(profile->GetPrefs())) {
+    ids.insert(each.id);
+  }
   for (const Space& space : LoadSpaces(profile->GetPrefs())) {
-    for (const std::string* id : {&space.logins, &space.own}) {
-      if (!id->empty()) {
-        paths.push_back(LoginsPartition(profile, *id)->GetPath());
-      }
+    ids.insert(space.logins);
+    ids.insert(space.own);
+  }
+  for (const std::string& id : ids) {
+    if (!id.empty()) {
+      paths.push_back(LoginsPartition(profile, id)->GetPath());
     }
   }
   return paths;

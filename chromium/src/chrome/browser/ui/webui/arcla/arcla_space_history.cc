@@ -32,6 +32,7 @@ namespace {
 const void* const kUserDataKey = &kUserDataKey;
 constexpr base::FilePath::CharType kFileName[] =
     FILE_PATH_LITERAL("Arcla Space History.json");
+constexpr char kProfileScope[] = "profile:";
 
 std::optional<std::string> ReadFile(const base::FilePath& path) {
   std::string text;
@@ -102,16 +103,37 @@ bool SpaceHistory::IsOwn(const std::string& space) const {
   });
 }
 
-void SpaceHistory::Visited(const std::string& space, const GURL& url) {
-  if (space.empty() || !url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
+// static
+std::string SpaceHistory::ScopeOf(const std::vector<Space>& spaces,
+                                  const std::string& space,
+                                  const std::string& logins) {
+  for (const Space& each : spaces) {
+    if (each.id == space && each.history == "own") {
+      return space;
+    }
+  }
+  return kProfileScope + logins;
+}
+
+bool SpaceHistory::InUse(const std::vector<Space>& spaces,
+                         const std::string& scope) const {
+  if (scope.starts_with(kProfileScope)) {
+    return ProfileOf(LoadProfiles(profile_->GetPrefs()),
+                     scope.substr(std::size(kProfileScope) - 1)) != nullptr;
+  }
+  return std::ranges::any_of(spaces, [&](const Space& each) {
+    return each.id == scope && each.history == "own";
+  });
+}
+
+void SpaceHistory::Visited(const std::string& space,
+                           const std::string& logins,
+                           const GURL& url) {
+  if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
     return;
   }
-  // Nothing is kept while every space shares its history.
-  if (std::ranges::none_of(Spaces(), [](const Space& each) {
-        return each.history == "own";
-      })) {
-    return;
-  }
+  const std::vector<Space> spaces = Spaces();
+  const std::string scope = ScopeOf(spaces, space, logins);
   std::vector<std::string> keys = {PageKey(url)};
   if (const TemplateURLService* urls =
           TemplateURLServiceFactory::GetForProfile(profile_)) {
@@ -123,9 +145,9 @@ void SpaceHistory::Visited(const std::string& space, const GURL& url) {
   }
   for (std::string& key : keys) {
     if (loaded_) {
-      Add(space, key);
+      Add(scope, key);
     } else {
-      early_.emplace_back(space, std::move(key));
+      early_.emplace_back(scope, std::move(key));
     }
   }
   if (loaded_) {
@@ -154,27 +176,32 @@ void SpaceHistory::Add(const std::string& space, const std::string& key) {
 bool SpaceHistory::Allows(const std::string& space,
                           const std::string& key) const {
   const std::vector<Space> spaces = Spaces();
-  auto has = [&](const std::string& id) {
-    const auto it = visits_.find(id);
+  auto has = [&](const std::string& scope) {
+    const auto it = visits_.find(scope);
     return it != visits_.end() && it->second.contains(key);
   };
+  std::string logins;
   for (const Space& each : spaces) {
-    if (each.id == space && each.history == "own") {
-      return has(space);
+    if (each.id == space) {
+      logins = each.logins;
     }
   }
-  // A space that shares: anything but what was visited only in spaces that
-  // keep their history apart.
-  bool in_own = false;
-  for (const Space& each : spaces) {
-    if (has(each.id)) {
-      if (each.history != "own") {
-        return true;
-      }
-      in_own = true;
+  const std::string scope = ScopeOf(spaces, space, logins);
+  if (!scope.starts_with(kProfileScope)) {
+    return has(scope);
+  }
+  // A space that shares its Profile's: what was visited in the Profile, and
+  // what no scope in use has (history from before Profiles; pages whose
+  // scope is gone).
+  if (has(scope)) {
+    return true;
+  }
+  for (const auto& [other, visits] : visits_) {
+    if (other != scope && visits.contains(key) && InUse(spaces, other)) {
+      return false;
     }
   }
-  return !in_own;
+  return true;
 }
 
 bool SpaceHistory::AllowsPage(const std::string& space, const GURL& url) const {
@@ -233,6 +260,12 @@ void SpaceHistory::Loaded(std::optional<std::string> text) {
     std::optional<base::DictValue> file = base::JSONReader::ReadDict(
         *text, base::JSON_PARSE_RFC);
     const base::DictValue* spaces = file ? file->FindDict("spaces") : nullptr;
+    const std::optional<double> since =
+        file ? file->FindDouble("since") : std::nullopt;
+    if (since) {
+      since_ = base::Time::FromSecondsSinceUnixEpoch(*since);
+    }
+    const int version = file ? file->FindInt("version").value_or(1) : 1;
     const base::DictValue none;
     for (const auto [space, entries] : spaces ? *spaces : none) {
       if (!entries.is_dict()) {
@@ -246,6 +279,23 @@ void SpaceHistory::Loaded(std::optional<std::string> text) {
         }
       }
     }
+    // (Before Profiles, version 1, every space's visits were kept by its id:
+    // a space that shares has them in its Profile's now. Once.)
+    const std::vector<Space> current = version < 2 ? Spaces()
+                                                   : std::vector<Space>();
+    for (const Space& each : current) {
+      const auto it = visits_.find(each.id);
+      if (each.history == "own" || it == visits_.end()) {
+        continue;
+      }
+      std::map<std::string, base::Time>& to =
+          visits_[ScopeOf(current, each.id, each.logins)];
+      for (const auto& [key, when] : it->second) {
+        base::Time& kept = to[key];
+        kept = std::max(kept, when);
+      }
+      visits_.erase(each.id);
+    }
     for (auto& [_, visits] : visits_) {
       for (const std::string& key : forgotten_) {
         visits.erase(key);
@@ -254,7 +304,11 @@ void SpaceHistory::Loaded(std::optional<std::string> text) {
   }
   forgotten_.clear();
   loaded_ = true;
-  const bool changed = !early_.empty() || cleared_;
+  // (No file, or one from before Profiles: visits are kept from now.)
+  const bool changed = !early_.empty() || cleared_ || since_.is_null();
+  if (since_.is_null()) {
+    since_ = base::Time::Now();
+  }
   for (const auto& [space, key] : early_) {
     Add(space, key);
   }
@@ -264,14 +318,82 @@ void SpaceHistory::Loaded(std::optional<std::string> text) {
   }
 }
 
+void SpaceHistory::ForgetProfile(const std::string& logins) {
+  if (!loaded_ || logins.empty()) {
+    return;
+  }
+  const auto it = visits_.find(kProfileScope + logins);
+  if (it == visits_.end()) {
+    return;
+  }
+  std::vector<GURL> urls;
+  for (const auto& [key, when] : it->second) {
+    if (!key.starts_with("u:")) {
+      continue;
+    }
+    const bool elsewhere = std::ranges::any_of(visits_, [&](const auto& other) {
+      return other.first != it->first && other.second.contains(key);
+    });
+    if (!elsewhere) {
+      urls.emplace_back(key.substr(2));
+    }
+  }
+  visits_.erase(it);
+  if (history::HistoryService* service = HistoryServiceFactory::GetForProfile(
+          profile_, ServiceAccessType::EXPLICIT_ACCESS)) {
+    for (const GURL& url : urls) {
+      service->QueryURLAndVisits(
+          url, history::VisitQuery404sPolicy::kInclude404s,
+          base::BindOnce(&SpaceHistory::ForgetIfOnlySince,
+                         weak_factory_.GetWeakPtr()),
+          &tracker_);
+    }
+  }
+  Changed();
+}
+
+void SpaceHistory::ForgetIfOnlySince(history::QueryURLAndVisitsResult result) {
+  if (!result.success || since_.is_null() ||
+      std::ranges::any_of(result.visits, [&](const history::VisitRow& visit) {
+        return visit.visit_time < since_;
+      })) {
+    return;
+  }
+  // (Visited in another scope since it was asked: kept.)
+  const std::string key = PageKey(result.row.url());
+  if (std::ranges::any_of(visits_, [&](const auto& scope) {
+        return scope.second.contains(key);
+      })) {
+    return;
+  }
+  if (history::HistoryService* service = HistoryServiceFactory::GetForProfile(
+          profile_, ServiceAccessType::EXPLICIT_ACCESS)) {
+    service->DeleteURLs({result.row.url()});
+  }
+}
+
+void SpaceHistory::Tidy() {
+  if (loaded_) {
+    Changed();
+  }
+}
+
 void SpaceHistory::Changed() {
-  // Spaces gone are forgotten.
+  // Spaces and Profiles gone are forgotten. (A space that shares now keeps
+  // what it had of its own, for when it keeps it apart again.)
   const std::vector<Space> spaces = Spaces();
+  const std::vector<SpaceProfile> profiles =
+      LoadProfiles(profile_->GetPrefs());
   std::erase_if(visits_, [&](const auto& item) {
-    return item.second.empty() ||
-           std::ranges::none_of(spaces, [&](const Space& each) {
-             return each.id == item.first;
-           });
+    if (item.second.empty()) {
+      return true;
+    }
+    if (item.first.starts_with(kProfileScope)) {
+      return !ProfileOf(profiles,
+                        item.first.substr(std::size(kProfileScope) - 1));
+    }
+    return std::ranges::none_of(
+        spaces, [&](const Space& each) { return each.id == item.first; });
   });
   writer_.ScheduleWrite(this);
 }
@@ -287,7 +409,10 @@ std::optional<std::string> SpaceHistory::SerializeData() {
   }
   std::string text;
   if (!base::JSONWriter::Write(
-          base::DictValue().Set("version", 1).Set("spaces", std::move(spaces)),
+          base::DictValue()
+              .Set("version", 2)
+              .Set("since", since_.InSecondsFSinceUnixEpoch())
+              .Set("spaces", std::move(spaces)),
           &text)) {
     return std::nullopt;
   }

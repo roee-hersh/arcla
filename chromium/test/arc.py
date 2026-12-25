@@ -9,9 +9,10 @@ Little Arc window first, two profiles) and Chromium's Local State. The browser i
 
 It checks: a new Arcla offers the import once; the chooser lists Arc's spaces with their counts,
 Favourites and Today's unpinned tabs (off); the import makes the spaces with their names, icons,
-nearest colours and Appearance, pinned rows in Arc's order, folders closed (one inside another kept
+nearest colours and Appearance, each space in its Arc profile's Profile (Arc's first profile is Default, the
+other a Profile of its name), pinned rows in Arc's order, folders closed (one inside another kept
 inside it, as in Arc; an empty one kept), a split of three as a split of three (up to four, as in Arc), today's tabs below the line and
-the favourites once each; the new Arcla's empty space goes; nothing is loaded before it is clicked;
+the favourites once in each Profile, in its spaces; the new Arcla's empty space goes; nothing is loaded before it is clicked;
 what cannot come over is counted; Show my spaces goes to the first; the menu's line; the same after
 a restart; a second import brings only what is new and leaves what was closed here closed; a
 sidebar file that cannot be read; no Arc: the menu's line is greyed; Arc's folder is unchanged.
@@ -165,7 +166,7 @@ def sidebar_file(site, other, extra_personal=()):
     (its tab with a name of its own) with a folder Later inside it, a split of three tabs, an empty
     folder, an arc:// page and an easel (both left), and two unpinned tabs. Work (Profile 1, Arc's
     briefcase icon, a blue dark theme, the older newContainerIDs form): a tab and a split of two.
-    Favourites: two in Default, one in Profile 1 and the same address again in Profile 1 (one tile)."""
+    Favourites: two in Default, one in Profile 1 and Default's Mail again in Profile 1 (a tile in each)."""
     tab = lambda i, title, parent, custom=None: arc_tab(i, title, f"{site}/p/{title}", parent, custom)  # noqa: E731
     items = [
         container("p-pinned", ["t-news", "f-reading", "v-three", "f-empty", "f-prs", "t-arc", "e-easel",
@@ -537,7 +538,7 @@ def main():
         v = sheet_with("Import from Arc")
         want = here([["\U0001F3E0 Personal", "7 pinned \u00B7 4 folders \u00B7 1 split", True, False],
                 ["\U0001F4BC Work", "3 pinned \u00B7 1 split", True, False],
-                ["Favourites", "3", True, False],
+                ["Favourites", "4", True, False],
                 ["Today's unpinned tabs", "2", False, False],
                 ["History", "", True, False],
                 [FORM_FILL, "", True, False],
@@ -564,7 +565,7 @@ def main():
         del REQUESTS[:]
         press("Import")
         v = sheet_with("Arc is in Arcla", timeout=60)
-        assert v["steps"] == here([["ok", "2 spaces, 12 tabs, 4 folders, 2 split views, 3 favourites"],
+        assert v["steps"] == here([["ok", "2 spaces, 12 tabs, 4 folders, 2 split views, 4 favourites"],
                                    ["ok", "3 history pages"], ["ok", "2 form entries, 0 addresses"],
                                    ["ok", "1 password"], ["ok", "3 cookies"]]), v["steps"]
         assert v["buttons"] == ["Show my spaces*"], v
@@ -586,6 +587,11 @@ def main():
         saved = imported()
         ids = dict(s["sidebar"].js("arcla.spaces.spaces.map(s => [s.name, s.id])"))
         assert saved.get("spaces") == {"s-personal": ids["Personal"], "s-work": ids["Work"]}, saved
+        # Each in its Arc profile's Profile: Personal in Default, Work in a Profile named as Arc names Profile 1.
+        logins = dict(s["sidebar"].js("arcla.spaces.spaces.map(s => [s.name, s.logins])"))
+        profiles = s["sidebar"].js("arcla.spaces.profiles.map(p => [p.id, p.name, p.spaces])")
+        assert logins["Personal"] == "" and logins["Work"] != "", logins
+        assert profiles == [["", "Default", 1], [logins["Work"], "Work", 1]], profiles
         assert saved["date"] > 0 and "t-news" in saved["ids"] and set(saved["folders"]) == {
             "f-reading", "f-later", "f-empty", "f-prs"}, saved
 
@@ -597,10 +603,11 @@ def main():
         gh = s["sidebar"].js("Object.values(arcla.github.marks_.folders).map(k => arcla.github.state[k]?.kind)")
         assert gh == ["pulls"], gh
         assert v["below"] == ["Today one", "Today two"], v["below"]
-        assert v["favorites"] == ["Mail", "Calendar", "Music"], v["favorites"]
+        # Personal has Default's favourites; Profile 1's are in Work.
+        assert v["favorites"] == ["Mail", "Calendar"], v["favorites"]
         # Arc's icons on tabs that have not loaded: Mail's own, the same for the other pages of its site;
         # none for Calendar, whose site Arc has no icon for.
-        want = {"Mail", "Music", "Left", "Right", "Third", "Today one", "Today two"}
+        want = {"Mail", "Left", "Right", "Third", "Today one", "Today two"}
         v = wait(state, lambda v: want <= set(v["icons"]), "Arc's icons")
         assert "Calendar" not in v["icons"], v["icons"]
         time.sleep(0.5)
@@ -613,6 +620,7 @@ def main():
         space("Work")
         v = wait(state, lambda v: v["mode"] == "dark", "Work is dark")
         assert v["above"] == ["Board", "split:Docs+Chat"] and v["below"] == [], v
+        assert v["favorites"] == ["Music", "Mail"], v["favorites"]
         # Board has the icon Arc's other profile had for another page of its site.
         v = wait(state, lambda v: {"Board", "Docs", "Chat"} <= set(v["icons"]), "Board's icon from Arc")
         assert "Calendar" not in v["icons"], v["icons"]
@@ -626,9 +634,9 @@ def main():
 
         step("7. The sidebar's menu has Import from Arc...")
         root = menu_line()
-        # Up from nothing is the last line, Keyboard Shortcuts...; then Block Ads and Trackers, Import
-        # Spaces..., Export Spaces..., Import from Chrome..., Import from Arc...
-        for vk in (0x26, 0x26, 0x26, 0x26, 0x26, 0x26, 0x0D):
+        # Up from nothing is the last line, Keyboard Shortcuts...; then Block Ads and Trackers, Profiles...,
+        # Import Spaces..., Export Spaces..., Import from Chrome..., Import from Arc...
+        for vk in (0x26, 0x26, 0x26, 0x26, 0x26, 0x26, 0x26, 0x0D):
             user32.PostMessageW(root, 0x0100, vk, 0)
             time.sleep(0.25)
         # Straight to the chooser, with everything in Arc: the spaces already here are imported into.
@@ -636,7 +644,7 @@ def main():
         picks = {p[0]: p[1:] for p in v["picks"]}
         assert picks["\U0001F3E0 Personal"] == ["7 pinned \u00B7 4 folders \u00B7 1 split \u00B7 into the one here",
                                                  True, False], picks
-        assert picks["Favourites"] == ["3", True, False], picks
+        assert picks["Favourites"] == ["4", True, False], picks
         assert picks["History"] == ["", True, False], picks
         time.sleep(0.3)
         browser.screenshot(os.path.join(args.out, "arc-again.png"))
@@ -696,7 +704,7 @@ def main():
         assert picks["\U0001F3E0 Personal"] == ["8 pinned \u00B7 4 folders \u00B7 1 split \u00B7 into the one here",
                                                  True, False], picks
         assert picks["\U0001F4BC Work"] == ["3 pinned \u00B7 1 split \u00B7 into the one here", True, False], picks
-        assert picks["Favourites"] == ["3", True, False], picks
+        assert picks["Favourites"] == ["4", True, False], picks
         assert picks["History"] == ["", True, False], picks
         pick("History")  # (Its visits are counted already.)
         if cdp.MAC:
@@ -727,7 +735,9 @@ def main():
                               "split:Left+Right+Third", "folder:Empty+", "folder:Pull Requests+",
                               "Fix the build", "News", "New one"], v["above"]
         assert v["below"] == ["Today one", "Today two"] and v["dots"] == ["Personal*", "Work"], v
-        assert v["favorites"] == ["Mail", "Calendar", "Music"], v["favorites"]
+        assert v["favorites"] == ["Mail", "Calendar"], v["favorites"]
+        # (Work's Profile is the one made the first time, found by its name.)
+        assert len(s["sidebar"].js("arcla.spaces.profiles")) == 2, s["sidebar"].js("arcla.spaces.profiles")
 
         step("10. A sidebar file Arcla cannot read")
         with open(os.path.join(arc, "StorableSidebar.json"), "w") as f:
@@ -764,9 +774,9 @@ def main():
         time.sleep(1.5)
         assert no_sheet(), "an offer without Arc"
         root = menu_line()
-        # The greyed line is passed over: the sixth line up (after Import from Chrome...) is "Links from
+        # The greyed line is passed over: the seventh line up (after Import from Chrome...) is "Links from
         # other apps", a submenu, and Enter opens it rather than a sheet.
-        for vk in (0x26, 0x26, 0x26, 0x26, 0x26, 0x26, 0x0D):
+        for vk in (0x26, 0x26, 0x26, 0x26, 0x26, 0x26, 0x26, 0x0D):
             user32.PostMessageW(root, 0x0100, vk, 0)
             time.sleep(0.25)
         time.sleep(0.5)

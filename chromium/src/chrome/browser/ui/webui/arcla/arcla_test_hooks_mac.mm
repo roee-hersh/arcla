@@ -616,6 +616,63 @@ void Handle(const std::string& path, Reply reply) {
     Send(std::move(reply), base::WriteJson(ItemsOf(g_menu)).value_or("null"));
     return;
   }
+  if (verb == "mainmenu") {
+    // The menu bar's menus and items: [[menu, item, enabled for the window,
+    // the menu's place, the item's place], ...]. With menu=M&item=I, that item is chosen for the window, as a
+    // click on it would (no real mouse).
+    NSWindow* window = WindowOf(args);
+    NSMenu* bar = NSApp.mainMenu;
+    // (The window's own commands, else the app's: AppController's.)
+    auto target_of = [&](NSMenuItem* item) -> id {
+      if (!window || !item.action) {
+        return nil;
+      }
+      id target = [NSApp targetForAction:item.action to:window from:item];
+      return [target respondsToSelector:item.action]
+                 ? target
+                 : [NSApp targetForAction:item.action to:nil from:item];
+    };
+    auto enabled = [&](NSMenuItem* item) {
+      id target = target_of(item);
+      if (!item.action || !target) {
+        return false;
+      }
+      return ![target respondsToSelector:@selector(validateUserInterfaceItem:)] ||
+             static_cast<bool>([target validateUserInterfaceItem:item]);
+    };
+    if (args.contains("menu") && args.contains("item")) {
+      const NSInteger m = Arg(args, "menu");
+      const NSInteger i = Arg(args, "item");
+      NSMenu* menu = m >= 0 && m < bar.numberOfItems
+                         ? [bar itemAtIndex:m].submenu
+                         : nil;
+      NSMenuItem* item =
+          menu && i >= 0 && i < menu.numberOfItems ? [menu itemAtIndex:i] : nil;
+      if (!item || !enabled(item)) {
+        Send(std::move(reply), "disabled");
+        return;
+      }
+      [NSApp sendAction:item.action to:target_of(item) from:item];
+      Send(std::move(reply), "ok");
+      return;
+    }
+    base::ListValue out;
+    for (NSInteger m = 0; m < bar.numberOfItems; ++m) {
+      NSMenu* menu = [bar itemAtIndex:m].submenu;
+      [menu update];
+      for (NSInteger i = 0; i < menu.numberOfItems; ++i) {
+        NSMenuItem* item = [menu itemAtIndex:i];
+        out.Append(base::ListValue()
+                       .Append(base::SysNSStringToUTF8(menu.title))
+                       .Append(base::SysNSStringToUTF8(item.title))
+                       .Append(!item.separatorItem && enabled(item))
+                       .Append(static_cast<int>(m))
+                       .Append(static_cast<int>(i)));
+      }
+    }
+    Send(std::move(reply), base::WriteJson(out).value_or("null"));
+    return;
+  }
   NSWindow* window = WindowOf(args);
   if (!window) {
     Send(std::move(reply), "no window");

@@ -9,9 +9,11 @@
 
 #include "chrome/browser/arcla/arc_import.h"
 
+#include <algorithm>
 #include <map>
 #include <utility>
 
+#include "base/i18n/case_conversion.h"
 #include "base/no_destructor.h"
 #include "base/rand_util.h"
 #include "base/strings/string_number_conversions.h"
@@ -76,6 +78,7 @@ const Colour& ColourOf(std::string_view id) {
 
 void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterListPref(kSpacesPref);
+  registry->RegisterListPref(kProfilesPref);
   registry->RegisterStringPref(kActiveSpacePref, std::string());
   registry->RegisterBooleanPref(kPeekPinnedLinksPref, true);
   registry->RegisterBooleanPref(kArcOfferPref, true);
@@ -85,6 +88,115 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kAdblockInstalledPref, false);
   registry->RegisterStringPref(kUpdateOfferPref, std::string());
   registry->RegisterTimePref(kUpdateCheckedPref, base::Time());
+}
+
+namespace {
+
+bool IsSetId(const std::string& id) {
+  // (A set's id is part of a folder's name on disk: letters and digits.)
+  return !id.empty() && id.size() <= 32 &&
+         std::ranges::all_of(id,
+                             [](char c) { return base::IsAsciiAlphaNumeric(c); });
+}
+
+std::string LowerProfileName(std::string_view name) {
+  std::u16string wide;
+  base::TrimWhitespace(base::UTF8ToUTF16(name), base::TRIM_ALL, &wide);
+  return base::UTF16ToUTF8(base::i18n::ToLower(wide));
+}
+
+}  // namespace
+
+std::vector<SpaceProfile> LoadProfiles(PrefService* prefs) {
+  std::vector<SpaceProfile> list = {{.id = "", .name = kDefaultProfileName}};
+  for (const base::Value& entry : prefs->GetList(kProfilesPref)) {
+    const base::DictValue* dict = entry.GetIfDict();
+    const std::string* id = dict ? dict->FindString("id") : nullptr;
+    const std::string* name = dict ? dict->FindString("name") : nullptr;
+    if (!id || !IsSetId(*id) || ProfileOf(list, *id)) {
+      continue;
+    }
+    std::string clean = name ? CleanProfileName(*name) : std::string();
+    list.push_back({.id = *id,
+                    .name = FreeProfileName(list, clean.empty() ? "Profile"
+                                                                : clean)});
+  }
+  return list;
+}
+
+void SaveProfiles(PrefService* prefs, const std::vector<SpaceProfile>& list) {
+  base::ListValue out;
+  for (const SpaceProfile& profile : list) {
+    if (IsSetId(profile.id)) {
+      out.Append(
+          base::DictValue().Set("id", profile.id).Set("name", profile.name));
+    }
+  }
+  prefs->SetList(kProfilesPref, std::move(out));
+}
+
+const SpaceProfile* ProfileOf(const std::vector<SpaceProfile>& list,
+                              std::string_view id) {
+  for (const SpaceProfile& profile : list) {
+    if (profile.id == id) {
+      return &profile;
+    }
+  }
+  return nullptr;
+}
+
+const SpaceProfile* ProfileNamed(const std::vector<SpaceProfile>& list,
+                                 std::string_view name) {
+  const std::string want = LowerProfileName(name);
+  for (const SpaceProfile& profile : list) {
+    if (LowerProfileName(profile.name) == want) {
+      return &profile;
+    }
+  }
+  return nullptr;
+}
+
+std::string CleanProfileName(std::string_view name) {
+  std::u16string wide;
+  base::TrimWhitespace(base::UTF8ToUTF16(name), base::TRIM_ALL, &wide);
+  return Clip(base::UTF16ToUTF8(wide), 40);
+}
+
+std::string FreeProfileName(const std::vector<SpaceProfile>& list,
+                            const std::string& name) {
+  std::string free = name;
+  for (int n = 2; ProfileNamed(list, free); ++n) {
+    free = name + " " + base::NumberToString(n);
+  }
+  return free;
+}
+
+bool SyncProfiles(PrefService* prefs) {
+  std::vector<Space> spaces = LoadSpaces(prefs);
+  std::vector<SpaceProfile> list = LoadProfiles(prefs);
+  bool added = false;
+  // The sets in use first, so that each has its space's name as it is.
+  for (const bool kept : {false, true}) {
+    for (const Space& space : spaces) {
+      const std::string& id = kept ? space.own : space.logins;
+      if (!id.empty() && !ProfileOf(list, id)) {
+        list.push_back({.id = id, .name = FreeProfileName(list, space.name)});
+        added = true;
+      }
+    }
+  }
+  bool kept = false;
+  for (Space& space : spaces) {
+    kept |= !space.own.empty();
+    space.own.clear();
+  }
+  if (added) {
+    SaveProfiles(prefs, list);
+  }
+  if (kept) {
+    SaveSpaces(prefs, spaces);
+  }
+  return added || kept;
 }
 
 namespace {
@@ -120,15 +232,9 @@ std::vector<Space> LoadSpaces(PrefService* prefs) {
     space.archive_after = hours && IsArchiveHours(*hours) ? *hours : 12;
     const std::string* ai = dict->FindString("ai");
     space.ai = ai ? Clip(*ai, 16) : "";
-    // (A set's id is part of a folder's name on disk: letters and digits.)
     const auto set_id = [&](const char* key) {
       const std::string* id = dict->FindString(key);
-      return id && id->size() <= 32 &&
-                     std::ranges::all_of(*id, [](char c) {
-                       return base::IsAsciiAlphaNumeric(c);
-                     })
-                 ? *id
-                 : std::string();
+      return id && IsSetId(*id) ? *id : std::string();
     };
     space.logins = set_id("logins");
     space.own = set_id("ownLogins");
