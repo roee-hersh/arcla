@@ -147,7 +147,7 @@ constexpr auto kActions = std::to_array<Action>({
      "folder"},
     {"Expand All Folders", "", How::kSidebar, 0, "expandFolders", "folder"},
     {"View Archive", "Archive", How::kSidebar, 0, "archive", "history"},
-    {"View Downloads", "Downloads", How::kCommand, IDC_SHOW_DOWNLOADS, "",
+    {"View Downloads", "Downloads", How::kSidebar, 0, "downloads",
      "downloads"},
     {"View History", "History", How::kCommand, IDC_SHOW_HISTORY, "",
      "history"},

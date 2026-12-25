@@ -66,6 +66,8 @@ move with **Export Spaces** there and **Import Spaces** here.
   back on every visit.
 - **Capture** – `⌘⇧2`, as in Arc: drag over a part of the page, or click one, and it is copied to the
   clipboard as a picture.
+- **Downloads** – as in Arc, a button in the sidebar's bottom row, with a ring that fills while files come in, opens
+  your downloads in the sidebar: filter them, click one to open it, or drag it out to Finder or any app.
 - **Mini player** – a tab playing sound that you left gets a player at the bottom of the sidebar.
 - **Picture-in-picture by itself** – as in Arc, a video playing in a tab you leave for another tab or space
   moves to a small window of its own, and back into the page when you return.
@@ -77,7 +79,7 @@ move with **Export Spaces** there and **Import Spaces** here.
 - **Export Spaces** and **Import Spaces** – every space with its rows and the favourites in one JSON file.
 - **Keyboard shortcuts** – right-click an empty part of the sidebar › **Keyboard Shortcuts…** changes Arcla's
   keys and the browser's most used ones.
-- **Everything else is Chromium's**: extensions from the Chrome Web Store, settings, downloads, passwords,
+- **Everything else is Chromium's**: extensions from the Chrome Web Store, settings, passwords,
   passkeys. No Google sign-in to the browser itself or Chrome Sync: those need Google's keys, which only
   Chrome has.
 

@@ -8,7 +8,7 @@
 // to bottom"; the Firefox build's updatePill and fitSite).
 
 import {PageCallbackRouter, PageHandlerFactory, PageHandlerRemote} from './arcla.mojom-webui.js';
-import type {ArchivedTab, Boost, ExtensionButton, GithubMarks, MiniPlayer, PageState, Space, TabHome} from './arcla.mojom-webui.js';
+import type {ArchivedTab, Boost, DownloadRow, ExtensionButton, GithubMarks, MiniPlayer, PageState, Space, TabHome} from './arcla.mojom-webui.js';
 import {isMac} from './platform.js';
 
 // A new tab with no page in it. Its pill holds a quiet prompt.
@@ -77,6 +77,8 @@ export class Top {
   onEditFolder: (holder: string) => void = () => {};
   // The Archive, newest first (never sent for a private window).
   onArchive: (tabs: ArchivedTab[]) => void = () => {};
+  // The profile's downloads, newest first.
+  onDownloads: (rows: DownloadRow[]) => void = () => {};
   // The mini player's card (null: none).
   onMiniPlayer: (player: MiniPlayer|null) => void = () => {};
   // What the feed of Arcla's releases offers (JSON) changed.
@@ -147,6 +149,8 @@ export class Top {
         (holder: string) => this.onEditFolder(holder));
     this.router_.archiveChanged.addListener(
         (tabs: ArchivedTab[]) => this.onArchive(tabs));
+    this.router_.downloadsChanged.addListener(
+        (rows: DownloadRow[]) => this.onDownloads(rows));
     this.router_.peekChanged.addListener(
         (over: string) => this.onPeek(over));
     this.router_.sidebarMenuChose.addListener(

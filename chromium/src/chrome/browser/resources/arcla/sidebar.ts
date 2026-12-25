@@ -23,6 +23,7 @@ import type {TabStripObserver} from '/tab_strip_api/tab_strip_observer.js';
 
 import {AddMenu} from './add_menu.js';
 import {Archive} from './archive.js';
+import {Downloads} from './downloads.js';
 import {COLOURS, followLook, lookOf} from './look.js';
 import {Boosts} from './boosts.js';
 import {Github} from './github.js';
@@ -153,6 +154,7 @@ class Sidebar implements TabStripObserver {
     return this.spaces_;
   }
   private readonly archive_: Archive;
+  private readonly downloads_: Downloads;
   private readonly boosts_: Boosts;
   // GitHub folders: what their rows show (github.ts).
   private readonly github_: Github;
@@ -163,6 +165,10 @@ class Sidebar implements TabStripObserver {
   private signInByKey_ = new Map<string, HTMLElement>();
   get archive(): Archive {
     return this.archive_;
+  }
+
+  get downloads(): Downloads {
+    return this.downloads_;
   }
   // The tab on screen, to see it change (the Archive then closes, so that
   // tab is in sight).
@@ -204,6 +210,10 @@ class Sidebar implements TabStripObserver {
     new AddMenu(top, this.spaces_, this.boosts_);
     this.github_ = new Github(top, () => this.queueDraw_());
     this.archive_ = new Archive(top, this.spaces_);
+    this.downloads_ = new Downloads(top);
+    // One list at a time in the place of the rows.
+    this.downloads_.onOpen = () => this.archive_.toggle(false);
+    this.archive_.onOpen = () => this.downloads_.toggle(false);
     this.spaces_.onChange = () => {
       this.archive_.spacesChanged();
       this.queueDraw_();
@@ -217,6 +227,8 @@ class Sidebar implements TabStripObserver {
         this.openNewTab_();
       } else if (what === 'archive') {
         this.archive_.toggle(true);
+      } else if (what === 'downloads') {
+        this.downloads_.toggle(true);
       } else if (what === 'addSite') {
         this.spaces_.openAddSite();
       } else if (what === 'boost') {
@@ -1152,6 +1164,9 @@ class Sidebar implements TabStripObserver {
       this.activeTab_ = id;
       if (this.archive_.isOpen) {
         this.archive_.toggle(false);
+      }
+      if (this.downloads_.isOpen) {
+        this.downloads_.toggle(false);
       }
     }
     if (from.data.tab) {
@@ -2111,6 +2126,7 @@ Object.assign(
         top,
         spaces: sidebar.spaces,
         archive: sidebar.archive,
+        downloads: sidebar.downloads,
         github: sidebar.github,
         look: {COLOURS, lookOf},
       },

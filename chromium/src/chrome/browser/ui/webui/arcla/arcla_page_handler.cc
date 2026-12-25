@@ -7,6 +7,9 @@
 
 #include "chrome/browser/ui/webui/arcla/arcla_space_history.h"
 
+#include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/ui/browser_commands.h"
+
 #include <utility>
 
 #include <algorithm>
@@ -201,6 +204,15 @@ ArclaPageHandler::ArclaPageHandler(
   SendPinnedRows();
   SendSpaces();
   Repaint();
+  // Downloads (a private window's are its own).
+  downloads_ = std::make_unique<ArclaDownloads>(
+      browser_->GetProfile(),
+      base::BindRepeating(
+          [](ArclaPageHandler* handler,
+             std::vector<arcla::mojom::DownloadRowPtr> rows) {
+            handler->page_->DownloadsChanged(std::move(rows));
+          },
+          base::Unretained(this)));
   // The Archive (none for a private window: it archives nothing).
   if (!browser_->GetProfile()->IsOffTheRecord()) {
     archive_ = arcla::Archive::For(browser_->GetProfile());
@@ -3261,7 +3273,15 @@ void ArclaPageHandler::OnAction(const std::string& action) {
     ImportFromArc();
   } else {
     // The rest the sidebar does, as for its own menu: newSpace, editSpace,
-    // archive, boost, clear, collapseFolders, expandFolders, mode:<mode>.
+    // archive, downloads, boost, clear, collapseFolders, expandFolders,
+    // mode:<mode>. A list opened in the sidebar shows it, when hidden.
+    if (action == "archive" || action == "downloads") {
+      BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+      if (view && view->arcla_sidebar_region() &&
+          view->arcla_sidebar_region()->arcla_hidden()) {
+        view->arcla_sidebar_region()->ArclaToggleHidden();
+      }
+    }
     page_->SidebarMenuChose(action);
   }
 }
@@ -3936,6 +3956,27 @@ void ArclaPageHandler::OpenArchived(const std::string& id) {
 void ArclaPageHandler::RemoveArchived(const std::string& id) {
   if (archive_) {
     archive_->Remove(id);
+  }
+}
+
+void ArclaPageHandler::OpenDownload(uint32_t id) {
+  if (downloads_->Open(id)) {
+    chrome::ExecuteCommand(browser_, IDC_SHOW_DOWNLOADS);
+  }
+}
+
+void ArclaPageHandler::DownloadsShown() {
+  downloads_->CheckFiles();
+}
+
+void ArclaPageHandler::ShowDownload(uint32_t id) {
+  downloads_->Show(id);
+}
+
+void ArclaPageHandler::DragDownload(uint32_t id) {
+  BrowserView* view = BrowserView::GetBrowserViewForBrowser(browser_);
+  if (view && view->GetWidget()) {
+    downloads_->Drag(id, view->GetWidget()->GetNativeView());
   }
 }
 

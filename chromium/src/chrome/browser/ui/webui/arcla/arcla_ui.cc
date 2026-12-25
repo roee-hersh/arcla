@@ -26,6 +26,7 @@
 #include "chrome/browser/ui/webui/arcla/arcla_page_handler.h"
 #include "chrome/browser/ui/webui/arcla/arcla_test_hooks.h"
 #include "chrome/browser/ui/webui/favicon_source.h"
+#include "chrome/browser/ui/webui/fileicon_source.h"
 #include "components/favicon_base/favicon_url_parser.h"
 #include "services/network/public/mojom/content_security_policy.mojom.h"
 #include "chrome/browser/ui/webui/theme_source.h"
@@ -49,6 +50,9 @@ ArclaUI::ArclaUI(content::WebUI* web_ui)
       profile, std::make_unique<FaviconSource>(
                    profile, chrome::FaviconUrlFormat::kFavicon2));
 
+  // The Downloads' files show their own icons.
+  content::URLDataSource::Add(profile, std::make_unique<FileIconSource>());
+
   content::WebUIDataSource* source = content::WebUIDataSource::CreateAndAdd(
       profile, chrome::kChromeUIArclaHost);
   webui::SetupWebUIDataSource(source, kArclaResources, IDR_ARCLA_ARCLA_HTML);
@@ -64,7 +68,8 @@ ArclaUI::ArclaUI(content::WebUI* web_ui)
       base::StrCat({webui::kDefaultTrustedTypesPolicies, " arcla-github;"}));
   source->OverrideContentSecurityPolicy(
       network::mojom::CSPDirectiveName::ImgSrc,
-      "img-src chrome://resources chrome://theme chrome://favicon2 'self' "
+      "img-src chrome://resources chrome://theme chrome://favicon2 "
+      "chrome://fileicon 'self' "
       "data:;");
 }
 
