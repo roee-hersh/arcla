@@ -274,4 +274,23 @@ bool RunAction(int window_id, const std::string& action) {
   return true;
 }
 
+namespace {
+
+WindowClosingHandler& ClosingHandler() {
+  static base::NoDestructor<WindowClosingHandler> handler;
+  return *handler;
+}
+
+}  // namespace
+
+void SetWindowClosingHandler(WindowClosingHandler handler) {
+  ClosingHandler() = std::move(handler);
+}
+
+void WindowClosing(int window_id) {
+  if (ClosingHandler()) {
+    ClosingHandler().Run(window_id);
+  }
+}
+
 }  // namespace arcla

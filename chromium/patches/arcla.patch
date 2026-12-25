@@ -138,7 +138,7 @@ index 9f35623994..2d4098d83f 100644
      registry.ForWebUI<WebUIBrowserUI>()
          .Add<webui_browser::mojom::PageHandlerFactory>()
 diff --git a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
-index ff67d9b69d..1817959c5e 100644
+index ff67d9b69d..be2d8f2d00 100644
 --- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 +++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 @@ -128,6 +128,8 @@
@@ -150,7 +150,7 @@ index ff67d9b69d..1817959c5e 100644
  #endif  // !BUILDFLAG(IS_ANDROID)
  
  #if BUILDFLAG(ENABLE_DEVTOOLS_FRONTEND)
-@@ -321,6 +323,11 @@ void CreateAndAddChromeThrottlesForNavigation(
+@@ -321,6 +323,12 @@ void CreateAndAddChromeThrottlesForNavigation(
    }
  
    DSEPrewarmNavigationThrottle::MaybeCreateAndAdd(registry);
@@ -158,10 +158,68 @@ index ff67d9b69d..1817959c5e 100644
 +  // Arcla: Peek, for links in favorites and pinned rows to other sites.
 +  ArclaPeekThrottle::MaybeCreateAndAdd(registry);
 +  ArclaBoostsThrottle::MaybeCreateAndAdd(registry);
++  ArclaPlaceholderThrottle::MaybeCreateAndAdd(registry);
 +#endif
    if (!features::IsDsePreload2Enabled()) {
      SearchPrefetchNavigationThrottle::MaybeCreateAndAdd(registry);
    }
+diff --git a/chrome/browser/devtools/BUILD.gn b/chrome/browser/devtools/BUILD.gn
+index 6cab394b73..c0be684ed0 100644
+--- a/chrome/browser/devtools/BUILD.gn
++++ b/chrome/browser/devtools/BUILD.gn
+@@ -138,6 +138,7 @@ static_library("devtools") {
+   ]
+ 
+   deps = [
++    "//chrome/browser/arcla:tab_data",
+     "//base",
+     "//chrome/browser:file_select_helper",
+     "//chrome/browser/infobars",
+diff --git a/chrome/browser/devtools/chrome_devtools_manager_delegate.cc b/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
+index a1bbacbb6a..121b9f3416 100644
+--- a/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
++++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/devtools/chrome_devtools_manager_delegate.h"
+ 
++#include "chrome/browser/arcla/tab_data.h"  // nogncheck
++
+ #include <memory>
+ #include <utility>
+ 
+@@ -496,6 +498,16 @@ scoped_refptr<DevToolsAgentHost> ChromeDevToolsManagerDelegate::CreateNewTarget(
+                    params.navigated_or_inserted_contents);
+ }
+ 
++content::DevToolsAgentHost::List
++ChromeDevToolsManagerDelegate::RemoteDebuggingTargets(TargetType target_type) {
++  content::DevToolsAgentHost::List all =
++      content::DevToolsManagerDelegate::RemoteDebuggingTargets(target_type);
++  std::erase_if(all, [](const scoped_refptr<content::DevToolsAgentHost>& host) {
++    return host && arcla::TabData::IsPlaceholder(host->GetWebContents());
++  });
++  return all;
++}
++
+ std::vector<base::WeakPtr<content::BrowserContext>>
+ ChromeDevToolsManagerDelegate::GetBrowserContexts() {
+   return DevToolsBrowserContextManager::GetInstance().GetBrowserContexts();
+diff --git a/chrome/browser/devtools/chrome_devtools_manager_delegate.h b/chrome/browser/devtools/chrome_devtools_manager_delegate.h
+index 757f303499..37974d4db5 100644
+--- a/chrome/browser/devtools/chrome_devtools_manager_delegate.h
++++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.h
+@@ -52,6 +52,10 @@ class ChromeDevToolsManagerDelegate : public content::DevToolsManagerDelegate,
+   // Resets |device_manager_|.
+   void ResetAndroidDeviceManagerForTesting();
+ 
++  // Arcla: without the rows' placeholders (tabs whose page is open in
++  // another window; ui/webui/arcla/arcla_windows.h), which never load.
++  content::DevToolsAgentHost::List RemoteDebuggingTargets(
++      TargetType target_type) override;
+   std::vector<base::WeakPtr<content::BrowserContext>> GetBrowserContexts()
+       override;
+   content::BrowserContext* GetDefaultBrowserContext() override;
 diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
 index 10168a2455..1f5236248b 100644
 --- a/chrome/browser/extensions/BUILD.gn
@@ -1718,10 +1776,10 @@ index b6de9f344d..2b1800810f 100644
    raw_ptr<ToolbarActionViewModel> popup_owner_ = nullptr;
    // Extension with an open context menu, if any.
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 70eb3d5ac8..b86ae8ab37 100644
+index 70eb3d5ac8..f5448c381f 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -525,8 +525,40 @@ source_set("horizontal_tab_strip_region_view") {
+@@ -525,8 +525,42 @@ source_set("horizontal_tab_strip_region_view") {
  }
  
  source_set("vertical_tab_strip_region_view") {
@@ -1734,6 +1792,7 @@ index 70eb3d5ac8..b86ae8ab37 100644
 +    "arcla_capture.h",
 +    "arcla_keys.h",
 +    "arcla_toast.h",
++    "arcla_placeholder_view.h",
 +    "arcla_little.h",
 +    "arcla_sheet.h",
 +    "arcla_command_bar.h",
@@ -1751,6 +1810,7 @@ index 70eb3d5ac8..b86ae8ab37 100644
 +    "arcla_capture.cc",
 +    "arcla_keys.cc",
 +    "arcla_toast.cc",
++    "arcla_placeholder_view.cc",
 +    "arcla_little.cc",
 +    "arcla_sheet.cc",
 +    "arcla_command_bar.cc",
@@ -1764,7 +1824,7 @@ index 70eb3d5ac8..b86ae8ab37 100644
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -552,6 +584,22 @@ source_set("vertical_tab_strip_region_view") {
+@@ -552,6 +586,22 @@ source_set("vertical_tab_strip_region_view") {
      ":frame_separator",
      ":safe_invoke",
      ":shadow",
@@ -1787,7 +1847,7 @@ index 70eb3d5ac8..b86ae8ab37 100644
      "//chrome/app:generated_resources",
      "//chrome/browser/ui:browser_actions",
      "//chrome/browser/ui:browser_element_identifiers",
-@@ -570,6 +618,17 @@ source_set("vertical_tab_strip_region_view") {
+@@ -570,6 +620,17 @@ source_set("vertical_tab_strip_region_view") {
      "//ui/compositor",
      "//ui/display",
    ]
@@ -1805,7 +1865,7 @@ index 70eb3d5ac8..b86ae8ab37 100644
  }
  
  source_set("app_menu_button_observer") {
-@@ -753,6 +812,8 @@ source_set("browser_view") {
+@@ -753,6 +814,8 @@ source_set("browser_view") {
    sources = [ "browser_view.cc" ]
    public_deps = [ ":browser_view_header" ]
    deps = [
@@ -1814,7 +1874,7 @@ index 70eb3d5ac8..b86ae8ab37 100644
      ":app_menu_button",
      ":browser_frame_view",
      ":browser_native_widget",
-@@ -1229,11 +1290,20 @@ source_set("themed_background") {
+@@ -1229,11 +1292,20 @@ source_set("themed_background") {
  }
  
  source_set("themed_background_impl") {
@@ -1836,7 +1896,7 @@ index 70eb3d5ac8..b86ae8ab37 100644
      "//chrome/app/theme:theme_resources",
      "//chrome/browser/themes",
      "//chrome/browser/ui/color:color_headers",
-@@ -1731,6 +1801,7 @@ if (is_win) {
+@@ -1731,6 +1803,7 @@ if (is_win) {
      deps = [
        ":browser_frame_view_win",
        ":browser_view_layout_params",
@@ -1844,7 +1904,7 @@ index 70eb3d5ac8..b86ae8ab37 100644
        ":top_container_view",
        "//chrome/app/theme:theme_resources",
        "//chrome/browser/themes",
-@@ -1788,6 +1859,7 @@ if (is_win) {
+@@ -1788,6 +1861,7 @@ if (is_win) {
        ":frame",
        ":minimize_button_metrics_win",
        ":safe_invoke",
@@ -1852,7 +1912,7 @@ index 70eb3d5ac8..b86ae8ab37 100644
        "//chrome/app:chrome_dll_resources",
        "//chrome/app:command_ids",
        "//chrome/browser/themes",
-@@ -1929,6 +2001,7 @@ if (is_mac) {
+@@ -1929,6 +2003,7 @@ if (is_mac) {
        "//ui/gfx/geometry",
      ]
      deps = [
@@ -2038,7 +2098,7 @@ index 261d990252..7f43c46714 100644
      if (auto* controller =
              tabs::VerticalTabStripStateController::From(browser)) {
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 0dabb77645..75b74d2336 100644
+index 0dabb77645..1aa91e7ba2 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -4,6 +4,18 @@
@@ -2411,7 +2471,7 @@ index 0dabb77645..75b74d2336 100644
    }
    return contents_views;
  }
-@@ -4670,6 +4904,13 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
+@@ -4670,6 +4904,16 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
      return views::CloseRequestResult::kCannotClose;
    }
  
@@ -2421,11 +2481,14 @@ index 0dabb77645..75b74d2336 100644
 +      multi_contents_view_->arcla_peek_view()->IsOpen()) {
 +    multi_contents_view_->arcla_peek_view()->Keep(/*split=*/false);
 +  }
++  // Arcla: the same rows are in every window; the pages this one holds go to
++  // another window first, so that none is lost (or asked to unload).
++  arcla::WindowClosing(browser_->GetSessionID().id());
 +
    // Give beforeunload handlers, the user, or policy the chance to cancel the
    // close before we hide the window below.
    if (!UnloadController::From(browser_)->HandleBeforeClose()) {
-@@ -4814,6 +5055,26 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4814,6 +5058,26 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
        }
        return HTCLIENT;
      } else {
@@ -2452,7 +2515,7 @@ index 0dabb77645..75b74d2336 100644
        gfx::Point test_point2(point);
        if (ConvertedHitTest(parent(), top_container_, &test_point2) &&
            top_container_->IsPositionInWindowCaption(test_point2)) {
-@@ -5080,6 +5341,15 @@ void BrowserView::AddedToWidget() {
+@@ -5080,6 +5344,15 @@ void BrowserView::AddedToWidget() {
  
    views::ClientView::AddedToWidget();
  
@@ -2468,7 +2531,7 @@ index 0dabb77645..75b74d2336 100644
  #if BUILDFLAG(IS_WIN)
    // Register for screen capture exclusion updates. This is specific to
    // Document PiP windows, which are fully-fledged BrowserViews.
-@@ -5154,6 +5424,12 @@ void BrowserView::AddedToWidget() {
+@@ -5154,6 +5427,12 @@ void BrowserView::AddedToWidget() {
  #endif
  
    LoadAccelerators();
@@ -2481,7 +2544,7 @@ index 0dabb77645..75b74d2336 100644
  
    // ImmersiveModeController may depend on the presence of a Widget, so it
    // is initialized here.
-@@ -5283,6 +5559,16 @@ void BrowserView::AddedToWidget() {
+@@ -5283,6 +5562,16 @@ void BrowserView::AddedToWidget() {
  
  void BrowserView::RemovedFromWidget() {
    CHECK(GetFocusManager());
@@ -2498,7 +2561,7 @@ index 0dabb77645..75b74d2336 100644
  #if BUILDFLAG(IS_WIN)
    pip_exclusion_observer_.reset();
  #endif
-@@ -5360,6 +5646,12 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
+@@ -5360,6 +5649,12 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
    }
  #endif
  
@@ -2511,7 +2574,7 @@ index 0dabb77645..75b74d2336 100644
    int command_id;
    // Though AcceleratorManager should not send unknown |accelerator| to us, it's
    // still possible the command cannot be executed now.
-@@ -5369,6 +5661,14 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
+@@ -5369,6 +5664,14 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
  
    UpdateAcceleratorMetrics(accelerator, command_id);
  
@@ -2526,7 +2589,7 @@ index 0dabb77645..75b74d2336 100644
    if (command_id == IDC_CLEAR_BROWSING_DATA) {
      views::ElementTrackerViews::GetInstance()->NotifyCustomEvent(
          browsing_data_important_sites_util::
-@@ -5516,7 +5816,9 @@ bool BrowserView::MaybeUpdateSplitView(content::WebContents* contents) {
+@@ -5516,7 +5819,9 @@ bool BrowserView::MaybeUpdateSplitView(content::WebContents* contents) {
    if (updated_state) {
      split_tabs::SplitTabData* split_data =
          browser_->GetTabStripModel()->GetSplitData(new_tab->GetSplit().value());
@@ -2537,7 +2600,7 @@ index 0dabb77645..75b74d2336 100644
    } else if (current_state != updated_state) {
      multi_contents_view_->CloseSplitView();
    } else {
-@@ -5766,6 +6068,17 @@ void BrowserView::RequestFullscreen(bool fullscreen, int64_t display_id) {
+@@ -5766,6 +6071,17 @@ void BrowserView::RequestFullscreen(bool fullscreen, int64_t display_id) {
  #endif  // BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_CHROMEOS)
  }
  
@@ -2555,7 +2618,7 @@ index 0dabb77645..75b74d2336 100644
  void BrowserView::LoadAccelerators() {
    views::FocusManager* focus_manager = GetFocusManager();
    CHECK(focus_manager, base::NotFatalUntil::M162);
-@@ -5777,8 +6090,16 @@ void BrowserView::LoadAccelerators() {
+@@ -5777,8 +6093,16 @@ void BrowserView::LoadAccelerators() {
        browser_->GetProfile()->IsOffTheRecord() &&
        browser_->GetProfile()->GetOTRProfileID().IsCaptivePortal();
  #endif
@@ -2572,7 +2635,7 @@ index 0dabb77645..75b74d2336 100644
      // In app mode, only allow accelerators of allowlisted commands to pass
      // through.
      if (is_app_mode &&
-@@ -5812,6 +6133,30 @@ void BrowserView::LoadAccelerators() {
+@@ -5812,6 +6136,30 @@ void BrowserView::LoadAccelerators() {
      focus_manager->RegisterAccelerator(
          accelerator, ui::AcceleratorManager::kNormalPriority, this);
    }
@@ -3128,7 +3191,7 @@ index 460c40a7c5..e62d5fe336 100644
  
    raw_ptr<views::FlexLayout> flex_layout_manager_;
 diff --git a/chrome/browser/ui/views/frame/multi_contents_view.cc b/chrome/browser/ui/views/frame/multi_contents_view.cc
-index a756f076ff..74c632b754 100644
+index a756f076ff..63b16dc9b7 100644
 --- a/chrome/browser/ui/views/frame/multi_contents_view.cc
 +++ b/chrome/browser/ui/views/frame/multi_contents_view.cc
 @@ -5,6 +5,7 @@
@@ -3139,17 +3202,18 @@ index a756f076ff..74c632b754 100644
  #include <cstdlib>
  
  #include "base/check_deref.h"
-@@ -25,6 +26,9 @@
+@@ -25,6 +26,10 @@
  #include "chrome/browser/ui/views/frame/custom_floating_corner.h"
  #include "chrome/browser/ui/views/frame/multi_contents_background_view.h"
  #include "chrome/browser/ui/views/frame/multi_contents_drop_target_view.h"
 +#include "chrome/browser/ui/views/frame/arcla_peek_view.h"
++#include "chrome/browser/ui/views/frame/arcla_placeholder_view.h"
 +#include "chrome/browser/ui/views/frame/arcla_split_drop_view.h"
 +#include "chrome/browser/ui/views/frame/arcla_toast.h"
  #include "chrome/browser/ui/views/frame/multi_contents_resize_area.h"
  #include "chrome/browser/ui/views/frame/multi_contents_view_delegate.h"
  #include "chrome/browser/ui/views/frame/multi_contents_view_drop_target_controller.h"
-@@ -78,19 +82,22 @@ MultiContentsView::MultiContentsView(
+@@ -78,19 +83,22 @@ MultiContentsView::MultiContentsView(
    background_view_ =
        AddChildView(std::make_unique<MultiContentsBackgroundView>(browser_view));
  
@@ -3181,11 +3245,13 @@ index a756f076ff..74c632b754 100644
    drop_target_view_ =
        AddChildView(std::make_unique<MultiContentsDropTargetView>());
    drop_target_controller_ =
-@@ -135,6 +142,13 @@ MultiContentsView::MultiContentsView(
+@@ -135,6 +143,15 @@ MultiContentsView::MultiContentsView(
    lens_overlay_view->SetLayoutManager(std::make_unique<views::FillLayout>());
    lens_overlay_view_ = AddChildView(std::move(lens_overlay_view));
  
 +  // Arcla: over the pages.
++  arcla_placeholder_view_ =
++      AddChildView(std::make_unique<ArclaPlaceholderView>());
 +  arcla_split_drop_view_ =
 +      AddChildView(std::make_unique<ArclaSplitDropView>());
 +  arcla_peek_view_ =
@@ -3195,7 +3261,7 @@ index a756f076ff..74c632b754 100644
    for (auto& contents_container_view : contents_container_views_) {
      auto& view_map = container_focusable_map_[contents_container_view];
  
-@@ -192,7 +206,10 @@ MultiContentsView::~MultiContentsView() {
+@@ -192,7 +209,11 @@ MultiContentsView::~MultiContentsView() {
    }
    drop_target_view_ = nullptr;
    lens_overlay_view_ = nullptr;
@@ -3203,11 +3269,12 @@ index a756f076ff..74c632b754 100644
 +  arcla_split_drop_view_ = nullptr;
 +  arcla_peek_view_ = nullptr;
 +  arcla_toast_ = nullptr;
++  arcla_placeholder_view_ = nullptr;
 +  resize_areas_.clear();
    contents_separators_.Reset();
    background_view_ = nullptr;
    RemoveAllChildViews();
-@@ -228,9 +245,11 @@ void MultiContentsView::SetBackgroundRadii(const gfx::RoundedCornersF& radii) {
+@@ -228,9 +249,11 @@ void MultiContentsView::SetBackgroundRadii(const gfx::RoundedCornersF& radii) {
    background_view_->SetRoundedCorners(radii);
  
    if (!IsInSplitView()) {
@@ -3222,7 +3289,7 @@ index a756f076ff..74c632b754 100644
    }
  }
  
-@@ -256,20 +275,59 @@ MultiContentsView::GetFocusableViewsMapFor(
+@@ -256,20 +279,59 @@ MultiContentsView::GetFocusableViewsMapFor(
  }
  
  bool MultiContentsView::IsInSplitView() const {
@@ -3288,7 +3355,7 @@ index a756f076ff..74c632b754 100644
    }
  
    SafeInvoke(web_contents)
-@@ -280,15 +338,14 @@ void MultiContentsView::SetWebContentsAtIndex(
+@@ -280,15 +342,14 @@ void MultiContentsView::SetWebContentsAtIndex(
  }
  
  void MultiContentsView::ShowSplitView(
@@ -3311,7 +3378,7 @@ index a756f076ff..74c632b754 100644
    } else {
      // If the split view is visible, update the split visual data.
      UpdateSplitVisualData(visual_data);
-@@ -300,13 +357,20 @@ void MultiContentsView::CloseSplitView() {
+@@ -300,13 +361,20 @@ void MultiContentsView::CloseSplitView() {
      return;
    }
  
@@ -3337,7 +3404,7 @@ index a756f076ff..74c632b754 100644
  
    SafeInvoke(GetActiveContentsView()->web_contents())
        .Then(Overload<content::WebContents*>(
-@@ -333,12 +397,14 @@ void MultiContentsView::SwapContentsInSplitView() {
+@@ -333,12 +401,14 @@ void MultiContentsView::SwapContentsInSplitView() {
  void MultiContentsView::SetActiveIndex(int index) {
    // Index should never be less than 0 or equal to or greater than the total
    // number of contents views.
@@ -3355,7 +3422,7 @@ index a756f076ff..74c632b754 100644
    UpdateContentsBorderAndOverlay();
  }
  
-@@ -349,7 +415,9 @@ void MultiContentsView::UpdateSplitVisualData(
+@@ -349,7 +419,9 @@ void MultiContentsView::UpdateSplitVisualData(
    }
  
    visual_data_ = visual_data;
@@ -3366,7 +3433,7 @@ index a756f076ff..74c632b754 100644
    InvalidateLayout();
  }
  
-@@ -371,6 +439,10 @@ void MultiContentsView::ExecuteOnEachVisibleContentsView(
+@@ -371,6 +443,10 @@ void MultiContentsView::ExecuteOnEachVisibleContentsView(
  
  void MultiContentsView::OnSwap() {
    CHECK(IsInSplitView());
@@ -3377,7 +3444,7 @@ index a756f076ff..74c632b754 100644
    delegate_->ReverseWebContents();
  }
  
-@@ -424,6 +496,48 @@ void MultiContentsView::OnResize(int resize_amount, bool done_resizing) {
+@@ -424,6 +500,48 @@ void MultiContentsView::OnResize(int resize_amount, bool done_resizing) {
    }
  }
  
@@ -3426,7 +3493,7 @@ index a756f076ff..74c632b754 100644
  double MultiContentsView::CalculateRatioWithSnapPoints(
      double start_size,
      double total_size) const {
-@@ -442,6 +556,12 @@ void MultiContentsView::OnThemeChanged() {
+@@ -442,6 +560,12 @@ void MultiContentsView::OnThemeChanged() {
  }
  
  int MultiContentsView::GetInactiveIndex() const {
@@ -3439,7 +3506,7 @@ index a756f076ff..74c632b754 100644
    return active_index_ == 0 ? 1 : 0;
  }
  
-@@ -449,7 +569,7 @@ void MultiContentsView::OnWebContentsFocused(views::WebView* web_view) {
+@@ -449,7 +573,7 @@ void MultiContentsView::OnWebContentsFocused(views::WebView* web_view) {
    if (IsInSplitView()) {
      // Check whether the widget is visible as otherwise during browser hide,
      // inactive web contents gets focus. See crbug.com/419335827
@@ -3448,7 +3515,7 @@ index a756f076ff..74c632b754 100644
          GetWidget()->IsVisible()) {
        delegate_->WebContentsFocused(web_view->web_contents());
      }
-@@ -461,10 +581,10 @@ void MultiContentsView::OnActorOverlayFocused(views::WebView* web_view) {
+@@ -461,10 +585,10 @@ void MultiContentsView::OnActorOverlayFocused(views::WebView* web_view) {
      for (auto& contents_container_view : contents_container_views_) {
        if (contents_container_view->actor_overlay_web_view() &&
            contents_container_view->actor_overlay_web_view() == web_view &&
@@ -3462,7 +3529,7 @@ index a756f076ff..74c632b754 100644
        }
      }
    }
-@@ -475,10 +595,10 @@ void MultiContentsView::OnNtpFooterFocused(views::WebView* web_view) {
+@@ -475,10 +599,10 @@ void MultiContentsView::OnNtpFooterFocused(views::WebView* web_view) {
      for (auto& contents_container_view : contents_container_views_) {
        if (contents_container_view->new_tab_footer_view() &&
            contents_container_view->new_tab_footer_view() == web_view &&
@@ -3476,7 +3543,7 @@ index a756f076ff..74c632b754 100644
        }
      }
    }
-@@ -488,7 +608,8 @@ void MultiContentsView::OnReadAnythingOverlayFocused(
+@@ -488,7 +612,8 @@ void MultiContentsView::OnReadAnythingOverlayFocused(
      ContentsContainerView* container,
      views::WebView* web_view) {
    if (IsInSplitView() && GetWidget()->IsVisible()) {
@@ -3486,7 +3553,7 @@ index a756f076ff..74c632b754 100644
        delegate_->WebContentsFocused(container->contents_view()->web_contents());
      }
    }
-@@ -507,8 +628,8 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
+@@ -507,8 +632,8 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
  
    gfx::Rect available_space = gfx::Rect(width, height);
  
@@ -3497,7 +3564,7 @@ index a756f076ff..74c632b754 100644
    layouts.child_layouts.emplace_back(background_view_.get(), show_background,
                                       available_space);
  
-@@ -523,36 +644,67 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
+@@ -523,36 +648,70 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
    if (IsInSplitView()) {
      available_space.Inset(split_view_insets_);
    }
@@ -3578,6 +3645,9 @@ index a756f076ff..74c632b754 100644
    layouts.child_layouts.emplace_back(lens_overlay_view_.get(),
                                       lens_overlay_view_->GetVisible(),
                                       gfx::Rect(width, height));
++  layouts.child_layouts.emplace_back(arcla_placeholder_view_.get(),
++                                     arcla_placeholder_view_->GetVisible(),
++                                     gfx::Rect(width, height));
 +  layouts.child_layouts.emplace_back(arcla_split_drop_view_.get(),
 +                                     arcla_split_drop_view_->GetVisible(),
 +                                     gfx::Rect(width, height));
@@ -3590,7 +3660,7 @@ index a756f076ff..74c632b754 100644
  
    layouts.host_size = gfx::Size(width, height);
    return layouts;
-@@ -568,8 +720,12 @@ void MultiContentsView::BeforeApplyLayout(const views::ProposedLayout& layout) {
+@@ -568,8 +727,12 @@ void MultiContentsView::BeforeApplyLayout(const views::ProposedLayout& layout) {
  
    if (!IsInSplitView()) {
      const auto outsets = -target_content_bounds_->clipped_area.ToOutsets();
@@ -3605,7 +3675,7 @@ index a756f076ff..74c632b754 100644
      return;
    }
  
-@@ -594,29 +750,25 @@ void MultiContentsView::BeforeApplyLayout(const views::ProposedLayout& layout) {
+@@ -594,29 +757,25 @@ void MultiContentsView::BeforeApplyLayout(const views::ProposedLayout& layout) {
    // grow or shrink as the animation progresses, always clip from the trailing
    // edge for both split webviews. This reduces jumping/popping for very slow
    // websites.
@@ -3653,7 +3723,7 @@ index a756f076ff..74c632b754 100644
  }
  
  gfx::Rect MultiContentsView::CalculateDropTargetLayout(
-@@ -741,9 +893,9 @@ MultiContentsView::ViewSizes MultiContentsView::GetViewSizes(
+@@ -741,9 +900,9 @@ MultiContentsView::ViewSizes MultiContentsView::GetViewSizes(
    if (IsInSplitView()) {
      CHECK(contents_container_views_[0]->GetVisible() &&
            contents_container_views_[1]->GetVisible());
@@ -3666,7 +3736,7 @@ index a756f076ff..74c632b754 100644
      sizes.start = std::round(visual_data_.split_ratio() *
                               (available_size - sizes.resize));
      sizes.end = available_size - sizes.start - sizes.resize;
-@@ -754,6 +906,43 @@ MultiContentsView::ViewSizes MultiContentsView::GetViewSizes(
+@@ -754,6 +913,43 @@ MultiContentsView::ViewSizes MultiContentsView::GetViewSizes(
    return ClampToMinSize(available_space, sizes);
  }
  
@@ -3710,7 +3780,7 @@ index a756f076ff..74c632b754 100644
  MultiContentsView::ViewSizes MultiContentsView::ClampToMinSize(
      gfx::Rect available_space,
      ViewSizes sizes) const {
-@@ -796,6 +985,9 @@ int MultiContentsView::GetMinViewSize(gfx::Rect available_space) const {
+@@ -796,6 +992,9 @@ int MultiContentsView::GetMinViewSize(gfx::Rect available_space) const {
  
  void MultiContentsView::UpdateContentsBorderAndOverlay() {
    const bool is_in_split = IsInSplitView();
@@ -3721,20 +3791,21 @@ index a756f076ff..74c632b754 100644
      const bool is_active =
          contents_container_view->contents_view() == GetActiveContentsView();
 diff --git a/chrome/browser/ui/views/frame/multi_contents_view.h b/chrome/browser/ui/views/frame/multi_contents_view.h
-index e39f000c2a..0a1e22aad2 100644
+index e39f000c2a..2a3c7b6934 100644
 --- a/chrome/browser/ui/views/frame/multi_contents_view.h
 +++ b/chrome/browser/ui/views/frame/multi_contents_view.h
-@@ -30,6 +30,9 @@ class CustomFloatingCorner;
+@@ -30,6 +30,10 @@ class CustomFloatingCorner;
  class MultiContentsBackgroundView;
  class MultiContentsDropTargetView;
  class MultiContentsResizeArea;
 +class ArclaPeekView;
 +class ArclaSplitDropView;
 +class ArclaToast;
++class ArclaPlaceholderView;
  class MultiContentsViewDelegate;
  class MultiContentsViewDropTargetController;
  class MultiContentsViewMiniToolbar;
-@@ -46,8 +49,8 @@ namespace views {
+@@ -46,8 +50,8 @@ namespace views {
  class WebView;
  }  // namespace views
  
@@ -3745,7 +3816,7 @@ index e39f000c2a..0a1e22aad2 100644
  class MultiContentsView
      : public views::View,
        public views::ResizeAreaDelegate,
-@@ -64,8 +67,14 @@ class MultiContentsView
+@@ -64,8 +68,14 @@ class MultiContentsView
      int end = 0;
    };
  
@@ -3762,7 +3833,7 @@ index e39f000c2a..0a1e22aad2 100644
    static constexpr gfx::RoundedCornersF kSplitViewContentRoundedCorners{
        kSplitViewContentCornerRadius};
  
-@@ -75,7 +84,12 @@ class MultiContentsView
+@@ -75,7 +85,12 @@ class MultiContentsView
    MultiContentsView& operator=(const MultiContentsView&) = delete;
    ~MultiContentsView() override;
  
@@ -3775,7 +3846,7 @@ index e39f000c2a..0a1e22aad2 100644
    ContentsContainerView* GetInactiveContentsContainerView() const;
    ContentsContainerView* GetContentsContainerViewFor(
        content::WebContents* web_contents) const;
-@@ -96,10 +110,28 @@ class MultiContentsView
+@@ -96,10 +111,32 @@ class MultiContentsView
    // Returns true if more than one WebContents is displayed.
    bool IsInSplitView() const;
  
@@ -3792,6 +3863,10 @@ index e39f000c2a..0a1e22aad2 100644
 +  ArclaSplitDropView* arcla_split_drop_view() { return arcla_split_drop_view_; }
 +  // Arcla: a note in the page's top corner ("Copied link").
 +  ArclaToast* arcla_toast() { return arcla_toast_; }
++  // Arcla: over the page while the tab on screen is open in another window.
++  ArclaPlaceholderView* arcla_placeholder_view() {
++    return arcla_placeholder_view_;
++  }
 +  // Arcla: Peek, over the pages.
 +  ArclaPeekView* arcla_peek_view() { return arcla_peek_view_; }
 +
@@ -3805,7 +3880,7 @@ index e39f000c2a..0a1e22aad2 100644
  
    // Preserves the active WebContents and hides the second ContentsContainerView
    // and resize handle.
-@@ -112,8 +144,8 @@ class MultiContentsView
+@@ -112,8 +149,8 @@ class MultiContentsView
  
    // Assigns the given |web_contents| to the ContentsContainerView's
    // ContentsWebView at |index| in contents_container_views_. |index| must be
@@ -3816,7 +3891,7 @@ index e39f000c2a..0a1e22aad2 100644
    void SetWebContentsAtIndex(content::WebContents* web_contents, int index);
  
    // Sets the index of the active contents view within contents_views_.
-@@ -171,6 +203,9 @@ class MultiContentsView
+@@ -171,6 +208,9 @@ class MultiContentsView
  
    // views::ResizeAreaDelegate:
    void OnResize(int resize_amount, bool done_resizing) override;
@@ -3826,7 +3901,7 @@ index e39f000c2a..0a1e22aad2 100644
  
    // views::View:
    void OnThemeChanged() override;
-@@ -200,7 +235,7 @@ class MultiContentsView
+@@ -200,7 +240,7 @@ class MultiContentsView
    }
  
    MultiContentsResizeArea* resize_area_for_testing() const {
@@ -3835,7 +3910,7 @@ index e39f000c2a..0a1e22aad2 100644
    }
  
    ContentsWebView* end_contents_view_for_testing() const {
-@@ -292,8 +327,8 @@ class MultiContentsView
+@@ -292,8 +332,8 @@ class MultiContentsView
  
    raw_ptr<MultiContentsBackgroundView> background_view_;
  
@@ -3846,7 +3921,7 @@ index e39f000c2a..0a1e22aad2 100644
    std::vector<raw_ptr<ContentsContainerView, DanglingUntriaged>>
        contents_container_views_;
  
-@@ -304,10 +339,27 @@ class MultiContentsView
+@@ -304,10 +344,28 @@ class MultiContentsView
    // same bounds as the contents_web_view_, but also be above the
    // contents_web_view_.
    raw_ptr<views::View> lens_overlay_view_ = nullptr;
@@ -3859,6 +3934,7 @@ index e39f000c2a..0a1e22aad2 100644
 +  // Arcla: a link opened in Peek, over the pages.
 +  raw_ptr<ArclaPeekView> arcla_peek_view_ = nullptr;
 +  raw_ptr<ArclaToast> arcla_toast_ = nullptr;
++  raw_ptr<ArclaPlaceholderView> arcla_placeholder_view_ = nullptr;
 +
 +  // The handles responsible for resizing neighbouring contents views relative
 +  // to each other (Arcla: one between each two panes).

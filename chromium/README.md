@@ -15,7 +15,7 @@ Arcla itself, on Chromium (since 1.0; the Firefox build ended at 0.1.6). The pla
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons (`branding/`), by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `pip.py`, `capture.py`, `downloads.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `update.py` (driver: `cdp.py`; on a Mac see [`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `pip.py`, `capture.py`, `downloads.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `update.py`, `windows.py` (driver: `cdp.py`; on a Mac see [`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
 
 ## Status
 
@@ -165,6 +165,29 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   window's background (the dark space's two colours), its buttons, the sidebar, the command bar (#2A2A30, light
   text), a blank new tab, and what pages see. The colours come from one place for the pages (`look.ts`, the
   Firefox build's applyTheme) and its twin for the window (`arcla_window_background.cc`).
+
+- the same tabs in every window (`windows.py`), as in Arc: every normal window of a profile shows the same
+  rows: favorites, pinned rows, folders, splits and the tabs below the line, in the same order
+  (`webui/arcla/arcla_windows.cc`). Each row has an id (`arcla.row`), the same in every window and kept with
+  the session. Its page lives in one window; every other window holds a placeholder for it (`arcla.ph`): a tab
+  restored from the page's address and title, with the row's values, that never loads (a navigation throttle
+  cancels its loads, `ArclaPlaceholderThrottle`), so it has no renderer, no history and no sound, is left out
+  of the debugging targets and of the Archive's timers. A change in one window (a tab opened, closed, moved,
+  pinned, made a favorite, put in or out of a folder or a split, a folder renamed, a row's values) is made in
+  the others: that window is the model and each other window's tabs are brought to its order, pinning,
+  folders (known in every window by the row of their holder; open or closed stays each window's own) and
+  splits; a row closed anywhere is closed everywhere, without a Recently Closed entry for the other windows'
+  copies. A placeholder's address, title and icon follow its page. Choosing a placeholder (a click, a key, the
+  command bar, Ctrl+Tab) moves the page into that window in its place, as Chromium moves a tab between windows
+  (the same page: what it holds is kept), and leaves a new placeholder in the window it left; a split moves
+  whole, and a split made of placeholders brings their pages first. A window whose tab on screen went
+  elsewhere shows the placeholder view over the page (`ArclaPlaceholderView`: the icon, title, "This tab is
+  open in another window." and Bring It Here; [picture](../docs/pictures/windows-placeholder.png)). A new window gets a placeholder for every row; a window that
+  closes gives its pages to the window used last (not when the browser quits). After a start, a row with no
+  page in any window gets one (its first placeholder loads when shown) and a row with two keeps one. GitHub
+  folders fill their rows in one window only, and the others get them. Private windows and Little Arcla are
+  not shared. A sidebar in a second window no longer crashes it: the downloads list read its notifier before
+  it was set when the download manager had already started (`arcla_downloads.cc`).
 
 - split view (`split.py`): a tab dragged and held over the middle of another tab's row makes a split view with
   it, as in the Firefox build. After a moment (its height still within 3 px for 100 ms) the row is lit in the

@@ -6,6 +6,7 @@
 #include "chrome/browser/ui/webui/arcla/arcla_page_handler.h"
 
 #include "chrome/browser/ui/webui/arcla/arcla_space_history.h"
+#include "chrome/browser/ui/webui/arcla/arcla_windows.h"
 
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/ui/browser_commands.h"
@@ -248,6 +249,10 @@ ArclaPageHandler::ArclaPageHandler(
     }
   }
   WatchVisits();
+  // The same rows in every window, as in Arc.
+  ArclaWindows::Add(browser_,
+                    base::BindRepeating(&ArclaPageHandler::SendPinnedRows,
+                                        weak_factory_.GetWeakPtr()));
 }
 
 // A tab's pages, kept with its space as they are visited (the whole chain of
@@ -302,6 +307,7 @@ void ArclaPageHandler::WatchVisits() {
 }
 
 ArclaPageHandler::~ArclaPageHandler() {
+  ArclaWindows::Remove(browser_);
   visit_watchers_.clear();
   menu_runner_.reset();
   adblock_.reset();
@@ -2853,6 +2859,7 @@ void ArclaPageHandler::TidyHolders() {
   for (int i = model->count() - 1; i >= 0; --i) {
     content::WebContents* contents = model->GetWebContentsAt(i);
     if (i != model->active_index() && model->count() > 1 &&
+        !arcla::TabData::IsPlaceholder(contents) &&
         IsBlankNewTab(contents) && !model->IsTabPinned(i) &&
         !model->GetTabGroupForTab(i).has_value() &&
         !arcla::TabData::IsPinnedRow(contents) &&
@@ -2891,7 +2898,9 @@ void ArclaPageHandler::KeepHomes() {
   bool loose = false;
   for (int i = 0; i < model->count(); ++i) {
     content::WebContents* contents = model->GetWebContentsAt(i);
-    if (arcla::TabData::IsHolder(contents)) {
+    // (A placeholder takes its row's from the window with its page.)
+    if (arcla::TabData::IsHolder(contents) ||
+        arcla::TabData::IsPlaceholder(contents)) {
       continue;
     }
     const bool has = !arcla::TabData::Get(contents, arcla::kHomeKey).empty();
@@ -2931,7 +2940,7 @@ void ArclaPageHandler::ForgetLooseHomes() {
   TabStripModel* model = browser_->GetTabStripModel();
   for (int i = 0; i < model->count(); ++i) {
     content::WebContents* contents = model->GetWebContentsAt(i);
-    if (!IsSaved(model, i) &&
+    if (!IsSaved(model, i) && !arcla::TabData::IsPlaceholder(contents) &&
         !arcla::TabData::Get(contents, arcla::kHomeKey).empty()) {
       MarkValue(i, arcla::kHomeKey, std::string());
       MarkValue(i, arcla::kHomeTitleKey, std::string());
@@ -2983,7 +2992,9 @@ bool ArclaPageHandler::AwayFromHome(content::WebContents* contents) {
 
 // static
 void ArclaPageHandler::LoadHomeIfBlank(content::WebContents* contents) {
-  if (!contents || arcla::TabData::IsHolder(contents)) {
+  // (A placeholder's page is brought over, not loaded.)
+  if (!contents || arcla::TabData::IsHolder(contents) ||
+      arcla::TabData::IsPlaceholder(contents)) {
     return;
   }
   const GURL home(arcla::TabData::Get(contents, arcla::kHomeKey));
@@ -3211,6 +3222,10 @@ void ArclaPageHandler::AdoptTabs() {
   const std::string active = Active();
   TabStripModel* model = browser_->GetTabStripModel();
   for (int i = 0; i < model->count(); ++i) {
+    // (A placeholder's space is its row's, set in the window with its page.)
+    if (arcla::TabData::IsPlaceholder(model->GetWebContentsAt(i))) {
+      continue;
+    }
     const std::string space = SpaceOf(model->GetWebContentsAt(i));
     if (space.empty() || !std::ranges::any_of(spaces, [&](const auto& sp) {
           return sp.id == space;
@@ -3772,9 +3787,31 @@ void ArclaPageHandler::Rejoin(const HeldSplit& held) {
   SendPinnedRows();
 }
 
-void ArclaPageHandler::MakeSplit(const std::string& onto,
-                                 const std::string& other) {
+std::string ArclaPageHandler::PageHere(const std::string& tab_id) {
   TabStripModel* model = browser_->GetTabStripModel();
+  const int index = IndexOf(tab_id);
+  if (index < 0 ||
+      !arcla::TabData::IsPlaceholder(model->GetWebContentsAt(index))) {
+    return tab_id;
+  }
+  const std::string row =
+      arcla::TabData::Get(model->GetWebContentsAt(index), arcla::kRowKey);
+  ArclaWindows::BringHere(browser_, {model->GetWebContentsAt(index)});
+  for (int i = 0; i < model->count(); ++i) {
+    if (arcla::TabData::Get(model->GetWebContentsAt(i), arcla::kRowKey) ==
+        row) {
+      return IdOf(model->GetTabAtIndex(i));
+    }
+  }
+  return tab_id;
+}
+
+void ArclaPageHandler::MakeSplit(const std::string& onto_id,
+                                 const std::string& other_id) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  // (Each half's page here.)
+  const std::string onto = PageHere(onto_id);
+  const std::string other = PageHere(other_id);
   const int a = IndexOf(onto);
   const int b = IndexOf(other);
   // Two tabs, neither a favorite, a folder's holder, or in a split already.
@@ -3946,9 +3983,15 @@ void ArclaPageHandler::DragOverPage(const std::string& tab_id,
   std::move(callback).Run(true);
 }
 
-void ArclaPageHandler::DropOnPage(const std::string& tab_id,
+void ArclaPageHandler::DropOnPage(const std::string& dropped_id,
                                   int32_t screen_x,
                                   int32_t screen_y) {
+  // (The pages of the tab dropped and of the one on screen here first.)
+  const std::string tab_id = PageHere(dropped_id);
+  if (tabs::TabInterface* shown =
+          browser_->GetTabStripModel()->GetActiveTab()) {
+    PageHere(IdOf(shown));
+  }
   const std::optional<PageDrop> drop = PageDropAt(tab_id, screen_x, screen_y);
   EndDragOverPage();
   if (!drop) {
@@ -4073,8 +4116,10 @@ void ArclaPageHandler::ArchiveTabs(const std::vector<tabs::TabHandle>& tabs,
     std::vector<arcla::ArchiveEntry> entries;
     for (const tabs::TabHandle& handle : tabs) {
       if (tabs::TabInterface* tab = handle.Get()) {
+        // (A placeholder's row is archived with its page's history.)
+        content::WebContents* page = ArclaWindows::PageOf(tab->GetContents());
         if (std::optional<arcla::ArchiveEntry> entry =
-                EntryFor(tab->GetContents(), why)) {
+                EntryFor(page ? page : tab->GetContents(), why)) {
           entries.push_back(std::move(*entry));
         }
       }
@@ -4105,8 +4150,10 @@ void ArclaPageHandler::ArchiveDue() {
     // What always stays: favorites (above), pinned rows, folders, the tab on
     // screen, a tab playing sound, a page that asks before it is left, and
     // what is no web page (Settings, a new tab).
+    // (A placeholder is not counted: the window with its page decides.)
     if (i == model->active_index() || arcla::TabData::IsPinnedRow(contents) ||
         arcla::TabData::IsHolder(contents) ||
+        arcla::TabData::IsPlaceholder(contents) ||
         model->GetTabGroupForTab(i).has_value() ||
         contents->IsCurrentlyAudible() ||
         contents->NeedToFireBeforeUnloadOrUnloadEvents()) {

@@ -423,6 +423,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void CloseSplitPane();
   void SetSplitStacked(bool stacked);
   std::optional<HeldSplit> HoldSplit(const std::string& tab_id);
+  // The same rows in every window: a tab whose page is in another window
+  // gets it here first (a split is made of pages). Its id now.
+  std::string PageHere(const std::string& tab_id);
   void Rejoin(const HeldSplit& held);
   // The tab's own moves, one tab at a time (the mojom calls above hold its
   // split round them).

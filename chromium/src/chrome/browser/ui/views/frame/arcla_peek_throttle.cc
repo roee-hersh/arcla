@@ -9,6 +9,7 @@
 
 #include "base/functional/bind.h"
 #include "base/task/sequenced_task_runner.h"
+#include "chrome/browser/arcla/tab_data.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/arcla_peek_view.h"
@@ -70,4 +71,32 @@ ArclaPeekThrottle::WillStartRequest() {
 
 const char* ArclaPeekThrottle::GetNameForLogging() {
   return "ArclaPeekThrottle";
+}
+
+// static
+void ArclaPlaceholderThrottle::MaybeCreateAndAdd(
+    content::NavigationThrottleRegistry& registry) {
+  content::NavigationHandle& handle = registry.GetNavigationHandle();
+  if (handle.IsInPrimaryMainFrame() &&
+      arcla::TabData::IsPlaceholder(handle.GetWebContents())) {
+    registry.AddThrottle(std::make_unique<ArclaPlaceholderThrottle>(registry));
+  }
+}
+
+ArclaPlaceholderThrottle::ArclaPlaceholderThrottle(
+    content::NavigationThrottleRegistry& registry)
+    : content::NavigationThrottle(registry) {}
+
+ArclaPlaceholderThrottle::~ArclaPlaceholderThrottle() = default;
+
+content::NavigationThrottle::ThrottleCheckResult
+ArclaPlaceholderThrottle::WillStartRequest() {
+  // (Checked again: it may have become the row's page meanwhile.)
+  return arcla::TabData::IsPlaceholder(navigation_handle()->GetWebContents())
+             ? CANCEL_AND_IGNORE
+             : PROCEED;
+}
+
+const char* ArclaPlaceholderThrottle::GetNameForLogging() {
+  return "ArclaPlaceholderThrottle";
 }

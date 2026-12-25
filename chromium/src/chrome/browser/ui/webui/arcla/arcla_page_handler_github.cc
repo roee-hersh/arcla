@@ -49,6 +49,7 @@
 #include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/webui/arcla/arcla_page_handler.h"
+#include "chrome/browser/ui/webui/arcla/arcla_windows.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "components/sessions/core/serialized_navigation_entry.h"
@@ -559,7 +560,9 @@ void ArclaPageHandler::GithubSetRows(
     std::vector<arcla::mojom::GithubRowPtr> rows) {
   TabStripModel* model = browser_->GetTabStripModel();
   const std::optional<tab_groups::TabGroupId> group = GithubGroup(key);
-  if (!group || rows.size() > kMaxRows) {
+  // (The same rows are in every window: one window fills the folder, and
+  // the others get its rows.)
+  if (!group || rows.size() > kMaxRows || !ArclaWindows::IsLead(browser_)) {
     return;
   }
   const GURL base = GithubBase();

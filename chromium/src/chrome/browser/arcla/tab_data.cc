@@ -11,6 +11,17 @@
 
 namespace arcla {
 
+namespace {
+
+base::RepeatingCallbackList<void(content::WebContents*)>& Changed() {
+  static base::NoDestructor<
+      base::RepeatingCallbackList<void(content::WebContents*)>>
+      list;
+  return *list;
+}
+
+}  // namespace
+
 TabData::TabData(content::WebContents* contents)
     : content::WebContentsUserData<TabData>(*contents) {}
 
@@ -33,11 +44,30 @@ void TabData::Set(content::WebContents* contents,
   }
   CreateForWebContents(contents);
   auto& values = FromWebContents(contents)->values_;
+  const auto found = values.find(std::string(key));
   if (value.empty()) {
-    values.erase(std::string(key));
+    if (found == values.end()) {
+      return;
+    }
+    values.erase(found);
   } else {
+    if (found != values.end() && found->second == value) {
+      return;
+    }
     values[std::string(key)] = std::string(value);
   }
+  Changed().Notify(contents);
+}
+
+// static
+bool TabData::IsPlaceholder(content::WebContents* contents) {
+  return Get(contents, kPlaceholderKey) == "1";
+}
+
+// static
+base::CallbackListSubscription TabData::AddChangedCallback(
+    base::RepeatingCallback<void(content::WebContents*)> callback) {
+  return Changed().Add(std::move(callback));
 }
 
 // static

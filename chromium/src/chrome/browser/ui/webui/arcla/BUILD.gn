@@ -46,6 +46,8 @@ source_set("arcla") {
     "arcla_page_handler.h",
     "arcla_ui.cc",
     "arcla_ui.h",
+    "arcla_windows.cc",
+    "arcla_windows.h",
   ]
 
   public_deps = [
