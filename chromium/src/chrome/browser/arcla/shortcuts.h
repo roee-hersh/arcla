@@ -58,6 +58,9 @@ struct Shortcut {
   // One of the browser's own shortcuts: its command (IDC_...). 0 for
   // Arcla's.
   int command = 0;
+  // Came in an update: its default keys give way to another shortcut a
+  // person gave them before, and it has none until they give it some.
+  bool added = false;
 };
 
 // Arcla's shortcuts, then the browser's that can be changed here.

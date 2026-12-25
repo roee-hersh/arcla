@@ -22,6 +22,10 @@ class Label;
 // Firefox build's #arcla-toast: "Copied link"). It takes no clicks and no
 // focus. Dark on a light window, light on a dark one; 10 from the page's top
 // and its end; in over 150 ms from 6 above, gone after 1.6 s.
+namespace gfx {
+struct VectorIcon;
+}  // namespace gfx
+
 class ArclaToast : public views::View {
   METADATA_HEADER(ArclaToast, views::View)
 
@@ -31,8 +35,11 @@ class ArclaToast : public views::View {
   ArclaToast& operator=(const ArclaToast&) = delete;
   ~ArclaToast() override;
 
-  // `dark`: the window's colours are dark.
-  void Show(const std::u16string& text, bool dark);
+  // `dark`: the window's colours are dark. `icon`: before the words (the
+  // link's by default).
+  void Show(const std::u16string& text,
+            bool dark,
+            const gfx::VectorIcon* icon = nullptr);
   // What it says while it is shown; empty otherwise.
   std::u16string shown_text() const;
 

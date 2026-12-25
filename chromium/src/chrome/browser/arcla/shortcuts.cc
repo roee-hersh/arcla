@@ -112,6 +112,11 @@ std::vector<Shortcut> MakeShortcuts() {
       Arcla("littleArc", "A Little Arcla for a quick search", "accel,alt",
             "N"),
   };
+  // Arc's Capture key (1.2).
+  Shortcut capture =
+      Arcla("capture", "Capture a part of the page", "accel,shift", "2");
+  capture.added = true;
+  list.insert(list.begin() + 6, capture);
   Shortcut peek_close = Arcla("peekClose", "In a Peek: close it", "", "",
                               "VK_ESCAPE");
   peek_close.peek = true;
@@ -358,14 +363,44 @@ std::optional<Keys> CleanKeys(const base::Value* value,
   return keys;
 }
 
+// The same press: the same keys, or a number key with the modifiers of
+// "Go to space 1 to 9".
+bool SamePress(const Keys& a, const Keys& b) {
+  if (a == b) {
+    return true;
+  }
+  const auto digit = [](const Keys& keys) {
+    return keys.key.size() == 1 && keys.key[0] >= '0' && keys.key[0] <= '9';
+  };
+  return a.modifiers == b.modifiers &&
+         ((a.digits && digit(b)) || (b.digits && digit(a)));
+}
+
 Keys KeysFor(PrefService* prefs, std::string_view id) {
   const Shortcut* shortcut = FindShortcut(id);
   if (!shortcut) {
     return Keys();
   }
-  if (std::optional<Keys> keys =
-          CleanKeys(prefs->GetDict(kShortcutsPref).Find(id), *shortcut)) {
+  const base::DictValue& saved = prefs->GetDict(kShortcutsPref);
+  if (std::optional<Keys> keys = CleanKeys(saved.Find(id), *shortcut)) {
     return *keys;
+  }
+  // A default that came in an update, that another shortcut was given
+  // before (a key the person chose): theirs stays, and this one has no keys
+  // until they give it some. (Otherwise two rows may share keys, as in the
+  // Firefox build: the editor says so.)
+  if (!shortcut->added) {
+    return shortcut->keys;
+  }
+  for (const auto [other_id, value] : saved) {
+    const Shortcut* other = other_id == id ? nullptr : FindShortcut(other_id);
+    if (!other) {
+      continue;
+    }
+    if (std::optional<Keys> keys = CleanKeys(&value, *other);
+        keys && SamePress(*keys, shortcut->keys)) {
+      return Keys();
+    }
   }
   return shortcut->keys;
 }

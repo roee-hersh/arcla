@@ -113,6 +113,8 @@ constexpr auto kActions = std::to_array<Action>({
      "new-space"},
     {"New Folder", "", How::kSidebar, 0, "newFolder", "folder"},
     {"New Boost", "", How::kSidebar, 0, "boost", "boost"},
+    {"Capture", "Screenshot|Snapshot|Cut Out", How::kKey, 0, "capture",
+     "camera"},
     {"Add Split View", "", How::kSidebar, 0, "newSplit", "split"},
     {"Separate Page from Split View", "Close Split View", How::kSidebar, 0,
      "separateSplit", "split"},

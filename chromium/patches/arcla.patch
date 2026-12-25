@@ -1345,10 +1345,10 @@ index b6de9f344d..2b1800810f 100644
    raw_ptr<ToolbarActionViewModel> popup_owner_ = nullptr;
    // Extension with an open context menu, if any.
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 70eb3d5ac8..cd7ca6961d 100644
+index 70eb3d5ac8..b86ae8ab37 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -525,8 +525,38 @@ source_set("horizontal_tab_strip_region_view") {
+@@ -525,8 +525,40 @@ source_set("horizontal_tab_strip_region_view") {
  }
  
  source_set("vertical_tab_strip_region_view") {
@@ -1358,6 +1358,7 @@ index 70eb3d5ac8..cd7ca6961d 100644
 +    "arcla_ai_panel.h",
 +    "arcla_ai_selection.h",
 +    "arcla_boosts.h",
++    "arcla_capture.h",
 +    "arcla_keys.h",
 +    "arcla_toast.h",
 +    "arcla_little.h",
@@ -1374,6 +1375,7 @@ index 70eb3d5ac8..cd7ca6961d 100644
 +    "arcla_ai_panel.cc",
 +    "arcla_ai_selection.cc",
 +    "arcla_boosts.cc",
++    "arcla_capture.cc",
 +    "arcla_keys.cc",
 +    "arcla_toast.cc",
 +    "arcla_little.cc",
@@ -1389,7 +1391,7 @@ index 70eb3d5ac8..cd7ca6961d 100644
    public_deps = [
      ":base_tab_strip_region_view",
      "//base",
-@@ -552,6 +582,18 @@ source_set("vertical_tab_strip_region_view") {
+@@ -552,6 +584,22 @@ source_set("vertical_tab_strip_region_view") {
      ":frame_separator",
      ":safe_invoke",
      ":shadow",
@@ -1405,10 +1407,14 @@ index 70eb3d5ac8..cd7ca6961d 100644
 +    "//chrome/browser/arcla:logins",
 +    "//chrome/browser/arcla:spaces",
 +    "//chrome/browser/arcla:tab_data",
++    "//components/vector_icons",
++    "//components/viz/common",
++    "//ui/base/clipboard",
++    "//ui/gfx/codec",
      "//chrome/app:generated_resources",
      "//chrome/browser/ui:browser_actions",
      "//chrome/browser/ui:browser_element_identifiers",
-@@ -570,6 +612,17 @@ source_set("vertical_tab_strip_region_view") {
+@@ -570,6 +618,17 @@ source_set("vertical_tab_strip_region_view") {
      "//ui/compositor",
      "//ui/display",
    ]
@@ -1426,7 +1432,7 @@ index 70eb3d5ac8..cd7ca6961d 100644
  }
  
  source_set("app_menu_button_observer") {
-@@ -753,6 +806,8 @@ source_set("browser_view") {
+@@ -753,6 +812,8 @@ source_set("browser_view") {
    sources = [ "browser_view.cc" ]
    public_deps = [ ":browser_view_header" ]
    deps = [
@@ -1435,7 +1441,7 @@ index 70eb3d5ac8..cd7ca6961d 100644
      ":app_menu_button",
      ":browser_frame_view",
      ":browser_native_widget",
-@@ -1229,11 +1284,20 @@ source_set("themed_background") {
+@@ -1229,11 +1290,20 @@ source_set("themed_background") {
  }
  
  source_set("themed_background_impl") {
@@ -1457,7 +1463,7 @@ index 70eb3d5ac8..cd7ca6961d 100644
      "//chrome/app/theme:theme_resources",
      "//chrome/browser/themes",
      "//chrome/browser/ui/color:color_headers",
-@@ -1731,6 +1795,7 @@ if (is_win) {
+@@ -1731,6 +1801,7 @@ if (is_win) {
      deps = [
        ":browser_frame_view_win",
        ":browser_view_layout_params",
@@ -1465,7 +1471,7 @@ index 70eb3d5ac8..cd7ca6961d 100644
        ":top_container_view",
        "//chrome/app/theme:theme_resources",
        "//chrome/browser/themes",
-@@ -1788,6 +1853,7 @@ if (is_win) {
+@@ -1788,6 +1859,7 @@ if (is_win) {
        ":frame",
        ":minimize_button_metrics_win",
        ":safe_invoke",
@@ -1473,7 +1479,7 @@ index 70eb3d5ac8..cd7ca6961d 100644
        "//chrome/app:chrome_dll_resources",
        "//chrome/app:command_ids",
        "//chrome/browser/themes",
-@@ -1929,6 +1995,7 @@ if (is_mac) {
+@@ -1929,6 +2001,7 @@ if (is_mac) {
        "//ui/gfx/geometry",
      ]
      deps = [

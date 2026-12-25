@@ -286,6 +286,7 @@ def main():
             ("previousSpace", "Previous space", "Ctrl+Alt+\u2190"),
             ("space", "Go to space 1 to 9", "Ctrl+1 \u2026 9"),
             ("copyLink", "Copy the page's link, without tracking parameters", "Ctrl+Shift+C"),
+            ("capture", "Capture a part of the page", "Ctrl+Shift+2"),
             ("ai", "Open or close the AI panel", "Ctrl+Alt+X"),
             ("littleArc", "A Little Arcla for a quick search", "Ctrl+Alt+N"),
             ("peekClose", "In a Peek: close it", "Esc"),
