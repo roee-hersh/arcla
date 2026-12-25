@@ -96,17 +96,19 @@ ArclaDownloads::ArclaDownloads(Profile* profile, Send send)
   }
   notifier_ = std::make_unique<download::AllDownloadItemNotifier>(
       profile->GetDownloadManager(), this);
-  if (profile->GetDownloadManager()->IsManagerInitialized()) {
-    CheckFiles();
-  }
+  // (A manager already started tells so in the notifier's constructor,
+  // before `notifier_` is set: that comes to OnManagerInitialized.)
   SendNow();
 }
 
 void ArclaDownloads::CheckFiles() {
+  CheckFiles(notifier_->GetManager());
+}
+
+void ArclaDownloads::CheckFiles(content::DownloadManager* manager) {
   // A file gone from where it was is marked so (OnDownloadUpdated), as
   // chrome://downloads has it found.
-  if (content::DownloadManager* manager = notifier_->GetManager();
-      manager && manager->IsManagerInitialized()) {
+  if (manager && manager->IsManagerInitialized()) {
     manager->CheckForHistoryFilesRemoval();
   }
 }
@@ -114,8 +116,10 @@ void ArclaDownloads::CheckFiles() {
 ArclaDownloads::~ArclaDownloads() = default;
 
 void ArclaDownloads::OnManagerInitialized(content::DownloadManager* manager) {
-  // The downloads of earlier days are read.
-  CheckFiles();
+  // The downloads of earlier days are read. (Also for a manager that had
+  // started before this list: then it comes from the notifier's constructor,
+  // before `notifier_` is set, so `manager` is used, not `notifier_`.)
+  CheckFiles(manager);
   SendSoon();
 }
 
