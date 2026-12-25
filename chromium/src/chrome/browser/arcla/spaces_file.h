@@ -34,7 +34,11 @@ inline constexpr size_t kSpacesFileMaxBytes = 20 * 1024 * 1024;
 // or read, in place of the file dialog.
 inline constexpr char kTestFilesSwitch[] = "arcla-test-files";
 
-// A row above the line: a tab, a split of two tabs, or a folder of rows.
+// A split view holds two to four tabs, as in Arc.
+inline constexpr size_t kMaxSplitTabs = 4;
+
+// A row above the line: a tab, a split of two to four tabs, or a folder of
+// rows.
 struct FileItem {
   enum class Type { kTab, kSplit, kFolder };
 
@@ -54,7 +58,7 @@ struct FileItem {
   std::string name;
   std::string color;
   bool collapsed = true;
-  // A split's two tabs, or a folder's rows.
+  // A split's tabs (two to four), or a folder's rows.
   std::vector<FileItem> items;
 };
 

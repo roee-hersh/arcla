@@ -54,7 +54,11 @@ move with **Export Spaces** there and **Import Spaces** here.
   days: per space). The box at the bottom left opens it: searchable, newest first; a click brings a tab back
   with its history.
 - **Split view** – hold a dragged tab over another row until they become one, or drop a tab on the left or right
-  half of the page.
+  half of the page. As in Arc, a split holds up to four pages, all side by side or all stacked: **Add Split
+  View** (`⌃⇧=`) adds a blank page with the command bar over it, a tab dropped on the page's edge joins the
+  split on that side, `⌃⇧-` closes the page in use, and the command bar's **Separate Page from Split View** and
+  **Convert to Horizontal / Vertical Split View** take one out or stack them. Drag a divider to resize the two
+  pages beside it.
 - **Peek** – Shift+click a link and it opens floating over the page. In a favorite or pinned tab a link to
   another site opens there too. Keep it as a tab or a split, or `Esc` to close it.
 - **AI panel** – Claude, ChatGPT, Gemini, Copilot or Le Chat beside the page, signed in on the provider's own
@@ -93,6 +97,7 @@ move with **Export Spaces** there and **Import Spaces** here.
 | Go to space 1 to 9 | `⌘1 … 9` |
 | Copy the page's link, without tracking parameters | `⌘⇧C` |
 | Capture a part of the page | `⌘⇧2` |
+| Add a page to the split view / close the page in use in it | `⌃⇧=` / `⌃⇧-` |
 | Open or close the AI panel | `⌃X` |
 | A Little Arcla for a quick search | `⌘⌥N` |
 | In a Peek: keep it as a tab / close it | `⌘↩` / `Esc` |

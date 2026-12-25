@@ -8,6 +8,7 @@
 
 #include <array>
 #include <string>
+#include <vector>
 
 #include "base/memory/raw_ptr.h"
 #include "third_party/skia/include/core/SkColor.h"
@@ -21,8 +22,10 @@ class Label;
 // A tab dragged from the sidebar over the page (docs/firefox-design.md,
 // "Split view", "On the page"): the split it would make there. The half under
 // the pointer is filled softly in the space's accent (20%, in over 160 ms,
-// across to the other half in 200 ms), and each half names its tab. Over the
-// page, under nothing that takes the pointer.
+// across to the other half in 200 ms), and each half names its tab. Over a
+// split of two or three, the split it would join: a pane for each tab, side
+// by side or stacked as the split is, the dragged tab's lit. Over the page,
+// under nothing that takes the pointer.
 class ArclaSplitDropView : public views::View {
   METADATA_HEADER(ArclaSplitDropView, views::View)
 
@@ -32,15 +35,15 @@ class ArclaSplitDropView : public views::View {
   ArclaSplitDropView& operator=(const ArclaSplitDropView&) = delete;
   ~ArclaSplitDropView() override;
 
-  // `side`: 0 the left half, 1 the right half. `dragged` names that half,
-  // `other` the other one.
+  // `names`: each pane's tab, in order (two to four); `side`: the pane lit
+  // (the dragged tab's). `stacked`: the panes one above another.
   void Show(int side,
-            const std::u16string& dragged,
-            const std::u16string& other,
+            const std::vector<std::u16string>& names,
+            bool stacked,
             SkColor accent,
             SkColor text);
   void Hide();
-  // The half shown, or -1.
+  // The pane lit, or -1.
   int side() const { return side_; }
 
   // views::View:
@@ -50,8 +53,11 @@ class ArclaSplitDropView : public views::View {
   gfx::Rect Half(int side) const;
 
   raw_ptr<views::View> fill_ = nullptr;
-  std::array<raw_ptr<views::Label>, 2> labels_ = {nullptr, nullptr};
+  std::array<raw_ptr<views::Label>, 4> labels_ = {nullptr, nullptr, nullptr,
+                                                  nullptr};
   int side_ = -1;
+  int count_ = 2;
+  bool stacked_ = false;
 };
 
 #endif  // CHROME_BROWSER_UI_VIEWS_FRAME_ARCLA_SPLIT_DROP_VIEW_H_

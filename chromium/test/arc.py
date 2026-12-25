@@ -10,7 +10,7 @@ Little Arc window first, two profiles) and Chromium's Local State. The browser i
 It checks: a new Arcla offers the import once; the chooser lists Arc's spaces with their counts,
 Favourites and Today's unpinned tabs (off); the import makes the spaces with their names, icons,
 nearest colours and Appearance, pinned rows in Arc's order, folders closed (one inside another kept
-inside it, as in Arc; an empty one kept), a split of three as a split and a row, today's tabs below the line and
+inside it, as in Arc; an empty one kept), a split of three as a split of three (up to four, as in Arc), today's tabs below the line and
 the favourites once each; the new Arcla's empty space goes; nothing is loaded before it is clicked;
 what cannot come over is counted; Show my spaces goes to the first; the menu's line; the same after
 a restart; a second import brings only what is new and leaves what was closed here closed; a
@@ -589,10 +589,10 @@ def main():
         assert saved["date"] > 0 and "t-news" in saved["ids"] and set(saved["folders"]) == {
             "f-reading", "f-later", "f-empty", "f-prs"}, saved
 
-        step("5. Pinned rows in Arc's order, folders closed, a split of three as two and a row, today's tabs")
+        step("5. Pinned rows in Arc's order, folders closed, a split of three kept whole, today's tabs")
         # Arc's live GitHub folder is Arcla's GitHub folder. Its tab's pull request is not in the list
         # (this site answers with none): the tab stays, under the folder.
-        v = wait(state, lambda v: v["above"] == ["News", "folder:Reading", "split:Left+Right", "Third", "folder:Empty",
+        v = wait(state, lambda v: v["above"] == ["News", "folder:Reading", "split:Left+Right+Third", "folder:Empty",
                                                  "folder:Pull Requests", "Fix the build"], "the GitHub folder")
         gh = s["sidebar"].js("Object.values(arcla.github.marks_.folders).map(k => arcla.github.state[k]?.kind)")
         assert gh == ["pulls"], gh
@@ -608,7 +608,7 @@ def main():
         v = open_folders()
         # Later is inside Reading, as in Arc.
         assert v["above"] == ["News", "folder:Reading+", "  My Paper", "  folder:Later+", "    Novel",
-                              "split:Left+Right", "Third", "folder:Empty+", "folder:Pull Requests+",
+                              "split:Left+Right+Third", "folder:Empty+", "folder:Pull Requests+",
                               "Fix the build"], v["above"]
         space("Work")
         v = wait(state, lambda v: v["mode"] == "dark", "Work is dark")
@@ -724,7 +724,7 @@ def main():
         sheet_gone()
         v = wait(state, lambda v: v["name"] == "Personal", "Personal on screen")
         assert v["above"] == ["folder:Reading+", "  My Paper", "  folder:Later+", "    Novel",
-                              "split:Left+Right", "Third", "folder:Empty+", "folder:Pull Requests+",
+                              "split:Left+Right+Third", "folder:Empty+", "folder:Pull Requests+",
                               "Fix the build", "News", "New one"], v["above"]
         assert v["below"] == ["Today one", "Today two"] and v["dots"] == ["Personal*", "Work"], v
         assert v["favorites"] == ["Mail", "Calendar", "Music"], v["favorites"]

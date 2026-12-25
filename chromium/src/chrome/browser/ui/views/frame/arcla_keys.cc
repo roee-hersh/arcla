@@ -156,6 +156,14 @@ bool Run(BrowserView* view, const arcla::Hit& hit) {
   if (hit.id == "capture") {
     return ArclaCapture::Start(view);
   }
+  // Split view: the sidebar adds a page (or makes a split) and closes the
+  // page in use in one.
+  if (hit.id == "addSplit") {
+    return arcla::RunAction(window, "newSplit");
+  }
+  if (hit.id == "closeSplitPane") {
+    return arcla::RunAction(window, "closeSplitPane");
+  }
   if (hit.id == "ai") {
     // (No panel in a private window: the key stays the page's.)
     ArclaAiPanel* panel = view->arcla_ai_panel();

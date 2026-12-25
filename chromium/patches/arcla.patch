@@ -468,19 +468,20 @@ index 632a2c262b..de986a8062 100644
        "//chrome/browser/devtools",
        "//chrome/browser/extensions",
 diff --git a/chrome/browser/sessions/session_restore.cc b/chrome/browser/sessions/session_restore.cc
-index 88f54cfd36..c78ca7b3cc 100644
+index 88f54cfd36..69e40cea8d 100644
 --- a/chrome/browser/sessions/session_restore.cc
 +++ b/chrome/browser/sessions/session_restore.cc
-@@ -40,6 +40,8 @@
+@@ -40,6 +40,9 @@
  #include "base/token.h"
  #include "build/build_config.h"
  #include "chrome/browser/after_startup_task_utils.h"
++#include "components/split_tabs/split_tab_visual_data.h"
 +#include "chrome/browser/arcla/ai.h"
 +#include "chrome/browser/arcla/links.h"
  #include "chrome/browser/browser_process.h"
  #include "chrome/browser/buildflags.h"
  #include "chrome/browser/page_content_annotations/page_content_extraction_service_factory.h"
-@@ -1104,7 +1106,19 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+@@ -1104,7 +1107,19 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
      // base::Time) can be mapped onto the TimeTicks timeline WebContents wants.
      const base::Time now = base::Time::Now();
      const base::TimeTicks now_ticks = base::TimeTicks::Now();
@@ -501,7 +502,7 @@ index 88f54cfd36..c78ca7b3cc 100644
        const sessions::SessionTab& tab = *(window.tabs[i]);
  
        // Loads are scheduled for each restored tab unless the tab is going to
-@@ -1119,7 +1133,11 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+@@ -1119,7 +1134,11 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
        // If the browser already has tabs, we want to restore the new ones after
        // the existing ones. E.g. this happens in Win8 Metro where we merge
        // windows or when launching a hosted app from the app launcher.
@@ -514,16 +515,34 @@ index 88f54cfd36..c78ca7b3cc 100644
        RestoreTab(tab, browser, is_active_browser, restored_tabs, new_group_ids,
                   &tabs_by_split_id, tab_index, is_selected_tab,
                   last_active_time_ticks, tab.last_active_time,
-@@ -1134,6 +1152,8 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+@@ -1134,12 +1153,22 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
          tab_index_list.push_back(
              browser->GetTabStripModel()->GetIndexOfTab(tab));
        }
 +      // (In their order in the strip: the tab on screen came back first.)
 +      std::sort(tab_index_list.begin(), tab_index_list.end());
  
-       // The number of supported split tabs is 2. Do not attempt to restore
+-      // The number of supported split tabs is 2. Do not attempt to restore
++      // Arcla: a split holds two to four tabs. Do not attempt to restore
        // more than this to future proof it.
-@@ -1426,6 +1446,16 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+-      if (tab_contents_list.size() == 2) {
+-        browser->GetTabStripModel()->RestoreSplit(
+-            split_id, tab_index_list, split_tabs::SplitTabVisualData());
++      if (tab_contents_list.size() >= 2 &&
++          tab_contents_list.size() <= split_tabs::kMaxTabsInSplit) {
++        // Arcla: with its orientation and the panes' shares.
++        split_tabs::SplitTabVisualData visual_data;
++        for (const auto& split : window.split_tabs) {
++          if (split && split->id_ == split_id) {
++            visual_data = split->split_visual_data_;
++          }
++        }
++        browser->GetTabStripModel()->RestoreSplit(split_id, tab_index_list,
++                                                  visual_data);
+       }
+     }
+   }
+@@ -1426,6 +1455,16 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
          waap::CreateBrowserWindowAndRecordCreationSource(
              std::move(params), waap::NewWindowCreationSource::kSessionRestore);
      g_is_any_session_restored = true;
@@ -716,7 +735,7 @@ index 9c46985bfe..d85b126fd3 100644
        break;
      }
 diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
-index 99a8ccd83b..57396c6dd4 100644
+index 99a8ccd83b..10e648a4ac 100644
 --- a/chrome/browser/ui/browser_commands.cc
 +++ b/chrome/browser/ui/browser_commands.cc
 @@ -2,6 +2,7 @@
@@ -727,7 +746,23 @@ index 99a8ccd83b..57396c6dd4 100644
  #include "chrome/browser/ui/browser_commands.h"
  
  #include <algorithm>
-@@ -1587,6 +1588,10 @@ void MoveTabPrevious(BrowserWindowInterface* browser) {
+@@ -1468,9 +1469,14 @@ void CloseTab(BrowserWindowInterface* browser) {
+   // If the selection model consists of only the indices of a single split tab,
+   // decide if just the active tab in the split is closed instead of all tabs in
+   // the split.
++  // (Arcla: a split holds two to four tabs.)
+   const bool only_active_split_tab_selected =
+       active_tab->IsSplit() &&
+-      browser->GetTabStripModel()->selection_model().size() == 2;
++      browser->GetTabStripModel()->selection_model().size() ==
++          browser->GetTabStripModel()
++              ->GetSplitData(active_tab->GetSplit().value())
++              ->ListTabs()
++              .size();
+ 
+   if (only_active_split_tab_selected) {
+     RecordTabCloseCount(1);
+@@ -1587,6 +1593,10 @@ void MoveTabPrevious(BrowserWindowInterface* browser) {
  void SelectNumberedTab(BrowserWindowInterface* browser,
                         int index,
                         TabStripUserGestureDetails gesture_detail) {
@@ -738,7 +773,7 @@ index 99a8ccd83b..57396c6dd4 100644
    TabStripModel* model = browser->GetTabStripModel();
    std::optional<tab_groups::TabGroupId> focused_group =
        model->GetFocusedGroup();
-@@ -1607,6 +1612,10 @@ void SelectNumberedTab(BrowserWindowInterface* browser,
+@@ -1607,6 +1617,10 @@ void SelectNumberedTab(BrowserWindowInterface* browser,
  
  void SelectLastTab(BrowserWindowInterface* browser,
                     TabStripUserGestureDetails gesture_detail) {
@@ -1136,6 +1171,44 @@ index ef685bab09..6854ddbe7f 100644
        ":tab_model",
        ":tab_strip",
        ":tab_strip_model_observer",
+diff --git a/chrome/browser/ui/tabs/split_tab_metrics.cc b/chrome/browser/ui/tabs/split_tab_metrics.cc
+index d2d3a1db11..68305d575d 100644
+--- a/chrome/browser/ui/tabs/split_tab_metrics.cc
++++ b/chrome/browser/ui/tabs/split_tab_metrics.cc
+@@ -94,7 +94,8 @@ void LogSplitViewCreatedUKM(const TabStripModel* tab_strip_model,
+                             const SplitTabId split_id) {
+   SplitTabData* split_data = tab_strip_model->GetSplitData(split_id);
+   std::vector<tabs::TabInterface*> split_tabs = split_data->ListTabs();
+-  CHECK(split_tabs.size() == 2);
++  // Arcla: a split holds two to four tabs.
++  CHECK(split_tabs.size() >= 2 && split_tabs.size() <= 4);
+ 
+   int64_t split_event_id = base::RandUint64();
+ 
+@@ -112,7 +113,8 @@ void LogSplitViewUpdatedUKM(const TabStripModel* tab_strip_model,
+                             const SplitTabId split_id) {
+   SplitTabData* split_data = tab_strip_model->GetSplitData(split_id);
+   std::vector<tabs::TabInterface*> split_tabs = split_data->ListTabs();
+-  CHECK(split_tabs.size() == 2);
++  // Arcla: a split holds two to four tabs.
++  CHECK(split_tabs.size() >= 2 && split_tabs.size() <= 4);
+ 
+   int64_t split_event_id = base::RandUint64();
+ 
+diff --git a/chrome/browser/ui/tabs/split_tab_util.cc b/chrome/browser/ui/tabs/split_tab_util.cc
+index 6382385b3f..c254dfc287 100644
+--- a/chrome/browser/ui/tabs/split_tab_util.cc
++++ b/chrome/browser/ui/tabs/split_tab_util.cc
+@@ -51,7 +51,8 @@ SplitTabActiveLocation GetLastActiveTabLocation(
+   split_tabs::SplitTabData* const split_tab_data =
+       tab_strip_model->GetSplitData(split_id);
+   std::vector<tabs::TabInterface*> tabs_in_split = split_tab_data->ListTabs();
+-  CHECK_EQ(tabs_in_split.size(), 2U);
++  // Arcla: two to four; any but the first is at the end (or the bottom).
++  CHECK_GE(tabs_in_split.size(), 2U);
+ 
+   const int last_active_index =
+       GetIndexOfLastActiveTab(tab_strip_model, split_id);
 diff --git a/chrome/browser/ui/tabs/tab_strip_api/tab_strip_model_impl/converters/tab_converters.cc b/chrome/browser/ui/tabs/tab_strip_api/tab_strip_model_impl/converters/tab_converters.cc
 index e4f3a0d20b..e0bcadb87b 100644
 --- a/chrome/browser/ui/tabs/tab_strip_api/tab_strip_model_impl/converters/tab_converters.cc
@@ -1154,7 +1227,7 @@ index e4f3a0d20b..e0bcadb87b 100644
        tab_ui_helper->ShouldThemifyFavicon()) {
      return tabs::ThemeFaviconForTab(rasterized, color_provider);
 diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/tab_strip_model.cc
-index 071f220548..5b1036d737 100644
+index 071f220548..43b6778383 100644
 --- a/chrome/browser/ui/tabs/tab_strip_model.cc
 +++ b/chrome/browser/ui/tabs/tab_strip_model.cc
 @@ -4,6 +4,8 @@
@@ -1166,7 +1239,68 @@ index 071f220548..5b1036d737 100644
  #include <algorithm>
  #include <cstddef>
  #include <cstdint>
-@@ -1824,6 +1826,8 @@ void TabStripModel::AddTab(std::unique_ptr<tabs::TabModel> tab,
+@@ -1109,6 +1111,48 @@ void TabStripModel::SendDetachWebContentsNotifications(
+       observer.TabStripEmpty();
+     }
+   }
++
++  ArclaRejoinPendingSplits();
++}
++
++TabStripModel::ArclaPendingSplit::ArclaPendingSplit() = default;
++TabStripModel::ArclaPendingSplit::ArclaPendingSplit(const ArclaPendingSplit&) =
++    default;
++TabStripModel::ArclaPendingSplit& TabStripModel::ArclaPendingSplit::operator=(
++    const ArclaPendingSplit&) = default;
++TabStripModel::ArclaPendingSplit::~ArclaPendingSplit() = default;
++
++void TabStripModel::ArclaRejoinPendingSplits() {
++  std::vector<ArclaPendingSplit> pending;
++  pending.swap(arcla_pending_splits_);
++  for (const ArclaPendingSplit& split : pending) {
++    // The tabs still here, in no other split, next to each other, all
++    // pinned or none: a split again, with the same id, equal shares.
++    std::vector<int> indices;
++    bool joinable = !ContainsSplit(split.split_id);
++    for (const tabs::TabHandle& handle : split.tabs) {
++      tabs::TabInterface* tab = handle.Get();
++      const int index = tab ? GetIndexOfTab(tab) : kNoTab;
++      if (index == kNoTab) {
++        continue;
++      }
++      joinable = joinable && !tab->IsSplit();
++      indices.push_back(index);
++    }
++    std::ranges::sort(indices);
++    for (size_t i = 1; i < indices.size(); ++i) {
++      joinable = joinable && indices[i] == indices[0] + static_cast<int>(i) &&
++                 IsTabPinned(indices[i]) == IsTabPinned(indices[0]) &&
++                 GetTabGroupForTab(indices[i]) == GetTabGroupForTab(indices[0]);
++    }
++    if (!joinable || indices.size() < 2u) {
++      continue;
++    }
++    split_tabs::SplitTabVisualData visual_data = split.visual_data;
++    visual_data.SetPaneRatios(std::vector<double>(indices.size(), 1.0));
++    AddToSplitImpl(split.split_id, indices, indices[0], visual_data,
++                   SplitTabChange::SplitTabAddReason::kNewSplitTabAdded);
++  }
+ }
+ 
+ void TabStripModel::ActivateTabAt(int index,
+@@ -1681,7 +1725,10 @@ void TabStripModel::DeselectTabAt(int index) {
+     // If the tab is already deselected, no need to do anything.
+     return;
+   } else if (selection_model_.size() == 1 ||
+-             (selection_model_.size() == 2 && tab->GetSplit().has_value())) {
++             (tab->GetSplit().has_value() &&
++              selection_model_.size() ==
++                  GetSplitData(tab->GetSplit().value())->ListTabs().size())) {
++    // (Arcla: a split holds two to four tabs.)
+     // One tab must be selected and this tab is currently selected so we can't
+     // unselect it.
+     return;
+@@ -1824,6 +1871,8 @@ void TabStripModel::AddTab(std::unique_ptr<tabs::TabModel> tab,
  
    ReentrancyCheck reentrancy_check(&reentrancy_guard_);
  
@@ -1175,7 +1309,7 @@ index 071f220548..5b1036d737 100644
    // If the newly-opened tab is part of the same task as the parent tab, we want
    // to inherit the parent's opener attribute, so that if this tab is then
    // closed we'll jump back to the parent tab.
-@@ -1853,6 +1857,22 @@ void TabStripModel::AddTab(std::unique_ptr<tabs::TabModel> tab,
+@@ -1853,6 +1902,22 @@ void TabStripModel::AddTab(std::unique_ptr<tabs::TabModel> tab,
      }
    }
  
@@ -1198,6 +1332,245 @@ index 071f220548..5b1036d737 100644
    // Prevent the tab from being inserted at an index that would make the group
    // non-contiguous. Most commonly, the new-tab button always attempts to insert
    // at the end of the tab strip. Extensions can insert at an arbitrary index,
+@@ -2078,13 +2143,122 @@ void TabStripModel::ReverseTabsInSplit(split_tabs::SplitTabId split_id) {
+                      first_tab->IsPinned(), false);
+ }
+ 
++void TabStripModel::UpdateSplitPaneRatios(split_tabs::SplitTabId split_id,
++                                          const std::vector<double>& ratios,
++                                          bool is_intermediate) {
++  ReentrancyCheck reentrancy_check(&reentrancy_guard_);
++  split_tabs::SplitTabData* split_data = GetSplitData(split_id);
++  if (ratios.size() != split_data->ListTabs().size()) {
++    return;
++  }
++  split_tabs::SplitTabVisualData old_visual_data = *split_data->visual_data();
++  split_data->visual_data()->SetPaneRatios(ratios);
++  if (*split_data->visual_data() == old_visual_data) {
++    return;
++  }
++  NotifySplitTabVisualsChanged(
++      split_id, old_visual_data, *split_data->visual_data(),
++      SplitTabChange::SplitVisualChangeReason::kRatioUpdated, is_intermediate);
++}
++
++void TabStripModel::AddTabToSplit(split_tabs::SplitTabId split_id,
++                                  int index,
++                                  int position) {
++  ReentrancyCheck reentrancy_check(&reentrancy_guard_);
++  CHECK(ContainsIndex(index));
++  tabs::TabInterface* tab = GetTabAtIndex(index);
++  CHECK(!tab->IsSplit());
++  split_tabs::SplitTabData* split_data = GetSplitData(split_id);
++  std::vector<tabs::TabInterface*> tabs = split_data->ListTabs();
++  if (tabs.size() >= split_tabs::kMaxTabsInSplit) {
++    return;
++  }
++  split_tabs::SplitTabVisualData visual_data = *split_data->visual_data();
++  position = std::clamp(position, 0, static_cast<int>(tabs.size()));
++  tabs.insert(tabs.begin() + position, tab);
++  visual_data.SetPaneRatios(std::vector<double>(tabs.size(), 1.0));
++
++  RemoveSplitImpl(split_id,
++                  SplitTabChange::SplitTabRemoveReason::kSplitTabUpdated);
++
++  // Next to its neighbour in the split, in the neighbour's group and pinned
++  // state.
++  const bool before = position + 1 < static_cast<int>(tabs.size());
++  tabs::TabInterface* neighbour = tabs[before ? position + 1 : position - 1];
++  const int from = GetIndexOfTab(tab);
++  const int at = GetIndexOfTab(neighbour);
++  int to = before ? at : at + 1;
++  if (from < at) {
++    --to;
++  }
++  MoveTabToIndexImpl(from, to, neighbour->GetGroup(), neighbour->IsPinned(),
++                     /*select_after_move=*/false);
++
++  std::vector<int> indices;
++  for (tabs::TabInterface* t : tabs) {
++    indices.push_back(GetIndexOfTab(t));
++  }
++  std::ranges::sort(indices);
++  AddToSplitImpl(split_id, indices, indices[0], visual_data,
++                 SplitTabChange::SplitTabAddReason::kNewSplitTabAdded);
++  CompleteModelUpdateTransaction();
++}
++
++void TabStripModel::RemoveTabFromSplit(int index) {
++  ReentrancyCheck reentrancy_check(&reentrancy_guard_);
++  CHECK(ContainsIndex(index));
++  tabs::TabInterface* tab = GetTabAtIndex(index);
++  if (!tab->IsSplit()) {
++    return;
++  }
++  const split_tabs::SplitTabId split_id = tab->GetSplit().value();
++  split_tabs::SplitTabData* split_data = GetSplitData(split_id);
++  std::vector<tabs::TabInterface*> rest = split_data->ListTabs();
++  std::erase(rest, tab);
++  split_tabs::SplitTabVisualData visual_data = *split_data->visual_data();
++
++  // The tab on screen stays on screen alone; the others leave it. A tab
++  // taken out from behind leaves the page, and the others stay.
++  if (tab->IsActivated() || rest.size() < 2u) {
++    NotifyInactiveSplitTabWillBecomeHidden(split_id);
++  } else if (tab->IsVisible()) {
++    static_cast<tabs::TabModel*>(tab)->WillBecomeHidden(
++        base::PassKey<TabStripModel>());
++  }
++  RemoveSplitImpl(split_id,
++                  SplitTabChange::SplitTabRemoveReason::kSplitTabRemoved);
++  if (rest.size() < 2u) {
++    CompleteModelUpdateTransaction();
++    return;
++  }
++
++  // Right after the others.
++  const int from = GetIndexOfTab(tab);
++  const int last = GetIndexOfTab(rest.back());
++  const int to = from < last ? last : last + 1;
++  if (to != from) {
++    MoveTabToIndexImpl(from, to, rest.back()->GetGroup(),
++                       rest.back()->IsPinned(), /*select_after_move=*/false);
++  }
++  visual_data.SetPaneRatios(std::vector<double>(rest.size(), 1.0));
++  std::vector<int> indices;
++  for (tabs::TabInterface* t : rest) {
++    indices.push_back(GetIndexOfTab(t));
++  }
++  std::ranges::sort(indices);
++  AddToSplitImpl(split_id, indices, indices[0], visual_data,
++                 SplitTabChange::SplitTabAddReason::kNewSplitTabAdded);
++  CompleteModelUpdateTransaction();
++}
++
+ split_tabs::SplitTabId TabStripModel::AddToNewSplit(
+     std::vector<int> indices,
+     split_tabs::SplitTabVisualData visual_data,
+     split_tabs::SplitTabCreatedSource source) {
+   ReentrancyCheck reentrancy_check(&reentrancy_guard_);
+ 
+-  CHECK(indices.size() == 1u || indices.size() == 2u)
++  // Arcla: a split holds two to four tabs.
++  CHECK(indices.size() >= 1u && indices.size() <= split_tabs::kMaxTabsInSplit)
+       << "Invalid index count: " << indices.size();
+ 
+   // If there is only one entry in `indices`, use the active index as the pivot
+@@ -2092,6 +2266,7 @@ split_tabs::SplitTabId TabStripModel::AddToNewSplit(
+   if (indices.size() == 1u) {
+     indices.insert(indices.begin(), active_index());
+   }
++  CHECK_LE(indices.size(), split_tabs::kMaxTabsInSplit);
+   int pivot_index = indices[0];
+   CHECK(pivot_index != kNoTab);
+   // Check that the indices are unique.
+@@ -2126,7 +2301,9 @@ void TabStripModel::RestoreSplit(split_tabs::SplitTabId split_id,
+                                  split_tabs::SplitTabVisualData visual_data) {
+   ReentrancyCheck reentrancy_check(&reentrancy_guard_);
+   CHECK(std::ranges::is_sorted(indices));
+-  CHECK_EQ(indices.size(), 2u);
++  // Arcla: a split holds two to four tabs.
++  CHECK_GE(indices.size(), 2u);
++  CHECK_LE(indices.size(), split_tabs::kMaxTabsInSplit);
+ 
+   // Ideally these are consecutive indices from the restore flow and the pivot
+   // index does not matter. However, given there are numerous steps in restore
+@@ -5361,9 +5538,32 @@ std::unique_ptr<tabs::TabModel> TabStripModel::RemoveTabFromIndexImpl(
+       DetermineNewSelectedIndex(tab_to_remove);
+   const bool removed_tab_is_split = tab_to_remove->IsSplit();
+   if (removed_tab_is_split) {
+-    next_selected_index = GetIndexOfTab(
+-        GetSplitData(tab_to_remove->GetSplit().value())->ListTabs()[0]);
+-    RemoveSplitImpl(tab_to_remove->GetSplit().value(),
++    const split_tabs::SplitTabId split_id = tab_to_remove->GetSplit().value();
++    split_tabs::SplitTabData* split_data = GetSplitData(split_id);
++    std::vector<tabs::TabInterface*> members = split_data->ListTabs();
++    next_selected_index = GetIndexOfTab(members[0]);
++    // Arcla: the others of a split of three or four stay a split, made again
++    // once the removal is told (ArclaRejoinPendingSplits). The one on screen
++    // after it is the pane next to it.
++    if (members.size() > 2u) {
++      ArclaPendingSplit pending;
++      pending.split_id = split_id;
++      pending.visual_data = *split_data->visual_data();
++      for (tabs::TabInterface* t : members) {
++        if (t != tab_to_remove) {
++          pending.tabs.push_back(t->GetHandle());
++        }
++      }
++      std::erase_if(arcla_pending_splits_, [&](const ArclaPendingSplit& p) {
++        return p.split_id == split_id;
++      });
++      arcla_pending_splits_.push_back(std::move(pending));
++      next_selected_index = index;
++      if (members.back() == tab_to_remove) {
++        next_selected_index = index - 1;
++      }
++    }
++    RemoveSplitImpl(split_id,
+                     SplitTabChange::SplitTabRemoveReason::kSplitTabRemoved);
+   }
+ 
+diff --git a/chrome/browser/ui/tabs/tab_strip_model.h b/chrome/browser/ui/tabs/tab_strip_model.h
+index 773ec66181..f5af103d91 100644
+--- a/chrome/browser/ui/tabs/tab_strip_model.h
++++ b/chrome/browser/ui/tabs/tab_strip_model.h
+@@ -37,6 +37,7 @@
+ #include "chrome/browser/ui/tabs/tab_strip_scrubbing_metrics.h"
+ #include "chrome/browser/ui/tabs/tab_strip_user_gesture_details.h"
+ #include "components/sessions/core/session_id.h"
++#include "components/split_tabs/split_tab_visual_data.h"
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tab_groups/tab_group_visual_data.h"
+ #include "components/tabs/public/tab_collection.h"
+@@ -658,6 +659,24 @@ class TabStripModel {
+   // Reverses the order of tabs with `split_id`.
+   void ReverseTabsInSplit(split_tabs::SplitTabId split_id);
+ 
++  // Arcla: a split holds two to four tabs (split_tabs::kMaxTabsInSplit).
++  // Updates the share of each pane of the split with `split_id` (two to four,
++  // in order) and notifies observers.
++  void UpdateSplitPaneRatios(split_tabs::SplitTabId split_id,
++                             const std::vector<double>& ratios,
++                             bool is_intermediate = false);
++  // Arcla: adds the tab at `index` (in no split) to the split with
++  // `split_id`, which has fewer than four tabs, as its pane at `position`
++  // (0 the first, the split's size the last). The tab takes the split's
++  // group and pinned state; the panes share the space equally.
++  void AddTabToSplit(split_tabs::SplitTabId split_id,
++                     int index,
++                     int position);
++  // Arcla: takes the tab at `index` out of its split. The rest stay a split
++  // (with equal shares) when there are two or more; the tab goes right after
++  // them.
++  void RemoveTabFromSplit(int index);
++
+   // Create a new split view with the first entry in `indices` (or the active
+   // tab if there is only one element in `indices`) as the pivot index and add
+   // the rest of the tabs pointed to by `indices` to it. Reorders the tabs so
+@@ -1563,6 +1582,22 @@ class TabStripModel {
+   // True if all tabs are currently being closed via CloseAllTabs.
+   bool closing_all_ = false;
+ 
++  // Arcla: a split of three or four that loses a tab stays a split of the
++  // others. The split comes apart while the tab is removed and is made
++  // again once observers have heard of the removal
++  // (SendDetachWebContentsNotifications).
++  struct ArclaPendingSplit {
++    ArclaPendingSplit();
++    ArclaPendingSplit(const ArclaPendingSplit&);
++    ArclaPendingSplit& operator=(const ArclaPendingSplit&);
++    ~ArclaPendingSplit();
++    split_tabs::SplitTabId split_id = split_tabs::SplitTabId::CreateEmpty();
++    split_tabs::SplitTabVisualData visual_data;
++    std::vector<tabs::TabHandle> tabs;
++  };
++  std::vector<ArclaPendingSplit> arcla_pending_splits_;
++  void ArclaRejoinPendingSplits();
++
+   // This must be kept in sync with `contents_data_`.
+   tabs::TabStripModelSelectionState selection_model_;
+ 
 diff --git a/chrome/browser/ui/tabs/tab_strip_prefs.cc b/chrome/browser/ui/tabs/tab_strip_prefs.cc
 index 9a855747c2..199a11b869 100644
 --- a/chrome/browser/ui/tabs/tab_strip_prefs.cc
@@ -1665,7 +2038,7 @@ index 261d990252..7f43c46714 100644
      if (auto* controller =
              tabs::VerticalTabStripStateController::From(browser)) {
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 0dabb77645..2cd593cebe 100644
+index 0dabb77645..75b74d2336 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -4,6 +4,18 @@
@@ -1788,7 +2161,21 @@ index 0dabb77645..2cd593cebe 100644
  #if !BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_CHROMEOS)
    // The Browser associated with this browser window must become the active
    // browser at the time |Show()| is called. This is the natural behavior under
-@@ -2290,6 +2375,12 @@ bool BrowserView::IsFullscreen() const {
+@@ -2079,7 +2164,12 @@ void BrowserView::OnActiveTabChanged(content::WebContents* old_contents,
+       GetWidget()->GetFocusManager()->ClearFocus();
+     }
+ 
+-    multi_contents_view_->GetInactiveContentsView()->SetWebContents(nullptr);
++    // (Arcla: every pane but the active one.)
++    for (auto& container : multi_contents_view_->contents_container_views()) {
++      if (container->contents_view() != active_contents_view) {
++        container->contents_view()->SetWebContents(nullptr);
++      }
++    }
+     active_contents_view->SetWebContents(nullptr);
+   }
+ 
+@@ -2290,6 +2380,12 @@ bool BrowserView::IsFullscreen() const {
  }
  
  void BrowserView::RestoreFocus() {
@@ -1801,7 +2188,7 @@ index 0dabb77645..2cd593cebe 100644
    WebContents* selected_web_contents = GetActiveWebContents();
    if (selected_web_contents) {
      selected_web_contents->RestoreFocus();
-@@ -2418,6 +2509,13 @@ PinnedToolbarActions* BrowserView::GetPinnedToolbarActions() {
+@@ -2418,6 +2514,13 @@ PinnedToolbarActions* BrowserView::GetPinnedToolbarActions() {
  }
  
  void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
@@ -1815,7 +2202,7 @@ index 0dabb77645..2cd593cebe 100644
    // On Windows, changing focus to the location bar causes the browser window to
    // become active. This can steal focus if the user has another window open
    // already. On Chrome OS, changing focus makes a view believe it has a focus
-@@ -3146,6 +3244,14 @@ bool BrowserView::IsToolbarVisible() const {
+@@ -3146,6 +3249,14 @@ bool BrowserView::IsToolbarVisible() const {
    }
  #endif
  
@@ -1830,7 +2217,7 @@ index 0dabb77645..2cd593cebe 100644
    // It's possible to reach here before we've been notified of being added to a
    // widget, so |toolbar_| is still null.  Return false in this case so callers
    // don't assume they can access the toolbar yet.
-@@ -3303,6 +3409,54 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
+@@ -3303,6 +3414,54 @@ content::KeyboardEventProcessingResult BrowserView::PreHandleKeyboardEvent(
      return content::KeyboardEventProcessingResult::NOT_HANDLED;
    }
  
@@ -1885,7 +2272,7 @@ index 0dabb77645..2cd593cebe 100644
    ui::Accelerator accelerator =
        ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
  
-@@ -3402,7 +3556,47 @@ void BrowserView::HandleDragEnded() {
+@@ -3402,7 +3561,47 @@ void BrowserView::HandleDragEnded() {
    }
  }
  
@@ -1933,7 +2320,98 @@ index 0dabb77645..2cd593cebe 100644
    if (browser_widget_->HandleKeyboardEvent(event)) {
      return true;
    }
-@@ -4670,6 +4864,13 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
+@@ -3585,7 +3784,13 @@ void BrowserView::OnSplitTabChanged(const SplitTabChange& change) {
+           browser_->GetTabStripModel()->GetActiveTab();
+ 
+       if (active_tab->GetSplit() == change.split_id) {
+-        multi_contents_view_->SwapContentsInSplitView();
++        // Arcla: two panes swap in place; three or four are shown again in
++        // their new order.
++        if (multi_contents_view_->GetPaneCount() == 2) {
++          multi_contents_view_->SwapContentsInSplitView();
++        } else {
++          ShowSplitView(/*focus_active_view=*/false);
++        }
+       }
+       break;
+     }
+@@ -4411,9 +4616,25 @@ void BrowserView::ShowSplitView(bool focus_active_view) {
+ 
+   std::vector<tabs::TabInterface*> split_tabs = split_data->ListTabs();
+ 
++  // Arcla: a page that moves to an earlier pane (a split of three or four
++  // shown again in a new order) leaves its old one first: a page is in one
++  // view at a time. (One that moves to a later pane leaves when its old pane
++  // gets its new page, as in Chromium.)
++  const auto& containers = multi_contents_view_->contents_container_views();
++  for (size_t i = 0; i < containers.size(); ++i) {
++    content::WebContents* shown = containers[i]->contents_view()->web_contents();
++    for (size_t j = 0; shown && j < split_tabs.size(); ++j) {
++      if (split_tabs[j]->GetContents() == shown && j < i) {
++        containers[i]->contents_view()->SetWebContents(nullptr);
++        break;
++      }
++    }
++  }
+   for (size_t i = 0; tabs::TabInterface* tab : split_tabs) {
+     multi_contents_view_->SetWebContentsAtIndex(tab->GetContents(), i++);
+   }
++  // Arcla: a split of two to four; panes left from a bigger one go.
++  multi_contents_view_->SetPaneCount(static_cast<int>(split_tabs.size()));
+   const int first_split_tab_index =
+       browser_->GetTabStripModel()->GetIndexOfTab(split_tabs[0]);
+   const int relative_active_position = active_index - first_split_tab_index;
+@@ -4459,8 +4680,19 @@ void BrowserView::UpdateActiveTabInSplitView() {
+   // When active tab changes inside a split, it's generally due to focus change.
+   // However, there are cases where inactive tab can be activated without a
+   // focus change e.g. using tab shortcuts and in these cases update focus.
+-  if (GetWidget()->IsActive() &&
+-      multi_contents_view_->GetInactiveContentsView()->HasFocus()) {
++  // (Arcla: any other pane.)
++  const auto other_pane_has_focus = [&] {
++    for (auto& container : multi_contents_view_->contents_container_views()) {
++      if (container->GetVisible() &&
++          container->contents_view() !=
++              multi_contents_view_->GetActiveContentsView() &&
++          container->contents_view()->HasFocus()) {
++        return true;
++      }
++    }
++    return false;
++  };
++  if (GetWidget()->IsActive() && other_pane_has_focus()) {
+     multi_contents_view_->GetActiveContentsView()->RequestFocus();
+   }
+ }
+@@ -4470,8 +4702,7 @@ bool BrowserView::IsTabChangeInSplitView(content::WebContents* old_contents,
+   return multi_contents_view_->IsInSplitView() &&
+          multi_contents_view_->GetActiveContentsView()->web_contents() ==
+              old_contents &&
+-         multi_contents_view_->GetInactiveContentsView()->web_contents() ==
+-             new_contents;
++         multi_contents_view_->IsInInactivePane(new_contents);
+ }
+ 
+ void BrowserView::UpdateTabModalDialogHost() {
+@@ -4519,10 +4750,13 @@ void BrowserView::MaybeUpdateStoredFocusForWebContents(
+ std::vector<ContentsWebView*> BrowserView::GetAllVisibleContentsWebViews() {
+   std::vector<ContentsWebView*> contents_views;
+   contents_views.push_back(multi_contents_view_->GetActiveContentsView());
+-  ContentsWebView* inactive_contents_view =
+-      multi_contents_view_->GetInactiveContentsView();
+-  if (multi_contents_view_->IsInSplitView()) {
+-    contents_views.push_back(inactive_contents_view);
++  // (Arcla: each other pane shown.)
++  for (auto& container : multi_contents_view_->contents_container_views()) {
++    if (container->GetVisible() &&
++        container->contents_view() !=
++            multi_contents_view_->GetActiveContentsView()) {
++      contents_views.push_back(container->contents_view());
++    }
+   }
+   return contents_views;
+ }
+@@ -4670,6 +4904,13 @@ views::CloseRequestResult BrowserView::OnWindowCloseRequested() {
      return views::CloseRequestResult::kCannotClose;
    }
  
@@ -1947,7 +2425,7 @@ index 0dabb77645..2cd593cebe 100644
    // Give beforeunload handlers, the user, or policy the chance to cancel the
    // close before we hide the window below.
    if (!UnloadController::From(browser_)->HandleBeforeClose()) {
-@@ -4814,6 +5015,26 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4814,6 +5055,26 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
        }
        return HTCLIENT;
      } else {
@@ -1974,7 +2452,7 @@ index 0dabb77645..2cd593cebe 100644
        gfx::Point test_point2(point);
        if (ConvertedHitTest(parent(), top_container_, &test_point2) &&
            top_container_->IsPositionInWindowCaption(test_point2)) {
-@@ -5080,6 +5301,15 @@ void BrowserView::AddedToWidget() {
+@@ -5080,6 +5341,15 @@ void BrowserView::AddedToWidget() {
  
    views::ClientView::AddedToWidget();
  
@@ -1990,7 +2468,7 @@ index 0dabb77645..2cd593cebe 100644
  #if BUILDFLAG(IS_WIN)
    // Register for screen capture exclusion updates. This is specific to
    // Document PiP windows, which are fully-fledged BrowserViews.
-@@ -5154,6 +5384,12 @@ void BrowserView::AddedToWidget() {
+@@ -5154,6 +5424,12 @@ void BrowserView::AddedToWidget() {
  #endif
  
    LoadAccelerators();
@@ -2003,7 +2481,7 @@ index 0dabb77645..2cd593cebe 100644
  
    // ImmersiveModeController may depend on the presence of a Widget, so it
    // is initialized here.
-@@ -5283,6 +5519,16 @@ void BrowserView::AddedToWidget() {
+@@ -5283,6 +5559,16 @@ void BrowserView::AddedToWidget() {
  
  void BrowserView::RemovedFromWidget() {
    CHECK(GetFocusManager());
@@ -2020,7 +2498,7 @@ index 0dabb77645..2cd593cebe 100644
  #if BUILDFLAG(IS_WIN)
    pip_exclusion_observer_.reset();
  #endif
-@@ -5360,6 +5606,12 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
+@@ -5360,6 +5646,12 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
    }
  #endif
  
@@ -2033,7 +2511,7 @@ index 0dabb77645..2cd593cebe 100644
    int command_id;
    // Though AcceleratorManager should not send unknown |accelerator| to us, it's
    // still possible the command cannot be executed now.
-@@ -5369,6 +5621,14 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
+@@ -5369,6 +5661,14 @@ bool BrowserView::AcceleratorPressed(const ui::Accelerator& accelerator) {
  
    UpdateAcceleratorMetrics(accelerator, command_id);
  
@@ -2048,7 +2526,18 @@ index 0dabb77645..2cd593cebe 100644
    if (command_id == IDC_CLEAR_BROWSING_DATA) {
      views::ElementTrackerViews::GetInstance()->NotifyCustomEvent(
          browsing_data_important_sites_util::
-@@ -5766,6 +6026,17 @@ void BrowserView::RequestFullscreen(bool fullscreen, int64_t display_id) {
+@@ -5516,7 +5816,9 @@ bool BrowserView::MaybeUpdateSplitView(content::WebContents* contents) {
+   if (updated_state) {
+     split_tabs::SplitTabData* split_data =
+         browser_->GetTabStripModel()->GetSplitData(new_tab->GetSplit().value());
+-    multi_contents_view_->ShowSplitView(*split_data->visual_data());
++    multi_contents_view_->ShowSplitView(
++        *split_data->visual_data(),
++        static_cast<int>(split_data->ListTabs().size()));
+   } else if (current_state != updated_state) {
+     multi_contents_view_->CloseSplitView();
+   } else {
+@@ -5766,6 +6068,17 @@ void BrowserView::RequestFullscreen(bool fullscreen, int64_t display_id) {
  #endif  // BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_CHROMEOS)
  }
  
@@ -2066,7 +2555,7 @@ index 0dabb77645..2cd593cebe 100644
  void BrowserView::LoadAccelerators() {
    views::FocusManager* focus_manager = GetFocusManager();
    CHECK(focus_manager, base::NotFatalUntil::M162);
-@@ -5777,8 +6048,16 @@ void BrowserView::LoadAccelerators() {
+@@ -5777,8 +6090,16 @@ void BrowserView::LoadAccelerators() {
        browser_->GetProfile()->IsOffTheRecord() &&
        browser_->GetProfile()->GetOTRProfileID().IsCaptivePortal();
  #endif
@@ -2083,7 +2572,7 @@ index 0dabb77645..2cd593cebe 100644
      // In app mode, only allow accelerators of allowlisted commands to pass
      // through.
      if (is_app_mode &&
-@@ -5812,6 +6091,30 @@ void BrowserView::LoadAccelerators() {
+@@ -5812,6 +6133,30 @@ void BrowserView::LoadAccelerators() {
      focus_manager->RegisterAccelerator(
          accelerator, ui::AcceleratorManager::kNormalPriority, this);
    }
@@ -2550,11 +3039,107 @@ index 87b2cca2a3..f815d5a5a5 100644
  
    // Want to cut the vertical tabstrip and its decorations out of the top
    // container in transparency mode.
+diff --git a/chrome/browser/ui/views/frame/multi_contents_resize_area.cc b/chrome/browser/ui/views/frame/multi_contents_resize_area.cc
+index 37a68df743..5644f06ceb 100644
+--- a/chrome/browser/ui/views/frame/multi_contents_resize_area.cc
++++ b/chrome/browser/ui/views/frame/multi_contents_resize_area.cc
+@@ -75,9 +75,11 @@ BEGIN_METADATA(MultiContentsResizeHandle)
+ END_METADATA
+ 
+ MultiContentsResizeArea::MultiContentsResizeArea(
+-    MultiContentsView* multi_contents_view)
+-    : ResizeArea(multi_contents_view),
+-      multi_contents_view_(multi_contents_view) {
++    MultiContentsView* multi_contents_view,
++    int index)
++    : ResizeArea(this),
++      multi_contents_view_(multi_contents_view),
++      index_(index) {
+   flex_layout_manager_ =
+       SetLayoutManager(std::make_unique<views::FlexLayout>());
+   flex_layout_manager_->SetMainAxisAlignment(views::LayoutAlignment::kCenter)
+@@ -89,6 +91,10 @@ MultiContentsResizeArea::MultiContentsResizeArea(
+   OnLayoutUpdated();
+ }
+ 
++void MultiContentsResizeArea::OnResize(int resize_amount, bool done_resizing) {
++  multi_contents_view_->OnResizeAt(index_, resize_amount, done_resizing);
++}
++
+ void MultiContentsResizeArea::SetLayout(split_tabs::SplitTabLayout layout) {
+   Axis old_axis = axis();
+   set_axis(layout == split_tabs::SplitTabLayout::kSideBySide ? Axis::kHorizontal
+@@ -130,7 +136,7 @@ bool MultiContentsResizeArea::OnKeyPressed(const ui::KeyEvent& event) {
+     return false;
+   }
+ 
+-  multi_contents_view_->OnResize(resize_amount, true);
++  multi_contents_view_->OnResizeAt(index_, resize_amount, true);
+ 
+   if ((axis() == Axis::kHorizontal ? multi_contents_view_->width()
+                                    : multi_contents_view_->height()) > 0) {
+diff --git a/chrome/browser/ui/views/frame/multi_contents_resize_area.h b/chrome/browser/ui/views/frame/multi_contents_resize_area.h
+index 460c40a7c5..e62d5fe336 100644
+--- a/chrome/browser/ui/views/frame/multi_contents_resize_area.h
++++ b/chrome/browser/ui/views/frame/multi_contents_resize_area.h
+@@ -10,6 +10,7 @@
+ #include "ui/base/interaction/element_identifier.h"
+ #include "ui/events/keycodes/keyboard_codes.h"
+ #include "ui/views/controls/resize_area.h"
++#include "ui/views/controls/resize_area_delegate.h"
+ #include "ui/views/focus/focus_manager.h"
+ #include "ui/views/view.h"
+ 
+@@ -46,7 +47,10 @@ class MultiContentsResizeHandle : public views::View,
+ 
+ // ResizeArea meant to draw in between WebContents within a MultiContentsView,
+ // and responsiveness to key events via a focusable MultiContentsResizeHandle.
+-class MultiContentsResizeArea : public views::ResizeArea {
++// Arcla: one between each two neighbouring pages of a split of up to four;
++// `index` is the pane before it.
++class MultiContentsResizeArea : public views::ResizeArea,
++                                public views::ResizeAreaDelegate {
+   METADATA_HEADER(MultiContentsResizeArea, ResizeArea)
+ 
+  public:
+@@ -55,10 +59,14 @@ class MultiContentsResizeArea : public views::ResizeArea {
+ 
+   DECLARE_CLASS_ELEMENT_IDENTIFIER_VALUE(kMultiContentsResizeAreaElementId);
+ 
+-  explicit MultiContentsResizeArea(MultiContentsView* multi_contents_view);
++  explicit MultiContentsResizeArea(MultiContentsView* multi_contents_view,
++                                   int index = 0);
+ 
+   void SetLayout(split_tabs::SplitTabLayout layout);
+ 
++  // views::ResizeAreaDelegate:
++  void OnResize(int resize_amount, bool done_resizing) override;
++
+   // views::ResizeArea:
+   void OnGestureEvent(ui::GestureEvent* event) override;
+   void OnMouseReleased(const ui::MouseEvent& event) override;
+@@ -78,6 +86,8 @@ class MultiContentsResizeArea : public views::ResizeArea {
+   std::pair<int, int> GetAccessibleAlertStringIds();
+ 
+   raw_ptr<MultiContentsView> multi_contents_view_;
++  // Arcla: the pane before it.
++  int index_ = 0;
+   raw_ptr<MultiContentsResizeHandle> resize_handle_;
+ 
+   raw_ptr<views::FlexLayout> flex_layout_manager_;
 diff --git a/chrome/browser/ui/views/frame/multi_contents_view.cc b/chrome/browser/ui/views/frame/multi_contents_view.cc
-index a756f076ff..68eb581244 100644
+index a756f076ff..74c632b754 100644
 --- a/chrome/browser/ui/views/frame/multi_contents_view.cc
 +++ b/chrome/browser/ui/views/frame/multi_contents_view.cc
-@@ -25,6 +25,9 @@
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/views/frame/multi_contents_view.h"
+ 
+ #include <algorithm>
++#include <cmath>
+ #include <cstdlib>
+ 
+ #include "base/check_deref.h"
+@@ -25,6 +26,9 @@
  #include "chrome/browser/ui/views/frame/custom_floating_corner.h"
  #include "chrome/browser/ui/views/frame/multi_contents_background_view.h"
  #include "chrome/browser/ui/views/frame/multi_contents_drop_target_view.h"
@@ -2564,7 +3149,39 @@ index a756f076ff..68eb581244 100644
  #include "chrome/browser/ui/views/frame/multi_contents_resize_area.h"
  #include "chrome/browser/ui/views/frame/multi_contents_view_delegate.h"
  #include "chrome/browser/ui/views/frame/multi_contents_view_drop_target_controller.h"
-@@ -135,6 +138,13 @@ MultiContentsView::MultiContentsView(
+@@ -78,19 +82,22 @@ MultiContentsView::MultiContentsView(
+   background_view_ =
+       AddChildView(std::make_unique<MultiContentsBackgroundView>(browser_view));
+ 
+-  contents_container_views_.push_back(
+-      AddChildView(std::make_unique<ContentsContainerView>(browser_view_)));
++  // Arcla: up to four panes, a divider between each two, in that order
++  // (the order focus goes in).
++  for (int i = 0; i < kMaxPanes; ++i) {
++    if (i > 0) {
++      resize_areas_.push_back(AddChildView(
++          std::make_unique<MultiContentsResizeArea>(this, i - 1)));
++      resize_areas_.back()->SetVisible(false);
++    }
++    contents_container_views_.push_back(
++        AddChildView(std::make_unique<ContentsContainerView>(browser_view_)));
++    contents_container_views_.back()->SetVisible(i == 0);
++  }
+   contents_container_views_[0]
+       ->contents_view()
+       ->set_is_primary_web_contents_for_window(true);
+ 
+-  resize_area_ = AddChildView(std::make_unique<MultiContentsResizeArea>(this));
+-  resize_area_->SetVisible(false);
+-
+-  contents_container_views_.push_back(
+-      AddChildView(std::make_unique<ContentsContainerView>(browser_view_)));
+-  contents_container_views_[1]->SetVisible(false);
+-
+   drop_target_view_ =
+       AddChildView(std::make_unique<MultiContentsDropTargetView>());
+   drop_target_controller_ =
+@@ -135,6 +142,13 @@ MultiContentsView::MultiContentsView(
    lens_overlay_view->SetLayoutManager(std::make_unique<views::FillLayout>());
    lens_overlay_view_ = AddChildView(std::move(lens_overlay_view));
  
@@ -2578,17 +3195,298 @@ index a756f076ff..68eb581244 100644
    for (auto& contents_container_view : contents_container_views_) {
      auto& view_map = container_focusable_map_[contents_container_view];
  
-@@ -192,6 +202,9 @@ MultiContentsView::~MultiContentsView() {
+@@ -192,7 +206,10 @@ MultiContentsView::~MultiContentsView() {
    }
    drop_target_view_ = nullptr;
    lens_overlay_view_ = nullptr;
+-  resize_area_ = nullptr;
 +  arcla_split_drop_view_ = nullptr;
 +  arcla_peek_view_ = nullptr;
 +  arcla_toast_ = nullptr;
-   resize_area_ = nullptr;
++  resize_areas_.clear();
    contents_separators_.Reset();
    background_view_ = nullptr;
-@@ -507,8 +520,8 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
+   RemoveAllChildViews();
+@@ -228,9 +245,11 @@ void MultiContentsView::SetBackgroundRadii(const gfx::RoundedCornersF& radii) {
+   background_view_->SetRoundedCorners(radii);
+ 
+   if (!IsInSplitView()) {
+-    GetActiveContentsContainerView()->SetRoundedCorners(radii);
+-    GetInactiveContentsContainerView()->SetRoundedCorners(
+-        gfx::RoundedCornersF());
++    for (auto& container : contents_container_views_) {
++      container->SetRoundedCorners(container == GetActiveContentsContainerView()
++                                       ? radii
++                                       : gfx::RoundedCornersF());
++    }
+   }
+ }
+ 
+@@ -256,20 +275,59 @@ MultiContentsView::GetFocusableViewsMapFor(
+ }
+ 
+ bool MultiContentsView::IsInSplitView() const {
+-  return resize_area_->GetVisible();
++  return pane_count_ > 1;
++}
++
++void MultiContentsView::SetPaneCount(int count) {
++  CHECK(count >= 1 && count <= kMaxPanes);
++  if (count == pane_count_) {
++    return;
++  }
++  pane_count_ = count;
++  if (active_index_ >= count) {
++    active_index_ = 0;
++  }
++  for (int i = 0; i < kMaxPanes; ++i) {
++    const bool shown = i < count;
++    if (!shown && contents_container_views_[i]->GetVisible()) {
++      contents_container_views_[i]->contents_view()->SetWebContents(nullptr);
++    }
++    contents_container_views_[i]->SetVisible(shown);
++    if (i > 0) {
++      resize_areas_[i - 1]->SetLayout(visual_data_.split_layout());
++      resize_areas_[i - 1]->SetVisible(shown);
++    }
++  }
++  initial_pane_sizes_on_resize_.clear();
++  initial_start_size_on_resize_ = std::nullopt;
++  UpdateContentsBorderAndOverlay();
++  InvalidateLayout();
++}
++
++bool MultiContentsView::IsInInactivePane(
++    const content::WebContents* web_contents) const {
++  if (!web_contents) {
++    return false;
++  }
++  for (int i = 0; i < pane_count_; ++i) {
++    if (i != active_index_ &&
++        contents_container_views_[i]->contents_view()->web_contents() ==
++            web_contents) {
++      return true;
++    }
++  }
++  return false;
+ }
+ 
+ void MultiContentsView::SetWebContentsAtIndex(
+     content::WebContents* web_contents,
+     int index) {
+-  CHECK(index >= 0 && index < 2);
++  CHECK(index >= 0 && index < kMaxPanes);
+   contents_container_views_[index]->contents_view()->SetWebContents(
+       web_contents);
+ 
+-  if (index == 1 && !contents_container_views_[1]->GetVisible()) {
+-    contents_container_views_[1]->SetVisible(true);
+-    resize_area_->SetVisible(true);
+-    UpdateContentsBorderAndOverlay();
++  if (index >= pane_count_) {
++    SetPaneCount(index + 1);
+   }
+ 
+   SafeInvoke(web_contents)
+@@ -280,15 +338,14 @@ void MultiContentsView::SetWebContentsAtIndex(
+ }
+ 
+ void MultiContentsView::ShowSplitView(
+-    split_tabs::SplitTabVisualData visual_data) {
+-  if (!contents_container_views_[1]->GetVisible()) {
+-    // If split view is not visible, set the `visual_data_` and update the view
+-    // visibility.
++    split_tabs::SplitTabVisualData visual_data,
++    int count) {
++  count = std::clamp(count, 2, kMaxPanes);
++  if (pane_count_ != count) {
++    // If split view is not visible (or shows another number of panes), set
++    // the `visual_data_` and update the view visibility.
+     visual_data_ = visual_data;
+-    contents_container_views_[1]->SetVisible(true);
+-    resize_area_->SetVisible(true);
+-    resize_area_->SetLayout(visual_data.split_layout());
+-    UpdateContentsBorderAndOverlay();
++    SetPaneCount(count);
+   } else {
+     // If the split view is visible, update the split visual data.
+     UpdateSplitVisualData(visual_data);
+@@ -300,13 +357,20 @@ void MultiContentsView::CloseSplitView() {
+     return;
+   }
+ 
++  // The active pane's view goes first (keeping its WebContents), in the
++  // order focus goes in.
+   if (active_index_ != 0) {
+-    SwapContentsInSplitView();
++    ContentsContainerView* first = contents_container_views_[0];
++    ContentsContainerView* active = contents_container_views_[active_index_];
++    const size_t first_child_index = GetIndexOf(first).value();
++    const size_t active_child_index = GetIndexOf(active).value();
++    ReorderChildView(first, active_child_index);
++    ReorderChildView(active, first_child_index);
++    std::swap(contents_container_views_[0],
++              contents_container_views_[active_index_]);
++    active_index_ = 0;
+   }
+-  contents_container_views_[1]->contents_view()->SetWebContents(nullptr);
+-  contents_container_views_[1]->SetVisible(false);
+-  resize_area_->SetVisible(false);
+-  UpdateContentsBorderAndOverlay();
++  SetPaneCount(1);
+ 
+   SafeInvoke(GetActiveContentsView()->web_contents())
+       .Then(Overload<content::WebContents*>(
+@@ -333,12 +397,14 @@ void MultiContentsView::SwapContentsInSplitView() {
+ void MultiContentsView::SetActiveIndex(int index) {
+   // Index should never be less than 0 or equal to or greater than the total
+   // number of contents views.
+-  CHECK(index >= 0 && index < 2);
++  CHECK(index >= 0 && index < kMaxPanes);
+   // We will only activate a visible contents view.
+   CHECK(contents_container_views_[index]->GetVisible());
+   active_index_ = index;
+-  GetActiveContentsView()->set_is_primary_web_contents_for_window(true);
+-  GetInactiveContentsView()->set_is_primary_web_contents_for_window(false);
++  for (auto& container : contents_container_views_) {
++    container->contents_view()->set_is_primary_web_contents_for_window(
++        container == contents_container_views_[index]);
++  }
+   UpdateContentsBorderAndOverlay();
+ }
+ 
+@@ -349,7 +415,9 @@ void MultiContentsView::UpdateSplitVisualData(
+   }
+ 
+   visual_data_ = visual_data;
+-  resize_area_->SetLayout(visual_data.split_layout());
++  for (auto& resize_area : resize_areas_) {
++    resize_area->SetLayout(visual_data.split_layout());
++  }
+   InvalidateLayout();
+ }
+ 
+@@ -371,6 +439,10 @@ void MultiContentsView::ExecuteOnEachVisibleContentsView(
+ 
+ void MultiContentsView::OnSwap() {
+   CHECK(IsInSplitView());
++  // Arcla: two panes swap; three or four stay as they are.
++  if (pane_count_ != 2) {
++    return;
++  }
+   delegate_->ReverseWebContents();
+ }
+ 
+@@ -424,6 +496,48 @@ void MultiContentsView::OnResize(int resize_amount, bool done_resizing) {
+   }
+ }
+ 
++void MultiContentsView::OnResizeAt(int index,
++                                   int resize_amount,
++                                   bool done_resizing) {
++  if (pane_count_ == 2) {
++    OnResize(resize_amount, done_resizing);
++    return;
++  }
++  if (index < 0 || index + 1 >= pane_count_) {
++    return;
++  }
++  if (initial_pane_sizes_on_resize_.size() !=
++      static_cast<size_t>(pane_count_)) {
++    initial_pane_sizes_on_resize_.clear();
++    for (int i = 0; i < pane_count_; ++i) {
++      initial_pane_sizes_on_resize_.push_back(
++          GetResizeAxisComponent(contents_container_views_[i]->size()));
++    }
++  }
++  std::vector<int> sizes = initial_pane_sizes_on_resize_;
++  // The divider moves the two panes beside it, neither below the smallest
++  // a pane may be.
++  const int min_size = GetMinViewSize(GetLocalBounds());
++  const int pair = sizes[index] + sizes[index + 1];
++  const int low = std::min(min_size, pair / 2);
++  sizes[index] = std::clamp(sizes[index] + resize_amount, low, pair - low);
++  sizes[index + 1] = pair - sizes[index];
++  double total = 0;
++  for (int size : sizes) {
++    total += size;
++  }
++  if (total > 0) {
++    std::vector<double> ratios;
++    for (int size : sizes) {
++      ratios.push_back(std::max(1, size) / total);
++    }
++    delegate_->ResizePanes(ratios, done_resizing);
++  }
++  if (done_resizing) {
++    initial_pane_sizes_on_resize_.clear();
++  }
++}
++
+ double MultiContentsView::CalculateRatioWithSnapPoints(
+     double start_size,
+     double total_size) const {
+@@ -442,6 +556,12 @@ void MultiContentsView::OnThemeChanged() {
+ }
+ 
+ int MultiContentsView::GetInactiveIndex() const {
++  // Arcla: the first pane shown that is not the active one.
++  for (int i = 0; i < pane_count_; ++i) {
++    if (i != active_index_) {
++      return i;
++    }
++  }
+   return active_index_ == 0 ? 1 : 0;
+ }
+ 
+@@ -449,7 +569,7 @@ void MultiContentsView::OnWebContentsFocused(views::WebView* web_view) {
+   if (IsInSplitView()) {
+     // Check whether the widget is visible as otherwise during browser hide,
+     // inactive web contents gets focus. See crbug.com/419335827
+-    if (GetInactiveContentsView()->web_contents() == web_view->web_contents() &&
++    if (IsInInactivePane(web_view->web_contents()) &&
+         GetWidget()->IsVisible()) {
+       delegate_->WebContentsFocused(web_view->web_contents());
+     }
+@@ -461,10 +581,10 @@ void MultiContentsView::OnActorOverlayFocused(views::WebView* web_view) {
+     for (auto& contents_container_view : contents_container_views_) {
+       if (contents_container_view->actor_overlay_web_view() &&
+           contents_container_view->actor_overlay_web_view() == web_view &&
+-          GetInactiveContentsView() ==
+-              contents_container_view->contents_view()) {
++          IsInInactivePane(
++              contents_container_view->contents_view()->web_contents())) {
+         return delegate_->WebContentsFocused(
+-            GetInactiveContentsView()->web_contents());
++            contents_container_view->contents_view()->web_contents());
+       }
+     }
+   }
+@@ -475,10 +595,10 @@ void MultiContentsView::OnNtpFooterFocused(views::WebView* web_view) {
+     for (auto& contents_container_view : contents_container_views_) {
+       if (contents_container_view->new_tab_footer_view() &&
+           contents_container_view->new_tab_footer_view() == web_view &&
+-          GetInactiveContentsView() ==
+-              contents_container_view->contents_view()) {
++          IsInInactivePane(
++              contents_container_view->contents_view()->web_contents())) {
+         return delegate_->WebContentsFocused(
+-            GetInactiveContentsView()->web_contents());
++            contents_container_view->contents_view()->web_contents());
+       }
+     }
+   }
+@@ -488,7 +608,8 @@ void MultiContentsView::OnReadAnythingOverlayFocused(
+     ContentsContainerView* container,
+     views::WebView* web_view) {
+   if (IsInSplitView() && GetWidget()->IsVisible()) {
+-    if (GetInactiveContentsContainerView() == container) {
++    if (container->GetVisible() &&
++        container != GetActiveContentsContainerView()) {
+       delegate_->WebContentsFocused(container->contents_view()->web_contents());
+     }
+   }
+@@ -507,8 +628,8 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
  
    gfx::Rect available_space = gfx::Rect(width, height);
  
@@ -2599,7 +3497,84 @@ index a756f076ff..68eb581244 100644
    layouts.child_layouts.emplace_back(background_view_.get(), show_background,
                                       available_space);
  
-@@ -553,6 +566,15 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
+@@ -523,36 +644,67 @@ views::ProposedLayout MultiContentsView::CalculateProposedLayout(
+   if (IsInSplitView()) {
+     available_space.Inset(split_view_insets_);
+   }
+-  ViewSizes sizes = GetViewSizes(available_space);
+ 
+-  gfx::Rect start_rect, resize_rect, end_rect;
+-  if (GetSplitLayout() == split_tabs::SplitTabLayout::kSideBySide) {
+-    start_rect = gfx::Rect(available_space.origin(),
+-                           gfx::Size(sizes.start, available_space.height()));
+-    resize_rect = gfx::Rect(start_rect.top_right(),
+-                            gfx::Size(sizes.resize, available_space.height()));
+-    end_rect = gfx::Rect(resize_rect.top_right(),
+-                         gfx::Size(sizes.end, available_space.height()));
++  // Arcla: the panes and the dividers between them, in a row (side by side)
++  // or a column (stacked). Two go by ViewSizes, as in Chromium.
++  std::vector<int> pane_sizes;
++  int resize_size = 0;
++  if (pane_count_ <= 2) {
++    ViewSizes sizes = GetViewSizes(available_space);
++    pane_sizes = {sizes.start, sizes.end};
++    resize_size = sizes.resize;
+   } else {
+-    start_rect = gfx::Rect(available_space.origin(),
+-                           gfx::Size(available_space.width(), sizes.start));
+-    resize_rect = gfx::Rect(start_rect.bottom_left(),
+-                            gfx::Size(available_space.width(), sizes.resize));
+-    end_rect = gfx::Rect(resize_rect.bottom_left(),
+-                         gfx::Size(available_space.width(), sizes.end));
+-  }
+-
+-  layouts.child_layouts.emplace_back(contents_container_views_[0].get(),
+-                                     contents_container_views_[0]->GetVisible(),
+-                                     start_rect);
+-  layouts.child_layouts.emplace_back(resize_area_.get(),
+-                                     resize_area_->GetVisible(), resize_rect);
+-  layouts.child_layouts.emplace_back(contents_container_views_[1].get(),
+-                                     contents_container_views_[1]->GetVisible(),
+-                                     end_rect);
++    pane_sizes = GetPaneSizes(available_space, pane_count_);
++    resize_size = kArclaSplitResizeWidth;
++  }
++  const bool side_by_side =
++      GetSplitLayout() == split_tabs::SplitTabLayout::kSideBySide;
++  const auto span = [&](int offset, int size) {
++    return side_by_side
++               ? gfx::Rect(available_space.x() + offset, available_space.y(),
++                           size, available_space.height())
++               : gfx::Rect(available_space.x(), available_space.y() + offset,
++                           available_space.width(), size);
++  };
++  int offset = 0;
++  for (int i = 0; i < kMaxPanes; ++i) {
++    const bool shown = i < pane_count_;
++    if (i > 0) {
++      gfx::Rect resize_rect;
++      if (shown) {
++        resize_rect = span(offset, resize_size);
++        offset += resize_size;
++      }
++      layouts.child_layouts.emplace_back(resize_areas_[i - 1].get(),
++                                         resize_areas_[i - 1]->GetVisible(),
++                                         resize_rect);
++    }
++    gfx::Rect pane_rect;
++    if (shown) {
++      const int size =
++          i < static_cast<int>(pane_sizes.size()) ? pane_sizes[i] : 0;
++      pane_rect = span(offset, size);
++      offset += size;
++    } else if (i == 1) {
++      // (Hidden, as Chromium lays out its second view: after the first.)
++      pane_rect = span(offset, 0);
++    }
++    layouts.child_layouts.emplace_back(
++        contents_container_views_[i].get(),
++        contents_container_views_[i]->GetVisible(), pane_rect);
++  }
    layouts.child_layouts.emplace_back(lens_overlay_view_.get(),
                                       lens_overlay_view_->GetVisible(),
                                       gfx::Rect(width, height));
@@ -2615,19 +3590,127 @@ index a756f076ff..68eb581244 100644
  
    layouts.host_size = gfx::Size(width, height);
    return layouts;
-@@ -741,9 +763,8 @@ MultiContentsView::ViewSizes MultiContentsView::GetViewSizes(
+@@ -568,8 +720,12 @@ void MultiContentsView::BeforeApplyLayout(const views::ProposedLayout& layout) {
+ 
+   if (!IsInSplitView()) {
+     const auto outsets = -target_content_bounds_->clipped_area.ToOutsets();
+-    GetActiveContentsContainerView()->SetTargetContentBounds(outsets);
+-    GetInactiveContentsContainerView()->SetTargetContentBounds(std::nullopt);
++    for (auto& container : contents_container_views_) {
++      container->SetTargetContentBounds(
++          container == GetActiveContentsContainerView()
++              ? std::make_optional(outsets)
++              : std::nullopt);
++    }
+     return;
+   }
+ 
+@@ -594,29 +750,25 @@ void MultiContentsView::BeforeApplyLayout(const views::ProposedLayout& layout) {
+   // grow or shrink as the animation progresses, always clip from the trailing
+   // edge for both split webviews. This reduces jumping/popping for very slow
+   // websites.
+-
+-  gfx::Outsets first_outsets = gfx::Outsets::TLBR(
+-      default_clip.top(), 0, default_clip.bottom(), default_clip.left());
+-  auto* const first = contents_container_views_[0].get();
+-  auto* const first_current = layout.GetLayoutFor(first);
+-  auto* const first_target = target_layout.GetLayoutFor(first);
+-  if (first_current && first_target) {
+-    first_outsets.set_right(std::max(
+-        0, first_target->bounds.width() - first_current->bounds.width()));
+-  }
+-
+-  gfx::Outsets second_outsets = gfx::Outsets::TLBR(
+-      default_clip.top(), 0, default_clip.bottom(), default_clip.right());
+-  auto* const second = contents_container_views_[1].get();
+-  auto* const second_current = layout.GetLayoutFor(second);
+-  auto* const second_target = target_layout.GetLayoutFor(second);
+-  if (second_current && second_target) {
+-    second_outsets.set_right(std::max(
+-        0, second_target->bounds.width() - second_current->bounds.width()));
++  // (Arcla: each pane shown, up to four.)
++  for (int i = 0; i < kMaxPanes; ++i) {
++    auto* const pane = contents_container_views_[i].get();
++    if (i >= pane_count_) {
++      pane->SetTargetContentBounds(std::nullopt);
++      continue;
++    }
++    gfx::Outsets outsets = gfx::Outsets::TLBR(
++        default_clip.top(), 0, default_clip.bottom(),
++        i == 0 ? default_clip.left()
++               : (i == pane_count_ - 1 ? default_clip.right() : 0));
++    auto* const current = layout.GetLayoutFor(pane);
++    auto* const target = target_layout.GetLayoutFor(pane);
++    if (current && target) {
++      outsets.set_right(
++          std::max(0, target->bounds.width() - current->bounds.width()));
++    }
++    pane->SetTargetContentBounds(outsets);
+   }
+-
+-  first->SetTargetContentBounds(first_outsets);
+-  second->SetTargetContentBounds(second_outsets);
+ }
+ 
+ gfx::Rect MultiContentsView::CalculateDropTargetLayout(
+@@ -741,9 +893,9 @@ MultiContentsView::ViewSizes MultiContentsView::GetViewSizes(
    if (IsInSplitView()) {
      CHECK(contents_container_views_[0]->GetVisible() &&
            contents_container_views_[1]->GetVisible());
 -    sizes.resize = GetSplitLayout() == split_tabs::SplitTabLayout::kSideBySide
 -                       ? resize_area_->GetPreferredSize().width()
 -                       : resize_area_->GetPreferredSize().height();
++    CHECK_EQ(pane_count_, 2);
 +    // Arcla: narrower than Chromium's, the pages 8 apart.
 +    sizes.resize = kArclaSplitResizeWidth;
      sizes.start = std::round(visual_data_.split_ratio() *
                               (available_size - sizes.resize));
      sizes.end = available_size - sizes.start - sizes.resize;
-@@ -796,6 +817,9 @@ int MultiContentsView::GetMinViewSize(gfx::Rect available_space) const {
+@@ -754,6 +906,43 @@ MultiContentsView::ViewSizes MultiContentsView::GetViewSizes(
+   return ClampToMinSize(available_space, sizes);
+ }
+ 
++std::vector<int> MultiContentsView::GetPaneSizes(gfx::Rect available_space,
++                                                 int count) const {
++  const int available_size =
++      (GetSplitLayout() == split_tabs::SplitTabLayout::kSideBySide
++           ? available_space.width()
++           : available_space.height()) -
++      (count - 1) * kArclaSplitResizeWidth;
++  const std::vector<double> ratios = visual_data_.GetPaneRatios(count);
++  std::vector<int> sizes;
++  double edge = 0;
++  int placed = 0;
++  for (int i = 0; i < count; ++i) {
++    edge += ratios[i];
++    const int end = i == count - 1 ? available_size
++                                   : static_cast<int>(std::round(
++                                         edge * std::max(0, available_size)));
++    sizes.push_back(std::max(0, end - placed));
++    placed = std::max(placed, end);
++  }
++  // None below the smallest a pane may be: what is missing comes from the
++  // largest.
++  const int min_size =
++      std::min(GetMinViewSize(available_space),
++               std::max(0, available_size) / std::max(1, count));
++  for (int i = 0; i < count; ++i) {
++    if (sizes[i] < min_size) {
++      auto largest = std::ranges::max_element(sizes);
++      const int give = std::min(min_size - sizes[i], *largest - min_size);
++      if (give > 0) {
++        *largest -= give;
++        sizes[i] += give;
++      }
++    }
++  }
++  return sizes;
++}
++
+ MultiContentsView::ViewSizes MultiContentsView::ClampToMinSize(
+     gfx::Rect available_space,
+     ViewSizes sizes) const {
+@@ -796,6 +985,9 @@ int MultiContentsView::GetMinViewSize(gfx::Rect available_space) const {
  
  void MultiContentsView::UpdateContentsBorderAndOverlay() {
    const bool is_in_split = IsInSplitView();
@@ -2638,7 +3721,7 @@ index a756f076ff..68eb581244 100644
      const bool is_active =
          contents_container_view->contents_view() == GetActiveContentsView();
 diff --git a/chrome/browser/ui/views/frame/multi_contents_view.h b/chrome/browser/ui/views/frame/multi_contents_view.h
-index e39f000c2a..ea98c9b85b 100644
+index e39f000c2a..0a1e22aad2 100644
 --- a/chrome/browser/ui/views/frame/multi_contents_view.h
 +++ b/chrome/browser/ui/views/frame/multi_contents_view.h
 @@ -30,6 +30,9 @@ class CustomFloatingCorner;
@@ -2651,6 +3734,17 @@ index e39f000c2a..ea98c9b85b 100644
  class MultiContentsViewDelegate;
  class MultiContentsViewDropTargetController;
  class MultiContentsViewMiniToolbar;
+@@ -46,8 +49,8 @@ namespace views {
+ class WebView;
+ }  // namespace views
+ 
+-// MultiContentsView shows up to two contents web views side by side, and
+-// manages their layout relative to each other.
++// MultiContentsView shows up to four (Arcla; Chromium: two) contents web views
++// side by side or stacked, and manages their layout relative to each other.
+ class MultiContentsView
+     : public views::View,
+       public views::ResizeAreaDelegate,
 @@ -64,8 +67,14 @@ class MultiContentsView
      int end = 0;
    };
@@ -2668,10 +3762,32 @@ index e39f000c2a..ea98c9b85b 100644
    static constexpr gfx::RoundedCornersF kSplitViewContentRoundedCorners{
        kSplitViewContentCornerRadius};
  
-@@ -96,6 +105,13 @@ class MultiContentsView
+@@ -75,7 +84,12 @@ class MultiContentsView
+   MultiContentsView& operator=(const MultiContentsView&) = delete;
+   ~MultiContentsView() override;
+ 
++  // Arcla: the most panes a split shows.
++  static constexpr int kMaxPanes = 4;
++
+   ContentsContainerView* GetActiveContentsContainerView() const;
++  // The first pane shown that is not the active one (with two panes, the
++  // other one).
+   ContentsContainerView* GetInactiveContentsContainerView() const;
+   ContentsContainerView* GetContentsContainerViewFor(
+       content::WebContents* web_contents) const;
+@@ -96,10 +110,28 @@ class MultiContentsView
    // Returns true if more than one WebContents is displayed.
    bool IsInSplitView() const;
  
++  // Arcla: how many panes are shown (1 without a split, 2 to 4 in one).
++  int GetPaneCount() const { return pane_count_; }
++  // Arcla: shows the first `count` panes (1 to kMaxPanes) and the dividers
++  // between them; the others are hidden and given no WebContents.
++  void SetPaneCount(int count);
++  // Arcla: whether `web_contents` is shown in a pane that is not the active
++  // one.
++  bool IsInInactivePane(const content::WebContents* web_contents) const;
++
 +  // Arcla: the split a tab dragged from the sidebar would make over the page.
 +  ArclaSplitDropView* arcla_split_drop_view() { return arcla_split_drop_view_; }
 +  // Arcla: a note in the page's top corner ("Copied link").
@@ -2682,18 +3798,143 @@ index e39f000c2a..ea98c9b85b 100644
    // Show the split view without set any WebContents and update the size and
    // layout of contents views based on `visual_data`, this is used to prepare
    // the layout and prevent a re-layout of WebContents.
-@@ -304,6 +320,11 @@ class MultiContentsView
+-  void ShowSplitView(split_tabs::SplitTabVisualData visual_data);
++  // Arcla: `count` panes (2 to kMaxPanes).
++  void ShowSplitView(split_tabs::SplitTabVisualData visual_data,
++                     int count = 2);
+ 
+   // Preserves the active WebContents and hides the second ContentsContainerView
+   // and resize handle.
+@@ -112,8 +144,8 @@ class MultiContentsView
+ 
+   // Assigns the given |web_contents| to the ContentsContainerView's
+   // ContentsWebView at |index| in contents_container_views_. |index| must be
+-  // either 0 or 1 as we currently only support two contents. If |index| is 1
+-  // and we are not currently in a split view, displays the split views.
++  // below kMaxPanes (Arcla). If |index| is past the panes shown, shows the
++  // panes up to it.
+   void SetWebContentsAtIndex(content::WebContents* web_contents, int index);
+ 
+   // Sets the index of the active contents view within contents_views_.
+@@ -171,6 +203,9 @@ class MultiContentsView
+ 
+   // views::ResizeAreaDelegate:
+   void OnResize(int resize_amount, bool done_resizing) override;
++  // Arcla: the divider after pane `index` moved: it resizes the two panes
++  // next to it.
++  void OnResizeAt(int index, int resize_amount, bool done_resizing);
+ 
+   // views::View:
+   void OnThemeChanged() override;
+@@ -200,7 +235,7 @@ class MultiContentsView
+   }
+ 
+   MultiContentsResizeArea* resize_area_for_testing() const {
+-    return resize_area_;
++    return resize_areas_[0];
+   }
+ 
+   ContentsWebView* end_contents_view_for_testing() const {
+@@ -292,8 +327,8 @@ class MultiContentsView
+ 
+   raw_ptr<MultiContentsBackgroundView> background_view_;
+ 
+-  // Holds ContentsContainerViews, when not in a split view the second
+-  // ContentsContainerView is not visible.
++  // Holds ContentsContainerViews (Arcla: kMaxPanes of them), when not in a
++  // split view only the first is visible.
+   std::vector<raw_ptr<ContentsContainerView, DanglingUntriaged>>
+       contents_container_views_;
+ 
+@@ -304,10 +339,27 @@ class MultiContentsView
    // same bounds as the contents_web_view_, but also be above the
    // contents_web_view_.
    raw_ptr<views::View> lens_overlay_view_ = nullptr;
+-
+-  // The handle responsible for resizing the two contents views as relative to
+-  // each other.
+-  raw_ptr<MultiContentsResizeArea> resize_area_ = nullptr;
 +  // Arcla: a tab dragged from the sidebar over the page.
 +  raw_ptr<ArclaSplitDropView> arcla_split_drop_view_ = nullptr;
 +  // Arcla: a link opened in Peek, over the pages.
 +  raw_ptr<ArclaPeekView> arcla_peek_view_ = nullptr;
 +  raw_ptr<ArclaToast> arcla_toast_ = nullptr;
++
++  // The handles responsible for resizing neighbouring contents views relative
++  // to each other (Arcla: one between each two panes).
++  std::vector<raw_ptr<MultiContentsResizeArea, DanglingUntriaged>>
++      resize_areas_;
++
++  // Arcla: the panes shown.
++  int pane_count_ = 1;
++
++  // Arcla: each pane's size along the resize axis when a resize of three or
++  // four panes began. Empty if not resizing.
++  std::vector<int> initial_pane_sizes_on_resize_;
++
++  // Arcla: the size along the resize axis of each of `count` panes (three
++  // or four) in `available_space`, the dividers left out.
++  std::vector<int> GetPaneSizes(gfx::Rect available_space, int count) const;
  
-   // The handle responsible for resizing the two contents views as relative to
-   // each other.
+   // The views that are shown for entering split view. E.g., this is shown when
+   // the user drags a link to the edge of the contents view.
+diff --git a/chrome/browser/ui/views/frame/multi_contents_view_delegate.cc b/chrome/browser/ui/views/frame/multi_contents_view_delegate.cc
+index f0eff4a57a..f1096c7add 100644
+--- a/chrome/browser/ui/views/frame/multi_contents_view_delegate.cc
++++ b/chrome/browser/ui/views/frame/multi_contents_view_delegate.cc
+@@ -88,6 +88,20 @@ void MultiContentsViewDelegateImpl::ResizeWebContents(double start_ratio,
+   }
+ }
+ 
++void MultiContentsViewDelegateImpl::ResizePanes(
++    const std::vector<double>& ratios,
++    bool done_resizing) {
++  const std::optional<split_tabs::SplitTabId> split_tab_id =
++      tab_strip_model_->GetActiveTab()->GetSplit();
++  if (!split_tab_id.has_value()) {
++    return;
++  }
++  // (The session keeps them when the drag is done: the tab strip model's
++  // observers save what is not intermediate.)
++  tab_strip_model_->UpdateSplitPaneRatios(split_tab_id.value(), ratios,
++                                          !done_resizing);
++}
++
+ void MultiContentsViewDelegateImpl::HandleLinkDrop(
+     MultiContentsDropTargetView::DropSide side,
+     const ui::DropTargetEvent& event) {
+diff --git a/chrome/browser/ui/views/frame/multi_contents_view_delegate.h b/chrome/browser/ui/views/frame/multi_contents_view_delegate.h
+index e182430481..ce587657d0 100644
+--- a/chrome/browser/ui/views/frame/multi_contents_view_delegate.h
++++ b/chrome/browser/ui/views/frame/multi_contents_view_delegate.h
+@@ -5,6 +5,8 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_FRAME_MULTI_CONTENTS_VIEW_DELEGATE_H_
+ #define CHROME_BROWSER_UI_VIEWS_FRAME_MULTI_CONTENTS_VIEW_DELEGATE_H_
+ 
++#include <vector>
++
+ #include "chrome/browser/ui/views/frame/multi_contents_view_drop_target_controller.h"
+ 
+ class TabStripModel;
+@@ -21,6 +23,9 @@ class MultiContentsViewDelegate
+ 
+   virtual void WebContentsFocused(content::WebContents* contents) = 0;
+   virtual void ResizeWebContents(double ratio, bool done_resizing) = 0;
++  // Arcla: the shares of the panes of a split of three or four.
++  virtual void ResizePanes(const std::vector<double>& ratios,
++                           bool done_resizing) {}
+   virtual void ReverseWebContents() = 0;
+ };
+ 
+@@ -41,6 +46,8 @@ class MultiContentsViewDelegateImpl : public MultiContentsViewDelegate {
+   // Updates the split sizing ratio.
+   // Must already be in a split.
+   void ResizeWebContents(double ratio, bool done_resizing) override;
++  void ResizePanes(const std::vector<double>& ratios,
++                   bool done_resizing) override;
+ 
+   // Reverses the order of split tabs.
+   // Must already be in a split.
 diff --git a/chrome/browser/ui/views/frame/multi_contents_view_mini_toolbar.cc b/chrome/browser/ui/views/frame/multi_contents_view_mini_toolbar.cc
 index 48a702d094..b2a402c200 100644
 --- a/chrome/browser/ui/views/frame/multi_contents_view_mini_toolbar.cc
@@ -2708,6 +3949,20 @@ index 48a702d094..b2a402c200 100644
  
    favicon_->SetVisible(!is_active);
    domain_label_->SetVisible(!is_active);
+diff --git a/chrome/browser/ui/views/frame/tab_modal_dialog_host.cc b/chrome/browser/ui/views/frame/tab_modal_dialog_host.cc
+index 7ad0e2b5aa..7a2edd6a5c 100644
+--- a/chrome/browser/ui/views/frame/tab_modal_dialog_host.cc
++++ b/chrome/browser/ui/views/frame/tab_modal_dialog_host.cc
+@@ -165,6 +165,7 @@ bool TabModalDialogHost::IsBottomTabInSplit() {
+   return multi_contents_view->IsInSplitView() &&
+          multi_contents_view->GetSplitLayout() ==
+              split_tabs::SplitTabLayout::kStacked &&
+-         contents_container_view_ ==
+-             multi_contents_view->contents_container_views().back();
++         contents_container_view_ !=
++             multi_contents_view->contents_container_views().front() &&
++         contents_container_view_->GetVisible();  // (Arcla: not the top.)
+ }
 diff --git a/chrome/browser/ui/views/frame/themed_background.cc b/chrome/browser/ui/views/frame/themed_background.cc
 index 169aee34fb..8236b5b242 100644
 --- a/chrome/browser/ui/views/frame/themed_background.cc
@@ -3104,6 +4359,92 @@ index 8b3b8210cd..7ca1d80ce6 100644
  
      // Allocate extra space to the tabs.
      available_width -=
+diff --git a/chrome/browser/ui/views/tabs/common/split_tab_view.cc b/chrome/browser/ui/views/tabs/common/split_tab_view.cc
+index 43859808e0..29ab0475f9 100644
+--- a/chrome/browser/ui/views/tabs/common/split_tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/split_tab_view.cc
+@@ -160,27 +160,26 @@ std::optional<BrowserRootView::DropIndex> SplitTabView::GetLinkDropIndex(
+     return std::nullopt;
+   }
+ 
+-  CHECK_EQ(collection_node_->children().size(), 2ul);
+-
+-  const auto& start_node = collection_node_->children()[0];
+-  gfx::Point start_loc = views::View::ConvertPointToTarget(
+-      start_node->view(), this,
+-      start_node->view()->GetLocalBounds().CenterPoint());
+-  const auto& end_node = collection_node_->children()[1];
+-  gfx::Point end_loc = views::View::ConvertPointToTarget(
+-      end_node->view(), this, end_node->view()->GetLocalBounds().CenterPoint());
++  // Arcla: a split holds two to four tabs.
++  CHECK_GE(collection_node_->children().size(), 2ul);
+ 
+   TabDragHandler& drag_handler =
+       collection_node_->GetController()->GetDragHandler();
+ 
+   // Links can't be dropped between tabs in a split view so just determine the
+   // closest tab to the drop point.
+-  if ((start_loc - loc_in_view).LengthSquared() <
+-      (end_loc - loc_in_view).LengthSquared()) {
+-    return drag_handler.GetLinkDropIndexForNode(*start_node, std::nullopt);
+-  } else {
+-    return drag_handler.GetLinkDropIndexForNode(*end_node, std::nullopt);
++  const auto* closest = collection_node_->children()[0].get();
++  int64_t closest_distance = -1;
++  for (const auto& node : collection_node_->children()) {
++    const gfx::Point center = views::View::ConvertPointToTarget(
++        node->view(), this, node->view()->GetLocalBounds().CenterPoint());
++    const int64_t distance = (center - loc_in_view).LengthSquared();
++    if (closest_distance < 0 || distance < closest_distance) {
++      closest = node.get();
++      closest_distance = distance;
++    }
+   }
++  return drag_handler.GetLinkDropIndexForNode(*closest, std::nullopt);
+ }
+ 
+ void SplitTabView::ShowHover(TabStyle::ShowHoverStyle style) {
+diff --git a/chrome/browser/ui/views/tabs/tab.cc b/chrome/browser/ui/views/tabs/tab.cc
+index ab27182daa..642ce7b831 100644
+--- a/chrome/browser/ui/views/tabs/tab.cc
++++ b/chrome/browser/ui/views/tabs/tab.cc
+@@ -1542,7 +1542,8 @@ void Tab::CloseButtonPressed(const ui::Event& event) {
+ 
+   const std::vector<Tab*>& tabs_in_split = controller()->GetTabsInSplit(this);
+   if (tabs_in_split.size() > 0) {
+-    CHECK(tabs_in_split.size() == 2);
++    // Arcla: a split holds two to four tabs.
++    CHECK(tabs_in_split.size() >= 2);
+     base::RecordAction(UserMetricsAction(this == tabs_in_split[0]
+                                              ? "CloseTab_StartTabInSplit"
+                                              : "CloseTab_EndTabInSplit"));
+diff --git a/chrome/browser/ui/views/tabs/tab/tab_accessibility.cc b/chrome/browser/ui/views/tabs/tab/tab_accessibility.cc
+index 05f5ffe42f..31426c9abe 100644
+--- a/chrome/browser/ui/views/tabs/tab/tab_accessibility.cc
++++ b/chrome/browser/ui/views/tabs/tab/tab_accessibility.cc
+@@ -118,10 +118,18 @@ std::u16string GetAccessibleTabLabel(const TabInterface* tab,
+     int tab_index_in_split = std::distance(
+         tabs_in_split.begin(),
+         std::find(tabs_in_split.begin(), tabs_in_split.end(), tab));
+-    title = l10n_util::GetStringFUTF16(
+-        GetAccessibleTabLabelFormatStringForSplit(
+-            split_data->visual_data()->split_layout(), tab_index_in_split),
+-        title);
++    // Arcla: a split of three or four names its first and last panes as the
++    // left (top) and right (bottom) ones; the middle ones keep their titles.
++    const int last = static_cast<int>(tabs_in_split.size()) - 1;
++    tab_index_in_split = tab_index_in_split == 0      ? 0
++                         : tab_index_in_split == last ? 1
++                                                      : -1;
++    if (tab_index_in_split >= 0) {
++      title = l10n_util::GetStringFUTF16(
++          GetAccessibleTabLabelFormatStringForSplit(
++              split_data->visual_data()->split_layout(), tab_index_in_split),
++          title);
++    }
+   }
+ 
+   if (const std::optional<tab_groups::TabGroupId> group = tab->GetGroup()) {
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.h b/chrome/browser/ui/views/toolbar/toolbar_view.h
 index be2907861d..ba6461fc66 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.h
@@ -3548,6 +4889,174 @@ index 8f260ba044..c952bfeb69 100644
  
   private:
    friend class content::WebContentsUserData<SessionTabHelper>;
+diff --git a/components/sessions/core/session_service_commands.cc b/components/sessions/core/session_service_commands.cc
+index 6832a5e8f4..329c317105 100644
+--- a/components/sessions/core/session_service_commands.cc
++++ b/components/sessions/core/session_service_commands.cc
+@@ -849,6 +849,19 @@ bool CreateTabsAndWindows(
+ 
+         split->split_visual_data_ = split_tabs::SplitTabVisualData(
+             SplitTabLayoutFromString(split_layout_str), split_ratio);
++        // Arcla: the shares of a split of three or four panes, if written.
++        int pane_count = 0;
++        if (iter.ReadInt(&pane_count) && pane_count >= 3 &&
++            pane_count <= static_cast<int>(split_tabs::kMaxTabsInSplit)) {
++          std::vector<double> pane_ratios(pane_count);
++          bool read_all = true;
++          for (double& ratio : pane_ratios) {
++            read_all = read_all && iter.ReadDouble(&ratio);
++          }
++          if (read_all) {
++            split->split_visual_data_.SetPaneRatios(pane_ratios);
++          }
++        }
+         break;
+       }
+ 
+@@ -1216,6 +1229,14 @@ std::unique_ptr<SessionCommand> CreateSplitTabDataUpdateCommand(
+   pickle.WriteDouble(split_tab_visual_data->split_ratio());
+   pickle.WriteString(
+       SplitTabLayoutToString(split_tab_visual_data->split_layout()));
++  // Arcla: the shares of a split of three or four panes, after what older
++  // versions read.
++  const std::vector<double>& pane_ratios =
++      split_tab_visual_data->pane_ratios();
++  pickle.WriteInt(static_cast<int>(pane_ratios.size()));
++  for (double ratio : pane_ratios) {
++    pickle.WriteDouble(ratio);
++  }
+ 
+   return std::make_unique<SessionCommand>(kCommandSetSplitTabData, pickle);
+ }
+diff --git a/components/sessions/core/tab_restore_service_helper.cc b/components/sessions/core/tab_restore_service_helper.cc
+index 8d8dca48de..a3411886f1 100644
+--- a/components/sessions/core/tab_restore_service_helper.cc
++++ b/components/sessions/core/tab_restore_service_helper.cc
+@@ -187,7 +187,11 @@ void ReconstructSplits(
+                    std::vector<raw_ptr<tab_restore::Tab>>>& split_tabs_map,
+     const std::map<SessionID, LiveTab*>& restored_tab_map) {
+   for (const auto& [split_id, tabs] : split_tabs_map) {
+-    CHECK(tabs.size() == 2);
++    // Arcla: a split of three or four tabs comes back as its tabs; closed
++    // splits are kept for two only.
++    if (tabs.size() != 2) {
++      continue;
++    }
+     auto leading_it = restored_tab_map.find(tabs[0]->id);
+     auto trailing_it = restored_tab_map.find(tabs[1]->id);
+     if (leading_it != restored_tab_map.end() &&
+diff --git a/components/split_tabs/split_tab_visual_data.cc b/components/split_tabs/split_tab_visual_data.cc
+index f10ddcf5a8..3ba9509fd4 100644
+--- a/components/split_tabs/split_tab_visual_data.cc
++++ b/components/split_tabs/split_tab_visual_data.cc
+@@ -18,4 +18,46 @@ SplitTabVisualData::SplitTabVisualData(SplitTabLayout split_layout,
+ 
+ SplitTabVisualData::~SplitTabVisualData() = default;
+ 
++SplitTabVisualData::SplitTabVisualData(const SplitTabVisualData& other) =
++    default;
++SplitTabVisualData::SplitTabVisualData(SplitTabVisualData&& other) = default;
++SplitTabVisualData& SplitTabVisualData::operator=(
++    const SplitTabVisualData& other) = default;
++SplitTabVisualData& SplitTabVisualData::operator=(SplitTabVisualData&& other) =
++    default;
++
++std::vector<double> SplitTabVisualData::GetPaneRatios(size_t count) const {
++  if (count == 2) {
++    return {split_ratio_, 1.0 - split_ratio_};
++  }
++  if (count == 0) {
++    return {};
++  }
++  if (pane_ratios_.size() == count) {
++    return pane_ratios_;
++  }
++  return std::vector<double>(count, 1.0 / count);
++}
++
++void SplitTabVisualData::SetPaneRatios(const std::vector<double>& ratios) {
++  if (ratios.size() < 2 || ratios.size() > kMaxTabsInSplit) {
++    return;
++  }
++  double total = 0;
++  for (double ratio : ratios) {
++    if (!(ratio > 0)) {
++      return;
++    }
++    total += ratio;
++  }
++  if (ratios.size() == 2) {
++    split_ratio_ = ratios[0] / total;
++    return;
++  }
++  pane_ratios_.clear();
++  for (double ratio : ratios) {
++    pane_ratios_.push_back(ratio / total);
++  }
++}
++
+ }  // namespace split_tabs
+diff --git a/components/split_tabs/split_tab_visual_data.h b/components/split_tabs/split_tab_visual_data.h
+index 5d14b4e383..bd05348b8b 100644
+--- a/components/split_tabs/split_tab_visual_data.h
++++ b/components/split_tabs/split_tab_visual_data.h
+@@ -5,8 +5,15 @@
+ #ifndef COMPONENTS_SPLIT_TABS_SPLIT_TAB_VISUAL_DATA_H_
+ #define COMPONENTS_SPLIT_TABS_SPLIT_TAB_VISUAL_DATA_H_
+ 
++#include <cstddef>
++#include <vector>
++
+ namespace split_tabs {
+ 
++// Arcla: a split holds two to four tabs, all side by side or all stacked, as
++// in Arc.
++inline constexpr size_t kMaxTabsInSplit = 4;
++
+ // Orientation of a split view. Needs to be kept in sync with
+ // tab_search::mojom::SplitTabLayout in
+ // chrome/browser/ui/webui/tab_search/tab_search.mojom.
+@@ -29,11 +36,11 @@ class SplitTabVisualData {
+   SplitTabVisualData(SplitTabLayout split_layout, double split_ratio);
+   ~SplitTabVisualData();
+ 
+-  SplitTabVisualData(const SplitTabVisualData& other) = default;
+-  SplitTabVisualData(SplitTabVisualData&& other) = default;
++  SplitTabVisualData(const SplitTabVisualData& other);
++  SplitTabVisualData(SplitTabVisualData&& other);
+ 
+-  SplitTabVisualData& operator=(const SplitTabVisualData& other) = default;
+-  SplitTabVisualData& operator=(SplitTabVisualData&& other) = default;
++  SplitTabVisualData& operator=(const SplitTabVisualData& other);
++  SplitTabVisualData& operator=(SplitTabVisualData&& other);
+ 
+   void set_split_layout(SplitTabLayout split_layout) {
+     split_layout_ = split_layout;
+@@ -45,6 +52,15 @@ class SplitTabVisualData {
+ 
+   double split_ratio() const { return split_ratio_; }
+ 
++  // Arcla: the share of each pane, in order, for a split of `count` panes
++  // (they add up to 1). Two panes go by `split_ratio`; three or four by the
++  // shares last set for that many, or equal shares.
++  std::vector<double> GetPaneRatios(size_t count) const;
++  // Sets the shares (two to four, each above 0); two set `split_ratio`.
++  void SetPaneRatios(const std::vector<double>& ratios);
++  // The shares kept for three or four panes (empty for two).
++  const std::vector<double>& pane_ratios() const { return pane_ratios_; }
++
+   // Checks whether two instances are visually equivalent.
+   friend bool operator==(const SplitTabVisualData&,
+                          const SplitTabVisualData&) = default;
+@@ -53,6 +69,8 @@ class SplitTabVisualData {
+   SplitTabLayout split_layout_;
+   // ratio of the first split tab's width to the available width.
+   double split_ratio_ = 0.5;
++  // Arcla: each pane's share, for a split of three or four.
++  std::vector<double> pane_ratios_;
+ };
+ 
+ }  // namespace split_tabs
 diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
 index 861b89ba9b..95b7ad8dc4 100644
 --- a/content/browser/web_contents/web_contents_impl.cc

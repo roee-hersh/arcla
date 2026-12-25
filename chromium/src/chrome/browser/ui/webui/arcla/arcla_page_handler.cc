@@ -411,8 +411,42 @@ void ArclaPageHandler::NewSplit() {
   TabStripModel* model = browser_->GetTabStripModel();
   const int active = model->active_index();
   if (active < 0 || model->IsTabPinned(active) ||
-      arcla::TabData::IsHolder(model->GetWebContentsAt(active)) ||
-      model->GetSplitForTab(active).has_value()) {
+      arcla::TabData::IsHolder(model->GetWebContentsAt(active))) {
+    return;
+  }
+  // In a split already: Arc's Add Split View, a new blank page as its last
+  // pane, the bar over it, while it has fewer than four.
+  if (const std::optional<split_tabs::SplitTabId> split =
+          model->GetSplitForTab(active)) {
+    const std::vector<tabs::TabInterface*> tabs =
+        model->GetSplitData(*split)->ListTabs();
+    if (tabs.size() >= split_tabs::kMaxTabsInSplit) {
+      return;
+    }
+    tabs::TabInterface* last = tabs.back();
+    const int after = model->GetIndexOfTab(last) + 1;
+    std::set<tabs::TabInterface*> before;
+    for (int i = 0; i < model->count(); ++i) {
+      before.insert(model->GetTabAtIndex(i));
+    }
+    model->delegate()->AddTabAt(GURL(chrome::kChromeUIArclaBlankURL), after,
+                                /*foreground=*/false,
+                                model->GetTabGroupForTab(after - 1),
+                                /*pinned=*/false);
+    tabs::TabInterface* added = nullptr;
+    for (int i = 0; i < model->count(); ++i) {
+      if (!before.contains(model->GetTabAtIndex(i))) {
+        added = model->GetTabAtIndex(i);
+      }
+    }
+    if (!added || added->IsSplit() || !model->ContainsSplit(*split)) {
+      return;
+    }
+    TakeState(last, added);
+    model->AddTabToSplit(*split, model->GetIndexOfTab(added),
+                         static_cast<int>(tabs.size()));
+    model->ActivateTabAt(model->GetIndexOfTab(added));
+    EditAddress();
     return;
   }
   // As Chromium's own NewSplitTab, with Arcla's blank tab for the new half
@@ -653,6 +687,8 @@ enum MenuCommand {
   kBackHome,
   kMakeGithubPulls,
   kMakeGithubIssues,
+  kSplitStacked,
+  kSplitSideBySide,
   // The sidebar's own menu.
   kSidebarNewTab = 2000,
   kSidebarNewFolder,
@@ -750,6 +786,20 @@ void ArclaPageHandler::ShowTabMenu(const std::string& tab_id,
       !model->IsTabPinned(active) &&
       !model->GetSplitForTab(active).has_value() &&
       !arcla::TabData::IsHolder(model->GetWebContentsAt(active));
+  // With the tab on screen in a split of fewer than four (as in Arc): the
+  // tab joins it, as its last pane.
+  const std::optional<split_tabs::SplitTabId> active_split =
+      active >= 0 ? model->GetSplitForTab(active) : std::nullopt;
+  const bool can_join_split =
+      !favorite && !in_split && active_split.has_value() &&
+      !github_row(index) &&
+      !arcla::TabData::IsHolder(model->GetWebContentsAt(index)) &&
+      model->GetSplitData(*active_split)->ListTabs().size() <
+          split_tabs::kMaxTabsInSplit;
+  const size_t split_size =
+      in_split
+          ? model->GetSplitData(*model->GetSplitForTab(index))->ListTabs().size()
+          : 0;
   // On another page than its own: back to it, as Arc's "Back to Pinned URL".
   if (AwayFromHome(model->GetWebContentsAt(index))) {
     menu_model_->AddItem(kBackHome, u"Back to Pinned URL");
@@ -787,11 +837,21 @@ void ArclaPageHandler::ShowTabMenu(const std::string& tab_id,
     menu_model_->AddSubMenu(kMoveToSpace - 1, u"Move to Space",
                             space_menu_model_.get());
   }
-  if (can_add_split) {
+  if (can_add_split || can_join_split) {
     menu_model_->AddItem(kAddSplit, u"Add Split View");
   }
   if (in_split) {
-    menu_model_->AddItem(kSeparateSplit, u"Separate Split View");
+    menu_model_->AddItem(kSeparateSplit, split_size > 2
+                                             ? u"Separate Page from Split View"
+                                             : u"Separate Split View");
+    // Arc's names: horizontal is one above another.
+    const bool stacked =
+        model->GetSplitData(*model->GetSplitForTab(index))
+            ->visual_data()
+            ->split_layout() == split_tabs::SplitTabLayout::kStacked;
+    menu_model_->AddItem(stacked ? kSplitSideBySide : kSplitStacked,
+                         stacked ? u"Convert to Vertical Split View"
+                                 : u"Convert to Horizontal Split View");
   }
   menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
   menu_model_->AddItem(kReload, u"Reload");
@@ -1293,23 +1353,28 @@ arcla::SpacesFile ArclaPageHandler::GatherSpacesFile() {
                                     : base::UTF16ToUTF8(contents->GetTitle());
     return tab;
   };
-  // The row that starts at `i` (a tab, or the two tabs of a split), and `i`
-  // moved past it.
+  // The row that starts at `i` (a tab, or the two to four tabs of a split),
+  // and `i` moved past it. A split's tabs that cannot be written are left
+  // out; with one left it is a tab.
   auto row_at = [&](int& i) -> std::optional<arcla::FileItem> {
     const std::optional<split_tabs::SplitTabId> split = model->GetSplitForTab(i);
     if (split && i + 1 < model->count() &&
         model->GetSplitForTab(i + 1) == split) {
-      std::optional<arcla::FileItem> left = tab_at(i);
-      std::optional<arcla::FileItem> right = tab_at(i + 1);
-      i += 2;
-      if (left && right) {
-        arcla::FileItem row;
-        row.type = arcla::FileItem::Type::kSplit;
-        row.items.push_back(std::move(*left));
-        row.items.push_back(std::move(*right));
+      arcla::FileItem row;
+      row.type = arcla::FileItem::Type::kSplit;
+      while (i < model->count() && model->GetSplitForTab(i) == split) {
+        if (std::optional<arcla::FileItem> tab = tab_at(i)) {
+          row.items.push_back(std::move(*tab));
+        }
+        ++i;
+      }
+      if (row.items.size() >= 2) {
         return row;
       }
-      return left ? std::move(left) : std::move(right);
+      if (row.items.size() == 1) {
+        return std::move(row.items[0]);
+      }
+      return std::nullopt;
     }
     return tab_at(i++);
   };
@@ -1651,26 +1716,37 @@ void ArclaPageHandler::AddImportedRow(
     }
     return;
   }
-  if (row.type != arcla::FileItem::Type::kSplit || row.items.size() != 2) {
+  if (row.type != arcla::FileItem::Type::kSplit || row.items.size() < 2 ||
+      row.items.size() > arcla::kMaxSplitTabs) {
     return;
   }
-  content::WebContents* left =
-      AddImportedTab(row.items[0], space, end(), pinned_row, group, false);
-  content::WebContents* right =
-      AddImportedTab(row.items[1], space, end(), pinned_row, group, false);
-  made.tabs += (left ? 1 : 0) + (right ? 1 : 0);
-  if (!left || !right) {
+  // Two to four tabs, side by side; one that could not be made leaves the
+  // others rows.
+  std::vector<content::WebContents*> made_tabs;
+  for (const arcla::FileItem& item : row.items) {
+    if (content::WebContents* contents =
+            AddImportedTab(item, space, end(), pinned_row, group, false)) {
+      made_tabs.push_back(contents);
+    }
+  }
+  made.tabs += static_cast<int>(made_tabs.size());
+  if (made_tabs.size() != row.items.size()) {
     return;
   }
-  const int a = model->GetIndexOfWebContents(left);
-  const int b = model->GetIndexOfWebContents(right);
-  if (a >= 0 && b == a + 1) {
-    model->AddToNewSplit(
-        {a, b},
-        split_tabs::SplitTabVisualData(split_tabs::SplitTabLayout::kSideBySide),
-        split_tabs::SplitTabCreatedSource::kTabContextMenu);
-    ++made.splits;
+  std::vector<int> indices;
+  for (content::WebContents* contents : made_tabs) {
+    indices.push_back(model->GetIndexOfWebContents(contents));
   }
+  for (size_t i = 0; i < indices.size(); ++i) {
+    if (indices[i] < 0 || (i > 0 && indices[i] != indices[i - 1] + 1)) {
+      return;
+    }
+  }
+  model->AddToNewSplit(
+      indices,
+      split_tabs::SplitTabVisualData(split_tabs::SplitTabLayout::kSideBySide),
+      split_tabs::SplitTabCreatedSource::kTabContextMenu);
+  ++made.splits;
 }
 
 std::optional<tab_groups::TabGroupId> ArclaPageHandler::AddImportedFolder(
@@ -2062,7 +2138,32 @@ void ArclaPageHandler::ExecuteCommand(int command_id, int event_flags) {
       break;
     case kAddSplit:
       if (tabs::TabInterface* on_screen = model->GetActiveTab()) {
-        MakeSplit(id, IdOf(on_screen));
+        const std::optional<split_tabs::SplitTabId> split =
+            on_screen->GetSplit();
+        if (!split) {
+          MakeSplit(id, IdOf(on_screen));
+        } else if (!tab->IsSplit() && tab != on_screen &&
+                   model->GetSplitData(*split)->ListTabs().size() <
+                       split_tabs::kMaxTabsInSplit) {
+          // The last pane of the split on screen, with its state.
+          const std::vector<tabs::TabInterface*> tabs =
+              model->GetSplitData(*split)->ListTabs();
+          TakeState(tabs.back(), tab);
+          if (model->ContainsSplit(*split) && !tab->IsSplit()) {
+            model->AddTabToSplit(*split, model->GetIndexOfTab(tab),
+                                 static_cast<int>(tabs.size()));
+          }
+          SendPinnedRows();
+        }
+      }
+      break;
+    case kSplitStacked:
+    case kSplitSideBySide:
+      if (const std::optional<split_tabs::SplitTabId> split = tab->GetSplit()) {
+        model->UpdateSplitLayout(*split,
+                                 command_id == kSplitStacked
+                                     ? split_tabs::SplitTabLayout::kStacked
+                                     : split_tabs::SplitTabLayout::kSideBySide);
       }
       break;
     case kSeparateSplit:
@@ -3285,6 +3386,10 @@ void ArclaPageHandler::OnAction(const std::string& action) {
     NewSplit();
   } else if (action == "separateSplit") {
     SeparateSplit(id);
+  } else if (action == "closeSplitPane") {
+    CloseSplitPane();
+  } else if (action == "splitStacked" || action == "splitSideBySide") {
+    SetSplitStacked(action == "splitStacked");
   } else if (action == "resetTab") {
     GoHome(id);
   } else if (action == "pin") {
@@ -3519,10 +3624,14 @@ void ArclaPageHandler::MoveTab(const std::string& tab_id,
     return;
   }
   const std::optional<HeldSplit> held = HoldSplit(tab_id);
-  // "Before" the split's other tab is before the split.
+  // "Before" one of the split's other tabs is before the split.
   std::string at = before;
-  if (held && at == IdOf(held->other.Get())) {
-    at.clear();
+  if (held) {
+    for (const tabs::TabHandle& handle : held->tabs) {
+      if (handle != held->moved && handle.Get() && at == IdOf(handle.Get())) {
+        at.clear();
+      }
+    }
   }
   MoveTabOne(tab_id, place, folder, at);
   if (held) {
@@ -3547,6 +3656,12 @@ void ArclaPageHandler::MoveTabToSpace(const std::string& tab_id,
   }
 }
 
+ArclaPageHandler::HeldSplit::HeldSplit() = default;
+ArclaPageHandler::HeldSplit::HeldSplit(const HeldSplit&) = default;
+ArclaPageHandler::HeldSplit& ArclaPageHandler::HeldSplit::operator=(
+    const HeldSplit&) = default;
+ArclaPageHandler::HeldSplit::~HeldSplit() = default;
+
 std::optional<ArclaPageHandler::HeldSplit> ArclaPageHandler::HoldSplit(
     const std::string& tab_id) {
   TabStripModel* model = browser_->GetTabStripModel();
@@ -3558,60 +3673,101 @@ std::optional<ArclaPageHandler::HeldSplit> ArclaPageHandler::HoldSplit(
   }
   split_tabs::SplitTabData* data = model->GetSplitData(*split);
   const std::vector<tabs::TabInterface*> tabs = data->ListTabs();
-  if (tabs.size() != 2u) {
+  if (tabs.size() < 2u || tabs.size() > split_tabs::kMaxTabsInSplit) {
     return std::nullopt;
   }
-  tabs::TabInterface* moved = model->GetTabAtIndex(index);
   HeldSplit held;
-  held.moved = moved->GetHandle();
-  held.moved_left = tabs[0] == moved;
-  held.other = (held.moved_left ? tabs[1] : tabs[0])->GetHandle();
+  held.moved = model->GetTabAtIndex(index)->GetHandle();
+  for (tabs::TabInterface* tab : tabs) {
+    held.tabs.push_back(tab->GetHandle());
+  }
   held.visual = *data->visual_data();
   model->RemoveSplit(*split);
   return held;
 }
 
+void ArclaPageHandler::TakeState(tabs::TabInterface* from,
+                                 tabs::TabInterface* to) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const auto index = [&](tabs::TabInterface* tab) {
+    return model->GetIndexOfTab(tab);
+  };
+  if (model->IsTabPinned(index(from)) != model->IsTabPinned(index(to))) {
+    model->SetTabPinned(index(to), model->IsTabPinned(index(from)));
+  }
+  content::WebContents* contents = from->GetContents();
+  MarkPinnedRow(index(to), arcla::TabData::IsPinnedRow(contents));
+  MarkValue(index(to), arcla::kSpaceKey, SpaceOf(contents));
+  const std::optional<tab_groups::TabGroupId> group =
+      model->GetTabGroupForTab(index(from));
+  if (model->GetTabGroupForTab(index(to)) != group) {
+    if (model->GetTabGroupForTab(index(to)).has_value()) {
+      model->RemoveFromGroup({index(to)});
+    }
+    if (group) {
+      model->AddToExistingGroup({index(to)}, *group, /*add_to_end=*/true);
+    }
+  }
+}
+
 void ArclaPageHandler::Rejoin(const HeldSplit& held) {
   TabStripModel* model = browser_->GetTabStripModel();
   tabs::TabInterface* moved = held.moved.Get();
-  tabs::TabInterface* other = held.other.Get();
-  if (!moved || !other || model->GetIndexOfTab(moved) < 0 ||
-      model->GetIndexOfTab(other) < 0) {
+  std::vector<tabs::TabInterface*> tabs;
+  for (const tabs::TabHandle& handle : held.tabs) {
+    tabs::TabInterface* tab = handle.Get();
+    if (!tab || model->GetIndexOfTab(tab) < 0) {
+      return;
+    }
+    tabs.push_back(tab);
+  }
+  const auto place = std::ranges::find(tabs, moved);
+  if (!moved || place == tabs.end() || tabs.size() < 2u ||
+      tabs.size() > split_tabs::kMaxTabsInSplit) {
     return;
   }
   const auto index = [&](tabs::TabInterface* tab) {
     return model->GetIndexOfTab(tab);
   };
-  // The other tab takes the moved one's state: favorite or not, pinned row
-  // or not, its folder, its space.
-  if (model->IsTabPinned(index(moved)) != model->IsTabPinned(index(other))) {
-    model->SetTabPinned(index(other), model->IsTabPinned(index(moved)));
+  // The others take the moved one's state: favorite or not, pinned row or
+  // not, its folder, its space.
+  for (tabs::TabInterface* tab : tabs) {
+    if (tab != moved) {
+      TakeState(moved, tab);
+    }
   }
-  content::WebContents* contents = moved->GetContents();
-  MarkPinnedRow(index(other), arcla::TabData::IsPinnedRow(contents));
-  MarkValue(index(other), arcla::kSpaceKey, SpaceOf(contents));
+  // Then each its place beside it: the ones before it right before it, the
+  // ones after right after, in their order.
   const std::optional<tab_groups::TabGroupId> group =
       model->GetTabGroupForTab(index(moved));
-  if (model->GetTabGroupForTab(index(other)) != group) {
-    if (model->GetTabGroupForTab(index(other)).has_value()) {
-      model->RemoveFromGroup({index(other)});
+  const auto put = [&](tabs::TabInterface* tab, tabs::TabInterface* next_to,
+                       bool before) {
+    const int o = index(tab);
+    const int at = index(next_to);
+    int to = before ? at : at + 1;
+    if (o < at) {
+      --to;
     }
-    if (group) {
-      model->AddToExistingGroup({index(other)}, *group, /*add_to_end=*/true);
+    if (to != o) {
+      model->MoveWebContentsAt(o, to, /*select_after_move=*/false, group);
     }
+  };
+  const size_t k = static_cast<size_t>(place - tabs.begin());
+  for (size_t j = k; j-- > 0;) {
+    put(tabs[j], tabs[j + 1], /*before=*/true);
   }
-  // Then its side of the moved tab.
-  const int m = index(moved);
-  const int o = index(other);
-  int to = held.moved_left ? m + 1 : m;
-  if (o < m) {
-    --to;
+  for (size_t j = k + 1; j < tabs.size(); ++j) {
+    put(tabs[j], tabs[j - 1], /*before=*/false);
   }
-  if (to != o) {
-    model->MoveWebContentsAt(o, to, /*select_after_move=*/false, group);
+  const int a = index(tabs.front());
+  std::vector<int> indices;
+  for (size_t j = 0; j < tabs.size(); ++j) {
+    if (index(tabs[j]) != a + static_cast<int>(j)) {
+      return;
+    }
+    indices.push_back(a + static_cast<int>(j));
   }
-  const int a = std::min(index(moved), index(other));
-  model->AddToNewSplit({a, a + 1}, held.visual,
+  model->AddToNewSplit(indices, held.visual,
                        split_tabs::SplitTabCreatedSource::kTabContextMenu);
   SendPinnedRows();
 }
@@ -3634,12 +3790,11 @@ void ArclaPageHandler::MakeSplit(const std::string& onto,
   }
   HeldSplit held;
   held.moved = model->GetTabAtIndex(a)->GetHandle();
-  held.other = model->GetTabAtIndex(b)->GetHandle();
-  held.moved_left = true;
+  held.tabs = {held.moved, model->GetTabAtIndex(b)->GetHandle()};
   held.visual =
       split_tabs::SplitTabVisualData(split_tabs::SplitTabLayout::kSideBySide);
   Rejoin(held);
-  if (tabs::TabInterface* tab = held.other.Get()) {
+  if (tabs::TabInterface* tab = held.tabs[1].Get()) {
     model->ActivateTabAt(model->GetIndexOfTab(tab));
   }
 }
@@ -3652,9 +3807,39 @@ void ArclaPageHandler::SeparateSplit(const std::string& tab_id) {
   }
   if (const std::optional<split_tabs::SplitTabId> split =
           model->GetSplitForTab(index)) {
-    model->RemoveSplit(*split);
+    // A split of two comes apart; from one of three or four only this tab
+    // comes out (Arc's Separate Page from Split View), right after it.
+    if (model->GetSplitData(*split)->ListTabs().size() > 2u) {
+      model->RemoveTabFromSplit(index);
+    } else {
+      model->RemoveSplit(*split);
+    }
   }
   SendPinnedRows();
+}
+
+void ArclaPageHandler::CloseSplitPane() {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int active = model->active_index();
+  if (active < 0 || !model->GetSplitForTab(active).has_value()) {
+    return;
+  }
+  // The others stay a split while there are two or more (TabStripModel).
+  model->CloseWebContentsAt(active, TabCloseTypes::CLOSE_USER_GESTURE |
+                                        TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
+}
+
+void ArclaPageHandler::SetSplitStacked(bool stacked) {
+  TabStripModel* model = browser_->GetTabStripModel();
+  const int active = model->active_index();
+  const std::optional<split_tabs::SplitTabId> split =
+      active < 0 ? std::nullopt : model->GetSplitForTab(active);
+  if (!split) {
+    return;
+  }
+  model->UpdateSplitLayout(*split, stacked
+                                       ? split_tabs::SplitTabLayout::kStacked
+                                       : split_tabs::SplitTabLayout::kSideBySide);
 }
 
 std::optional<ArclaPageHandler::PageDrop> ArclaPageHandler::PageDropAt(
@@ -3676,6 +3861,31 @@ std::optional<ArclaPageHandler::PageDrop> ArclaPageHandler::PageDropAt(
   }
   tabs::TabInterface* dragged = model->GetTabAtIndex(index);
   tabs::TabInterface* partner = model->GetActiveTab();
+  const auto refused = [&](tabs::TabInterface* tab) {
+    const int i = tab ? model->GetIndexOfTab(tab) : TabStripModel::kNoTab;
+    return i == TabStripModel::kNoTab || model->IsTabPinned(i) ||
+           arcla::TabData::IsHolder(tab->GetContents()) ||
+           !arcla::TabData::Get(tab->GetContents(), arcla::kGithubKey)
+                .empty();
+  };
+  // Over a split of fewer than four (as in Arc) that the tab is not in: it
+  // joins it, at its place among the panes there would be, along the
+  // split's way.
+  if (partner && partner != dragged && !dragged->IsSplit() &&
+      partner->IsSplit() && !refused(dragged)) {
+    const split_tabs::SplitTabId split = partner->GetSplit().value();
+    split_tabs::SplitTabData* data = model->GetSplitData(split);
+    const int count = static_cast<int>(data->ListTabs().size());
+    if (count >= static_cast<int>(split_tabs::kMaxTabsInSplit)) {
+      return std::nullopt;
+    }
+    const bool stacked = data->visual_data()->split_layout() ==
+                         split_tabs::SplitTabLayout::kStacked;
+    const int along = stacked ? point.y() : point.x();
+    const int length = std::max(1, stacked ? pages->height() : pages->width());
+    const int slot = std::clamp(along * (count + 1) / length, 0, count);
+    return PageDrop{dragged, partner, slot, split};
+  }
   if (partner == dragged) {
     partner = view->arcla_recent_tabs()
                   ? view->arcla_recent_tabs()->UsedLast(dragged)
@@ -3693,7 +3903,8 @@ std::optional<ArclaPageHandler::PageDrop> ArclaPageHandler::PageDropAt(
   if (partner == dragged) {
     return std::nullopt;
   }
-  return PageDrop{dragged, partner, point.x() < pages->width() / 2 ? 0 : 1};
+  return PageDrop{dragged, partner, point.x() < pages->width() / 2 ? 0 : 1,
+                  std::nullopt};
 }
 
 void ArclaPageHandler::DragOverPage(const std::string& tab_id,
@@ -3713,8 +3924,25 @@ void ArclaPageHandler::DragOverPage(const std::string& tab_id,
   }
   const ArclaWindowLook look =
       ArclaWindowLook::For(browser_, view->GetWidget());
-  shown->Show(drop->side, drop->dragged->GetContents()->GetTitle(),
-              drop->partner->GetContents()->GetTitle(), look.accent, look.fg);
+  // Each pane there would be, named; the dragged tab's lit.
+  std::vector<std::u16string> names;
+  bool stacked = false;
+  if (drop->join) {
+    split_tabs::SplitTabData* data =
+        browser_->GetTabStripModel()->GetSplitData(*drop->join);
+    stacked = data->visual_data()->split_layout() ==
+              split_tabs::SplitTabLayout::kStacked;
+    for (tabs::TabInterface* tab : data->ListTabs()) {
+      names.push_back(tab->GetContents()->GetTitle());
+    }
+    names.insert(names.begin() + drop->side,
+                 drop->dragged->GetContents()->GetTitle());
+  } else {
+    names = {drop->partner->GetContents()->GetTitle(),
+             drop->partner->GetContents()->GetTitle()};
+    names[drop->side] = drop->dragged->GetContents()->GetTitle();
+  }
+  shown->Show(drop->side, names, stacked, look.accent, look.fg);
   std::move(callback).Run(true);
 }
 
@@ -3726,17 +3954,37 @@ void ArclaPageHandler::DropOnPage(const std::string& tab_id,
   if (!drop) {
     return;
   }
+  TabStripModel* model = browser_->GetTabStripModel();
+  if (drop->join) {
+    // It takes the split's state (pinned row, folder, space) and its place
+    // among the panes; it is the one on screen.
+    tabs::TabInterface* dragged = drop->dragged;
+    TakeState(drop->partner, dragged);
+    const int index = model->GetIndexOfTab(dragged);
+    if (index == TabStripModel::kNoTab || dragged->IsSplit() ||
+        !model->ContainsSplit(*drop->join)) {
+      return;
+    }
+    model->AddTabToSplit(*drop->join, index, drop->side);
+    model->ActivateTabAt(model->GetIndexOfTab(dragged));
+    SendPinnedRows();
+    return;
+  }
   // In the place of the other tab's row, as a drop on that row.
   HeldSplit held;
   held.moved = drop->partner->GetHandle();
-  held.other = drop->dragged->GetHandle();
-  held.moved_left = drop->side == 1;
+  held.tabs = drop->side == 1
+                  ? std::vector<tabs::TabHandle>{drop->partner->GetHandle(),
+                                                 drop->dragged->GetHandle()}
+                  : std::vector<tabs::TabHandle>{drop->dragged->GetHandle(),
+                                                 drop->partner->GetHandle()};
   held.visual =
       split_tabs::SplitTabVisualData(split_tabs::SplitTabLayout::kSideBySide);
   Rejoin(held);
-  TabStripModel* model = browser_->GetTabStripModel();
-  if (tabs::TabInterface* tab = held.other.Get()) {
-    model->ActivateTabAt(model->GetIndexOfTab(tab));
+  if (tabs::TabInterface* tab = drop->dragged.get()) {
+    if (model->GetIndexOfTab(tab) != TabStripModel::kNoTab) {
+      model->ActivateTabAt(model->GetIndexOfTab(tab));
+    }
   }
 }
 
@@ -4115,8 +4363,7 @@ void ArclaPageHandler::AdoptPeek(std::unique_ptr<content::WebContents> contents,
     // The tab it was over on the left, the Peek's page on the right.
     HeldSplit held;
     held.moved = over->GetHandle();
-    held.other = model->GetTabAtIndex(kept)->GetHandle();
-    held.moved_left = true;
+    held.tabs = {held.moved, model->GetTabAtIndex(kept)->GetHandle()};
     Rejoin(held);
     const int now = model->GetIndexOfWebContents(raw);
     if (now != TabStripModel::kNoTab) {

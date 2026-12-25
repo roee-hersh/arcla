@@ -167,14 +167,17 @@ class Reader {
         } else {
           ++skipped_;
         }
-        // A split of two; what is left of a broken one stays as rows.
+        // A split of two to four; what is left of a broken one, or past
+        // the fourth, stays as rows.
         if (tabs.size() >= 2) {
+          const size_t kept = std::min<size_t>(tabs.size(), kMaxSplitTabs);
           FileItem split;
           split.type = FileItem::Type::kSplit;
-          split.items.push_back(std::move(tabs[0]));
-          split.items.push_back(std::move(tabs[1]));
+          for (size_t i = 0; i < kept; ++i) {
+            split.items.push_back(std::move(tabs[i]));
+          }
           out.push_back(std::move(split));
-          for (size_t i = 2; i < tabs.size(); ++i) {
+          for (size_t i = kept; i < tabs.size(); ++i) {
             out.push_back(std::move(tabs[i]));
           }
         } else {

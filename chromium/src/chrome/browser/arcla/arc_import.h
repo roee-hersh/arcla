@@ -65,7 +65,7 @@ struct ArcItem {
   std::string url;
   // A tab's or a folder's name.
   std::string title;
-  // A split's two tabs, or a folder's rows.
+  // A split's tabs (two to four), or a folder's rows.
   std::vector<ArcItem> items;
   // A favourite: the Arc profile it is in.
   std::string profile;
@@ -116,7 +116,7 @@ ArcPlan ParseArcSidebar(const base::Value& json);
 // Blocking. An unreadable plan when the file cannot be read.
 ArcPlan ReadArcSidebar(const base::FilePath& path);
 
-// A list's tabs (a split's two counted), folders and splits.
+// A list's tabs (a split's counted), folders and splits.
 FileCounts CountArcItems(const std::vector<ArcItem>& items);
 // The rows of a list that are not in `ids`: what is new since the last
 // import. A folder already imported gives its new rows' folder all the same
