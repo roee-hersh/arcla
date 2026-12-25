@@ -918,9 +918,46 @@ button {
   visibility: hidden;
 }
 
+/* The Downloads' button: there once there is a download, with a ring round
+ * it while files come in. */
+#arcla-downloads-btn {
+  --icon: url(icons/downloads.svg);
+  position: relative;
+}
+
+#arcla-downloads-btn[hidden] {
+  display: none;
+}
+
+#arcla-downloads-btn[open] {
+  background-color: var(--arcla-glass-hover);
+}
+
+#arcla-downloads-btn[busy]::after {
+  background: conic-gradient(var(--arcla-fg) calc(var(--arcla-progress, 0) * 360deg),
+                             var(--arcla-fg-20) 0);
+  border-radius: 50%;
+  content: '';
+  inset: 3px;
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  pointer-events: none;
+  position: absolute;
+}
+
+#arcla-downloads-btn[busy][unknown]::after {
+  animation: arcla-downloads-turn 1s linear infinite;
+  background: conic-gradient(var(--arcla-fg) 90deg, var(--arcla-fg-20) 0);
+}
+
+@keyframes arcla-downloads-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* The Archive (docs/firefox/20-auto-archive.png): in place of the space's
  * name and rows; the pill and the favorites stay. */
-#sidebar[arcla-archive] > :is(#arcla-space-head, #rows) {
+#sidebar:is([arcla-archive], [arcla-downloads]) > :is(#arcla-space-head, #rows) {
   display: none;
 }
 
@@ -984,7 +1021,7 @@ button {
   }
 }
 
-#arcla-archive {
+:is(#arcla-archive, #arcla-downloads) {
   color: var(--arcla-fg);
   display: flex;
   flex: 1;
@@ -993,11 +1030,11 @@ button {
   min-height: 0;
 }
 
-#arcla-archive[hidden] {
+:is(#arcla-archive, #arcla-downloads)[hidden] {
   display: none;
 }
 
-#arcla-archive .head {
+:is(#arcla-archive, #arcla-downloads) .head {
   align-items: center;
   display: flex;
   font-size: 12px;
@@ -1007,21 +1044,21 @@ button {
   padding-inline-start: 2px;
 }
 
-#arcla-archive-back {
+:is(#arcla-archive-back, #arcla-downloads .back) {
   --icon: url(icons/arrow-left.svg);
 }
 
-#arcla-archive-back::before {
+:is(#arcla-archive-back, #arcla-downloads .back)::before {
   height: 14px;
   width: 14px;
 }
 
-#arcla-archive .search {
+:is(#arcla-archive, #arcla-downloads) .search {
   margin-top: 4px;
   position: relative;
 }
 
-#arcla-archive .search::before {
+:is(#arcla-archive, #arcla-downloads) .search::before {
   background: var(--arcla-muted);
   content: '';
   height: 14px;
@@ -1033,7 +1070,7 @@ button {
   width: 14px;
 }
 
-#arcla-archive-search {
+:is(#arcla-archive-search, #arcla-downloads-search) {
   appearance: none;
   background: var(--arcla-glass);
   border: 0;
@@ -1048,21 +1085,21 @@ button {
   width: 100%;
 }
 
-#arcla-archive-search::placeholder {
+:is(#arcla-archive-search, #arcla-downloads-search)::placeholder {
   color: var(--arcla-muted);
   opacity: 1;
 }
 
-#arcla-archive-search:focus {
+:is(#arcla-archive-search, #arcla-downloads-search):focus {
   background-color: var(--arcla-glass-hover);
   box-shadow: 0 0 0 1.5px var(--arcla-fg-20);
 }
 
-#arcla-archive-search::-webkit-search-cancel-button {
+:is(#arcla-archive-search, #arcla-downloads-search)::-webkit-search-cancel-button {
   display: none;
 }
 
-#arcla-archive .seg {
+:is(#arcla-archive, #arcla-downloads) .seg {
   background: var(--arcla-glass);
   border-radius: 8px;
   display: flex;
@@ -1071,7 +1108,7 @@ button {
   padding: 2px;
 }
 
-#arcla-archive .seg button {
+:is(#arcla-archive, #arcla-downloads) .seg button {
   appearance: none;
   background: none;
   border: 0;
@@ -1087,14 +1124,14 @@ button {
   white-space: nowrap;
 }
 
-#arcla-archive .seg button.sel {
+:is(#arcla-archive, #arcla-downloads) .seg button.sel {
   background: var(--arcla-active-bg);
   box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
   color: var(--arcla-fg);
   font-weight: 600;
 }
 
-#arcla-archive-list {
+:is(#arcla-archive-list, #arcla-downloads-list) {
   flex: 1;
   margin-top: 4px;
   min-height: 0;
@@ -1103,7 +1140,7 @@ button {
   scrollbar-width: none;
 }
 
-#arcla-archive .day {
+:is(#arcla-archive, #arcla-downloads) .day {
   align-items: flex-end;
   box-sizing: border-box;
   color: var(--arcla-muted);
@@ -1114,7 +1151,7 @@ button {
   padding: 0 10px 3px;
 }
 
-#arcla-archive .row {
+:is(#arcla-archive, #arcla-downloads) .row {
   align-items: center;
   border-radius: var(--arcla-row-radius);
   display: flex;
@@ -1125,24 +1162,24 @@ button {
   white-space: nowrap;
 }
 
-#arcla-archive .row:hover {
+:is(#arcla-archive, #arcla-downloads) .row:hover {
   background: var(--arcla-glass-hover);
 }
 
-#arcla-archive .row .icon {
+:is(#arcla-archive, #arcla-downloads) .row .icon {
   flex: none;
   height: 16px;
   width: 16px;
 }
 
-#arcla-archive .row .label {
+:is(#arcla-archive, #arcla-downloads) .row .label {
   flex: 1;
   mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
   min-width: 0;
   overflow: hidden;
 }
 
-#arcla-archive .row :is(.when, .space) {
+:is(#arcla-archive, #arcla-downloads) .row :is(.when, .space) {
   color: var(--arcla-muted);
   flex: none;
   font-size: 12px;
@@ -1152,7 +1189,7 @@ button {
   text-overflow: ellipsis;
 }
 
-#arcla-archive .row .remove {
+:is(#arcla-archive, #arcla-downloads) .row .remove {
   appearance: none;
   background: none;
   border: 0;
@@ -1165,7 +1202,7 @@ button {
   width: 20px;
 }
 
-#arcla-archive .row .remove::before {
+:is(#arcla-archive, #arcla-downloads) .row .remove::before {
   background: currentColor;
   content: '';
   display: block;
@@ -1175,23 +1212,104 @@ button {
   width: 12px;
 }
 
-#arcla-archive .row .remove:hover {
+:is(#arcla-archive, #arcla-downloads) .row .remove:hover {
   background-color: var(--arcla-fg-08);
 }
 
-#arcla-archive .row:hover .remove {
+:is(#arcla-archive, #arcla-downloads) .row:hover .remove {
   display: block;
 }
 
-#arcla-archive .row:hover :is(.when, .space) {
+:is(#arcla-archive, #arcla-downloads) .row:hover :is(.when, .space) {
   display: none;
 }
 
-#arcla-archive .empty {
+:is(#arcla-archive, #arcla-downloads) .empty {
   color: var(--arcla-muted);
   font-size: 12px;
   padding: 16px 10px;
   text-align: center;
+}
+
+/* The Downloads (downloads.ts): a row has the file's icon, its name and a
+ * line under it, and the magnifier on hover. */
+#arcla-downloads .row {
+  height: 40px;
+}
+
+#arcla-downloads .row .icon {
+  height: 24px;
+  width: 24px;
+}
+
+#arcla-downloads .row[gone] :is(.icon, .label) {
+  opacity: 0.45;
+}
+
+#arcla-downloads .row .text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+#arcla-downloads .row .sub {
+  color: var(--arcla-muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#arcla-downloads .row[data-state=failed] .sub {
+  color: rgb(214 60 60);
+}
+
+#arcla-downloads .row .bar {
+  background: linear-gradient(to right, var(--arcla-fg) calc(var(--arcla-progress, 0) * 100%),
+                              var(--arcla-fg-08) 0);
+  border-radius: 2px;
+  height: 3px;
+  margin-top: 2px;
+}
+
+#arcla-downloads .row .show {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  color: var(--arcla-muted);
+  display: none;
+  flex: none;
+  height: 20px;
+  padding: 0;
+  width: 20px;
+}
+
+#arcla-downloads .row .show::before {
+  background: currentColor;
+  content: '';
+  display: block;
+  height: 12px;
+  margin: auto;
+  mask: url(icons/search-glass.svg) center / contain no-repeat;
+  width: 12px;
+}
+
+#arcla-downloads .row .show:hover {
+  background-color: var(--arcla-fg-08);
+}
+
+#arcla-downloads .row:hover .show:not([hidden]) {
+  display: block;
+}
+
+#arcla-downloads .row .bar[hidden] {
+  display: none;
+}
+
+#arcla-downloads .row[data-state=blocked] .sub {
+  color: rgb(214 60 60);
 }
 
 #arcla-add-space {

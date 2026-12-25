@@ -41,6 +41,7 @@
 #include "chrome/browser/ui/toolbar/toolbar_actions_model.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "chrome/browser/ui/webui/arcla/arcla.mojom.h"
+#include "chrome/browser/ui/webui/arcla/arcla_downloads.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "services/network/public/cpp/simple_url_loader.h"
@@ -186,6 +187,10 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void ClearTabs(const std::vector<std::string>& tab_ids) override;
   void OpenArchived(const std::string& id) override;
   void RemoveArchived(const std::string& id) override;
+  void OpenDownload(uint32_t id) override;
+  void DownloadsShown() override;
+  void ShowDownload(uint32_t id) override;
+  void DragDownload(uint32_t id) override;
 
   // arcla::Archive::Observer:
   void OnArchiveChanged() override;
@@ -727,6 +732,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   std::string link_here_;
   // HistoryIcon's requests, cancelled with the page.
   base::CancelableTaskTracker history_icons_;
+  // The sidebar's Downloads (this window's profile's).
+  std::unique_ptr<ArclaDownloads> downloads_;
+
   base::WeakPtrFactory<ArclaPageHandler> weak_factory_{this};
 };
 

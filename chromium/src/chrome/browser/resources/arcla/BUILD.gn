@@ -71,6 +71,7 @@ build_webui("build") {
     "sheet.ts",
     "sidebar.ts",
     "archive.ts",
+    "downloads.ts",
     "spaces.ts",
     "top.ts",
   ]

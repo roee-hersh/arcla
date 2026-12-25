@@ -210,6 +210,30 @@ struct ArchivedTab {
   string why;
 };
 
+// A download, for the sidebar's Downloads (Arc's "View Downloads").
+struct DownloadRow {
+  uint32 id;
+  // The file's name, and the site it came from (empty when there is none).
+  string name;
+  string site;
+  // The file where it is (or will be), for its icon.
+  string path;
+  // "in_progress", "paused", "complete", "failed", "cancelled" or
+  // "blocked" (held for the person to keep or discard: a dangerous or an
+  // insecure file).
+  string state;
+  // Bytes: received so far, all of it (0: not known), a second now.
+  int64 received;
+  int64 total;
+  int64 speed;
+  // When it started, in milliseconds since 1970.
+  double at;
+  // Complete, and the file is still there: it can be dragged out.
+  bool there;
+  // To be opened when it is done (a click on one coming in).
+  bool open_when_done;
+};
+
 // GitHub folders (docs/firefox-design.md, "A GitHub folder").
 // A row of a GitHub folder, by its tab: its folder's key, its pull request
 // ("owner/name#12"), and `gone` when the pull request left the list while
@@ -606,6 +630,17 @@ interface PageHandler {
   OpenArchived(string id);
   RemoveArchived(string id);
 
+  // Downloads. Open: a finished one opens; one coming in opens when it is
+  // done (again: it no longer does). Show: in Finder (Explorer). Drag: the
+  // file is dragged out of the window from where the mouse is, while its
+  // button is held.
+  // (Open on a blocked one: chrome://downloads, where it is decided.)
+  OpenDownload(uint32 id);
+  // The list is shown: files gone from where they were are looked for.
+  DownloadsShown();
+  ShowDownload(uint32 id);
+  DragDownload(uint32 id);
+
   // The sidebar's own menu, from a right-click where there is no row, at
   // (x, y) of the sidebar: New Tab, New Folder, New Space, Archived Tabs,
   // and where links from pinned tabs and favorites open.
@@ -698,6 +733,9 @@ interface Page {
   EditFolderName(string holder_id);
   // The Archive, newest first. Sent at the start and whenever it changes.
   ArchiveChanged(array<ArchivedTab> tabs);
+  // The profile's downloads, newest first (at most 100). Sent at the start
+  // and as they change.
+  DownloadsChanged(array<DownloadRow> rows);
   // Peek (docs/firefox-design.md, "Peek"): the tab a Peek is open over, to
   // be outlined; empty when none is open.
   PeekChanged(string over_tab_id);

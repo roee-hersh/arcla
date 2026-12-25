@@ -25,6 +25,8 @@ export class Archive {
   private readonly search_: HTMLInputElement;
   private readonly scopes_: HTMLElement;
   private readonly list_: HTMLElement;
+  // Called as the Archive opens, so that the Downloads close.
+  onOpen: () => void = () => {};
 
   constructor(top: Top, spaces: Spaces) {
     this.top_ = top;
@@ -100,6 +102,9 @@ export class Archive {
   toggle(open: boolean) {
     if (this.button_.hasAttribute('unavailable')) {
       open = false;
+    }
+    if (open) {
+      this.onOpen();
     }
     this.view_.hidden = !open;
     this.sidebar_.toggleAttribute('arcla-archive', open);

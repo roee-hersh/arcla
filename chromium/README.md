@@ -15,7 +15,7 @@ Arcla itself, on Chromium (since 1.0; the Firefox build ended at 0.1.6). The pla
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons (`branding/`), by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `pip.py`, `capture.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `update.py` (driver: `cdp.py`; on a Mac see [`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `pip.py`, `capture.py`, `downloads.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `update.py` (driver: `cdp.py`; on a Mac see [`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
 
 ## Status
 
@@ -93,8 +93,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   own menu (Arc's `MainMenu.nib`), for those Arcla has: New Space, New Folder, New Boost, Add Split View,
   Separate Page from Split View, Next and Previous Space, Rename Space, Copy URL, Copy URL as Markdown
   (`[Title](address)`, the address cleaned), Pin or Unpin Tab, Reset Tab to Original URL, Archive Tab,
-  Duplicate, Reopen Closed Tab, Clear Unpinned Tabs, Collapse and Expand All Folders, View Archive, Downloads
-  and History, Preferences, Manage Extensions, Toggle Sidebar, the developer tools, Find, Zoom, Print, Save
+  Duplicate, Reopen Closed Tab, Clear Unpinned Tabs, Collapse and Expand All Folders, View Archive, View Downloads
+  (the sidebar's) and History, Preferences, Manage Extensions, Toggle Sidebar, the developer tools, Find, Zoom, Print, Save
   Page As, Cast, Toggle Full Screen, Switch to Dark or Light Mode or Automatic Appearance (the space's), New
   Little Arcla Window, the window's. Only what can be done on the page on screen is listed. A name the typed
   text starts (three letters or more) is the first row, which Enter does; one found by the start of its words
@@ -243,6 +243,21 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   picture-in-picture" is Allow, not Ask, so no prompt comes first and a site can still be blocked in its
   site settings. Chromium's own conditions stay: https pages only, one video playing with sound, not while
   the page uses the camera or microphone, and not over a Picture-in-Picture window already open.
+- Downloads (`downloads.py`): as in Arc (its "View Downloads" pane and sidebar download cells), a button
+  in the sidebar's bottom row, there once the profile has a download, opens the downloads in the place of
+  the space's name and rows, as the Archive does (one of the two at a time; Esc or the arrow goes back).
+  While files come in a ring round the button fills as far as all of them together are (it turns when a
+  size is not known). The list is newest first (the last 100), with Arc's "Filter Downloads" (every word,
+  in the name or the site). A row has the file's own icon (`chrome://fileicon`), its name and a line under
+  it: its speed while it comes in ("3.2 MB/s", with a bar), "Opens when done", Paused, Cancelled, "Failed to
+  Download", Deleted, or Arc's kind of file and the site it came from ("Zip Archive from example.com"). A
+  click opens a finished file; on one coming in it opens it when it is done (again: it no longer does). The
+  magnifier shows the file in Finder (Explorer). A finished file is dragged out of the window as the file
+  itself, with its icon, to Finder or any app: the row's own drag gives way to Chromium's file drag
+  (`DragDownloadItem`, as the download bubble's rows), started by the browser for that download only once
+  it is complete and still there. The list comes from the profile's `DownloadManager`
+  (`arcla_downloads.cc`), read with the downloads of earlier days, and sent at most every 300 ms while files
+  come in. View Downloads in the command bar opens it.
 - Capture (`capture.py`): as in Arc, Cmd+Shift+2 (Ctrl+Shift+2 elsewhere; Arc's key, in the shortcut
   editor) or Capture in the command bar dims the page on screen, the pointer is a cross with Arc's tip by it
   ("Click or drag to capture a portion of this page"), and the part of the page under the pointer is

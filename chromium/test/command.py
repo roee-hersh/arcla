@@ -252,7 +252,9 @@ def main():
         page = browser.page(url("Alpine trip"))
         key(page, "l", "KeyL", 76, ctrl=True)
         bar.wait(SHOWN, what="the bar shown")
-        assert bar.js("document.documentElement.getAttribute('mode')") == "anchored"
+        bar.wait("document.documentElement.getAttribute('mode') == 'anchored'", what="the bar over the pill")
+        bar.wait(f"document.querySelector('#input').value == {json.dumps(url('Alpine trip'))}",
+                 what="the whole address in the bar")
         value = bar.js("document.querySelector('#input').value")
         assert value == url("Alpine trip"), value
         assert bar.js("(() => { const i = document.querySelector('#input');"
@@ -275,7 +277,9 @@ def main():
         step("8. The pill opens it too; an address typed and Enter goes there in the same tab")
         sidebar.click("#pill")
         bar.wait(SHOWN, what="the bar shown")
-        assert bar.js("document.documentElement.getAttribute('mode')") == "anchored"
+        bar.wait("document.documentElement.getAttribute('mode') == 'anchored'", what="the bar over the pill")
+        # (The bar fills in the page's address as it opens: typed after that.)
+        bar.wait("document.querySelector('#input').value.startsWith('http')", what="the address in the bar")
         type_in(bar, url("Delta"))
         key(bar, "Enter", "Enter", 13)
         bar.wait(HIDDEN, what="the bar closed")
