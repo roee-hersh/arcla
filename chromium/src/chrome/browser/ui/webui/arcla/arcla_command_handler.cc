@@ -33,6 +33,8 @@
 #include "components/search_engines/template_url_service.h"
 #include "base/strings/string_util.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "components/split_tabs/split_tab_visual_data.h"
+#include "components/tabs/public/split_tab_data.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/views/frame/arcla_keys.h"  // nogncheck
@@ -118,6 +120,12 @@ constexpr auto kActions = std::to_array<Action>({
     {"Add Split View", "", How::kSidebar, 0, "newSplit", "split"},
     {"Separate Page from Split View", "Close Split View", How::kSidebar, 0,
      "separateSplit", "split"},
+    {"Close this Split Pane", "Close Split View Pane", How::kSidebar, 0,
+     "closeSplitPane", "close"},
+    {"Convert to Horizontal Split View", "Flip Split View", How::kSidebar, 0,
+     "splitStacked", "split"},
+    {"Convert to Vertical Split View", "Flip Split View", How::kSidebar, 0,
+     "splitSideBySide", "split"},
     {"Next Space", "Focus Next Space", How::kKey, 0, "nextSpace", "forward"},
     {"Previous Space", "Focus Previous Space", How::kKey, 0, "previousSpace",
      "back"},
@@ -392,8 +400,16 @@ void ArclaCommandHandler::OnResultChanged(AutocompleteController* controller,
     TabStripModel* model = browser_->GetTabStripModel();
     content::WebContents* page = model->GetActiveWebContents();
     const int active = model->active_index();
-    const bool in_split =
-        active >= 0 && model->GetSplitForTab(active).has_value();
+    const std::optional<split_tabs::SplitTabId> split =
+        active >= 0 ? model->GetSplitForTab(active) : std::nullopt;
+    const bool in_split = split.has_value();
+    // A split holds up to four pages, all side by side or all stacked.
+    const bool split_full =
+        in_split && model->GetSplitData(*split)->ListTabs().size() >=
+                        split_tabs::kMaxTabsInSplit;
+    const bool split_stacked =
+        in_split && model->GetSplitData(*split)->visual_data()->split_layout() ==
+                        split_tabs::SplitTabLayout::kStacked;
     // A pinned row, a tab in a folder (pinned there) or a favorite.
     const bool kept =
         page && (arcla::TabData::IsPinnedRow(page) ||
@@ -408,7 +424,10 @@ void ArclaCommandHandler::OnResultChanged(AutocompleteController* controller,
           !chrome::IsCommandEnabled(browser_, action.command)) {
         continue;
       }
-      if ((id == "separateSplit" && !in_split) ||
+      if (((id == "separateSplit" || id == "closeSplitPane") && !in_split) ||
+          (id == "newSplit" && split_full) ||
+          (id == "splitStacked" && (!in_split || split_stacked)) ||
+          (id == "splitSideBySide" && (!in_split || !split_stacked)) ||
           (id == "resetTab" &&
            (!page || !ArclaPageHandler::AwayFromHome(page))) ||
           ((std::string(action.title) == "Pin Tab" || id == "archiveTab") &&

@@ -9,6 +9,12 @@ pages are apart on the window's colour, each with its own corners, the one in us
 accent. A drag that only passes over a row makes none. The split row is dragged whole (above the divider it
 is pinned, both tabs); separating it or closing one half leaves the tabs in place, a page each.
 
+As in Arc, a split holds up to four pages, all side by side or all stacked: Add Split View (Control+Shift+=)
+adds a blank page to it with the bar over it, and a fifth is refused; a tab dropped on the page's edge joins
+it on that side; Close this Split Pane (Control+Shift+-) closes the page in use, Separate Page from Split
+View takes one out, and Convert to Horizontal / Vertical Split View stacks the pages or puts them side by
+side. A split of four is kept through a restart.
+
 No real sites: the pages are data: URLs.
 """
 
@@ -20,6 +26,9 @@ import sys
 import time
 
 import cdp
+from command import HIDDEN, SHOWN, type_in
+from command import ROWS as BAR_ROWS
+from command import key as bar_key
 from drag import mouse
 from smoke import window_background
 
@@ -69,6 +78,25 @@ def move(sidebar, x0, y0, x1, y1, steps=12, pause=0.02):
     for i in range(1, steps + 1):
         mouse(sidebar, "mouseMoved", x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps, 1)
         time.sleep(pause)
+
+
+def split_key(page, sign):
+    """Control+Shift+= (Add Split View) or Control+Shift+- (Close this Split Pane) in a page, sent as
+    the keyboard would (CDP input only)."""
+    key, code, vk = {"=": ("+", "Equal", 187), "-": ("_", "Minus", 189)}[sign]
+    for kind in ("rawKeyDown", "keyUp"):
+        try:
+            page.key_event(type=kind, key=key, code=code, windowsVirtualKeyCode=vk, nativeVirtualKeyCode=vk,
+                           modifiers=2 | 8)
+        except ConnectionError:
+            # Close this Split Pane closed the page the key was sent to, before it answered.
+            if sign != "-":
+                raise
+            return
+
+
+def blank_pages(browser):
+    return [t for t in browser.targets() if t.get("url", "").startswith("chrome://arcla/blank.html")]
 
 
 def accent():
@@ -278,6 +306,156 @@ def main():
         sidebar.wait(menu_open, what="the + menu")
         assert sidebar.js(f"{item}.getAttribute('aria-disabled')") == "true", "New Split not greyed in a split"
         sidebar.js("document.querySelector('#arcla-add-menu').hidePopover()")
+
+        def pages(titles):
+            return {t: browser.page(f"data:text/html,<title>{t}") for t in titles}
+
+        def widths(tabs):
+            return [p.js("innerWidth") for p in tabs.values()]
+
+        def heights(tabs):
+            return [p.js("innerHeight") for p in tabs.values()]
+
+        def wait_panes(tabs, count, stacked=False, what="the panes"):
+            """Equal panes, the window's colour 4 px between them, each page 2 px in for its outline."""
+            whole = (h - cdp.TOP - 8) if stacked else card
+            want = (whole - 4 * (count - 1)) / count - 4
+            end = time.time() + 5
+            while True:
+                got = heights(tabs) if stacked else widths(tabs)
+                if all(abs(g - want) <= 2 for g in got):
+                    break
+                assert time.time() < end, (what, got, want)
+                time.sleep(0.1)
+            other = widths(tabs) if stacked else heights(tabs)
+            full = card - 4 if stacked else h - cdp.TOP - 8 - 4
+            assert all(abs(o - full) <= 1 for o in other), (what, other, full)
+
+        def add_pane(on, title, rows, what):
+            before = len(blank_pages(browser))
+            split_key(on, "=")
+            bar = browser.page("chrome://arcla/command.html")
+            bar.wait("document.visibilityState == 'visible' && document.activeElement?.id == 'input'",
+                     what=f"the command bar over the new pane ({what})")
+            end = time.time() + 5
+            while len(blank_pages(browser)) <= before:
+                assert time.time() < end, f"no blank pane ({what})"
+                time.sleep(0.05)
+            blank = browser.page("chrome://arcla/blank.html")
+            blank.wait("document.visibilityState == 'visible'", what=f"the blank pane on screen ({what})")
+            blank.send("Page.navigate", url=page_url(title))
+            wait_rows(sidebar, rows, what)
+            sidebar.wait(f"{SELECTED} == {json.dumps(title)}", what=f"{title} on screen")
+            if bar.js(SHOWN):
+                bar_key(bar, "Escape", "Escape", 27)
+                bar.wait(HIDDEN, what=f"the bar closed ({what})")
+
+        def run_action(typed, title):
+            """An action in the command bar by name, Enter to do it (as command.py)."""
+            sidebar.click("#pill")
+            bar = browser.page("chrome://arcla/command.html")
+            bar.wait(SHOWN, what="the bar shown")
+            bar.wait("document.querySelector('#input').value.startsWith('data:')", what="the address in the bar")
+            type_in(bar, typed)
+            try:
+                bar.wait(f"(() => {{ const r = {BAR_ROWS}; return r.length && r[0][0] == 'action'"
+                         f" && r[0][1] == {json.dumps(title)}; }})()", what=f"{title} first for {typed!r}")
+            except AssertionError:
+                print("rows:", bar.js(BAR_ROWS), flush=True)
+                raise
+            bar_key(bar, "Enter", "Enter", 13)
+            bar.wait(HIDDEN, what=f"the bar closed after {title}")
+
+        step("11. Add Split View (Control+Shift+=), as in Arc: a third pane, blank, the bar over it")
+        epsilon = browser.page("data:text/html,<title>Epsilon")
+        add_pane(epsilon, "Zeta", ["split:Alpha+Delta", "|", "split:Gamma+Epsilon+Zeta"], "three panes")
+        three = pages(["Gamma", "Epsilon", "Zeta"])
+        wait_panes(three, 3, what="three pages side by side")
+        box = rect(sidebar, "document.querySelectorAll('.row.split')[1]")
+        halves = sidebar.js("[...document.querySelectorAll('.row.split')[1].children].map(e => "
+                            "Math.round(e.getBoundingClientRect().width))")
+        assert len(halves) == 3 and max(halves) - min(halves) <= 1, halves
+        assert abs(box[2] - 240) <= 1 and abs(box[3] - cdp.ROW) <= 1, box
+        time.sleep(0.4)
+        browser.screenshot(os.path.join(args.out, "split-three.png"))
+
+        step("12. And a fourth: four pages side by side")
+        add_pane(three["Zeta"], "Eta", ["split:Alpha+Delta", "|", "split:Gamma+Epsilon+Zeta+Eta"], "four panes")
+        four = pages(["Gamma", "Epsilon", "Zeta", "Eta"])
+        wait_panes(four, 4, what="four pages side by side")
+        time.sleep(0.4)
+        browser.screenshot(os.path.join(args.out, "split-four.png"))
+
+        step("13. A fifth is refused: no blank pane, the split as it was")
+        before = len(blank_pages(browser))
+        split_key(four["Eta"], "=")
+        time.sleep(1.5)
+        assert len(blank_pages(browser)) == before, blank_pages(browser)
+        wait_rows(sidebar, ["split:Alpha+Delta", "|", "split:Gamma+Epsilon+Zeta+Eta"], "still four")
+        wait_panes(four, 4, what="still four pages")
+        # Nor offered in the command bar.
+        sidebar.click("#pill")
+        bar = browser.page("chrome://arcla/command.html")
+        bar.wait(SHOWN, what="the bar shown")
+        type_in(bar, "add split")
+        time.sleep(0.5)
+        offered = [r[1] for r in bar.js(BAR_ROWS) if r[0] == "action"]
+        assert "Add Split View" not in offered, offered
+        bar_key(bar, "Escape", "Escape", 27)
+        bar.wait(HIDDEN, what="the bar closed")
+
+        step("14. A split of four is kept through a restart")
+        time.sleep(3)  # the session is written every few seconds
+        cdp.quit(proc, browser, profile, keep_profile=True)
+        kept = True
+        proc, browser, _ = cdp.launch(args.binary, args=["--restore-last-session"], profile=profile)
+        kept = False
+        sidebar = browser.page("chrome://arcla/")
+        sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar's first draw")
+        wait_rows(sidebar, ["split:Alpha+Delta", "|", "split:Gamma+Epsilon+Zeta+Eta"], "the four again")
+        x, y, rw, rh = rect(sidebar, tab_row("Eta"))
+        mouse(sidebar, "mousePressed", x + rw / 2, y + rh / 2, 1)
+        mouse(sidebar, "mouseReleased", x + rw / 2, y + rh / 2, 0)
+        sidebar.wait(f"{SELECTED} == 'Eta'", what="Eta on screen")
+        four = pages(["Gamma", "Epsilon", "Zeta", "Eta"])
+        wait_panes(four, 4, what="four pages after the restart")
+
+        step("15. Convert to Horizontal Split View: the four stacked")
+        run_action("convert to horiz", "Convert to Horizontal Split View")
+        wait_panes(four, 4, stacked=True, what="four pages stacked")
+        time.sleep(0.4)
+        browser.screenshot(os.path.join(args.out, "split-stacked.png"))
+
+        step("16. Close this Split Pane (Control+Shift+-): the page in use closes, the other three stay a split")
+        split_key(four["Eta"], "-")
+        wait_rows(sidebar, ["split:Alpha+Delta", "|", "split:Gamma+Epsilon+Zeta"], "three left")
+        sidebar.wait(f"{SELECTED} == 'Zeta'", what="the pane before it on screen")
+        three = pages(["Gamma", "Epsilon", "Zeta"])
+        wait_panes(three, 3, stacked=True, what="three pages stacked")
+
+        step("17. Separate Page from Split View: Epsilon comes out, a row after the split")
+        tab_id = sidebar.js(f"{tab_row('Epsilon')}.dataset.id.split(':')[0]")
+        sidebar.js(f"arcla.top.handler.separateSplit({json.dumps(tab_id)})")
+        wait_rows(sidebar, ["split:Alpha+Delta", "|", "split:Gamma+Zeta", "Epsilon"], "Epsilon apart")
+        two = pages(["Gamma", "Zeta"])
+        wait_panes(two, 2, stacked=True, what="two pages stacked")
+
+        step("18. Convert to Vertical Split View: side by side again")
+        run_action("convert to vert", "Convert to Vertical Split View")
+        wait_panes(two, 2, what="two pages side by side")
+
+        step("19. A tab dropped on the page's left edge joins the split there")
+        x, y, rw, rh = rect(sidebar, tab_row("Epsilon"))
+        press(sidebar, x + rw / 2, y + rh / 2)
+        over_x, over_y = 256 + 30, h // 2
+        move(sidebar, x + rw / 2, y + rh / 2, over_x, over_y, steps=16)
+        sidebar.wait(f"{tab_row('Epsilon')}.hasAttribute('pageoffered')", what="the split offered on the page")
+        time.sleep(0.4)
+        browser.screenshot(os.path.join(args.out, "split-join.png"))
+        mouse(sidebar, "mouseReleased", over_x, over_y, 0)
+        wait_rows(sidebar, ["split:Alpha+Delta", "|", "split:Epsilon+Gamma+Zeta"], "Epsilon on the left")
+        sidebar.wait(f"{SELECTED} == 'Epsilon'", what="Epsilon on screen")
+        wait_panes(pages(["Epsilon", "Gamma", "Zeta"]), 3, what="three pages side by side again")
 
         print(f"split test passed; screenshots in {args.out}")
     finally:

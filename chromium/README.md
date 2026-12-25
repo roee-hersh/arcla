@@ -92,7 +92,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   suggestions (history, open tabs as "Switch to Tab", the search engine), drawn to the Firefox build's numbers.
   As in Arc, it also finds Arc's menu actions as they are typed, by the names (and the second names) of Arc's
   own menu (Arc's `MainMenu.nib`), for those Arcla has: New Space, New Folder, New Boost, Add Split View,
-  Separate Page from Split View, Next and Previous Space, Rename Space, Copy URL, Copy URL as Markdown
+  Separate Page from Split View, Close this Split Pane, Convert to Horizontal and Vertical Split View, Next and
+  Previous Space, Rename Space, Copy URL, Copy URL as Markdown
   (`[Title](address)`, the address cleaned), Pin or Unpin Tab, Reset Tab to Original URL, Archive Tab,
   Duplicate, Reopen Closed Tab, Clear Unpinned Tabs, Collapse and Expand All Folders, View Archive, View Downloads
   (the sidebar's) and History, Preferences, Manage Extensions, Toggle Sidebar, the developer tools, Find, Zoom, Print, Save
@@ -181,8 +182,17 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   Space take both. The tab's menu has Add Split View (with the tab on screen) and Separate Split View; the
   "+" menu's New Split, as in Arc, splits the tab on screen with a new blank tab, the command bar over it (the
   blank half is a row once a page loads in it; greyed for a tab in a split already);
-  separating or closing one half leaves the tabs in place. Favorites, a third tab and a tab already in a split
-  are refused. A split is kept through a restart.
+  separating or closing one half leaves the tabs in place. Favorites and a tab already in a split are refused.
+  As in Arc, a split holds up to four pages, all side by side or all stacked (the row shows two to four equal
+  tabs): Add Split View (Control+Shift+= on every platform, as Arc's; the tab menu; the command bar) adds a
+  blank page as its last pane with the command bar over it, or with the tab menu that tab; a tab dragged over
+  the page of a split of two or three offers its place among the panes along the split's way (the edge is the
+  first or last), and dropped it joins there. Close this Split Pane (Control+Shift+-) closes the page in use and
+  the others stay a split (the pane beside it in use); Separate Page from Split View takes the page in use out,
+  a row right after the split; Convert to Horizontal / Vertical Split View stacks the pages or puts them side by
+  side again. Each divider resizes the two pages beside it. A fifth page is refused. A split is kept through a
+  restart, with all its pages, its way and its sizes; a split of three or four closed whole comes back from
+  Reopen Closed Tab as its tabs.
 
 - Peek (`peek.py`): Shift+click on a link opens it floating over the page, as in the Firefox build: a card 56 in
   from the page's sides and 28 from its top and bottom, corners 12, with a soft shadow, over the page dimmed
@@ -362,7 +372,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   Arc. A space keeps its name and emoji (Arc's built-in icons become emoji), takes the nearest of the
   eight colours (graphite for greys) and is Dark when Arc's theme is; pinned tabs are pinned rows in Arc's
   order, not loaded until clicked; folders are folders, closed, and one inside another becomes its own
-  ("Reading › Later") right after; a split of three or four is a split of two and rows; favourites come
+  ("Reading › Later") right after; a split keeps up to four tabs, as in Arc (any more are rows); favourites come
   once each; a new Arcla's empty starting space goes. Importing again lists everything in Arc, History
   ticked as the first time: a ticked space still here gets the rows it does not have (by address, so
   a tab closed here comes back and nothing comes twice), one deleted here is made again, and folders

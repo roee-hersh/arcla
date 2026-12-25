@@ -387,26 +387,41 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   // Where a tab goes to be the first below the line in `space`.
   int TopIndex(const std::string& space, int skip);
 
-  // A split taken apart while one of its tabs moves (pinned, into a folder,
-  // to another space...), then put back together where that tab went: the
-  // other tab takes its state and its side.
   // A tab dragged over the page: the tab it would make a split with (the
   // page on screen, or for the tab on screen itself the space's tab used
   // before it) and the half under the pointer (0 left, 1 right), or nothing.
+  // Over a split of two or three (Arc's splits hold up to four), the split
+  // it would join: `side` is then its place among the panes there would be,
+  // along the split's way (left to right, or top to bottom).
   struct PageDrop {
     raw_ptr<tabs::TabInterface> dragged;
     raw_ptr<tabs::TabInterface> partner;
     int side;
+    std::optional<split_tabs::SplitTabId> join;
   };
   std::optional<PageDrop> PageDropAt(const std::string& tab_id,
                                      int32_t screen_x,
                                      int32_t screen_y);
+  // A split taken apart while one of its tabs moves (pinned, into a folder,
+  // to another space...), then put back together where that tab went: the
+  // others take its state and keep their places beside it.
   struct HeldSplit {
+    HeldSplit();
+    HeldSplit(const HeldSplit&);
+    HeldSplit& operator=(const HeldSplit&);
+    ~HeldSplit();
     tabs::TabHandle moved;
-    tabs::TabHandle other;
-    bool moved_left = true;
+    // The split's tabs in order, `moved` among them (two to four).
+    std::vector<tabs::TabHandle> tabs;
     split_tabs::SplitTabVisualData visual;
   };
+  // A split's tabs take `from`'s state: favorite or not, pinned row or not,
+  // its folder, its space.
+  void TakeState(tabs::TabInterface* from, tabs::TabInterface* to);
+  // Split view as in Arc: the page in use in a split is closed; the split
+  // is turned to stacked (`stacked`) or side by side.
+  void CloseSplitPane();
+  void SetSplitStacked(bool stacked);
   std::optional<HeldSplit> HoldSplit(const std::string& tab_id);
   void Rejoin(const HeldSplit& held);
   // The tab's own moves, one tab at a time (the mojom calls above hold its

@@ -284,14 +284,15 @@ class Sidebar {
         std::vector<ArcItem> tabs;
         Flatten(Convert(id, depth + 1), tabs);
         if (tabs.size() >= 2) {
-          // A split holds two tabs here; the rest of a larger Arc split
-          // follow it as rows.
+          // A split holds up to four tabs, as in Arc; any more follow it as
+          // rows.
+          const size_t kept = std::min<size_t>(tabs.size(), kMaxSplitTabs);
           ArcItem split;
           split.type = ArcItem::Type::kSplit;
           split.arc_id = id;
-          split.items.assign(tabs.begin(), tabs.begin() + 2);
+          split.items.assign(tabs.begin(), tabs.begin() + kept);
           out.push_back(std::move(split));
-          out.insert(out.end(), tabs.begin() + 2, tabs.end());
+          out.insert(out.end(), tabs.begin() + kept, tabs.end());
         } else {
           out.insert(out.end(), tabs.begin(), tabs.end());
         }

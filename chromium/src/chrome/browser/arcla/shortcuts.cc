@@ -117,6 +117,17 @@ std::vector<Shortcut> MakeShortcuts() {
       Arcla("capture", "Capture a part of the page", "accel,shift", "2");
   capture.added = true;
   list.insert(list.begin() + 6, capture);
+  // Arc's split view keys (Arc's MainMenu.nib): Control+Shift+= adds a page
+  // to the split, Control+Shift+- closes the page in use in it.
+  Shortcut add_split = Arcla("addSplit", "Add a page to the split view",
+                             "control,shift", "=");
+  add_split.added = true;
+  list.insert(list.begin() + 7, add_split);
+  Shortcut close_pane = Arcla("closeSplitPane",
+                              "Close the page in use in the split view",
+                              "control,shift", "-");
+  close_pane.added = true;
+  list.insert(list.begin() + 8, close_pane);
   Shortcut peek_close = Arcla("peekClose", "In a Peek: close it", "", "",
                               "VK_ESCAPE");
   peek_close.peek = true;

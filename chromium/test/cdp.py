@@ -138,6 +138,8 @@ _MAC_KEYS = {
     (2, 72): (4, 89),  # History: Command+Y
     (2, 74): (4 | 8, 74),  # Downloads: Shift+Command+J
     (2 | 8, 79): (4 | 1, 66),  # Bookmarks: Option+Command+B
+    # Split view, as in Arc: Control+Shift+= and Control+Shift+- (the Control key on a Mac too).
+    (2 | 8, 187): (2 | 8, 187), (2 | 8, 189): (2 | 8, 189),
 }
 _MAC_NAMES = {219: ("[", "BracketLeft"), 221: ("]", "BracketRight"), 89: ("y", "KeyY"), 66: ("b", "KeyB")}
 

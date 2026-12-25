@@ -154,6 +154,11 @@ tabs::TabInterface* ArclaPageHandler::Reopen(tabs::TabInterface* tab,
     if (held->moved == old_handle) {
       held->moved = fresh->GetHandle();
     }
+    for (tabs::TabHandle& handle : held->tabs) {
+      if (handle == old_handle) {
+        handle = fresh->GetHandle();
+      }
+    }
     Rejoin(*held);
   }
   return fresh;

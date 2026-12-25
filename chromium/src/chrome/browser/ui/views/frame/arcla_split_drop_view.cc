@@ -5,6 +5,7 @@
 
 #include "chrome/browser/ui/views/frame/arcla_split_drop_view.h"
 
+#include <algorithm>
 #include <memory>
 
 #include "base/time/time.h"
@@ -55,25 +56,41 @@ ArclaSplitDropView::ArclaSplitDropView() {
 ArclaSplitDropView::~ArclaSplitDropView() = default;
 
 gfx::Rect ArclaSplitDropView::Half(int side) const {
-  const int half = (width() - kGap) / 2;
-  return side == 0 ? gfx::Rect(0, 0, half, height())
-                   : gfx::Rect(width() - half, 0, half, height());
+  if (count_ == 2 && !stacked_) {
+    const int half = (width() - kGap) / 2;
+    return side == 0 ? gfx::Rect(0, 0, half, height())
+                     : gfx::Rect(width() - half, 0, half, height());
+  }
+  // Equal panes, kGap apart, along the split's way.
+  const int length = stacked_ ? height() : width();
+  const int pane = (length - (count_ - 1) * kGap) / count_;
+  const int start = side * (pane + kGap);
+  const int size = side == count_ - 1 ? length - start : pane;
+  return stacked_ ? gfx::Rect(0, start, width(), size)
+                  : gfx::Rect(start, 0, size, height());
 }
 
 void ArclaSplitDropView::Show(int side,
-                              const std::u16string& dragged,
-                              const std::u16string& other,
+                              const std::vector<std::u16string>& names,
+                              bool stacked,
                               SkColor accent,
                               SkColor text) {
+  const int count = std::clamp(static_cast<int>(names.size()), 2,
+                               static_cast<int>(labels_.size()));
+  side = std::clamp(side, 0, count - 1);
   const bool appearing = !GetVisible();
-  const bool moving = !appearing && side != side_;
+  const bool moving = !appearing && (side != side_ || count != count_ ||
+                                     stacked != stacked_);
   side_ = side;
+  count_ = count;
+  stacked_ = stacked;
   fill_->SetBackground(views::CreateRoundedRectBackground(
       SkColorSetA(accent, 0.2f * 255), kCornerRadius));
-  labels_.at(side)->SetText(dragged);
-  labels_.at(1 - side)->SetText(other);
-  for (auto& label : labels_) {
-    label->SetEnabledColor(text);
+  for (size_t i = 0; i < labels_.size(); ++i) {
+    const bool used = static_cast<int>(i) < count;
+    labels_[i]->SetVisible(used);
+    labels_[i]->SetText(used ? names[i] : std::u16string());
+    labels_[i]->SetEnabledColor(text);
   }
   if (appearing) {
     SetVisible(true);
@@ -104,7 +121,7 @@ void ArclaSplitDropView::Layout(PassKey) {
   if (!fill_->layer()->GetAnimator()->is_animating()) {
     fill_->SetBoundsRect(Half(side_));
   }
-  for (int i = 0; i < 2; ++i) {
+  for (int i = 0; i < count_; ++i) {
     const gfx::Rect half = Half(i);
     gfx::Size size = labels_.at(i)->GetPreferredSize();
     size.set_width(std::min(size.width(), half.width() - 32));
