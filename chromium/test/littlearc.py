@@ -200,9 +200,9 @@ def main():
             time.sleep(0.3)
 
         # The menu's lines, by keys: Up from nothing is its last line, Keyboard Shortcuts...; above it are
-        # Block Ads and Trackers, Import Spaces..., Export Spaces..., Import from Chrome... and then "Links from
-        # other apps" (Import from Arc... is greyed without Arc, and passed over).
-        APPS = (VK_UP, VK_UP, VK_UP, VK_UP, VK_UP, VK_UP, VK_RIGHT)
+        # Block Ads and Trackers, Profiles..., Import Spaces..., Export Spaces..., Import from Chrome... and then
+        # "Links from other apps" (Import from Arc... is greyed without Arc, and passed over).
+        APPS = (VK_UP, VK_UP, VK_UP, VK_UP, VK_UP, VK_UP, VK_UP, VK_RIGHT)
 
         def go_space(name):
             sidebar.js(f"document.querySelector('.arcla-space-dot[title={name}]').click()")
