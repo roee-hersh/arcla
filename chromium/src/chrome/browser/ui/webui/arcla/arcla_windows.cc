@@ -119,6 +119,50 @@ std::string SplitKey(TabStripModel* model, split_tabs::SplitTabId id) {
   return base::JoinString(rows, ",");
 }
 
+// Whether the split with these tabs can go to `to` (the index its first tab
+// will have) in `model` without breaking a folder it is not in, leaving the
+// folder it is in, crossing the favorites' line or breaking another split:
+// the tab strip stops the browser on such a move.
+bool SplitMoveFits(TabStripModel* model,
+                   const std::vector<tabs::TabInterface*>& moving,
+                   int to) {
+  std::vector<int> rest;
+  for (int i = 0; i < model->count(); ++i) {
+    if (!std::ranges::contains(moving, model->GetTabAtIndex(i))) {
+      rest.push_back(i);
+    }
+  }
+  if (to < 0 || to > static_cast<int>(rest.size())) {
+    return false;
+  }
+  const int first = model->GetIndexOfTab(moving.front());
+  const bool pinned = model->IsTabPinned(first);
+  const std::optional<tab_groups::TabGroupId> group =
+      model->GetTabGroupForTab(first);
+  const int before = to > 0 ? rest[to - 1] : -1;
+  const int after = to < static_cast<int>(rest.size()) ? rest[to] : -1;
+  // (Favorites come before every other tab.)
+  if ((before >= 0 && pinned && !model->IsTabPinned(before)) ||
+      (after >= 0 && !pinned && model->IsTabPinned(after))) {
+    return false;
+  }
+  const auto group_at = [&](int i) {
+    return i >= 0 ? model->GetTabGroupForTab(i) : std::nullopt;
+  };
+  if (group) {
+    if (group_at(before) != group && group_at(after) != group) {
+      return false;
+    }
+  } else if (group_at(before) && group_at(before) == group_at(after)) {
+    return false;
+  }
+  if (before >= 0 && after >= 0 && model->GetSplitForTab(before) &&
+      model->GetSplitForTab(before) == model->GetSplitForTab(after)) {
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 // How a window's tabs stand: row by row, in order, whether it is a favorite,
@@ -947,16 +991,23 @@ bool ArclaWindows::Arrange(TabStripModel* s, TabStripModel* t) {
       const std::vector<tabs::TabInterface*> tabs =
           t->GetSplitData(*split)->ListTabs();
       const int start = t->GetIndexOfTab(tabs.front());
-      if (start != target && target < t->count()) {
-        t->MoveSplitTo(*split, target, want.pinned[k],
+      const int size = static_cast<int>(tabs.size());
+      // (Where its first tab ends up: past it, the split's own tabs no longer
+      // count, and it fits before the end.)
+      const int to = std::clamp(start < target ? target - size : target, 0,
+                                t->count() - size);
+      if (start != to && SplitMoveFits(t, tabs, to)) {
+        t->MoveSplitTo(*split, to, want.pinned[k],
                        t->GetTabGroupForTab(start));
       }
       prev = t->GetIndexOfTab(tabs.back());
       k += tabs.size() - 1;
       continue;
     }
-    if (j != target && target < t->count()) {
-      t->MoveWebContentsAt(j, target, /*select_after_move=*/false);
+    // (Where it ends up: past it, the tab itself no longer counts.)
+    const int to = std::min(j < target ? target - 1 : target, t->count() - 1);
+    if (j != to) {
+      t->MoveWebContentsAt(j, to, /*select_after_move=*/false);
     }
     prev = index_of(want.rows[k]);
   }
@@ -1085,6 +1136,14 @@ content::WebContents* ArclaWindows::AddPlaceholder(
       base::TimeTicks(), base::Time(), /*storage_namespace=*/nullptr,
       sessions::SerializedUserAgentOverride(), extra,
       /*from_session_restore=*/false, /*is_active_browser=*/false);
+  if (made) {
+    // Its values in the session now, not only when the file is next written
+    // whole: a placeholder that came back without them would be a row of its
+    // own (a folder's holder, a tab that loads).
+    for (const auto& [key, value] : arcla::TabData::All(made)) {
+      Save(made, key.c_str(), value);
+    }
+  }
   if (made && entry) {
     if (content::NavigationEntry* own =
             made->GetController().GetLastCommittedEntry()) {
