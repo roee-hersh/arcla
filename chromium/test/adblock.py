@@ -424,11 +424,13 @@ def main():
         check(not hits(), "the request reached the ad server")
         check(go(site) == "loaded", "the site's exception was lost by turning it off and on")
 
-        step("In a space with its own logins (its own cookies and site storage): blocked there too")
+        step("In a space with a Profile of its own (its own cookies and site storage): blocked there too")
         sb = s["sidebar"]
         sb.js("arcla.top.handler.addSpace()")
-        sb.wait("arcla.spaces.spaces.length == 2 && arcla.spaces.spaces[1].logins != ''"
+        sb.wait("arcla.spaces.spaces.length == 2"
                 " && document.querySelector('#arcla-space-name').textContent == 'Space 2'", what="a second space")
+        sb.js("arcla.top.handler.newProfile('Ads', arcla.spaces.spaces[1].id)")
+        sb.wait("arcla.spaces.spaces[1].logins != ''", what="the second space in a Profile of its own")
         hits()
         there = cdp.Page(s["browser"].new_tab(other))
         there.wait("document.readyState == 'complete' && !!document.body.dataset.ad", what="the page in the new space")
@@ -436,14 +438,8 @@ def main():
         check(not hits(), "the request reached the ad server from a space with its own logins")
         there.send("Page.close")
         time.sleep(0.5)
-        # The space goes again (its logins with it, which is asked about first).
+        # The space goes again (its Profile stays; nothing is asked).
         sb.js("arcla.top.handler.deleteSpace(arcla.spaces.spaces[1].id)")
-        asked = s["browser"].page("chrome://arcla/sheet.html")
-        asked.wait("[...document.querySelectorAll('#arcla-arc button')].some(b => b.textContent == 'Delete Space')",
-                   what="the question before deleting the space's logins")
-        asked.js("[...document.querySelectorAll('#arcla-arc button')].find(b => b.textContent == 'Delete Space')"
-                 ".setAttribute('data-press', '')")
-        asked.click("#arcla-arc button[data-press]")
         sb.wait("arcla.spaces.spaces.length == 1", what="the second space deleted")
         time.sleep(1)
         s["tab"].send("Page.bringToFront")
@@ -512,7 +508,7 @@ def main():
         check(info() is None, "installed again after a restart")
         check(go(other) == "loaded", "blocking again after a restart")
         # The line is greyed: Up from nothing is Keyboard Shortcuts..., one more Up passes over it to
-        # Import Spaces..., whose file dialog the test does not want; so only its picture is taken.
+        # Profiles..., which the test does not want; so only its picture is taken.
         sidebar_menu(VK_UP, picture="menu-removed-after-restart")
         stop(keep=False)
 

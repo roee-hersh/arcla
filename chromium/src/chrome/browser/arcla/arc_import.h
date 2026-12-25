@@ -105,7 +105,7 @@ struct ArcPlan {
   // The sidebar file was understood.
   bool readable = false;
   std::vector<ArcSpace> spaces;
-  // Of every Arc profile, once each.
+  // Of every Arc profile: an address once in each.
   std::vector<ArcItem> favorites;
   // What cannot come over (easels, notes, arc:// pages).
   int left = 0;

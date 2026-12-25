@@ -113,6 +113,12 @@ constexpr auto kActions = std::to_array<Action>({
      "littleArc", "plus"},
     {"New Space", "Create New Space", How::kSidebar, 0, "newSpace",
      "new-space"},
+    {"New Profile", "Create a New Profile", How::kSidebar, 0, "newProfile",
+     "plus"},
+    {"Change Profile", "Switch Profile|Move Space to Profile", How::kSidebar,
+     0, "changeProfile", "edit"},
+    {"Profiles", "Profile Settings|Manage Profiles", How::kSidebar, 0,
+     "profiles", "settings"},
     {"New Folder", "", How::kSidebar, 0, "newFolder", "folder"},
     {"New Boost", "", How::kSidebar, 0, "boost", "boost"},
     {"Capture", "Screenshot|Snapshot|Cut Out", How::kKey, 0, "capture",
@@ -435,7 +441,9 @@ void ArclaCommandHandler::OnResultChanged(AutocompleteController* controller,
           (std::string(action.title) == "Unpin Tab" &&
            (!page || !arcla::TabData::IsPinnedRow(page) ||
             model->IsTabPinned(active))) ||
-          (id == "littleArc" && browser_->GetProfile()->IsOffTheRecord())) {
+          ((id == "littleArc" || id == "newProfile" ||
+            id == "changeProfile" || id == "profiles") &&
+           browser_->GetProfile()->IsOffTheRecord())) {
         continue;
       }
       int score = Finds(action.title, find);

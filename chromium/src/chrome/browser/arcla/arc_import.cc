@@ -437,8 +437,8 @@ ArcPlan ParseArcSidebar(const base::Value& json) {
     plan.readable = true;
     Sidebar sidebar(container, plan);
 
-    // Favourites are kept per Arc profile; Arcla has one set, shared by
-    // every space.
+    // Favourites are kept per Arc profile, and per Profile here (each in
+    // every space of its Profile): one address once in each.
     std::set<std::string> urls;
     for (const auto& [marker, id] :
          Pairs(container.Find("topAppsContainerIDs"))) {
@@ -448,7 +448,7 @@ ArcPlan ParseArcSidebar(const base::Value& json) {
       std::vector<ArcItem> tabs;
       Flatten(sidebar.Convert(id->GetString(), 0), tabs);
       for (ArcItem& tab : tabs) {
-        if (urls.insert(tab.url).second) {
+        if (urls.insert(ProfileOf(marker) + " " + tab.url).second) {
           tab.profile = ProfileOf(marker);
           plan.favorites.push_back(std::move(tab));
         }

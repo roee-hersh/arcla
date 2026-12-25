@@ -57,16 +57,17 @@ struct Space {
   // The AI panel's provider here (arcla/ai.h): its id, "none" (no AI in
   // this space) or empty (not chosen yet).
   std::string ai;
-  // Its logins (arcla/logins.h): the id of a set of cookies and site storage;
-  // empty for the profile's own. Spaces with the same id are signed in
-  // together.
+  // Its Profile (as in Arc; arcla/logins.h): the id of a set of cookies and
+  // site storage, with the favorites and history that go with it; empty for
+  // Default, the browser's own. Spaces with the same id share them.
   std::string logins;
-  // While it shares another space's: the set it had before, kept for going
-  // back to Own. Empty when it has none kept.
+  // Before Profiles: while it shared another space's logins, the set it had
+  // before, kept for going back to Own. Only read, to make a Profile of it
+  // (SyncProfiles); empty once that is done.
   std::string own;
   // Its history (arcla/space_history.h): "own" (the address bar suggests
   // only pages visited in this space, and other spaces do not suggest them),
-  // or empty for shared with the other spaces.
+  // or empty for shared with the other spaces of its Profile.
   std::string history;
 };
 inline constexpr int kArchiveHours[] = {12, 24, 168, 720};
@@ -94,6 +95,39 @@ std::vector<Space> LoadSpaces(PrefService* prefs);
 void SaveSpaces(PrefService* prefs, const std::vector<Space>& spaces);
 // A new space's id, as the Firefox build makes them.
 std::string NewSpaceId();
+
+// Profiles, as in Arc: a named set of logins (Space::logins) with its
+// favorites and its history; any number of spaces use one. Kept as a list of
+// {id, name} ("arcla.profiles"). Default, the browser's own storage, has the
+// empty id and is not in the list: LoadProfiles puts it first.
+inline constexpr char kProfilesPref[] = "arcla.profiles";
+inline constexpr char kDefaultProfileName[] = "Default";
+struct SpaceProfile {
+  std::string id;
+  std::string name;
+};
+std::vector<SpaceProfile> LoadProfiles(PrefService* prefs);
+// (Default is not written.)
+void SaveProfiles(PrefService* prefs, const std::vector<SpaceProfile>& list);
+// The profile of this id; null for none.
+const SpaceProfile* ProfileOf(const std::vector<SpaceProfile>& list,
+                              std::string_view id);
+// The profile with this name, case and spaces at the ends left aside; null
+// for none.
+const SpaceProfile* ProfileNamed(const std::vector<SpaceProfile>& list,
+                                 std::string_view name);
+// A name as it is kept: spaces at the ends gone, at most 40 letters.
+std::string CleanProfileName(std::string_view name);
+// `name`, or with a number after it when a profile has it already.
+std::string FreeProfileName(const std::vector<SpaceProfile>& list,
+                            const std::string& name);
+// Every set of logins a space has is a profile: one that is not yet (a
+// space's from before Profiles, or from an import) becomes one, named after
+// the first space with it. A set a space kept for going back to Own (before
+// Profiles) becomes one too, named after that space, and is no longer kept
+// by the space. Nothing is deleted or opened again. True when anything was
+// written.
+bool SyncProfiles(PrefService* prefs);
 
 // A new profile's starting space, "Personal", made in this run (empty when
 // the profile had its spaces already): an import takes its place while it

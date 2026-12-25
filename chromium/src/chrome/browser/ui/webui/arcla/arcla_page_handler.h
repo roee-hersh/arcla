@@ -172,9 +172,16 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void AddSpace() override;
   void UpdateSpace(arcla::mojom::SpacePtr space) override;
   void DeleteSpace(const std::string& space_id) override;
-  void SetSpaceLogins(const std::string& space_id,
-                      const std::string& like_space_id,
-                      SetSpaceLoginsCallback callback) override;
+  void SetSpaceProfile(const std::string& space_id,
+                       const std::string& profile_id) override;
+  void NewProfile(const std::string& name,
+                  const std::string& space_id,
+                  NewProfileCallback callback) override;
+  void RenameProfile(const std::string& profile_id,
+                     const std::string& name,
+                     RenameProfileCallback callback) override;
+  void DeleteProfile(const std::string& profile_id) override;
+  void DeleteUnusedProfiles() override;
   void MoveTabToSpace(const std::string& tab_id,
                       const std::string& space_id) override;
   void MakeSplit(const std::string& onto, const std::string& other) override;
@@ -287,8 +294,21 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   std::map<int32_t, std::unique_ptr<VisitWatcher>> visit_watchers_;
 
   void DeleteSpaceNow(const std::string& space_id);
-  // Logins per space (arcla_page_handler_logins.cc).
+  // Logins per space and Profiles (arcla_page_handler_logins.cc).
   std::string LoginsOfSpace(const std::string& space_id) const;
+  // What is wrong with a Profile's name (empty: nothing); `except` is the
+  // Profile being renamed.
+  std::string ProfileNameError(const std::string& name,
+                               const std::string& except) const;
+  // The space goes to the Profile (saving opens its tabs again).
+  void MoveSpaceToProfile(const std::string& space_id,
+                          const std::string& profile_id);
+  // The Profiles go: their spaces to Default, their storage and history
+  // deleted.
+  void DeleteProfilesNow(const std::vector<std::string>& ids);
+  // The Profile named so (made when there is none), for an import; "" for
+  // Default.
+  std::string ProfileForImport(const std::string& name);
   // Keeps each tab's logins with it in the session.
   void MarkLogins();
   // Opens the tab again in its place with these logins: same address and
@@ -303,7 +323,6 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void QueueEnforceLogins();
   bool logins_queued_ = false;
   std::set<int32_t> logins_failed_;
-  int reopened_ = 0;
   // The index of the window's tab with this tab service id, or -1.
   int IndexOf(const std::string& tab_id) const;
   // Marks a pinned row and saves the mark with the session.
@@ -547,6 +566,12 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void OnSpacesRead(const base::FilePath& path,
                     base::expected<arcla::SpacesFile, std::string> file);
   void OnSpacesSheet(const std::string& button);
+  // The Arcla Profile for an Arc profile folder: Default for Arc's first,
+  // else the Profile of the same name (made when there is none).
+  std::string ArcProfileLogins(const std::string& folder);
+  // The Profile of an Arc profile's folder if there is one ("" for Arc's
+  // Default), without making one.
+  std::optional<std::string> ArcProfileFound(const std::string& folder) const;
   // One space of the file at a time, so the window is not held up.
   void ImportNextSpace();
   void FinishImport();
@@ -560,7 +585,8 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
       int index,
       bool pinned_row,
       std::optional<tab_groups::TabGroupId> group,
-      bool favorite);
+      bool favorite,
+      const std::string* logins = nullptr);
   // A row (a tab or a split) at the end of the rows above the line, or of
   // the folder.
   void AddImportedRow(const arcla::FileItem& row,
@@ -593,6 +619,8 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
     std::optional<arcla::ArcState> state;
     // The Arc profiles that hold browser data.
     std::vector<std::string> profiles;
+    // The name Arc shows for each profile folder (Profiles, as in Arc).
+    std::map<std::string, std::string> profile_names;
   };
   struct ArcImport {
     ArcImport();

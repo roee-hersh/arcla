@@ -1702,9 +1702,11 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
 }
 
 /* The space's menu (the Firefox build's #arcla-editor, arcla.css): a popover
- * in the sidebar under the space's name row. */
+ * in the sidebar under the space's name row. Change Profile and the Profiles
+ * list (.arcla-panel) look the same. */
 #arcla-link-editor,
-#arcla-editor {
+#arcla-editor,
+.arcla-panel {
   --panel: light-dark(rgba(255, 255, 255, 0.96), rgba(40, 40, 46, 0.96));
   --panel-fg: light-dark(#1d1d1f, #f2f2f4);
   --panel-dim: light-dark(rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.5));
@@ -1724,7 +1726,8 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
 }
 
 #arcla-link-editor label,
-#arcla-editor label {
+#arcla-editor label,
+.arcla-panel label {
   display: block;
   margin: 10px 0 5px;
   font-size: 11px;
@@ -1735,18 +1738,21 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
 }
 
 #arcla-link-editor label:first-child,
-#arcla-editor label:first-child {
+#arcla-editor label:first-child,
+.arcla-panel label:first-child {
   margin-top: 0;
 }
 
 #arcla-link-editor .pop-row,
-#arcla-editor .pop-row {
+#arcla-editor .pop-row,
+.arcla-panel .pop-row {
   display: flex;
   gap: 6px;
 }
 
 #arcla-link-editor input[type='text'],
-#arcla-editor input[type='text'] {
+#arcla-editor input[type='text'],
+.arcla-panel input[type='text'] {
   appearance: none;
   height: 30px;
   padding: 0 9px;
@@ -1760,7 +1766,8 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
 }
 
 #arcla-link-editor input[type='text']:focus,
-#arcla-editor input[type='text']:focus {
+#arcla-editor input[type='text']:focus,
+.arcla-panel input[type='text']:focus {
   box-shadow: 0 0 0 2px var(--arcla-accent);
 }
 
@@ -1779,13 +1786,15 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
   color: light-dark(#b3261e, #ff8a80);
 }
 
-#arcla-editor .swatches {
+#arcla-editor .swatches,
+.arcla-panel .swatches {
   display: grid;
   grid-template-columns: repeat(8, 1fr);
   gap: 6px;
 }
 
-#arcla-editor .swatch {
+#arcla-editor .swatch,
+.arcla-panel .swatch {
   appearance: none;
   aspect-ratio: 1;
   border: 0;
@@ -1794,19 +1803,22 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
   box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
 }
 
-#arcla-editor .swatch.sel {
+#arcla-editor .swatch.sel,
+.arcla-panel .swatch.sel {
   outline: 2px solid var(--panel-fg);
   outline-offset: 2px;
 }
 
-#arcla-editor .seg {
+#arcla-editor .seg,
+.arcla-panel .seg {
   display: flex;
   padding: 2px;
   border-radius: 8px;
   background: var(--panel-line);
 }
 
-#arcla-editor .seg button {
+#arcla-editor .seg button,
+.arcla-panel .seg button {
   appearance: none;
   flex: 1;
   height: 26px;
@@ -1818,29 +1830,34 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
   font-size: 12px;
 }
 
-#arcla-editor .seg button.sel {
+#arcla-editor .seg button.sel,
+.arcla-panel .seg button.sel {
   background: light-dark(#fff, #1b1b1f);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
   font-weight: 600;
 }
 
 /* Look: Colour shows the dots and Appearance; Theme shows the installed Firefox themes. */
-#arcla-editor .seg.look {
+#arcla-editor .seg.look,
+.arcla-panel .seg.look {
   margin-bottom: 8px;
 }
 
-#arcla-editor .seg.archive button {
+#arcla-editor .seg.archive button,
+.arcla-panel .seg.archive button {
   padding: 0;
   white-space: nowrap;
 }
 
-/* History's hint, before the Logins part. */
-#arcla-editor .history-hint {
+/* History's hint, before the Profile part. */
+#arcla-editor .history-hint,
+.arcla-panel .history-hint {
   margin-bottom: 12px;
 }
 
 #arcla-link-editor .hint,
-#arcla-editor .hint {
+#arcla-editor .hint,
+.arcla-panel .hint {
   color: var(--panel-dim);
   font-size: 11px;
   line-height: 15px;
@@ -1849,11 +1866,13 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
 
 /* The AI panel's provider: the Firefox build's select, its arrow drawn here
  * (a select cannot colour a background picture). */
-#arcla-editor .select {
+#arcla-editor .select,
+.arcla-panel .select {
   position: relative;
 }
 
-#arcla-editor .select::after {
+#arcla-editor .select::after,
+.arcla-panel .select::after {
   background-color: currentColor;
   content: '';
   height: 12px;
@@ -1866,7 +1885,8 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
   width: 12px;
 }
 
-#arcla-editor select {
+#arcla-editor select,
+.arcla-panel select {
   appearance: none;
   background: var(--panel-line);
   border: 0;
@@ -1880,32 +1900,25 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
   width: 100%;
 }
 
-/* Logins: Own, or Shared with the other spaces listed (a dot of each space's
- * colour, a tick on the ones whose logins this space uses). Shared alone
- * shows the list and changes nothing. */
-#arcla-editor .logins .seg {
-  margin-bottom: 6px;
-}
-
-#arcla-editor:not([logins='shared']) .logins-shared {
-  display: none;
-}
-
-#arcla-editor .themes {
+/* Profile: the Profiles listed, a tick on the space's; New Profile... and
+ * Profiles... after them. */
+#arcla-editor .themes,
+.arcla-panel .themes {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 264px;
+  max-height: 238px;
   overflow-y: auto;
 }
 
-#arcla-editor .theme {
+#arcla-editor .theme,
+.arcla-panel .theme {
   appearance: none;
   display: flex;
   align-items: center;
   gap: 10px;
   flex: none;
-  height: 32px;
+  height: 28px;
   padding: 0 8px;
   border: 0;
   border-radius: 7px;
@@ -1916,11 +1929,14 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
 }
 
 #arcla-editor .theme:hover,
-#arcla-editor .theme.sel {
+.arcla-panel .theme:hover,
+#arcla-editor .theme.sel,
+.arcla-panel .theme.sel {
   background: var(--panel-line);
 }
 
-#arcla-editor .theme .name {
+#arcla-editor .theme .name,
+.arcla-panel .theme .name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -1928,18 +1944,21 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
   white-space: nowrap;
 }
 
-#arcla-editor .theme .tick {
+#arcla-editor .theme .tick,
+.arcla-panel .theme .tick {
   flex: none;
   width: 14px;
   height: 14px;
 }
 
-#arcla-editor .theme.sel .tick {
+#arcla-editor .theme.sel .tick,
+.arcla-panel .theme.sel .tick {
   background: currentColor;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.5 12.2 2.8 8.5l1.1-1.1 2.6 2.6 5.6-5.6 1.1 1.1z'/%3E%3C/svg%3E") center / 14px no-repeat;
 }
 
-#arcla-editor .spaces .dot {
+#arcla-editor .spaces .dot,
+.arcla-panel .spaces .dot {
   flex: none;
   width: 10px;
   height: 10px;
@@ -1948,14 +1967,16 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
   box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
 }
 
-#arcla-editor .logins .note {
+#arcla-editor .profile .note,
+.arcla-panel .profile-chooser .note {
   margin: 6px 2px 0;
   font-size: 11.5px;
   line-height: 1.4;
   color: var(--panel-dim);
 }
 
-#arcla-editor .pop-danger {
+#arcla-editor .pop-danger,
+.arcla-panel .pop-danger {
   appearance: none;
   width: 100%;
   height: 30px;
@@ -1968,12 +1989,95 @@ html[arcla-mac] #arcla-divider:not(:hover) #arcla-clear {
   font-weight: 500;
 }
 
-#arcla-editor .pop-danger:hover {
+#arcla-editor .pop-danger:hover,
+.arcla-panel .pop-danger:hover {
   background: rgba(229, 72, 77, 0.12);
 }
 
-#arcla-editor button {
+#arcla-editor button,
+.arcla-panel button {
   cursor: default;
+}
+
+/* Profiles, as in Arc: New Profile's name, the Profiles list's rows. */
+.arcla-panel {
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+
+#arcla-editor .profile-actions,
+.arcla-panel .profile-actions {
+  display: flex;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+#arcla-editor .new-profile,
+#arcla-editor .manage-profiles,
+.arcla-panel .new-profile,
+.arcla-panel .manage-profiles {
+  flex: 1;
+  min-width: 0;
+  color: var(--arcla-accent);
+}
+
+#arcla-editor .new-profile-form,
+.arcla-panel .new-profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 6px;
+}
+
+#arcla-editor .new-profile-form[hidden],
+.arcla-panel .new-profile-form[hidden] {
+  display: none;
+}
+
+#arcla-editor .hint.error,
+.arcla-panel .hint.error {
+  color: light-dark(#b3261e, #ff8a80);
+}
+
+#arcla-editor .hint.error:empty,
+.arcla-panel .hint.error:empty {
+  display: none;
+}
+
+#arcla-profiles .about {
+  margin: 0 2px 10px;
+}
+
+#arcla-profiles .profile-row {
+  padding: 8px 0;
+  border-top: 0.5px solid var(--panel-line);
+}
+
+#arcla-profiles .profile-rename {
+  flex: 1;
+}
+
+#arcla-profiles .profile-rename:disabled {
+  background: none;
+  font-weight: 600;
+}
+
+#arcla-profiles .count {
+  align-self: center;
+  flex: none;
+  color: var(--panel-dim);
+  font-size: 11.5px;
+}
+
+#arcla-profiles .pop-danger.small {
+  height: 26px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+#arcla-profiles .pop-danger:disabled {
+  opacity: 0.4;
+  background: none;
 }
 
 /* A split view (docs/firefox/19-split-view.png): one row like any other,

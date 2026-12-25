@@ -1,8 +1,8 @@
 # Arcla
 
 A sidebar-first browser in the spirit of Arc, built on Chromium: vertical tabs, spaces with their own colours and
-logins, favorites, pinned tabs, folders, split view, Peek and a command bar instead of a toolbar. Chrome
-extensions and Google sign-in work as in Chrome.
+Profiles (logins, favorites and history), pinned tabs, folders, split view, Peek and a command bar instead of a
+toolbar. Chrome extensions and Google sign-in work as in Chrome.
 
 ![Arcla: a space named Personal with a folder Work holding a folder Inner, tabs below the line, and a page beside it](docs/pictures/folders.png)
 
@@ -33,11 +33,16 @@ move with **Export Spaces** there and **Import Spaces** here.
 - **Spaces** – each with its own tabs, name, icon, colour and Appearance (Auto, Light, Dark). Switch with the dots
   at the bottom, two fingers sideways on the sidebar, or the shortcuts below; the **+** at the bottom makes one. A start reopens every space as it was
   left.
-- **Logins per space** – a new space has its own cookies and sign-ins, so you can be signed in to one site as
-  two people; **Logins → Shared** in the space's **…** menu puts it on another space's. History, bookmarks,
-  saved passwords and extensions are shared.
-- **History per space** – **History → This Space Only** has the address bar suggest only what was visited in
-  that space.
+- **Profiles** – as in Arc, a Profile holds its own cookies and sign-ins, favorites and history, so you can be
+  signed in to one site as two people. Any number of spaces use one; Default is the browser's own. The space's
+  **…** menu shows its Profile with a tick: pick another (Arcla asks first, in Arc's words) or **New Profile…**.
+  **New Profile** and **Change Profile** are in the command bar and the File menu; **Profiles…** (the sidebar's
+  menu, the command bar) lists them to rename, with how many spaces use each, **Delete this Profile** (its
+  spaces go to Default; its cookies, storage and history are deleted) and **Delete unused Profiles**. A new
+  space takes the Profile of the space on screen. Saved passwords, bookmarks and extensions are shared by
+  every Profile.
+- **History per Profile** – the address bar suggests what was visited in the space's Profile; **History → This
+  Space Only** narrows it to that space.
 - **Command bar** – `⌘T` opens it over the page; nothing is made until you choose. `⌘L` or a click on the pill
   edits the address in place. As in Arc, it also runs actions by name: type "new folder", "copy url as
   markdown", "dark" or "split" and press Enter.
@@ -113,6 +118,10 @@ move with **Export Spaces** there and **Import Spaces** here.
 
 ![Arcla in a dark space: the command bar floating in the middle of an empty page](docs/pictures/dark-command-bar.png)
 
+**Profiles**, the list from the sidebar's menu
+
+![Arcla's Profiles list: Default, Work, Side, Errands and Travel, each with how many spaces use it and Delete this Profile](docs/pictures/profiles.png)
+
 ## Layout
 
 - [`chromium/`](chromium/README.md) – Arcla: its new files (`src/`), the patch to Chromium's own files,
@@ -134,7 +143,9 @@ A Developer ID signature (and with it no **Open Anyway** step, and iCloud Keycha
 build, a Windows release (the installer script exists: `chromium/scripts/package.ps1`), updates that install
 themselves, Arc's and Chrome's saved passwords and cookies on a Mac (their key is in the Keychain), syncing
 spaces between computers, Google Safe Browsing (it needs a key Arcla does not have), custom JavaScript in
-Boosts, and Arc's panel after a capture (Save, Edit), Capture Full Page and Capture in Portrait Mode.
+Boosts, Arc's panel after a capture (Save, Edit), Capture Full Page and Capture in Portrait Mode, and saved
+passwords and extensions of their own for each Profile (they are shared by every Profile; the History page,
+`⌘Y`, lists every Profile's visits).
 
 ## License
 

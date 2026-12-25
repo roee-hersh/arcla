@@ -13,8 +13,10 @@ it holds before anything is done, and Esc cancels; Import builds the spaces afte
 new profile's empty starting space goes, the rows are in the file's order with their folders (one
 inside another) and splits, a closed folder stays closed, and no imported tab is loaded before it is clicked; Export
 writes the spaces with what each has above the line (web pages only) and the favourites, and says
-what it wrote; the written file imported again adds numbered copies and no second favourite;
-everything is there after a restart; in a profile that has tabs the starting space stays.
+what it wrote, each space with its Profile by name; the written file imported again adds numbered copies in the
+same Profiles and no second favourite; everything is there after a restart; in a profile that has tabs the
+starting space stays; a Profile the file names that is not here is made once, and its spaces share it (a file
+without Profiles gives a space with logins of its own a Profile of its own, named after it).
 Screenshots: the menu, the sheet before importing, after, and after exporting.
 """
 import argparse
@@ -314,6 +316,9 @@ def main():
         assert v["name"] == "Work" and v["favorites"] == ["Fav1"] and v["below"] == [], v
         logins = s["sidebar"].js("arcla.spaces.spaces.map(s => s.logins)")
         assert logins[0] != "" and logins[1] == "", f"Work has logins of its own, Play the browser's: {logins}"
+        # A file without Profiles: a space with logins of its own gets a Profile of its own, named after it.
+        profiles = s["sidebar"].js("arcla.spaces.profiles.map(p => [p.id, p.name])")
+        assert profiles == [["", "Default"], [logins[0], "Work"]], profiles
 
         step("5. No imported tab is loaded before it is clicked")
         time.sleep(1)
@@ -360,7 +365,7 @@ def main():
         p = lambda t: tab(f"{site}/p/{t}", t)  # noqa: E731
         want = [
             {"name": "Work", "icon": "\U0001F4BC", "color": "mint", "appearance": "dark", "theme": None,
-             "logins": "own", "archiveAfterHours": 24, "aiPanel": "claude",
+             "logins": "own", "profile": "Work", "archiveAfterHours": 24, "aiPanel": "claude",
              "pinned": [
                  p("Mail"),
                  {"type": "folder", "name": "Docs", "color": "blue", "collapsed": False, "items": [
@@ -369,7 +374,7 @@ def main():
                  {"type": "split", "tabs": [p("One"), p("Two")]},
              ]},
             {"name": "Play", "icon": "", "color": "peach", "appearance": "auto", "theme": None,
-             "logins": "firefox", "archiveAfterHours": 12, "aiPanel": "",
+             "logins": "firefox", "profile": "Default", "archiveAfterHours": 12, "aiPanel": "",
              "pinned": [
                  p("Games"),
                  {"type": "folder", "name": "Closed", "color": "green", "collapsed": True, "items": [p("Hidden")]},
@@ -383,11 +388,12 @@ def main():
         # Writing the file loaded nothing. (Games was loaded when its space was shown.)
         assert not any(r in REQUESTS for r in ("/p/Left", "/p/Deep", "/p/One", "/p/Hidden")), REQUESTS
 
-        step("8. The written file imported again: numbered copies beside them, no second favourite")
+        step("8. The written file imported again: numbered copies beside them, in the same Profiles; no second "
+             "favourite")
         import_file(out)
         v = sheet_with("Import Spaces")
         assert [i[1] for i in v["items"]] == ["\U0001F4BC Work (2)", "Play (2)", "Favourites"], v["items"]
-        assert len(v["notes"]) == 1 and "own logins" in v["notes"][0], v  # Work's copy starts signed out
+        assert v["notes"] == [], v  # (the file's Profiles are here: nobody starts signed out)
         press("Import")
         v = sheet_with("Spaces imported")
         assert v["status"] == ["ok", "2 spaces, 9 pinned tabs, 3 folders, 2 split views, 0 favourites"], v
@@ -396,10 +402,11 @@ def main():
         sheet_gone()
         v = wait(state, lambda v: v["dots"] == ["Work", "Play", "Work (2)*", "Play (2)"] and v["above"] == work,
                  "the copy of Work")
-        # (The copy has new logins of its own, and no favourite was made with them.)
-        assert v["favorites"] == [] and v["below"] == [], v
+        # (The copy is in Work's Profile, by its name: Work's favourite is in it too.)
+        assert v["favorites"] == ["Fav1"] and v["below"] == [], v
         logins = s["sidebar"].js("arcla.spaces.spaces.map(s => s.logins)")
-        assert logins[2] not in ("", logins[0]) and logins[1] == logins[3] == "", logins
+        assert logins[2] == logins[0] != "" and logins[1] == logins[3] == "", logins
+        assert len(s["sidebar"].js("arcla.spaces.profiles")) == 2, s["sidebar"].js("arcla.spaces.profiles")
         dot("Work")
         v = wait(state, lambda v: v["above"] == work + ["Note"], "Work as it was")
         assert v["below"][:1] == ["Loose"], v
@@ -412,7 +419,7 @@ def main():
         assert [d.rstrip("*") for d in v["dots"]] == ["Work", "Play", "Work (2)", "Play (2)"], v
         dot("Work (2)")
         v = wait(state, lambda v: v["above"] == work, "the copy's rows after a restart")
-        assert v["favorites"] == [], v
+        assert v["favorites"] == ["Fav1"], v
         dot("Work")
         v = wait(state, lambda v: v["name"] == "Work" and v["favorites"] == ["Fav1"], "Work's favourite after a restart")
         dot("Play (2)")
@@ -434,6 +441,25 @@ def main():
         dot("Personal")
         v = wait(state, lambda v: v["below"] == ["Mine"], "Personal as it was")
         assert v["above"] == [] and v["favorites"] == ["Fav2"], v
+
+        step("11. Profiles by name: a Profile the file names that is not here is made, once")
+        trips = write("trips.json", {"format": "arcla-spaces", "version": 1, "spaces": [
+            {"name": "Trip", "color": "sky", "appearance": "auto", "logins": "own", "profile": "Travel",
+             "pinned": [tab(f"{site}/p/Map", "Map")]},
+            {"name": "Trip 2", "color": "sand", "appearance": "auto", "logins": {"shareWith": 0},
+             "profile": "travel", "pinned": []}], "favorites": []})
+        import_file(trips)
+        v = sheet_with("Import Spaces")
+        assert len(v["notes"]) == 1 and "own logins" in v["notes"][0], v  # (Travel is new here)
+        press("Import")
+        sheet_with("Spaces imported")
+        press("Show my spaces")
+        sheet_gone()
+        wait(state, lambda v: v["dots"][-2:] == ["Trip*", "Trip 2"], "the two trips")
+        by_name = dict(s["sidebar"].js("arcla.spaces.spaces.map(s => [s.name, s.logins])"))
+        profiles = s["sidebar"].js("arcla.spaces.profiles.map(p => [p.id, p.name, p.spaces])")
+        assert by_name["Trip"] == by_name["Trip 2"] != "", by_name
+        assert [by_name["Trip"], "Travel", 2] in profiles and len(profiles) == 3, profiles
         print("ok", flush=True)
     finally:
         try:

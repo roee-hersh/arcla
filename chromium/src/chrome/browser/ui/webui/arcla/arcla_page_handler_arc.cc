@@ -25,6 +25,7 @@
 #include "chrome/browser/arcla/arc_import.h"
 #include "chrome/browser/arcla/spaces.h"
 #include "chrome/browser/arcla/spaces_file.h"
+#include "chrome/browser/arcla/logins.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_group_model.h"
@@ -116,6 +117,10 @@ std::unique_ptr<ArclaPageHandler::ArcRead> ArclaPageHandler::ReadArc(
   read->state = arcla::LoadArcState(profile_dir);
   if (!read->found->user_data.empty()) {
     read->profiles = arcla::ArcProfiles(read->found->user_data);
+    for (const arcla::ChromeProfile& profile :
+         arcla::ChromeProfiles(read->found->user_data)) {
+      read->profile_names[profile.folder] = profile.name;
+    }
   }
   return read;
 }
@@ -652,6 +657,32 @@ void ArclaPageHandler::AddArcFolder(
   }
 }
 
+std::string ArclaPageHandler::ArcProfileLogins(const std::string& folder) {
+  if (folder.empty() || folder == "Default" || !arc_ || !arc_->read) {
+    return std::string();
+  }
+  const auto named = arc_->read->profile_names.find(folder);
+  return ProfileForImport(named != arc_->read->profile_names.end()
+                              ? named->second
+                              : folder);
+}
+
+std::optional<std::string> ArclaPageHandler::ArcProfileFound(
+    const std::string& folder) const {
+  if (folder.empty() || folder == "Default" || !arc_ || !arc_->read) {
+    return std::string();
+  }
+  const auto named = arc_->read->profile_names.find(folder);
+  const std::vector<arcla::SpaceProfile> profiles =
+      arcla::LoadProfiles(browser_->GetProfile()->GetPrefs());
+  if (const arcla::SpaceProfile* found = arcla::ProfileNamed(
+          profiles, named != arc_->read->profile_names.end() ? named->second
+                                                            : folder)) {
+    return found->id;
+  }
+  return std::nullopt;
+}
+
 void ArclaPageHandler::ImportNextArcSpace() {
   if (!arc_ || !arc_->running) {
     return;
@@ -677,6 +708,8 @@ void ArclaPageHandler::ImportNextArcSpace() {
                        .mode = from.dark ? "dark" : "auto",
                        .archive_after = 12,
                        .ai = ""};
+    // Its Profile, as in Arc: the spaces of one Arc profile share one.
+    space.logins = ArcProfileLogins(from.profile);
     id = space.id;
     spaces.push_back(std::move(space));
     arcla::SaveSpaces(browser_->GetProfile()->GetPrefs(), spaces);
@@ -709,24 +742,31 @@ void ArclaPageHandler::ImportNextArcSpace() {
 void ArclaPageHandler::FinishArcImport() {
   TabStripModel* model = browser_->GetTabStripModel();
   PrefService* prefs = browser_->GetProfile()->GetPrefs();
-  // Favourites are shared by every space. One already there is not added
-  // again.
+  // Favourites are in every space of their Profile: each in its Arc
+  // profile's, as Arc keeps them (made by its spaces, just before). One already there (in that Profile) is not
+  // added again.
   std::set<std::string> have;
   for (int i = 0; i < model->IndexOfFirstNonPinnedTab(); ++i) {
-    have.insert(model->GetWebContentsAt(i)->GetVisibleURL().spec());
+    content::WebContents* contents = model->GetWebContentsAt(i);
+    have.insert(arcla::LoginsOf(contents) + " " +
+                contents->GetVisibleURL().spec());
   }
   for (const arcla::ArcItem& favorite : arc_->favorites) {
     if (arc_->stop) {
       break;
     }
     arc_->state.ids.insert(favorite.arc_id);
-    if (!have.insert(GURL(favorite.url).spec()).second) {
+    // (An Arc profile none of whose spaces came over has no Profile here:
+    // its favourites go in the space on screen's, where they can be seen.)
+    const std::string logins =
+        ArcProfileFound(favorite.profile).value_or(LoginsOfSpace(Active()));
+    if (!have.insert(logins + " " + GURL(favorite.url).spec()).second) {
       continue;
     }
     if (AddImportedTab(ToFile(favorite), Active(),
                        model->IndexOfFirstNonPinnedTab(),
                        /*pinned_row=*/false, std::nullopt,
-                       /*favorite=*/true)) {
+                       /*favorite=*/true, &logins)) {
       ++arc_->made.favorites;
     }
   }

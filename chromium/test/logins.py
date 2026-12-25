@@ -3,18 +3,19 @@ test/logins.py).
 
     py -3 logins.py C:/cr/chromium/src/out/Arcla/chrome.exe --out DIR
 
-Each space's cookies and site storage are kept apart (a storage partition of the profile for each set of
-logins, in Storage/ext/arcla-logins-<id>; the first space has the browser's own). The space's menu has a Logins switch, Own | Shared: a space
-can use another's. What is checked: a new space is signed out; new tabs and links opened from a page keep
-the space's logins; favorites follow the logins; changing a space's logins opens its tabs again in place
-(pinned row, folder, split, the one on screen); Move to Space; back to Own; deleting a space (asked first when
-its logins go with it); a new window; a restart; Peek and GitHub folders.
+Each Profile's cookies and site storage are kept apart (a storage partition of the Chromium profile for each
+Profile, in Storage/ext/arcla-logins-<id>; Default has the browser's own). The space's menu has its Profile
+(profiles.py checks the Profiles themselves). What is checked: a new space has the Profile of the space on
+screen; New Profile... puts a space in a new Profile, signed out; new tabs and links opened from a page keep
+the space's logins; favorites follow the logins; moving a space to another Profile asks first, then opens its
+tabs again in place (pinned row, folder, split, the one on screen); Move to Space; back to Default; deleting a
+space (nothing asked: its Profile stays); a new window; a restart; Peek and GitHub folders.
 
 It serves its own pages on 127.0.0.1: /set?v=X sets a cookie, /show has the cookie as its title ("who=X", or
 "who=none"). No real sites. The real mouse and keyboard are not used.
 
-Screenshots: the new space's menu, a Peek, the menu sharing another space's logins, the question before
-deleting.
+Screenshots: the space's menu with its new Profile, a Peek, the question before moving a space, the menu
+after.
 """
 
 import argparse
@@ -88,20 +89,19 @@ STATE = """
 }))()
 """
 
-# The space's menu.
+# The space's menu: its Profile part.
 EDITOR = """
 (() => {
   const e = document.querySelector('#arcla-editor');
-  const l = e.querySelector('.logins');
+  const p = e.querySelector('.profile');
   return {
     open: e.matches(':popover-open'),
-    shown: !!l,
-    logins: e.getAttribute('logins'),
-    sel: [...e.querySelectorAll('[data-logins].sel, [data-share].sel')].map(
-        b => b.dataset.logins ? b.textContent : b.title),
-    list: !!l && getComputedStyle(e.querySelector('.logins-shared')).display != 'none',
-    others: [...e.querySelectorAll('[data-share]')].map(b => b.title),
-    note: l?.querySelector('.note').textContent ?? '',
+    shown: !!p,
+    profiles: [...e.querySelectorAll('[data-profile]')].map(b => b.title),
+    sel: [...e.querySelectorAll('[data-profile].sel')].map(b => b.title),
+    form: !!p && !p.querySelector('.new-profile-form').hidden,
+    error: p?.querySelector('.new-profile-form .error').textContent ?? '',
+    note: p?.querySelector('.note').textContent ?? '',
   };
 })()
 """
@@ -219,6 +219,12 @@ def main():
     def close_editor():
         js("document.querySelector('#arcla-editor').hidePopover()")
 
+    def type_into_editor(text):
+        """New Profile's name typed in the space's menu (as typing does: the field, then Enter)."""
+        js("(() => { const i = document.querySelector('#arcla-editor .profile-name'); i.focus(); "
+           f"i.value = {json.dumps(text)}; i.dispatchEvent(new Event('input')); "
+           "i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); })()")
+
     def sheet():
         if not s["sheet"]:
             s["sheet"] = s["browser"].page("chrome://arcla/sheet.html")
@@ -246,28 +252,34 @@ def main():
         wait(state, lambda v: v["rows"] == ["|", "set home"], "the first page")
         first = spaces()[0]["name"]
 
-        step("one space: the browser's own logins, no Logins section, a cookie set")
+        step("one space: Default, the browser's own logins; its menu shows the Profile; a cookie set")
         assert spaces()[0]["logins"] == "", f"the first space's logins: {spaces()[0]}"
         e = open_editor()
-        assert not e["shown"], f"a sole space shows a Logins section: {e}"
+        assert e["shown"] and e["profiles"] == ["Default"] and e["sel"] == ["Default"], f"the menu: {e}"
         close_editor()
         show("home", "the first space")
 
-        step("a new space has its own logins: signed out, its menu on Own")
+        step("a new space has the Profile of the space on screen; New Profile... puts it in a new one, signed out")
         js("arcla.top.handler.addSpace()")
         wait(state, lambda v: v["space"] == "Space 2", "the new space")
         rename("Space 2", "Work")
         work = "Work"
-        wc = space(work)["logins"]
-        assert re.fullmatch(r"l[0-9A-F]{16}", wc), f"the new space's logins: {wc!r}"
+        assert space(work)["logins"] == "", f"the new space's Profile: {space(work)}"
+        show("home", "the new space, in Default")
         e = open_editor()
-        assert e["shown"] and e["logins"] == "own" and e["sel"] == ["Own"] and not e["list"], f"new space's menu: {e}"
-        assert "own cookies" in e["note"], f"note: {e['note']!r}"
-        assert e["others"] == [first], f"the spaces to share with: {e['others']}"
+        press_in_sidebar("document.querySelector('#arcla-editor [data-new-profile]')")
+        wait(editor, lambda v: v["form"], "New Profile's name asked for")
+        type_into_editor("Work")
+        wc = wait(lambda: space(work)["logins"], lambda v: v != "", "Work in its new Profile")
+        assert re.fullmatch(r"l[0-9A-F]{16}", wc), f"the new Profile's id: {wc!r}"
+        assert not sheet()["shown"], "a new Profile asked before moving the space"
+        e = wait(editor, lambda v: v["sel"] == ["Work"] and not v["form"], "the menu with Work's Profile ticked")
+        assert e["profiles"] == ["Default", "Work"], f"the menu: {e}"
+        assert "belong to Work" in e["note"], f"note: {e['note']!r}"
         time.sleep(0.4)
-        shot("new-space")
+        shot("new-profile")
         close_editor()
-        show("none", "the new space")
+        show("none", "the new space in its new Profile")
         set_work = open_tab("/set?v=work", "set work")
         show("work", "the new space after signing in")
         go(first)
@@ -304,16 +316,17 @@ def main():
         set_work.send("Page.bringToFront")
         wait(state, lambda v: v["space"] == work, "Work, after its favorite was brought on screen from another space")
 
-        step("a third space with tabs (a pinned row, a folder, a split) shares Work's logins")
+        step("a third space in Default with tabs (a pinned row, a folder, a split) moves to Work's Profile, "
+             "asked first")
+        go(first)
         js("arcla.top.handler.addSpace()")
         wait(state, lambda v: v["space"] == "Space 3", "the third space")
         rename("Space 3", "Work 2")
-        w2c = space("Work 2")["logins"]
-        assert w2c not in ("", wc), f"Work 2's logins: {w2c!r}"
-        open_tab("/set?v=w2", "set w2")
+        assert space("Work 2")["logins"] == "", f"Work 2's Profile: {space('Work 2')}"
+        open_tab("/Notes", "Notes")
         open_tab("/Fav2", "Fav2")
         js(f"arcla.sidebar.setFavorite({json.dumps(tab_id('Fav2'))}, true)")
-        wait(state, lambda v: v["favs"] == ["Fav2"], "Work 2's favorite")
+        wait(state, lambda v: v["favs"] == ["Fav2"], "Default's favorite")
         for name in ("Alpha", "Beta", "Gamma", "Delta"):
             open_tab("/" + name, name)
         js(f"arcla.sidebar.setPinnedRow({json.dumps(tab_id('Alpha'))}, true)")
@@ -321,33 +334,44 @@ def main():
         type_name(sidebar, "Things")
         ids = [tab_id(t).split(":")[0] for t in ("Gamma", "Delta")]
         js(f"arcla.top.handler.makeSplit({json.dumps(ids[0])}, {json.dumps(ids[1])})")
-        open_tab("/show", "who=w2")
-        want = ["folder:Things", "  Beta", "Alpha", "|", "who=w2", "split:Gamma+Delta", "set w2"]
+        open_tab("/show", "who=home")  # (in Default, as the first space)
+        want = ["folder:Things", "  Beta", "Alpha", "|", "who=home", "split:Gamma+Delta", "Notes"]
         before = wait(state, lambda v: v["rows"] == want, "Work 2's rows")
         e = open_editor()
-        assert e["logins"] == "own" and e["others"] == [first, work], f"Work 2's menu: {e}"
-        press_in_sidebar("document.querySelector('#arcla-editor [data-logins=shared]')")
-        e = wait(editor, lambda v: v["logins"] == "shared", "Shared chosen")
-        assert e["sel"] == ["Shared"] and e["list"], f"Shared alone: {e}"
-        assert "Choose the space" in e["note"], f"note: {e['note']!r}"
-        assert space("Work 2")["logins"] == w2c, "choosing Shared alone changed the logins"
-        press_in_sidebar("document.querySelector('#arcla-editor [data-share][title=Work]')")
-        wait(lambda: space("Work 2")["logins"], lambda v: v == wc, "Work 2 with Work's logins")
-        e = wait(editor, lambda v: "reloaded" in v["note"], "the note about reloaded tabs")
-        assert e["sel"] == ["Shared", "Work"], f"menu after sharing: {e}"
-        assert "Signed in wherever Work is." in e["note"], f"note: {e['note']!r}"
-        assert "6 open tabs reloaded" in e["note"], f"note: {e['note']!r}"
+        assert e["sel"] == ["Default"] and e["profiles"] == ["Default", "Work"], f"Work 2's menu: {e}"
+        press_in_sidebar("document.querySelector('#arcla-editor [data-profile=" + json.dumps(wc) + "]')")
+        v = wait(sheet, lambda v: v["shown"], "the question before moving Work 2")
+        assert v["title"] == "Move \u201cWork 2\u201d to \u201cWork\u201d?", f"the question: {v}"
+        assert "Each Profile has different browser data" in v["text"], f"the question: {v['text']!r}"
+        assert "you might get logged out of some websites, see different Favorites up top" in v["text"], v["text"]
+        assert v["buttons"] == ["Cancel", "Move Space"], f"buttons: {v['buttons']}"
+        time.sleep(0.5)
+        shot("move-question")
+        press_sheet("Cancel")
+        wait(sheet, lambda v: not v["shown"], "the question closed")
+        assert space("Work 2")["logins"] == "", "Cancel moved the space"
+        close_editor()
+        open_editor()
+        press_in_sidebar("document.querySelector('#arcla-editor [data-profile=" + json.dumps(wc) + "]')")
+        wait(sheet, lambda v: v["shown"], "the question again")
+        time.sleep(0.5)  # (a click before it is drawn is lost)
+        press_sheet("Move Space")
+        wait(lambda: space("Work 2")["logins"], lambda v: v == wc, "Work 2 in Work's Profile")
+        close_editor()
+        open_editor()
+        e = wait(editor, lambda v: v["sel"] == ["Work"], "Work 2's menu with Work ticked")
+        assert "shared with Work." in e["note"], f"note: {e['note']!r}"
         time.sleep(0.4)
-        shot("shared")
+        shot("moved")
         close_editor()
         # Same rows, in place; the one on screen is loaded again and is signed in as Work.
-        want = ["folder:Things", "  Beta", "Alpha", "|", "who=work", "split:Gamma+Delta", "set w2"]
+        want = ["folder:Things", "  Beta", "Alpha", "|", "who=work", "split:Gamma+Delta", "Notes"]
         after = wait(state, lambda v: v["rows"] == want and v["selected"] == "who=work",
                      "Work 2's rows opened again in place, the one on screen with Work's logins")
         assert after["space"] == "Work 2", f"the space on screen: {after['space']}"
-        assert before["selected"] == "who=w2"
-        assert after["favs"] == ["set work"], f"Work 2's favorites while it shares Work's logins: {after['favs']}"
-        show("work", "Work 2, sharing Work's logins")
+        assert before["selected"] == "who=home"
+        assert after["favs"] == ["set work"], f"Work 2's favorites in Work's Profile: {after['favs']}"
+        show("work", "Work 2, in Work's Profile")
 
         step("Move to Space: a tab from the first space to Work opens with Work's logins; the window stays")
         go(first)
@@ -364,66 +388,40 @@ def main():
         wait(state, lambda v: v["rows"].count("who=work") == 3 and "who=home" not in v["rows"],
              "the moved tab loaded with Work's logins")
 
-        step("back to Own: Work 2 gets the logins it had")
+        step("back to Default: Work 2 has the browser's own logins and Default's favorite again")
         go("Work 2")
-        e = open_editor()
-        assert e["logins"] == "shared" and e["sel"] == ["Shared", "Work"], f"Work 2's menu: {e}"
-        press_in_sidebar("document.querySelector('#arcla-editor [data-logins=own]')")
-        wait(lambda: space("Work 2")["logins"], lambda v: v == w2c, f"Work 2's own logins {w2c} back")
-        e = wait(editor, lambda v: v["sel"] == ["Own"], "the menu on Own")
-        close_editor()
-        wait(state, lambda v: v["favs"] == ["Fav2"], "Work 2's own favorite back with Own")
-        show("w2", "Work 2, back to its own logins")
-
-        step("deleting a space that is the last with its logins asks first; Cancel keeps it")
         open_editor()
-        press_in_sidebar("document.querySelector('#arcla-editor .pop-danger')")
-        v = wait(sheet, lambda v: v["shown"], "the question before deleting Work 2's logins")
-        assert v["title"] == "Delete \u201cWork 2\u201d?", f"the question: {v}"
-        assert "Its tabs move to Work and open with Work\u2019s logins." in v["text"], f"the question: {v['text']!r}"
-        assert "Work 2\u2019s cookies and sign-ins are deleted." in v["text"], f"the question: {v['text']!r}"
-        assert v["buttons"] == ["Cancel", "Delete Space"], f"buttons: {v['buttons']}"
+        press_in_sidebar("document.querySelector('#arcla-editor [data-profile=\"\"]')")
+        wait(sheet, lambda v: v["shown"] and "\u201cDefault\u201d" in v["title"], "the question")
         time.sleep(0.5)
-        shot("delete-question")
-        press_sheet("Cancel")
-        wait(sheet, lambda v: not v["shown"], "the question closed")
-        assert space("Work 2") is not None, "Cancel deleted the space"
-        assert len(sets_on_disk()) == 2, f"sets of logins on disk: {sets_on_disk()}"
+        press_sheet("Move Space")
+        wait(lambda: space("Work 2")["logins"], lambda v: v == "", "Work 2 in Default again")
+        close_editor()
+        open_editor()
+        wait(editor, lambda v: v["sel"] == ["Default"], "the menu on Default")
+        close_editor()
+        wait(state, lambda v: v["favs"] == ["Fav2"], "Default's favorite back")
+        wait(state, lambda v: v["selected"] == "who=home", "the tab on screen signed in as Default")
+        show("home", "Work 2, back in Default")
 
-        step("Delete Space: its tabs move to Work with Work's logins, its own logins are deleted")
+        step("Delete Space: nothing asked; its tabs move to Work with Work's logins; the Profiles stay")
         rows2 = [r for r in state()["rows"] if r != "|"]
         open_editor()
         press_in_sidebar("document.querySelector('#arcla-editor .pop-danger')")
-        wait(sheet, lambda v: v["shown"], "the question")
-        time.sleep(0.5)  # (a click before it is drawn is lost)
-        press_sheet("Delete Space")
         wait(spaces, lambda v: [sp["name"] for sp in v] == [first, work], "Work 2 deleted")
+        assert not sheet()["shown"], "deleting a space asked"
         v = wait(state, lambda v: v["space"] == work, "Work on screen")
-        v = wait(state, lambda v: sorted(v["favs"]) == ["Fav2", "set work"],
-                 "Work 2's favorite joined Work's logins")
+        v = wait(state, lambda v: v["favs"] == ["set work"], "Work's favorite in Work")
         # Its tab on screen stays on screen, loaded again and signed in as Work; the others wait.
-        v = wait(state, lambda v: "who=w2" not in v["rows"] and v["selected"] == "who=work",
+        v = wait(state, lambda v: "who=home" not in v["rows"] and v["selected"] == "who=work",
                  "Work 2's tab on screen loaded with Work's logins")
         for row in rows2:
-            row = "who=work" if row == "who=w2" else row
+            row = "who=work" if row == "who=home" else row
             assert row in v["rows"], f"{row!r} of Work 2 was lost: {v['rows']}"
         assert v["rows"].count("who=work") == 4, f"Work's rows: {v['rows']}"
+        assert js("arcla.spaces.profiles.map(p => p.name)") == ["Default", "Work"], "a Profile went with the space"
+        assert sets_on_disk() == ["arcla-logins-" + wc], f"sets of logins on disk: {sets_on_disk()}"
         show("work", "Work, after Work 2 was deleted")
-
-        step("a space that shares logins is deleted without a question; the logins it kept for Own go too")
-        js("arcla.top.handler.addSpace()")
-        wait(state, lambda v: v["space"] == "Space 3", "another space")
-        own = space("Space 3")["logins"]
-        open_tab("/show", "who=none")
-        js(f"arcla.top.handler.setSpaceLogins({json.dumps(space('Space 3')['id'])}, {json.dumps(space(work)['id'])})")
-        wait(lambda: space("Space 3")["logins"], lambda v: v == wc, "Space 3 sharing Work's logins")
-        wait(state, lambda v: v["selected"] == "who=work", "Space 3's tab signed in as Work")
-        js(f"arcla.top.handler.deleteSpace({json.dumps(space('Space 3')['id'])})")
-        wait(spaces, lambda v: [sp["name"] for sp in v] == [first, work], "Space 3 deleted")
-        assert not sheet()["shown"], "deleting a space that shares logins asked"
-        assert space(work)["logins"] == wc and own != wc
-        wait(state, lambda v: v["space"] == work, "Work on screen")
-        show("work", "Work, after the sharing space was deleted")
 
         step("a new window on Work starts with Work's logins")
         made = sidebar.send("Target.createTarget", url=base + "/show", newWindow=True)
@@ -449,12 +447,12 @@ def main():
             go(name)
             v = wait(state, lambda v: v["rows"] == saved[name]["rows"] and v["favs"] == saved[name]["favs"],
                      f"{name}'s rows and favorites after the restart")
-        assert state()["favs"] == [], "Work's favorites in the first space after the restart"
+        assert state()["favs"] == ["Fav2"], f"the first space has Default's favorite only: {state()['favs']}"
         show("home", "the first space after the restart")
         go(work)
         show("work", "Work after the restart")
-        # The deleted spaces' logins are gone from the disk too (the browser's sweep, at the start).
-        wait(sets_on_disk, lambda v: v == ["arcla-logins-" + wc], "only Work's logins left on disk", timeout=60)
+        # Only Work's Profile has a set of its own on disk.
+        assert sets_on_disk() == ["arcla-logins-" + wc], f"sets of logins on disk: {sets_on_disk()}"
 
         step("a GitHub folder asks GitHub with its space's logins")
         del SEEN[:]

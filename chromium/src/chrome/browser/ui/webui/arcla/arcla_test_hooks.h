@@ -30,6 +30,9 @@ class WebUIDataSource;
 //   chrome://arcla/test/menu                the open menu's items, as JSON
 //   chrome://arcla/test/menu?vk=40          what an arrow, Enter or Escape
 //                                           would do in it
+//   chrome://arcla/test/mainmenu            the menu bar's items, as JSON:
+//                                           [menu, item, enabled, M, I] each
+//   chrome://arcla/test/mainmenu?menu=M&item=I   that item chosen
 //
 // `id` may be left out: the window that was opened first. x and y count from
 // the window's top left.
