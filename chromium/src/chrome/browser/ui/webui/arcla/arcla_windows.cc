@@ -82,7 +82,7 @@ int IndexOfRow(TabStripModel* model, const std::string& row) {
 // The values that are each tab's own, not the row's.
 bool IsOwnKey(const std::string& key) {
   return key == arcla::kRowKey || key == arcla::kPlaceholderKey ||
-         key == arcla::kLoginsKey;
+         key == arcla::kLoginsKey || key == arcla::kClosedWithHistoryKey;
 }
 
 // Sets one of Arcla's values on a tab and saves it with the session.
@@ -204,21 +204,28 @@ ArclaWindows* ArclaWindows::For(Profile* profile, bool make) {
 
 // static
 void ArclaWindows::Add(BrowserWindowInterface* browser,
+                       const void* owner,
                        base::RepeatingClosure marks_changed) {
   if (!Shares(browser)) {
     return;
   }
   For(browser->GetProfile(), /*make=*/true)
-      ->AddWindow(browser, std::move(marks_changed));
+      ->AddWindow(browser, owner, std::move(marks_changed));
 }
 
 // static
-void ArclaWindows::Remove(BrowserWindowInterface* browser) {
+void ArclaWindows::Remove(BrowserWindowInterface* browser,
+                          const void* owner) {
   if (!browser) {
     return;
   }
   ArclaWindows* windows = For(browser->GetProfile(), /*make=*/false);
   if (!windows || !windows->Has(browser)) {
+    return;
+  }
+  // (An old handler going after its window's new one came.)
+  if (auto it = windows->owners_.find(browser);
+      it != windows->owners_.end() && it->second != owner) {
     return;
   }
   windows->RemoveWindow(browser);
@@ -345,21 +352,66 @@ std::vector<BrowserWindowInterface*> ArclaWindows::ByActivation() const {
 }
 
 void ArclaWindows::AddWindow(BrowserWindowInterface* browser,
+                             const void* owner,
                              base::RepeatingClosure marks_changed) {
+  owners_[browser] = owner;
+  marks_changed_[browser] = std::move(marks_changed);
   if (Has(browser)) {
+    // Its sidebar started again before the old one went: its new sidebar
+    // draws the rows as the others have them.
+    MarkDirty(browser);
+    for (BrowserWindowInterface* other : ByActivation()) {
+      if (other != browser) {
+        MarkDirty(other);
+        break;
+      }
+    }
     return;
   }
-  marks_changed_[browser] = std::move(marks_changed);
+  // Whether it shared before in this run (its sidebar started again).
+  const bool was_joined = joined_.contains(browser->GetSessionID().id());
   // The window the rows come from: the one used last.
   const std::vector<BrowserWindowInterface*> before = ByActivation();
   windows_.push_back(browser);
   browser->GetTabStripModel()->AddObserver(this);
   if (!before.empty()) {
-    // Its rows first (all new to this window), then this window's own (a new
-    // window's new tab) to the others.
-    MarkDirty(before.front());
-    MarkDirty(browser);
+    // The rows the others have.
+    std::set<std::string> known;
+    for (BrowserWindowInterface* other : before) {
+      TabStripModel* model = other->GetTabStripModel();
+      for (int i = 0; i < model->count(); ++i) {
+        known.insert(RowOf(model->GetWebContentsAt(i)));
+      }
+    }
+    known.erase(std::string());
+    TabStripModel* here = browser->GetTabStripModel();
+    if (was_joined) {
+      // Back after its sidebar started again: the placeholders of rows the
+      // others no longer have were closed meanwhile and close here too; its
+      // tabs with no row yet are new and go to the others; the others' order
+      // stands.
+      {
+        base::AutoReset<int> applying(&applying_, applying_ + 1);
+        for (int i = here->count() - 1; i >= 0; --i) {
+          content::WebContents* contents = here->GetWebContentsAt(i);
+          const std::string row = RowOf(contents);
+          // (Only placeholders: a page is never lost, it goes to the others.)
+          if (!row.empty() && !known.contains(row) && IsPlaceholder(contents) &&
+              here->count() > 1) {
+            here->CloseWebContentsAt(i, TabCloseTypes::CLOSE_NONE);
+          }
+        }
+      }
+      MarkDirty(browser);
+      MarkDirty(before.front());
+    } else {
+      // A new window: its rows first (all new to it), then its own (its new
+      // tab) to the others.
+      MarkDirty(before.front());
+      MarkDirty(browser);
+    }
   }
+  joined_.insert(browser->GetSessionID().id());
   settle_timer_.Start(FROM_HERE, base::Seconds(1),
                       base::BindOnce(&ArclaWindows::Settle,
                                      base::Unretained(this)));
@@ -373,6 +425,7 @@ void ArclaWindows::RemoveWindow(BrowserWindowInterface* browser) {
   leaving_.erase(browser);
   data_rows_.erase(browser);
   marks_changed_.erase(browser);
+  owners_.erase(browser);
 }
 
 void ArclaWindows::MarkDirty(BrowserWindowInterface* browser,
@@ -431,6 +484,7 @@ void ArclaWindows::OnTabStripModelChanged(
         fresh_.insert(added.contents.get());
         // A row closed and opened again (Reopen Closed Tab).
         closed_.erase(RowOf(added.contents));
+        closed_with_history_.erase(RowOf(added.contents));
       }
       MarkDirty(browser);
       break;
@@ -445,6 +499,11 @@ void ArclaWindows::OnTabStripModelChanged(
         // (A tab opened again in its place, with other logins, keeps it.)
         if (!row.empty() && IndexOfRow(tab_strip_model, row) < 0) {
           closed_.insert(row);
+          if (!arcla::TabData::Get(removed.contents,
+                                   arcla::kClosedWithHistoryKey)
+                   .empty()) {
+            closed_with_history_.insert(row);
+          }
         }
       }
       MarkDirty(browser);
@@ -579,6 +638,8 @@ void ArclaWindows::Flush() {
   }
   std::erase_if(closed_,
                 [&](const std::string& row) { return !present.contains(row); });
+  std::erase_if(closed_with_history_,
+                [&](const std::string& row) { return !present.contains(row); });
   // The sidebars draw the values that came to their tabs.
   if (!sources.empty()) {
     const std::vector<raw_ptr<BrowserWindowInterface>> all = windows_;
@@ -661,7 +722,14 @@ void ArclaWindows::Reconcile(BrowserWindowInterface* from,
         // (The folder there closed it, not a person here.)
         arcla::TabData::Set(contents, arcla::kGithubKey, "");
       }
-      t->CloseWebContentsAt(i, TabCloseTypes::CLOSE_NONE);
+      // The page itself leaves the Recently Closed entry, with its history
+      // (a placeholder leaves none: TabStripModel).
+      // The page leaves the Recently Closed entry, with its history, when
+      // its placeholder was closed so as to leave one (TabStripModel).
+      t->CloseWebContentsAt(i, !IsPlaceholder(contents) &&
+                                       closed_with_history_.contains(row)
+                                   ? TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB
+                                   : TabCloseTypes::CLOSE_NONE);
     }
   }
   // Rows new there get a placeholder here.

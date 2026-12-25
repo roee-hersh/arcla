@@ -256,12 +256,52 @@ def main():
         wait_rows(s2, rows, "Zeta in the second window")
         zeta_window = window_of(session, zeta)
         other = s2 if zeta_window == w1 else s1
+        # Zeta's page goes on to a second page, so that it has history.
+        browser.page(page_url("Zeta")).send("Page.navigate", url=page_url("Zeta2"))
+        rows = ["*Gamma", "folder:Work", "  Delta", "Beta", "|", "Zeta2", "Alpha"]
+        wait_rows(s1, rows, "Zeta2 in the first window")
+        wait_rows(s2, rows, "Zeta2 in the second window")
         # (Its row in the window without its page: the close button there.)
-        other.js(f"{tab_row('Zeta')}.querySelector('.close').click()")
+        other.js(f"{tab_row('Zeta2')}.querySelector('.close').click()")
         rows = ["*Gamma", "folder:Work", "  Delta", "Beta", "|", "Alpha"]
         wait_rows(s1, rows, "Zeta closed from its stand-in, in the first window")
         wait_rows(s2, rows, "Zeta closed from its stand-in, in the second window")
-        assert not pages_titled(browser, "Zeta"), "Zeta's page is still open"
+        assert not pages_titled(browser, "Zeta2"), "Zeta's page is still open"
+
+        step("5b. Reopen Closed Tab brings it back with its history")
+        for kind in ("rawKeyDown", "keyUp"):
+            alpha.key_event(type=kind, key="T", code="KeyT", windowsVirtualKeyCode=84, nativeVirtualKeyCode=84,
+                            modifiers=10)
+        end = time.time() + cdp.TIMEOUT
+        while not pages_titled(browser, "Zeta2"):
+            assert time.time() < end, "Zeta did not come back"
+            time.sleep(0.1)
+        back = cdp.Page(pages_titled(browser, "Zeta2")[0])
+        browser.pages.append(back)
+        back.wait("document.readyState == 'complete'", what="Zeta's page loaded again")
+        assert back.js("history.length") >= 2, "Zeta came back without its history"
+        rows = ["*Gamma", "folder:Work", "  Delta", "Beta", "|", "Zeta2", "Alpha"]
+        wait_rows(s1, rows, "Zeta back in the first window")
+        wait_rows(s2, rows, "Zeta back in the second window")
+        back.send("Page.close")
+        rows = ["*Gamma", "folder:Work", "  Delta", "Beta", "|", "Alpha"]
+        wait_rows(s1, rows, "Zeta closed again, in the first window")
+        wait_rows(s2, rows, "Zeta closed again, in the second window")
+
+        step("5c. A sidebar that starts again keeps the rows, and a tab closed meanwhile stays closed")
+        theta = session.send("Target.createTarget", url=page_url("Theta"))["targetId"]
+        rows = ["*Gamma", "folder:Work", "  Delta", "Beta", "|", "Theta", "Alpha"]
+        wait_rows(s1, rows, "Theta in the first window")
+        wait_rows(s2, rows, "Theta in the second window")
+        s2.send("Runtime.evaluate", expression="location.reload()")
+        session.send("Target.closeTarget", targetId=theta)
+        s2.wait(READY, what="the second window's sidebar again")
+        rows = ["*Gamma", "folder:Work", "  Delta", "Beta", "|", "Alpha"]
+        wait_rows(s1, rows, "Theta closed in the first window")
+        wait_rows(s2, rows, "Theta closed in the second window, after its sidebar started again")
+        time.sleep(1.5)  # (After the check a second after a window joins.)
+        wait_rows(s1, rows, "Theta still closed in the first window")
+        assert not pages_titled(browser, "Theta"), "Theta came back"
 
         step("6. A split moves whole")
         choose(s1, "Alpha")

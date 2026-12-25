@@ -250,7 +250,7 @@ ArclaPageHandler::ArclaPageHandler(
   }
   WatchVisits();
   // The same rows in every window, as in Arc.
-  ArclaWindows::Add(browser_,
+  ArclaWindows::Add(browser_, this,
                     base::BindRepeating(&ArclaPageHandler::SendPinnedRows,
                                         weak_factory_.GetWeakPtr()));
 }
@@ -307,7 +307,7 @@ void ArclaPageHandler::WatchVisits() {
 }
 
 ArclaPageHandler::~ArclaPageHandler() {
-  ArclaWindows::Remove(browser_);
+  ArclaWindows::Remove(browser_, this);
   visit_watchers_.clear();
   menu_runner_.reset();
   adblock_.reset();

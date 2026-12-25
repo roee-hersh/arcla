@@ -57,6 +57,9 @@ inline constexpr char kOwnLoginsValue[] = "-";
 // (ui/webui/arcla/arcla_windows.h).
 inline constexpr char kRowKey[] = "arcla.row";
 inline constexpr char kPlaceholderKey[] = "arcla.ph";
+// On a placeholder being closed in a way that leaves a Recently Closed entry:
+// the window with its page closes that with one (not saved).
+inline constexpr char kClosedWithHistoryKey[] = "arcla.ph.history";
 
 class TabData : public content::WebContentsUserData<TabData> {
  public:

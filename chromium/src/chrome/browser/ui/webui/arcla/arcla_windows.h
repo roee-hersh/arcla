@@ -65,9 +65,12 @@ class ArclaWindows : public TabStripModelObserver {
   // The window's sidebar starts or ends: it shares its rows from now on, or
   // no longer. `marks_changed` draws the sidebar's marks again (pinned rows,
   // folders, spaces), after another window's values came to its tabs.
+  // `owner` is the sidebar's handler: a sidebar that starts again makes its
+  // new handler before the old one goes, and only the latest one counts.
   static void Add(BrowserWindowInterface* browser,
+                  const void* owner,
                   base::RepeatingClosure marks_changed);
-  static void Remove(BrowserWindowInterface* browser);
+  static void Remove(BrowserWindowInterface* browser, const void* owner);
   // The row's page, wherever it is: `contents` itself unless it is a
   // placeholder; null when the row has no page in any window.
   static content::WebContents* PageOf(content::WebContents* contents);
@@ -107,6 +110,7 @@ class ArclaWindows : public TabStripModelObserver {
   std::vector<BrowserWindowInterface*> ByActivation() const;
 
   void AddWindow(BrowserWindowInterface* browser,
+                 const void* owner,
                  base::RepeatingClosure marks_changed);
   void RemoveWindow(BrowserWindowInterface* browser);
   // `structure`: its rows changed (opened, closed, moved, pinned, folders,
@@ -174,8 +178,12 @@ class ArclaWindows : public TabStripModelObserver {
   // In the order they came (the first is the lead).
   std::vector<raw_ptr<BrowserWindowInterface>> windows_;
   std::set<raw_ptr<BrowserWindowInterface>> leaving_;
+  // The windows (session ids) that shared in this run, still open or not.
+  std::set<int> joined_;
   std::map<raw_ptr<BrowserWindowInterface>, base::RepeatingClosure>
       marks_changed_;
+  // Each window's sidebar handler (Add's `owner`).
+  std::map<raw_ptr<BrowserWindowInterface>, const void*> owners_;
   // Changed since the last flush, in the order they changed, and in each the
   // rows whose values changed.
   std::vector<raw_ptr<BrowserWindowInterface>> dirty_;
@@ -184,6 +192,9 @@ class ArclaWindows : public TabStripModelObserver {
   // Rows closed in a window (by a person or the browser): closed in every
   // window. Forgotten once no window has them.
   std::set<std::string> closed_;
+  // Of those, the ones closed through a placeholder in a way that leaves a
+  // Recently Closed entry: the page leaves it.
+  std::set<std::string> closed_with_history_;
   // Tabs that came into a window since the last flush (by address only: a
   // duplicate's own row id).
   std::set<raw_ptr<const content::WebContents>> fresh_;
