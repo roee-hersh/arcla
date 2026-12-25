@@ -184,10 +184,10 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   blank half is a row once a page loads in it; greyed for a tab in a split already);
   separating or closing one half leaves the tabs in place. Favorites and a tab already in a split are refused.
   As in Arc, a split holds up to four pages, all side by side or all stacked (the row shows two to four equal
-  tabs): Add Split View (Control+Shift+= on every platform, as Arc's; the tab menu; the command bar) adds a
+  tabs): Add Split View (Control+Shift+= on a Mac, as Arc's, and Ctrl+Alt+= elsewhere, where Ctrl+Shift+= is Chrome's zoom in; the tab menu; the command bar) adds a
   blank page as its last pane with the command bar over it, or with the tab menu that tab; a tab dragged over
   the page of a split of two or three offers its place among the panes along the split's way (the edge is the
-  first or last), and dropped it joins there. Close this Split Pane (Control+Shift+-) closes the page in use and
+  first or last), and dropped it joins there. Close this Split Pane (Control+Shift+-; Ctrl+Alt+- off the Mac) closes the page in use and
   the others stay a split (the pane beside it in use); Separate Page from Split View takes the page in use out,
   a row right after the split; Convert to Horizontal / Vertical Split View stacks the pages or puts them side by
   side again. Each divider resizes the two pages beside it. A fifth page is refused. A split is kept through a

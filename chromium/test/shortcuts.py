@@ -287,10 +287,10 @@ def main():
             ("space", "Go to space 1 to 9", "Ctrl+1 \u2026 9"),
             ("copyLink", "Copy the page's link, without tracking parameters", "Ctrl+Shift+C"),
             ("capture", "Capture a part of the page", "Ctrl+Shift+2"),
-            # Arc's split view keys: the Control key on a Mac too.
-            ("addSplit", "Add a page to the split view", "⌃⇧=" if cdp.MAC else "Ctrl+Shift+="),
+            # Arc's split view keys: the Control key on a Mac; Ctrl+Alt elsewhere (Ctrl+Shift+= zooms in).
+            ("addSplit", "Add a page to the split view", "⌃⇧=" if cdp.MAC else "Ctrl+Alt+="),
             ("closeSplitPane", "Close the page in use in the split view",
-             "⌃⇧-" if cdp.MAC else "Ctrl+Shift+-"),
+             "⌃⇧-" if cdp.MAC else "Ctrl+Alt+-"),
             ("ai", "Open or close the AI panel", "Ctrl+Alt+X"),
             ("littleArc", "A Little Arcla for a quick search", "Ctrl+Alt+N"),
             ("peekClose", "In a Peek: close it", "Esc"),
