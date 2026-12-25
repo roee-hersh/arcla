@@ -59,6 +59,12 @@ move with **Export Spaces** there and **Import Spaces** here.
   split on that side, `⌃⇧-` closes the page in use, and the command bar's **Separate Page from Split View** and
   **Convert to Horizontal / Vertical Split View** take one out or stack them. Drag a divider to resize the two
   pages beside it.
+- **Same tabs in every window** – as in Arc, every window shows the same favorites, pinned tabs, folders, split
+  views and tabs. A tab's page is open in one window at a time: click its row in another window and the page
+  comes there as it is (nothing reloads), and the window it left says **This tab is open in another window**,
+  with **Bring It Here**. A tab opened, closed, pinned or put in a folder in one window is so in all; a folder
+  is open or closed in each window on its own. Closing a window gives its pages to the window used last.
+  Private windows and Little Arcla keep their own tabs.
 - **Peek** – Shift+click a link and it opens floating over the page. In a favorite or pinned tab a link to
   another site opens there too. Keep it as a tab or a split, or `Esc` to close it.
 - **AI panel** – Claude, ChatGPT, Gemini, Copilot or Le Chat beside the page, signed in on the provider's own

@@ -10,6 +10,8 @@
 #include <string>
 #include <string_view>
 
+#include "base/callback_list.h"
+#include "base/functional/callback.h"
 #include "content/public/browser/web_contents_user_data.h"
 
 namespace arcla {
@@ -48,6 +50,17 @@ inline constexpr char kHomeTitleKey[] = "arcla.home.title";
 inline constexpr char kLoginsKey[] = "arcla.logins";
 inline constexpr char kOwnLoginsValue[] = "-";
 
+// The same rows in every window, as in Arc: every tab has a row id, the same
+// in each window for the same row. A row's page lives in one window; in each
+// other window the row is a placeholder (kPlaceholderKey "1"): a light tab
+// with the row's values and its address and title to draw, never loaded
+// (ui/webui/arcla/arcla_windows.h).
+inline constexpr char kRowKey[] = "arcla.row";
+inline constexpr char kPlaceholderKey[] = "arcla.ph";
+// On a placeholder being closed in a way that leaves a Recently Closed entry:
+// the window with its page closes that with one (not saved).
+inline constexpr char kClosedWithHistoryKey[] = "arcla.ph.history";
+
 class TabData : public content::WebContentsUserData<TabData> {
  public:
   TabData(const TabData&) = delete;
@@ -66,6 +79,12 @@ class TabData : public content::WebContentsUserData<TabData> {
   // Chromium's own pinned tabs, and is not this.)
   static bool IsPinnedRow(content::WebContents* contents);
   static bool IsHolder(content::WebContents* contents);
+  // A row that is open in another window (kPlaceholderKey).
+  static bool IsPlaceholder(content::WebContents* contents);
+
+  // Runs `callback` with the tab after each Set that changes a value.
+  static base::CallbackListSubscription AddChangedCallback(
+      base::RepeatingCallback<void(content::WebContents*)> callback);
 
   // Every value of the tab, for the session.
   static const std::map<std::string, std::string>& All(

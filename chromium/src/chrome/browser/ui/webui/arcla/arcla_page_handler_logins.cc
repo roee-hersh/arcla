@@ -65,6 +65,10 @@ void ArclaPageHandler::MarkLogins() {
   TabStripModel* model = browser_->GetTabStripModel();
   for (int i = 0; i < model->count(); ++i) {
     content::WebContents* contents = model->GetWebContentsAt(i);
+    // (A placeholder keeps its page's: it never loads.)
+    if (arcla::TabData::IsPlaceholder(contents)) {
+      continue;
+    }
     const std::string saved = Saved(arcla::LoginsOf(contents));
     if (arcla::TabData::Get(contents, arcla::kLoginsKey) != saved) {
       MarkValue(i, arcla::kLoginsKey, saved);
@@ -205,6 +209,7 @@ int ArclaPageHandler::EnforceLogins() {
     content::WebContents* contents = model->GetWebContentsAt(i);
     const tabs::TabHandle handle = model->GetTabAtIndex(i)->GetHandle();
     if (arcla::TabData::IsHolder(contents) ||
+        arcla::TabData::IsPlaceholder(contents) ||
         logins_failed_.contains(handle.raw_value())) {
       continue;
     }

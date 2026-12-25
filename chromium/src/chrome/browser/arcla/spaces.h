@@ -135,6 +135,13 @@ void SetActionHandler(int window_id, ActionHandler handler);
 // False when the window has no sidebar to take it.
 bool RunAction(int window_id, const std::string& action);
 
+// A window about to close (by its session id), before its pages are asked
+// whether they may go: the same rows in every window hand its pages to
+// another window first (ui/webui/arcla/arcla_windows.h). One handler.
+using WindowClosingHandler = base::RepeatingCallback<void(int window_id)>;
+void SetWindowClosingHandler(WindowClosingHandler handler);
+void WindowClosing(int window_id);
+
 }  // namespace arcla
 
 #endif  // CHROME_BROWSER_ARCLA_SPACES_H_

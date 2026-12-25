@@ -30,4 +30,22 @@ class ArclaPeekThrottle : public content::NavigationThrottle {
   const char* GetNameForLogging() override;
 };
 
+// The same rows in every window (ui/webui/arcla/arcla_windows.h): a row's
+// placeholder, a tab whose page is open in another window, never loads. Its
+// page is brought over instead when it is chosen.
+class ArclaPlaceholderThrottle : public content::NavigationThrottle {
+ public:
+  static void MaybeCreateAndAdd(content::NavigationThrottleRegistry& registry);
+
+  explicit ArclaPlaceholderThrottle(
+      content::NavigationThrottleRegistry& registry);
+  ArclaPlaceholderThrottle(const ArclaPlaceholderThrottle&) = delete;
+  ArclaPlaceholderThrottle& operator=(const ArclaPlaceholderThrottle&) = delete;
+  ~ArclaPlaceholderThrottle() override;
+
+  // content::NavigationThrottle:
+  ThrottleCheckResult WillStartRequest() override;
+  const char* GetNameForLogging() override;
+};
+
 #endif  // CHROME_BROWSER_UI_VIEWS_FRAME_ARCLA_PEEK_THROTTLE_H_
