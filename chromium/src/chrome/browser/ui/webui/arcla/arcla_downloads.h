@@ -58,6 +58,7 @@ class ArclaDownloads : public download::AllDownloadItemNotifier::Observer {
                          download::DownloadItem* item) override;
 
  private:
+  void CheckFiles(content::DownloadManager* manager);
   void SendSoon();
   void SendNow();
   // One of the rows (not one the list leaves out); null when there is none.

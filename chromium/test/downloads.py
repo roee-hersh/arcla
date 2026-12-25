@@ -278,6 +278,25 @@ def main():
             bar.key_event(type=kind, key="Enter", code="Enter", windowsVirtualKeyCode=13, nativeVirtualKeyCode=13)
         sidebar.wait("!document.querySelector('#arcla-downloads').hidden", what="the Downloads from the bar")
         page.wait(f"innerWidth == {wide}", what="the sidebar shown")
+
+        step("8b. A second window, opened once the downloads have been read, has the list too")
+        # (Its list starts on a download manager that is already up: that once crashed the browser.)
+        before = {t["id"] for t in browser.targets()}
+        sidebar.send("Target.createTarget", url="about:blank", newWindow=True)
+        end = time.time() + 20
+        while True:
+            other = [t for t in browser.targets() if t["id"] not in before and t["url"] == "chrome://arcla/"
+                     and "webSocketDebuggerUrl" in t]
+            if other:
+                break
+            assert proc.poll() is None, "the browser quit when the second window opened"
+            assert time.time() < end, "no sidebar in the second window"
+            time.sleep(0.2)
+        second = cdp.Page(other[0])
+        second.wait("document.documentElement.hasAttribute('arcla-ready')", what="the second window's sidebar")
+        second.wait("!document.querySelector('#arcla-downloads-btn').hidden", what="the button in the second window")
+        second.click("#arcla-downloads-btn")
+        second.wait(f"{ROWS}.length == 3", what="the three downloads in the second window")
     finally:
         film_go.set()
         cdp.quit(proc, browser, profile, keep_profile=True)
