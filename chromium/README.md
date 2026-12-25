@@ -75,6 +75,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   its own path is on it, unless its own is the site's front page); a favorite
   keeps its icon. Over the icon an arrow, and a click takes the tab back; the tab's menu starts with **Back to
   Pinned URL**. A GitHub folder's row is on its pull request on any of its pages, and keeps its title and state.
+  One left on a blank page (no address, nothing to show) loads its own page again when it comes on screen.
   Differences: Arc's way to save another page as the pinned one is not built yet.
 - folders (the browser's tab groups) above the divider: the folder button makes an empty one with its name being
   typed, a click opens or closes it (the tab on screen stays in sight), rows in it are 16 further in, it stays
