@@ -219,6 +219,9 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void UpdateCheck(UpdateCheckCallback callback) override;
   void UpdateOffer(const std::string& offer) override;
   void UpdateOpen(const std::string& url) override;
+  void UpdaterState(UpdaterStateCallback callback) override;
+  void UpdateFetch(const std::string& version) override;
+  void UpdateRelaunch() override;
   void GithubFetch(const std::string& key,
                    const std::string& url,
                    const std::string& accept,
@@ -764,6 +767,8 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
   void OnUpdateFeed(UpdateCheckCallback callback,
                     std::optional<std::string> body);
   void SendUpdateOffer();
+  void SendUpdaterState();
+  base::CallbackListSubscription updater_subscription_;
   // The first space the last import made ("Show my spaces").
   std::string imported_first_;
   scoped_refptr<ui::SelectFileDialog> file_dialog_;

@@ -9,14 +9,23 @@ About 15 seconds after each start and then every hour, Arcla reads `update-chrom
 `update-chromium-win64.xml`) beside the latest release,
 `https://github.com/roee-hersh/arcla/releases/latest/download/`, without cookies (`update.py`;
 `chromium/README.md`, "Updates"). When it names a newer Arcla than the one running, a card above the sidebar's
-bottom row says **New Arcla version**, "Arcla 1.0.1" (with ", based on Chromium …" when that changes too),
-**Download** and **Later**. Download opens the release's page in a tab, where the new `.dmg` is; Later hides
-the card in that window until the next start. Arcla downloads and installs nothing by itself: Chromium's own
-updater is Google's and is not built.
+bottom row offers it.
 
-Installing a new version: quit Arcla, open the `.dmg`, drag Arcla to Applications and replace the old one. The
-profile, with every space and tab, stays where it is. The first start after it, macOS asks once for the login
-password (the app's signature is ad hoc, so the Keychain sees a new program).
+On a Mac, from 1.3.0, Arcla updates itself as Arc does. It downloads the new `.dmg` in the background, checks
+it against the release's `SHA256SUMS-mac.txt` and checks the app in it (Arcla's bundle id, a signature that
+verifies), and sets that app aside; nothing shows meanwhile. Then the card says **Arcla 1.3.1 is ready**,
+"Relaunch to update now, or it updates when you quit.", with **Relaunch** and **Later**. Relaunch quits Arcla,
+puts the new version in place and opens it; without it, the new version is put in place when Arcla quits, and
+is there at the next start. Later hides the card in that window until the next start. The profile, with every
+space and tab, stays where it is. The first start of a new version, macOS asks once for the login password
+(the app's signature is ad hoc, so the Keychain sees a new program). Chromium's own updater is Google's and is
+not built.
+
+When Arcla cannot replace itself (run from the `.dmg`, or from a folder its user cannot write to), when the
+download or a check fails, on Windows, and in versions before 1.3.0, the card says **New Arcla version**,
+"Arcla 1.0.1" (with ", based on Chromium …" when that changes too), **Download** and **Later**; Download opens
+the release's page in a tab, where the new `.dmg` is. Installing it by hand: quit Arcla, open the `.dmg`, drag
+Arcla to Applications and replace the old one.
 
 Arcla 0.1.x, the Firefox build, reads other files (`update-mac.xml`, `update-win64.xml`), which releases from
 1.0 on do not have: it finds no update, and moving to 1.0 is by hand.
@@ -27,7 +36,7 @@ Arcla 0.1.x, the Firefox build, reads other files (`update-mac.xml`, `update-win
 |---|---|
 | `Arcla-<version>-mac-arm64.dmg` | the app, signed ad hoc, beside a link to Applications |
 | `update-chromium-mac.xml` | the feed: `<update displayVersion="<version>" appVersion="<Chromium's version>" detailsURL="…/releases/tag/arcla-<version>"/>` |
-| `SHA256SUMS-mac.txt` | the SHA-256 of the two |
+| `SHA256SUMS-mac.txt` | the SHA-256 of the two (`<sha256>  <file>` lines); a Mac Arcla from 1.3.0 on installs only an image that matches it |
 
 The Windows files, from the first Windows release on (1.0 and 1.1.0 are for the Mac only), are `chromium/scripts/package.ps1`'s (`Arcla-<version>-chromium-windows-setup.exe`,
 `update-chromium-win64.xml`, `SHA256SUMS-chromium.txt`). Both feeds are read from the newest release, so every

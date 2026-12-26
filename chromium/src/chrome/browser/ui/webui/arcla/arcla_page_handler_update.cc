@@ -23,6 +23,8 @@
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/webui/arcla/arcla_page_handler.h"
+
+#include "chrome/browser/ui/webui/arcla/arcla_updater.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/storage_partition.h"
 #include "net/base/load_flags.h"
@@ -180,4 +182,27 @@ void ArclaPageHandler::UpdateOpen(const std::string& url) {
   NavigateParams params(browser_, GURL(url), ui::PAGE_TRANSITION_LINK);
   params.disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
   Navigate(&params);
+}
+
+void ArclaPageHandler::UpdaterState(UpdaterStateCallback callback) {
+  ArclaUpdater* updater = ArclaUpdater::Get();
+  std::move(callback).Run(ArclaUpdater::StateName(updater->state()),
+                          updater->version());
+}
+
+void ArclaPageHandler::UpdateFetch(const std::string& version) {
+  // A private window leaves it to the others, as with the feed.
+  if (!browser_->GetProfile()->IsOffTheRecord()) {
+    ArclaUpdater::Get()->Fetch(version);
+  }
+}
+
+void ArclaPageHandler::UpdateRelaunch() {
+  ArclaUpdater::Get()->Relaunch();
+}
+
+void ArclaPageHandler::SendUpdaterState() {
+  ArclaUpdater* updater = ArclaUpdater::Get();
+  page_->UpdaterChanged(ArclaUpdater::StateName(updater->state()),
+                        updater->version());
 }

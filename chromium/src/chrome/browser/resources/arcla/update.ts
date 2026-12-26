@@ -5,9 +5,13 @@
 
 // The update card above the bottom row (docs/updates.md, "What people see";
 // chromium/README.md, "Updates"). Arcla reads the feed beside its latest
-// release shortly after each start and then every hour; a newer version
-// there shows the card, whose Download opens the release's page. Later
-// hides it in this window until the next start.
+// release shortly after each start and then every hour. A newer version
+// there is downloaded and set aside by the browser (arcla_updater.cc), as
+// Arc does: then the card offers Relaunch, and otherwise the new version is
+// put in place when Arcla quits. An Arcla that cannot replace itself (run
+// from a disk image, a folder it cannot write to) or a download that failed
+// shows the card with Download, which opens the release's page. Later hides
+// the card in this window until the next start.
 
 import type {Top} from './top.js';
 
@@ -50,10 +54,15 @@ export class Update {
   private engine_ = '';
   private offer_: Offer|null = null;
   private later_ = '';
+  // Where the browser's updating stands, and the version it is getting.
+  private updater_ = 'unsupported';
+  private updaterVersion_ = '';
 
   constructor(private readonly top_: Top) {
     this.go_.addEventListener('click', () => {
-      if (this.offer_) {
+      if (this.card_.getAttribute('kind') === 'ready') {
+        this.top_.handler.updateRelaunch();
+      } else if (this.offer_) {
         this.top_.handler.updateOpen(this.offer_.url);
       }
     });
@@ -62,6 +71,16 @@ export class Update {
       this.show_();
     });
     this.top_.onUpdateOffer = offer => this.read_(offer);
+    this.top_.onUpdater = (state, version) => {
+      this.updater_ = state;
+      this.updaterVersion_ = version;
+      // A newer offer that came while another version was being got.
+      if (this.offer_ && version !== this.offer_.version &&
+          (state === 'ready' || state === 'failed')) {
+        this.top_.handler.updateFetch(this.offer_.version);
+      }
+      this.show_();
+    };
     this.start_();
   }
 
@@ -70,6 +89,9 @@ export class Update {
         await this.top_.handler.updateState();
     this.version_ = version;
     this.engine_ = engine;
+    const updater = await this.top_.handler.updaterState();
+    this.updater_ = updater.state;
+    this.updaterVersion_ = updater.version;
     this.read_(offer);
     const check = () => this.check_().catch(e => console.error(e));
     setTimeout(check, testFeed ? 1000 : 15000);
@@ -109,14 +131,32 @@ export class Update {
             after(offer.version, this.version_) ?
         offer :
         null;
+    if (this.offer_) {
+      // The browser gets it if it can, once.
+      this.top_.handler.updateFetch(this.offer_.version);
+    }
     this.show_();
   }
 
   private show_() {
     const offer = this.offer_;
-    const shown = !!offer && offer.version !== this.later_;
+    const mine = !!offer && this.updaterVersion_ === offer.version;
+    const ready = mine && this.updater_ === 'ready';
+    // While the browser gets it, nothing shows, as in Arc.
+    const getting = !!offer &&
+        (this.updater_ === 'idle' ||
+         (mine && this.updater_ === 'downloading'));
+    const shown = !!offer && offer.version !== this.later_ && !getting;
     this.card_.hidden = !shown;
     if (!shown) {
+      return;
+    }
+    if (ready) {
+      this.card_.setAttribute('kind', 'ready');
+      this.title_.textContent = `Arcla ${offer.version} is ready`;
+      this.detail_.textContent =
+          'Relaunch to update now, or it updates when you quit.';
+      this.go_.textContent = 'Relaunch';
       return;
     }
     this.card_.setAttribute('kind', 'download');

@@ -495,7 +495,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   shipped unchanged, as a separate program beside the browser; this repository holds none of its
   files, its licence text is inside the package (`LICENSE.txt`), and its source is at
   <https://github.com/uBlockOrigin/uBOL-home>.
-- Updates (`update.py`): the Firefox build's update card, fed the way its Mac build is. About 15 s
+- Updates (`update.py`): the update card, fed the way the Firefox build's was. About 15 s
   after each start and then every hour Arcla reads `update-chromium-win64.xml` beside the latest
   release (`https://github.com/roee-hersh/arcla/releases/latest/download/`), without cookies, and
   only once an hour whichever window gets there first; a failed read is tried again on the next
@@ -506,10 +506,25 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   the card in that window until the next start. What was offered is kept in the profile
   (`arcla.update.offer`), so every window has the card, and after a restart it is back at once. A
   private window neither reads the feed nor shows the card. The feed has the Firefox build's form
-  (`<updates><update displayVersion appVersion detailsURL …>`). Differences from the Firefox build's
-  Windows updates: nothing is downloaded or installed by Arcla itself; installing is by hand, as on
-  the Mac (Chromium's own updater is Google's and is not built). Releases from 1.0 on have the Mac feed
+  (`<updates><update displayVersion appVersion detailsURL …>`). Releases from 1.0 on have the Mac feed
   (`update-chromium-mac.xml`, `scripts/package.sh`).
+  On a Mac, from 1.3.0, Arcla updates itself as Arc does (`arcla_updater.cc`; Chromium's own updater
+  is Google's and is not built). A newer version in the feed is downloaded in the background,
+  without cookies: the release's `SHA256SUMS-mac.txt`, then `Arcla-<version>-mac-arm64.dmg`, into
+  `Arcla Update` in the user-data folder. The image must have the SHA-256 the list gives, and the
+  app in it Arcla's bundle id (`app.arcla.chromium`) and a signature that verifies
+  (`codesign --verify --deep --strict`); it is copied out of the image and its quarantine mark is
+  taken off (Arcla marks every file it writes, `LSFileQuarantineEnabled`). Nothing shows while that
+  happens; then the card says **Arcla 1.3.1 is ready**, "Relaunch to update now, or it updates when
+  you quit.", **Relaunch** and **Later**. At a quit (or Relaunch) a small shell script, started
+  apart from Arcla, waits for Arcla to end, moves the old app aside, puts the new one in its place
+  (the old one back if that fails) and, after Relaunch only, opens it. An Arcla run from a disk image,
+  moved aside by macOS (App Translocation) or in a folder its user cannot write to, and a download or
+  check that failed, keep the card with **Download**, which opens the release's page. A private
+  window leaves the download to the other windows. With a test's feed (`--arcla-update-feed`) the
+  files come from the feed's folder, the app replaced is the one `--arcla-update-target` names, and
+  the bundle id expected is a test's (`app.arcla.test-update`), so a test's app never stands for
+  Arcla in macOS. Windows keeps the card that opens the release's page.
 - Installer (`scripts/package.ps1`): builds Chromium's own installer (`mini_installer`) with Arcla in it and
   writes the release files to `C:\cr\release`: `Arcla-<version>-chromium-windows-setup.exe`,
   `update-chromium-win64.xml` (the feed above: Arcla's version, Chromium's as `appVersion`, the release's

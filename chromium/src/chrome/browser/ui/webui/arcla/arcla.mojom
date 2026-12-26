@@ -725,6 +725,13 @@ interface PageHandler {
   UpdateOffer(string offer);
   // Opens the page of one of Arcla's releases in a tab.
   UpdateOpen(string url);
+  // Arcla updating itself (arcla_updater.cc): where it stands ("unsupported",
+  // "idle", "downloading", "ready", "failed") and the version it is getting.
+  UpdaterState() => (string state, string version);
+  // Gets the version offered (X.Y.Z), when this app can update itself.
+  UpdateFetch(string version);
+  // Quits; the new version takes this one's place and opens.
+  UpdateRelaunch();
   ShowGithubMenu(string key, int32 x, int32 y, GithubMenu menu);
 };
 
@@ -736,6 +743,8 @@ interface Page {
   ExtensionsChanged(array<ExtensionButton> buttons);
   // What the feed of Arcla's releases offers changed (JSON).
   UpdateOfferChanged(string offer);
+  // Arcla updating itself moved on (UpdaterState).
+  UpdaterChanged(string state, string version);
   // Sent once at the start and whenever anything in it changes.
   PageStateChanged(PageState state);
   // The window's pinned rows and folder holders (ids are tab handles), and

@@ -46,6 +46,8 @@ source_set("arcla") {
     "arcla_page_handler.h",
     "arcla_ui.cc",
     "arcla_ui.h",
+    "arcla_updater.cc",
+    "arcla_updater.h",
     "arcla_windows.cc",
     "arcla_windows.h",
   ]
@@ -73,6 +75,9 @@ source_set("arcla") {
 
   deps = [
     "//chrome/browser/arcla:adblock_constants",
+    "//chrome/browser/lifetime",
+    "//chrome/browser/lifetime:termination_notification",
+    "//crypto",
     "//components/version_info",
     "//chrome/browser/autofill",
     "//chrome/browser/favicon",
