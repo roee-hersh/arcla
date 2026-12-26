@@ -28,7 +28,6 @@
 #include "chrome/browser/arcla/version.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/lifetime/application_lifetime.h"
-#include "chrome/browser/lifetime/application_lifetime_desktop.h"
 #include "chrome/browser/lifetime/termination_notification.h"
 #include "chrome/common/chrome_paths.h"
 #include "crypto/hash.h"
@@ -258,15 +257,8 @@ ArclaUpdater::ArclaUpdater() {
     return;
   }
   work_ = user_data.Append("Arcla Update");
-  // Whichever of a quit's steps comes first. A quit that is then cancelled
-  // leaves the installer waiting for Arcla's next exit.
-  closing_ = chrome::AddClosingAllBrowsersCallback(base::BindRepeating(
-      [](base::WeakPtr<ArclaUpdater> updater, bool closing) {
-        if (updater && closing) {
-          updater->OnAppTerminating();
-        }
-      },
-      weak_factory_.GetWeakPtr()));
+  // Only once Arcla is really ending: a quit that is cancelled (a page's
+  // "Leave site?", downloads in progress) starts nothing.
   terminating_ = browser_shutdown::AddAppTerminatingCallback(base::BindOnce(
       &ArclaUpdater::OnAppTerminating, weak_factory_.GetWeakPtr()));
 }

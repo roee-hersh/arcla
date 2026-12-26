@@ -77,7 +77,6 @@ class ArclaUpdater {
   bool installer_started_ = false;
   std::unique_ptr<network::SimpleURLLoader> loader_;
   base::RepeatingClosureList observers_;
-  base::CallbackListSubscription closing_;
   base::CallbackListSubscription terminating_;
   base::WeakPtrFactory<ArclaUpdater> weak_factory_{this};
 };

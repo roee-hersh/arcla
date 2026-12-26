@@ -74,6 +74,11 @@ export class Update {
     this.top_.onUpdater = (state, version) => {
       this.updater_ = state;
       this.updaterVersion_ = version;
+      // A newer offer that came while another version was being got.
+      if (this.offer_ && version !== this.offer_.version &&
+          (state === 'ready' || state === 'failed')) {
+        this.top_.handler.updateFetch(this.offer_.version);
+      }
       this.show_();
     };
     this.start_();
