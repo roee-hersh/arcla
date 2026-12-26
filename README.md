@@ -14,8 +14,10 @@ macOS refuses it the first time: open it once, then choose System Settings › P
 Anyway**. A Mac managed by an employer may not allow that. After each new version macOS asks once for the
 login password, so that Arcla can read its saved passwords and cookies again.
 
-Arcla looks for a new version shortly after each start and then every hour, and a card at the bottom of the
-sidebar offers the download; a new version is installed by hand ([Updates](docs/updates.md)). What Arcla
+Arcla looks for a new version shortly after each start and then every hour and, as Arc does, downloads it in
+the background: a card at the bottom of the sidebar then offers **Relaunch**, and otherwise the new version is
+put in place when Arcla quits ([Updates](docs/updates.md)). Updating this way starts with 1.3.0; from an older
+version, install 1.3.0 by hand once. What Arcla
 sends anywhere: [privacy](docs/privacy.md).
 
 Arcla 0.1.x was built on Firefox. That build is retired; its source is at the tag
@@ -140,8 +142,7 @@ move with **Export Spaces** there and **Import Spaces** here.
 ## Not built yet
 
 A Developer ID signature (and with it no **Open Anyway** step, and iCloud Keychain passkeys), an Intel Mac
-build, a Windows release (the installer script exists: `chromium/scripts/package.ps1`), updates that install
-themselves, Arc's and Chrome's saved passwords and cookies on a Mac (their key is in the Keychain), syncing
+build, a Windows release (the installer script exists: `chromium/scripts/package.ps1`), Arc's and Chrome's saved passwords and cookies on a Mac (their key is in the Keychain), syncing
 spaces between computers, Google Safe Browsing (it needs a key Arcla does not have), custom JavaScript in
 Boosts, Arc's panel after a capture (Save, Edit), Capture Full Page and Capture in Portrait Mode, and saved
 passwords and extensions of their own for each Profile (they are shared by every Profile; the History page,

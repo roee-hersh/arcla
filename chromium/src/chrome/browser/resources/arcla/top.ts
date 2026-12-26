@@ -85,6 +85,7 @@ export class Top {
   onMiniPlayer: (player: MiniPlayer|null) => void = () => {};
   // What the feed of Arcla's releases offers (JSON) changed.
   onUpdateOffer: (offer: string) => void = () => {};
+  onUpdater: (state: string, version: string) => void = () => {};
   // The tab a Peek is open over ('' for none).
   onPeek: (over: string) => void = () => {};
   // An item of the sidebar's menu for the page to do: 'newTab', 'archive'.
@@ -141,6 +142,8 @@ export class Top {
                 homes instanceof Map ? homes : new Map(Object.entries(homes))));
     this.router_.updateOfferChanged.addListener(
         (offer: string) => this.onUpdateOffer(offer));
+    this.router_.updaterChanged.addListener(
+        (state: string, version: string) => this.onUpdater(state, version));
     this.router_.miniPlayerChanged.addListener(
         (player: MiniPlayer|null) => this.onMiniPlayer(player));
     this.router_.extensionsChanged.addListener(

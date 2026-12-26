@@ -15,8 +15,9 @@ is no sync.
 About 15 seconds after each start and then every hour Arcla reads one small public file from github.com,
 `update-chromium-mac.xml` beside the latest release, without cookies, to see whether there is a newer version.
 The address is fixed and carries nothing about you or your computer; GitHub sees your IP address and the request,
-as for any download. Arcla downloads and installs nothing by itself: **Download** on the card opens the
-release's page. Private windows do not read it. How updates work: [updates.md](updates.md).
+as for any download. When it names a newer version, a Mac Arcla (from 1.3.0) downloads that release's `.dmg`
+and its `SHA256SUMS-mac.txt` from the same place, also without cookies, and installs it when you relaunch or
+quit. Private windows do not read it. How updates work: [updates.md](updates.md).
 
 ## GitHub folders
 

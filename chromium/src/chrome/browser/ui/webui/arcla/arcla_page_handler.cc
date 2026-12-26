@@ -5,6 +5,8 @@
 
 #include "chrome/browser/ui/webui/arcla/arcla_page_handler.h"
 
+#include "chrome/browser/ui/webui/arcla/arcla_updater.h"
+
 #include "chrome/browser/ui/webui/arcla/arcla_space_history.h"
 #include "chrome/browser/ui/webui/arcla/arcla_windows.h"
 
@@ -151,6 +153,8 @@ ArclaPageHandler::ArclaPageHandler(
   prefs_.Add(arcla::kUpdateOfferPref,
              base::BindRepeating(&ArclaPageHandler::SendUpdateOffer,
                                  base::Unretained(this)));
+  updater_subscription_ = ArclaUpdater::Get()->AddObserver(base::BindRepeating(
+      &ArclaPageHandler::SendUpdaterState, base::Unretained(this)));
   prefs_.Add(arcla::kBoostsPref,
              base::BindRepeating(&ArclaPageHandler::SendBoost,
                                  base::Unretained(this)));

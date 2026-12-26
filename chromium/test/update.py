@@ -16,14 +16,25 @@ none on the next ticks; the offer is kept, so after a restart the card is back a
 cannot be read; a second window has the card too; a private window
 neither reads nor shows it; an offer that is not newer, a page that is not one of
 Arcla's releases, or a feed that is not one shows nothing.
-Screenshots go to DIR: update-card.png.
+
+On a Mac it also checks Arcla updating itself, as Arc does, with a small fake app in a disk image served
+beside the feed and a fake installed app in a folder of this script's (--arcla-update-target; the fake
+apps' bundle id is a test's, never Arcla's): the image is downloaded and checked in the background, the
+card then says the version is ready and offers Relaunch, which puts the new app in place and opens it;
+a quit puts it in place without opening it; an image whose SHA-256 does not match the release's list is
+refused, and the card offers Download.
+Screenshots go to DIR: update-card.png, update-ready.png.
 """
 import argparse
+import hashlib
 import http.server
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -33,6 +44,8 @@ import cdp  # noqa: E402
 PAGE = "https://github.com/roee-hersh/arcla/releases/tag/arcla-{v}"
 FEED = {"body": "", "status": 200}
 READS = []
+# Other files beside the feed, by path: the release's disk image and its SHA-256 list.
+FILES = {}
 
 
 def feed(version, engine, url=None):
@@ -44,6 +57,14 @@ def feed(version, engine, url=None):
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802
         READS.append((self.path, self.headers.get("Cookie")))
+        if self.path in FILES:
+            body = FILES[self.path]
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         body = FEED["body"].encode()
         self.send_response(FEED["status"])
         self.send_header("Content-Type", "text/xml")
@@ -54,6 +75,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+
+LSREGISTER = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/"
+              "lsregister")
+
+
+def fake_app(folder, label, marker):
+    """An app with a test's bundle id that, opened, writes `label` to `marker`; signed for this computer."""
+    app = os.path.join(folder, "Arcla.app")
+    shutil.rmtree(app, ignore_errors=True)
+    os.makedirs(os.path.join(app, "Contents", "MacOS"))
+    with open(os.path.join(app, "Contents", "Info.plist"), "w") as f:
+        f.write(f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>app.arcla.test-update</string>
+<key>CFBundleName</key><string>Arcla test {label}</string>
+<key>CFBundleExecutable</key><string>Arcla</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.0.1</string>
+<key>LSBackgroundOnly</key><true/>
+</dict></plist>""")
+    exe = os.path.join(app, "Contents", "MacOS", "Arcla")
+    with open(exe, "w") as f:
+        f.write(f"#!/bin/sh\necho {label} > '{marker}'\n")
+    os.chmod(exe, 0o755)
+    subprocess.run(["codesign", "--force", "--deep", "--sign", "-", app], check=True, capture_output=True)
+    return app
+
+
+def label_of(app):
+    return subprocess.run(["/usr/bin/plutil", "-extract", "CFBundleName", "raw", "-o", "-",
+                           os.path.join(app, "Contents", "Info.plist")], capture_output=True, text=True).stdout.strip()
 
 
 def step(text):
@@ -214,10 +268,95 @@ def main():
             time.sleep(1.5)
             assert not card()["shown"], f"a card for {what}: {card()}"
             stop()
-        print("update test passed: all 8 steps", flush=True)
+
+        if sys.platform != "darwin":
+            print("update test passed: all 8 steps", flush=True)
+            return 0
+        work = tempfile.mkdtemp(prefix="arcla-update-test-")
+        s["work"] = work
+        marker = os.path.join(work, "opened")
+        installed = os.path.join(work, "installed")
+        os.makedirs(installed)
+        source = os.path.join(work, "image")
+        os.makedirs(source)
+        fake_app(source, "new", marker)
+        image = os.path.join(work, "new.dmg")
+        subprocess.run(["hdiutil", "create", "-quiet", "-srcfolder", source, "-volname", "Arcla", "-format", "UDZO",
+                        "-ov", image], check=True)
+        with open(image, "rb") as f:
+            data = f.read()
+        name = "Arcla-9.9.9-mac-arm64.dmg"
+        FILES["/" + name] = data
+        right = f"{hashlib.sha256(data).hexdigest()}  {name}\n".encode()
+        target = os.path.join(installed, "Arcla.app")
+        mine = [f"--arcla-update-target={target}"]
+
+        def ready(v):
+            return v["shown"] and v["title"] == "Arcla 9.9.9 is ready"
+
+        step("9. An Arcla that can replace itself gets the new version in the background and offers Relaunch, "
+             "which puts it in place and opens it")
+        fake_app(installed, "old", marker)
+        FILES["/SHA256SUMS-mac.txt"] = right
+        FEED.update(body=feed("9.9.9", engine), status=200)
+        READS.clear()
+        sidebar = start(more=mine)
+        v = wait(ready, "the update ready", timeout=60)
+        assert v["detail"] == "Relaunch to update now, or it updates when you quit." and v["go"] == "Relaunch", v
+        assert v["left"] == 8 and v["gap"] == 8, v
+        got = [r for r in READS if r[0] in ("/SHA256SUMS-mac.txt", "/" + name)]
+        assert [r[0] for r in got] == ["/SHA256SUMS-mac.txt", "/" + name], READS
+        assert all(r[1] is None for r in got), f"without cookies: {READS}"
+        assert label_of(target) == "Arcla test old", "put in place before Relaunch"
+        time.sleep(0.4)
+        s["browser"].screenshot(os.path.join(args.out, "update-ready.png"))
+        sidebar.js("document.querySelector('#arcla-update .go').click()")
+        s["proc"].wait(timeout=30)
+        end = time.time() + 30
+        while not (os.path.exists(marker) and open(marker).read().strip() == "new"):
+            assert time.time() < end, f"the new app did not open (installed: {label_of(target)})"
+            time.sleep(0.2)
+        assert label_of(target) == "Arcla test new", label_of(target)
+        assert not os.path.exists(target + ".arcla-old"), "the old app left behind"
+        qtn = subprocess.run(["xattr", "-r", target], capture_output=True, text=True).stdout
+        assert "com.apple.quarantine" not in qtn, f"the new app marked as from the internet: {qtn}"
+        stop()
+
+        step("10. Without Relaunch, the new version is put in place when Arcla quits, and not opened")
+        fake_app(installed, "old", marker)
+        os.remove(marker)
+        sidebar = start(more=mine)
+        wait(ready, "the update ready", timeout=60)
+        # (The profile, where the new app waits, is kept until it is put in place.)
+        profile = s["profile"]
+        stop(keep=True)
+        end = time.time() + 15
+        while label_of(target) != "Arcla test new":
+            assert time.time() < end, f"not put in place after the quit: {label_of(target)}"
+            time.sleep(0.2)
+        time.sleep(2)
+        shutil.rmtree(profile, ignore_errors=True)
+        assert not os.path.exists(marker), "opened after a quit"
+
+        step("11. An image whose SHA-256 is not the release's is refused: the card offers Download, nothing replaced")
+        fake_app(installed, "old", marker)
+        FILES["/SHA256SUMS-mac.txt"] = f"{'0' * 64}  {name}\n".encode()
+        sidebar = start(more=mine)
+        v = wait(lambda v: v["shown"], "the card", timeout=60)
+        time.sleep(2)
+        v = card()
+        assert v["title"] == "New Arcla version" and v["go"] == "Download", v
+        stop()
+        time.sleep(2)
+        assert label_of(target) == "Arcla test old", label_of(target)
+        print("update test passed: all 11 steps", flush=True)
     finally:
         stop()
         server.shutdown()
+        if s.get("work"):
+            for app in (os.path.join(s["work"], "installed", "Arcla.app"), os.path.join(s["work"], "image", "Arcla.app")):
+                subprocess.run([LSREGISTER, "-u", app], capture_output=True)
+            shutil.rmtree(s["work"], ignore_errors=True)
     return 0
 
 
