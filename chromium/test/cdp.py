@@ -538,9 +538,15 @@ def launch(binary, args=(), size=(1440, 900), profile=None, as_a_person=False, r
     port_file = os.path.join(profile, "DevToolsActivePort")
     if os.path.exists(port_file):
         os.remove(port_file)
+    # Crash reports go to the test's own profile: Chromium keeps them by the default profile (the real
+    # browser's) whatever --user-data-dir says. (In the environment too: a second process a test starts on
+    # the same profile, such as a link from another app, has no such switch.)
+    crashes = os.path.join(profile, "Crashpad")
+    os.environ["BREAKPAD_DUMP_LOCATION"] = crashes
     command = [
         binary,
         f"--user-data-dir={profile}",
+        f"--breakpad-dump-location={crashes}",
         "--remote-debugging-port=0",
         "--remote-allow-origins=*",
         *(

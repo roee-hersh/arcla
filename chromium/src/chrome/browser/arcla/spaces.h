@@ -41,6 +41,9 @@ inline constexpr char kUpdateOfferPref[] = "arcla.update.offer";
 inline constexpr char kUpdateCheckedPref[] = "arcla.update.lastCheck";
 // A test's own feed, on this computer.
 inline constexpr char kUpdateFeedSwitch[] = "arcla-update-feed";
+// When the window last came back by itself at a start after a crash
+// (ui/startup/startup_browser_creator_impl.cc).
+inline constexpr char kCrashRestorePref[] = "arcla.crashRestore";
 
 struct Space {
   std::string id;

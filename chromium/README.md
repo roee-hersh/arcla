@@ -530,9 +530,12 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   Passkeys go to Windows Hello, a security key or a phone, never to Google Password Manager (its PIN
   window): that needs Chrome's own Google sign-in, which Google allows only in Chrome
   (`chrome_authenticator_request_delegate.cc`). Not checked by a test: it needs Windows Hello.
-- A start after a crash (`startup.py`): Chromium's **Restore pages?** bubble hangs from the window's top right,
-  as in Chrome. Chromium anchors it to its menu button, hidden here, and stopped there: every start after a
-  crash crashed again.
+- A start after a crash, or after Arcla was force-quit or killed (`startup.py`), brings the window back as it
+  was, as in Arc: its spaces, pinned tabs and favorites. Chromium opened a new tab and asked in a **Restore
+  pages?** bubble, and the next save lost every tab when the bubble was missed
+  (`startup_browser_creator_impl.cc`). Only a second crash within two minutes of such a start, when the
+  restore may be what crashed, keeps Chromium's way, so a crash at every start cannot loop. Its bubble then hangs from the window's
+  top right, as in Chrome: Chromium anchors it to its menu button, hidden here, and stopped there.
 - Profiles for spaces (`profiles.py`, `logins.py`), as in Arc: a Profile is a named set of logins (cookies
   and site storage) with its favorites and its history, and any number of spaces use one. The list is the
   pref `arcla.profiles` (`[{id, name}]`, `chrome/browser/arcla/spaces.h`); Default (id "") is the browser's
