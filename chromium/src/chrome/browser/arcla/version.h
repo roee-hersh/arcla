@@ -21,7 +21,7 @@ namespace arcla {
 
 // Arcla's own version: what the update card compares a release with, and what
 // a release is named after. The one place it is written.
-inline constexpr char kArclaVersion[] = "1.3.1";
+inline constexpr char kArclaVersion[] = "1.3.2";
 
 // The Chromium release Arcla is built on. The program's version is Chromium's
 // with two digits more in its last part, one per Arcla release on that
