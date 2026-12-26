@@ -163,6 +163,7 @@ class Sidebar implements TabStripObserver {
   }
   // A signed-out GitHub folder's one row, by the folder's key.
   private signInByKey_ = new Map<string, HTMLElement>();
+  private ssoByKey_ = new Map<string, HTMLElement>();
   get archive(): Archive {
     return this.archive_;
   }
@@ -1429,6 +1430,14 @@ class Sidebar implements TabStripObserver {
         rows.push(signIn);
         seen.add('signin ' + gh.key);
       }
+      // One whose organization GitHub left out until you sign in to its
+      // single sign-on has a row for that, above its pull requests.
+      for (const org of inside ? gh?.sso ?? [] : []) {
+        const sso = this.ssoRow_(gh!.key, org);
+        setDepth(sso, depth + 1);
+        rows.push(sso);
+        seen.add('sso ' + gh!.key + ' ' + org);
+      }
       for (const tab of real) {
         if (inside || tab.isActive) {
           add(tab, true, depth + 1);
@@ -1480,6 +1489,11 @@ class Sidebar implements TabStripObserver {
     for (const key of [...this.signInByKey_.keys()]) {
       if (!seen.has('signin ' + key)) {
         this.signInByKey_.delete(key);
+      }
+    }
+    for (const key of [...this.ssoByKey_.keys()]) {
+      if (!seen.has('sso ' + key)) {
+        this.ssoByKey_.delete(key);
       }
     }
 
@@ -1607,6 +1621,34 @@ class Sidebar implements TabStripObserver {
         e.stopPropagation();
       });
       this.signInByKey_.set(key, row);
+    }
+    return row;
+  }
+
+  // "Sign in to <organization> (SSO)": its single sign-on, for a folder
+  // whose list GitHub gave without that organization's pull requests.
+  private ssoRow_(key: string, org: string): HTMLElement {
+    let row = this.ssoByKey_.get(key + ' ' + org);
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'row ghsignin ghsso';
+      row.setAttribute('role', 'button');
+      row.toggleAttribute('infolder', true);
+      const icon = document.createElement('span');
+      icon.className = 'icon mask';
+      row.appendChild(icon);
+      const title = document.createElement('span');
+      title.className = 'title';
+      title.textContent = `Sign in to ${org} (SSO)`;
+      row.appendChild(title);
+      row.title = `GitHub shows ${org}'s pull requests once you sign in ` +
+          'with its single sign-on';
+      row.addEventListener('click', () => this.github_.signIn(key, org));
+      row.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      this.ssoByKey_.set(key + ' ' + org, row);
     }
     return row;
   }

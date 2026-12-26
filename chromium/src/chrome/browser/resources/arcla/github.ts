@@ -62,6 +62,9 @@ export interface GhState {
   lastError?: string;
   failures?: number;
   lastAnswer?: unknown;
+  // Organizations whose pull requests GitHub left out until you sign in to
+  // them with their single sign-on.
+  sso?: string[];
 }
 
 export interface GhRow {
@@ -82,13 +85,20 @@ interface Answer {
   url: string;
 }
 
-type Loaded = {status: 'ok', items: GhItem[]}|{status: 'signin'}|
-    {status: 'failed', why: string};
+type Loaded = {status: 'ok', items: GhItem[], sso: string[]}|
+    {status: 'signin'}|{status: 'failed', why: string};
 
 const INTERVALS = [5, 15, 30, 60];
 const ACCEPT = 'application/json,text/html';
 // A pull-request folder lists those updated within this many days, as Arc's.
 const PULLS_DAYS = 14;
+// An organization's name on GitHub, and at most this many of those whose
+// single sign-on a folder asks for.
+const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+const SSO_MAX = 5;
+const NOT_NAMES =
+    new Set(['true', 'false', 'null', 'none', 'enabled', 'disabled',
+             'required', 'enforced', 'active', 'inactive']);
 
 // Live updates. A row's page is read again for its channels after this long
 // (GitHub signs them with the time; when that runs out is not said), and at
@@ -120,6 +130,57 @@ function unescapeAttr(text: string): string {
 }
 
 // The name inside a signed channel ("pull_request:123"), or ''.
+// The organizations GitHub says it left out of an answer until you sign in
+// to them with their single sign-on: in a page, its banner's link to
+// /orgs/<name>/sso; in JSON, that link or names under a key about single
+// sign-on (SSO, SAML).
+export function ssoOrgs(text: string, json: Loose): string[] {
+  const found = new Set<string>();
+  const add = (name: unknown) => {
+    if (typeof name === 'string' && found.size < SSO_MAX &&
+        LOGIN.test(name) && !NOT_NAMES.has(name.toLowerCase())) {
+      found.add(name);
+    }
+  };
+  for (const m of text.matchAll(
+           /\\?\/orgs\\?\/([A-Za-z0-9-]{1,39})\\?\/sso(?![A-Za-z0-9_-])/g)) {
+    add(m[1]);
+  }
+  const names = (v: unknown, depth: number) => {
+    if (depth > 3 || !v) {
+      return;
+    }
+    if (typeof v === 'string') {
+      add(v);
+    } else if (Array.isArray(v)) {
+      v.slice(0, 50).forEach(x => names(x, depth + 1));
+    } else if (typeof v === 'object') {
+      const o = v as Record<string, unknown>;
+      for (const k of ['login', 'name', 'organization', 'org',
+                       'organizationLogin', 'orgLogin']) {
+        if (k in o) {
+          names(o[k], depth + 1);
+        }
+      }
+    }
+  };
+  let seen = 0;
+  const walk = (v: unknown, depth: number) => {
+    if (depth > 8 || ++seen > 5000 || !v || typeof v !== 'object') {
+      return;
+    }
+    for (const [k, x] of Object.entries(v)) {
+      if (/sso|saml/i.test(k)) {
+        names(x, 0);
+      } else {
+        walk(x, depth + 1);
+      }
+    }
+  };
+  walk(json, 0);
+  return [...found];
+}
+
 export function channelName(signed: string): string {
   try {
     const c = JSON.parse(atob(signed.split('--')[0]!)).c;
@@ -227,6 +288,9 @@ export class Github {
   private readonly urls_ = new Set<string>();
   private active_: string|null = null;
   private signInTimer_ = 0;
+  // Tabs on an organization's single sign-on (or its SAML pages).
+  private ssoTabs_ = new Set<string>();
+  private ssoPending_ = false;
   private readonly top_: Top;
   private readonly changed_: () => void;
 
@@ -344,7 +408,8 @@ export class Github {
 
   // The folder whose holder this is: its key and kind; null for an ordinary
   // folder.
-  folder(holder: string): {key: string, kind: string, signedOut: boolean}|null {
+  folder(holder: string):
+      {key: string, kind: string, signedOut: boolean, sso: string[]}|null {
     const key = this.marks_.folders[holder];
     if (!key) {
       return null;
@@ -354,6 +419,10 @@ export class Github {
       key,
       kind: st?.kind ?? 'pulls',
       signedOut: !!st?.signedOut,
+      sso: st?.signedOut || !Array.isArray(st?.sso) ?
+          [] :
+          st.sso.filter(o => typeof o === 'string' && LOGIN.test(o))
+              .slice(0, SSO_MAX),
     };
   }
 
@@ -409,34 +478,57 @@ export class Github {
       this.active_ = active;
       this.selected_(before, active);
     }
-    // Signing in on the site fills a signed-out folder.
+    // Signing in on the site fills a signed-out folder; a tab that opens an
+    // organization's single sign-on, or comes back to the site from it,
+    // fills a folder waiting for that.
     let news = false;
+    let ssoNews = false;
     const now = new Set<string>();
+    const open = new Set<string>();
     for (const tab of tabs) {
-      let origin = '';
+      open.add(tab.handle);
+      let url: URL|null = null;
       try {
-        origin = new URL(tab.url).origin;
+        url = new URL(tab.url);
       } catch (e) {
       }
-      if (origin !== this.base) {
+      if (url?.origin !== this.base) {
         continue;
       }
       const entry = tab.handle + ' ' + tab.url;
       now.add(entry);
-      news ||= !this.urls_.has(entry);
+      const fresh = !this.urls_.has(entry);
+      news ||= fresh;
+      if (/^\/orgs\/[^/]+\/(sso|saml)(\/|$)/.test(url.pathname)) {
+        ssoNews ||= fresh && !this.ssoTabs_.has(tab.handle);
+        this.ssoTabs_.add(tab.handle);
+      } else if (this.ssoTabs_.delete(tab.handle)) {
+        ssoNews = true;
+      }
+    }
+    for (const handle of [...this.ssoTabs_]) {
+      if (!open.has(handle)) {
+        this.ssoTabs_.delete(handle);
+      }
     }
     this.urls_.clear();
     for (const entry of now) {
       this.urls_.add(entry);
     }
-    if (news && this.keys().some(key => this.state[key]?.signedOut)) {
+    // (Kept until the refresh runs: a later change of tabs that puts the
+    // timer off does not drop it.)
+    this.ssoPending_ ||= ssoNews;
+    const waiting = (key: string) => !!this.state[key]?.signedOut ||
+        (this.ssoPending_ && !!this.state[key]?.sso?.length);
+    if (news && this.keys().some(waiting)) {
       clearTimeout(this.signInTimer_);
       this.signInTimer_ = setTimeout(() => {
         for (const key of this.keys()) {
-          if (this.state[key]?.signedOut) {
+          if (waiting(key)) {
             this.refresh(key);
           }
         }
+        this.ssoPending_ = false;
       }, 1500);
     }
   }
@@ -481,8 +573,10 @@ export class Github {
     return n;
   }
 
-  signIn(key: string) {
-    this.top_.handler.githubSignIn(key);
+  // GitHub's sign-in page, or with `org` that organization's single
+  // sign-on.
+  signIn(key: string, org = '') {
+    this.top_.handler.githubSignIn(key, org);
   }
 
   // ---- Asking GitHub ----
@@ -739,7 +833,7 @@ export class Github {
 
   // What github.com answered, as rows.
   parse(text: string, kind: string, url: string):
-      {json: boolean, items: GhItem[]} {
+      {json: boolean, items: GhItem[], sso: string[]} {
     const base = new URL(url);
     const item =
         (repo: unknown, number: unknown, title: unknown, author: unknown,
@@ -819,7 +913,7 @@ export class Github {
       if (results.length && !read.length) {
         throw new Error('GitHub answered JSON whose rows could not be read');
       }
-      return {json: true, items: read};
+      return {json: true, items: read, sso: ssoOrgs(text, json)};
     }
     const doc = new DOMParser().parseFromString(
         html.createHTML(text), 'text/html');
@@ -877,7 +971,7 @@ export class Github {
         (items.length || !doc.querySelector('[class*="blankslate" i]'))) {
       throw new Error('GitHub answered a page that could not be read as a list');
     }
-    return {json: false, items: read};
+    return {json: false, items: read, sso: ssoOrgs(text, null)};
   }
 
   // Sent on to another site (a company's sign-on page): what came back is
@@ -892,7 +986,7 @@ export class Github {
 
   private async load_(key: string, st: GhState): Promise<Loaded> {
     if (st.kind !== 'issues' && !this.which_(st).length) {
-      return {status: 'ok', items: []};
+      return {status: 'ok', items: [], sso: []};
     }
     const ask = async (query: string) => {
       const url = new URL(
@@ -923,7 +1017,8 @@ export class Github {
         json = JSON.parse(r.text);
       } catch (e) {
       }
-      const results = json?.payload?.pullsDashboardSurfaceContentRoute?.results;
+      const route = json?.payload?.pullsDashboardSurfaceContentRoute;
+      const results = route?.results;
       st.lastAnswer = {
         status: r.status,
         type: (r.type || '').slice(0, 60),
@@ -931,6 +1026,10 @@ export class Github {
         length: r.text.length,
         keys: json ? Object.keys(json).slice(0, 20) : null,
         payload: json?.payload ? Object.keys(json.payload).slice(0, 20) : null,
+        route: route && typeof route === 'object' ?
+            Object.keys(route).slice(0, 30) :
+            null,
+        sso: ssoOrgs(r.text, json).length,
         results: Array.isArray(results) ? results.length : null,
         htmlRows: json ? null : (r.text.match(/id="issue_\d+"/g) || []).length,
         embedded: json ? null :
@@ -947,15 +1046,16 @@ export class Github {
     }
     const parsed = this.parse(r.text, st.kind, r.url);
     if (parsed.json || st.kind === 'issues') {
-      return {status: 'ok', items: parsed.items};
+      return {status: 'ok', items: parsed.items, sso: parsed.sso};
     }
     // The older HTML list does not take OR: one search for each kind of
     // pull request.
     const which = this.which_(st);
     if (which.length < 2) {
-      return {status: 'ok', items: parsed.items};
+      return {status: 'ok', items: parsed.items, sso: parsed.sso};
     }
     const all = new Map<string, GhItem>();
+    const sso = new Set<string>(parsed.sso);
     for (const w of which) {
       r = await ask(this.query(st, w));
       if (r.status === 404) {
@@ -964,11 +1064,13 @@ export class Github {
       if (r.status !== 200) {
         return {status: 'failed', why: 'HTTP ' + r.status};
       }
-      for (const it of this.parse(r.text, st.kind, r.url).items) {
+      const one = this.parse(r.text, st.kind, r.url);
+      for (const it of one.items) {
         if (!all.has(it.id)) {
           all.set(it.id, it);
         }
       }
+      one.sso.forEach(org => sso.add(org));
     }
     // Newest first across the searches, when the list says when; otherwise
     // in the order found.
@@ -977,7 +1079,7 @@ export class Github {
       items.sort(
           (a, b) => (a.updated < b.updated ? 1 : a.updated > b.updated ? -1 : 0));
     }
-    return {status: 'ok', items};
+    return {status: 'ok', items, sso: [...sso].slice(0, SSO_MAX)};
   }
 
   // With `changed` (the folder's options are not those a refresh under way
@@ -1021,6 +1123,7 @@ export class Github {
     st.failures = 0;
     st.lastRefresh = Date.now();
     st.signedOut = result.status === 'signin';
+    st.sso = result.status === 'ok' ? result.sso : [];
     if (result.status === 'ok') {
       this.fill_(key, st, result.items);
       this.listen_(key, true);

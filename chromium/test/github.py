@@ -22,12 +22,14 @@ import hashlib
 import http.server
 import json
 import os
+import re
 import shutil
 import sys
 import threading
 import struct
 import time
 import urllib.parse
+import urllib.request
 
 import cdp
 from drag import drag, mouse, press_and_move
@@ -57,6 +59,11 @@ class FakeGitHub:
         self.opened = []  # when each socket was opened
         self.reject = False  # close each socket as soon as it opens
         self.subscribed = []  # channel names, in the order the browser asked for them
+        # Organizations behind single sign-on: their pull requests are left out of the lists until the
+        # browser has been through /orgs/<name>/sso, and the list says so, as `sso_form`: in JSON with a
+        # link to the sign-on ("link") or with the organizations' names ("names"); in a page, its banner.
+        self.sso = set()
+        self.sso_form = "link"
 
     @staticmethod
     def signed(name):
@@ -235,12 +242,19 @@ def make_handler(gh):
                 # Signing in: the session cookie, as github.com sets it (not readable by scripts).
                 return self.send(200, "<!doctype html><title>Sign in to GitHub</title><h1>Signed in</h1>",
                                  headers=[("Set-Cookie", "user_session=ok; Path=/; HttpOnly; SameSite=Lax")])
+            sso = re.fullmatch(r"/orgs/([A-Za-z0-9-]+)/sso", url.path)
+            if sso:
+                # Through the organization's single sign-on: its pull requests are in the lists from now.
+                return self.send(200, f"<!doctype html><title>Signed in to {sso[1]}</title><h1>{sso[1]}</h1>",
+                                 headers=[("Set-Cookie", f"sso_{sso[1]}=ok; Path=/; HttpOnly; SameSite=Lax")])
             if url.path in ("/pulls", "/issues/assigned"):
                 with gh.lock:
                     gh.requests.append((url.path, q, cookie, self.headers.get("Accept")))
                     mode = gh.mode
                     pool = gh.merged if "is:merged" in q.split() else gh.prs if url.path == "/pulls" else gh.issues
-                    items = [i for i in pool if gh.matches(i, q)]
+                    hidden = sorted(o for o in gh.sso if f"sso_{o}=ok" not in cookie)
+                    sso_form = gh.sso_form
+                    items = [i for i in pool if gh.matches(i, q) and i["repo"].split("/")[0] not in hidden]
                 if gh.delay:
                     time.sleep(gh.delay)
                 if mode == "elsewhere":
@@ -271,8 +285,16 @@ def make_handler(gh):
                                 "author": {"displayLogin": i["author"]},
                                 "permalink": f"/{i['repo']}/pull/{i['number']}",
                                 "isDraft": i["draft"], "state": "MERGED" if i in gh.merged else "OPEN"} for i in items]
-                    return self.send(200, json.dumps({"payload": {"pullsDashboardSurfaceContentRoute": {"results": results}}}),
+                    route = {"results": results}
+                    if hidden and sso_form == "link":
+                        route["notice"] = {"href": f"/orgs/{hidden[0]}/sso?return_to=%2Fpulls"}
+                    elif hidden:
+                        route["ssoEnforced"] = True
+                        route["samlProtectedOrganizations"] = [{"login": o} for o in hidden]
+                    return self.send(200, json.dumps({"payload": {"pullsDashboardSurfaceContentRoute": route}}),
                                      "application/json")
+                banner = "".join(f"<div class='flash'>Single sign-on to see results in "
+                                 f"<a href='/orgs/{o}/sso?return_to=%2Fpulls'>{o}</a></div>" for o in hidden)
                 if url.path == "/pulls":
                     rows = "".join(
                         f"<div id='issue_{n}' class='js-issue-row'><svg class='octicon {'octicon-git-pull-request-draft' if i['draft'] else 'octicon-git-pull-request'}'></svg>"
@@ -281,7 +303,7 @@ def make_handler(gh):
                         f"<span class='opened-by'>#{i['number']} opened by <a href='/{i['author']}'>{i['author']}</a></span>"
                         f"<relative-time datetime='{i['updated']}'></relative-time></div>"
                         for n, i in enumerate(items))
-                    return self.send(200, f"<!doctype html><title>Pull requests</title>{rows or EMPTY}")
+                    return self.send(200, f"<!doctype html><title>Pull requests</title>{banner}{rows or EMPTY}")
                 rows = "".join(
                     f"<li><a data-testid='issue-listitem-title-link' href='/{i['repo']}/issues/{i['number']}'>{i['title']}</a>"
                     f"<a data-testid='author-filter-link'><img alt=''>{i['author']}</a>"
@@ -335,7 +357,8 @@ ROWS = """
   const rows = [];
   for (let e = f.nextElementSibling; e && e.hasAttribute('infolder'); e = e.nextElementSibling) {
     rows.push([e.querySelector('.title').textContent,
-               e.classList.contains('ghsignin') ? 'signin' : e.getAttribute('gh') || 'tab',
+               e.classList.contains('ghsso') ? 'sso' : e.classList.contains('ghsignin') ? 'signin' :
+                 e.getAttribute('gh') || 'tab',
                e.hasAttribute('ghnew') && getComputedStyle(e, '::after').content != 'none',
                e.hasAttribute('selected')]);
   }
@@ -899,6 +922,35 @@ def main():
         r = rows("Pull requests")
         check([x[0] for x in r["rows"]] == ["Your own pull request"] and r["count"] == '"1"',
               f"signed in again, the rows and what was seen of them come back: {r}")
+
+        do("An organization behind single sign-on: a row to sign in to it, then its pull requests")
+        SSO_PR = gh.pr("megacorp/app", 30, "Behind single sign-on", roles=("author",),
+                       updated=day("2026-11-30T12:00:00Z"))
+        gh.prs.insert(0, SSO_PR)
+        gh.sso = {"megacorp"}
+        for form, mode in (("link", "json"), ("names", "json"), ("link", "html")):
+            gh.sso_form, gh.mode = form, mode
+            status = refreshed("Pull requests")
+            r = rows("Pull requests")
+            check(status == "ok" and [x[0] for x in r["rows"]] == ["Sign in to megacorp (SSO)", "Your own pull request"]
+                  and r["rows"][0][1] == "sso" and r["count"] == '"1"',
+                  f"{form} {mode}: {status} {r}")
+        gh.mode = "json"
+        refreshed("Pull requests")
+        shot("sso")
+        click("Sign in to megacorp (SSO)", ".row.ghsso")
+        wait_for(lambda: pages(base + "/orgs/megacorp/sso"), lambda n: n == 1, "the single sign-on page in a tab")
+        # (Coming back from the sign-on, the folder asks GitHub again by itself.)
+        wait_labels("Pull requests", ["Behind single sign-on", "Your own pull request"], "after the single sign-on")
+        r = rows("Pull requests")
+        check(r["rows"][0][1] != "sso" and state("Pull requests").get("sso") == [], f"signed in to megacorp: {r}")
+        for t in s["browser"].targets():
+            if "/orgs/megacorp/sso" in t.get("url", ""):
+                urllib.request.urlopen(f"http://127.0.0.1:{s['browser'].port}/json/close/{t['id']}", timeout=10).close()
+        gh.prs.remove(SSO_PR)
+        gh.sso = set()
+        refreshed("Pull requests")
+        wait_labels("Pull requests", ["Your own pull request"], "the single sign-on's pull request gone again")
 
         do("An answer that cannot be read keeps the rows: another site, an unknown page, unknown fields")
         for mode in ("elsewhere", "unknown", "fields"):

@@ -705,8 +705,9 @@ interface PageHandler {
   GithubFetch(string key, string url, string accept) => (GithubAnswer answer);
   // The folder's tabs are made to match, in this order.
   GithubSetRows(string key, array<GithubRow> rows);
-  // Not signed in: the site's sign-in page in a tab of its own.
-  GithubSignIn(string key);
+  // Not signed in: the site's sign-in page in a tab of its own. With `org`
+  // (an organization's name), that organization's single sign-on instead.
+  GithubSignIn(string key, string org);
   // `kind`: "pulls" or "issues".
   NewGithubFolder(string kind);
   // Live updates for a folder: GitHub's live socket (the address a page of

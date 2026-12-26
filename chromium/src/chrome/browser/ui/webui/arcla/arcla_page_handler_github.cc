@@ -110,6 +110,18 @@ enum GithubCommand {
   kGhEnd = 9400 + static_cast<int>(kMaxMenuRepos),
 };
 
+// An organization's name as GitHub allows it: 1-39 letters, digits and
+// single hyphens, not at either end. Only such a name goes into the single
+// sign-on page's path.
+bool IsGithubLogin(const std::string& name) {
+  if (name.empty() || name.size() > 39 || name.front() == '-' ||
+      name.back() == '-' || name.find("--") != std::string::npos) {
+    return false;
+  }
+  return std::ranges::all_of(
+      name, [](char c) { return base::IsAsciiAlphaNumeric(c) || c == '-'; });
+}
+
 // A pull request's or an issue's own page, "/owner/name/pull/12": read only
 // for the live channels GitHub gives it (GithubListen).
 bool IsItemPage(std::string_view path) {
@@ -851,13 +863,18 @@ bool ArclaPageHandler::IsGithubFolder(
   return !GithubKeyOf(group).empty();
 }
 
-void ArclaPageHandler::GithubSignIn(const std::string& key) {
-  if (!GithubGroup(key)) {
+void ArclaPageHandler::GithubSignIn(const std::string& key,
+                                    const std::string& org) {
+  if (!GithubGroup(key) || (!org.empty() && !IsGithubLogin(org))) {
     return;
   }
-  // The site's sign-in page in a tab of its own, under the divider.
-  NavigateParams params(browser_, GithubBase().Resolve("/login"),
-                        ui::PAGE_TRANSITION_AUTO_BOOKMARK);
+  // The site's sign-in page (or the organization's single sign-on) in a tab
+  // of its own, under the divider.
+  NavigateParams params(
+      browser_,
+      GithubBase().Resolve(org.empty() ? std::string("/login")
+                                       : "/orgs/" + org + "/sso"),
+      ui::PAGE_TRANSITION_AUTO_BOOKMARK);
   params.disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
   Navigate(&params);
 }
