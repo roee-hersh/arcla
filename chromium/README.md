@@ -437,6 +437,10 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   search is `is:pr is:open updated:>=` today less 14 days), so ones left open and untouched stay out. The reading of GitHub's answers is the Firefox build's, in `resources/arcla/github.ts`: the
   JSON form of `/pulls`, the older HTML lists (one search per kind, merged), 404 or the sign-in page
   as "not signed in", anything else as a failure that keeps the rows and waits 1, 2, 4 … minutes.
+  When the answer says GitHub left an organization out until you sign in to its single sign-on (a link
+  to `/orgs/<name>/sso`, or in JSON names under a key about SSO or SAML), the folder shows **Sign in to
+  *name* (SSO)** above its rows (up to 5), which opens that page (the name checked in the browser too);
+  coming back from it, the folder asks again.
   The browser makes the request itself (`arcla_page_handler_github.cc`: as the site, so its own
   cookies go, only to the site's two lists, 5 MB at most); no token is asked for. A row is a tab that
   loads when first clicked (`arcla.gh` and `arcla.gh.folder` in the session); it has the pull

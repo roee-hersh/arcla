@@ -56,7 +56,8 @@ move with **Export Spaces** there and **Import Spaces** here.
   hears GitHub's own live updates, so a pull request that is closed, merged, made ready or asks for your review
   shows within seconds, not at the next refresh. A folder of your own becomes one with **Make a GitHub Folder**
   in its menu, and Arc's live GitHub folder comes over from Arc as one; the pull requests already in it stay as
-  its rows.
+  its rows. When GitHub leaves out an organization's pull requests until you sign in with its single sign-on,
+  the folder shows a **Sign in to *organization* (SSO)** row, and fills once you have.
 - **Archive** – a tab below the line not looked at for 12 hours goes to the Archive by itself (24 hours, 7 or 30
   days: per space). The box at the bottom left opens it: searchable, newest first; a click brings a tab back
   with its history.

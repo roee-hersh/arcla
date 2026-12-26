@@ -228,7 +228,7 @@ class ArclaPageHandler : public arcla::mojom::PageHandler,
                    GithubFetchCallback callback) override;
   void GithubSetRows(const std::string& key,
                      std::vector<arcla::mojom::GithubRowPtr> rows) override;
-  void GithubSignIn(const std::string& key) override;
+  void GithubSignIn(const std::string& key, const std::string& org) override;
   void NewGithubFolder(const std::string& kind) override;
   void GithubListen(const std::string& key,
                     const std::string& socket_url,
