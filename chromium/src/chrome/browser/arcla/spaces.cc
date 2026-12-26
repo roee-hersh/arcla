@@ -88,6 +88,7 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kAdblockInstalledPref, false);
   registry->RegisterStringPref(kUpdateOfferPref, std::string());
   registry->RegisterTimePref(kUpdateCheckedPref, base::Time());
+  registry->RegisterTimePref(kCrashRestorePref, base::Time());
 }
 
 namespace {

@@ -1196,10 +1196,22 @@ index 0ab672afcd..4028d2fd83 100644
           !IsFirstRunMarkedFinishedInPrefs();
  }
 diff --git a/chrome/browser/ui/startup/infobar_utils.cc b/chrome/browser/ui/startup/infobar_utils.cc
-index 94d977bdfc..bf259e3635 100644
+index 94d977bdfc..5a4f4985c1 100644
 --- a/chrome/browser/ui/startup/infobar_utils.cc
 +++ b/chrome/browser/ui/startup/infobar_utils.cc
-@@ -253,7 +253,10 @@ void AddInfoBarsIfNecessary(BrowserWindowInterface* browser,
+@@ -214,8 +214,10 @@ void AddInfoBarsIfNecessary(BrowserWindowInterface* browser,
+   }
+ 
+   // Web apps should not display the session restore bubble (crbug.com/40800614)
++  // (Arcla: nor a start whose window came back by itself after the crash.)
+   const bool should_display_bubble =
+-      !is_web_app && HasPendingUncleanExit(browser->GetProfile());
++      !is_web_app && is_post_crash_launch &&
++      HasPendingUncleanExit(browser->GetProfile());
+   base::UmaHistogramBoolean("Startup.CrashBubbleShown", should_display_bubble);
+   if (should_display_bubble) {
+     ShowSessionCrashedBubbleIfNotOffTheRecordProfile(
+@@ -253,7 +255,10 @@ void AddInfoBarsIfNecessary(BrowserWindowInterface* browser,
    infobars::ContentInfoBarManager* infobar_manager =
        infobars::ContentInfoBarManager::FromWebContents(web_contents);
  
@@ -1211,7 +1223,7 @@ index 94d977bdfc..bf259e3635 100644
      if (infobars::IsInfoBarMigrated(
              infobars::InfoBarDelegate::GOOGLE_API_KEYS_INFOBAR_DELEGATE)) {
        if (auto* manager =
-@@ -320,7 +323,11 @@ void AddInfoBarsIfNecessary(BrowserWindowInterface* browser,
+@@ -320,7 +325,11 @@ void AddInfoBarsIfNecessary(BrowserWindowInterface* browser,
  #endif  // BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX)
  
    // The default browser prompt should only be shown after the first run.
@@ -1225,18 +1237,19 @@ index 94d977bdfc..bf259e3635 100644
      if (base::FeatureList::IsEnabled(features::kSeparateDefaultAndPinPrompt)) {
        const int seed = features::kSeparateDefaultAndPinPromptRandSeed.Get();
 diff --git a/chrome/browser/ui/startup/startup_browser_creator_impl.cc b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
-index 76fae29e58..81134a96ce 100644
+index 76fae29e58..072806d0ea 100644
 --- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
 +++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
-@@ -22,6 +22,7 @@
+@@ -22,6 +22,8 @@
  #include "base/version.h"
  #include "build/build_config.h"
  #include "chrome/browser/apps/platform_apps/install_chrome_app.h"
 +#include "chrome/browser/arcla/links.h"
++#include "chrome/browser/arcla/spaces.h"
  #include "chrome/browser/browser_process.h"
  #include "chrome/browser/custom_handlers/protocol_handler_registry_factory.h"
  #include "chrome/browser/defaults.h"
-@@ -422,6 +423,21 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::OpenTabsInBrowser(
+@@ -422,6 +424,21 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::OpenTabsInBrowser(
                std::move(profile_keepalive)));
        continue;
      }
@@ -1258,7 +1271,30 @@ index 76fae29e58..81134a96ce 100644
      // Active tab overwrites apply only to one tab per launch, and can only
      // happen if there is already a tab open to replace
      if (first_tab && browser->GetTabStripModel()->count() &&
-@@ -771,9 +787,21 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::RestoreOrCreateBrowser(
+@@ -500,6 +517,22 @@ void StartupBrowserCreatorImpl::DetermineURLsAndLaunch(
+     bool restore_tabbed_browser) {
+   const bool is_incognito_or_guest = profile_->IsOffTheRecord();
+   bool is_post_crash_launch = HasPendingUncleanExit(profile_);
++  // Arcla: as in Arc, a start after a crash (or the app killed) brings the
++  // window back as it was, its spaces' pinned tabs and favorites with it.
++  // Chromium opened a new tab and asked in a bubble, and the next save lost
++  // every tab when the bubble was missed. Only when the last such start was
++  // under two minutes ago (the restore may be what crashed) is it Chromium's
++  // way, so a crash at every start cannot loop.
++  if (is_post_crash_launch && !is_incognito_or_guest) {
++    PrefService* const prefs = profile_->GetPrefs();
++    const base::Time last = prefs->GetTime(arcla::kCrashRestorePref);
++    const base::Time now = base::Time::Now();
++    if (last.is_null() || last > now || now - last > base::Minutes(2)) {
++      prefs->SetTime(arcla::kCrashRestorePref, now);
++      prefs->CommitPendingWrite();
++      is_post_crash_launch = false;
++    }
++  }
+ 
+   // Defer adding info bars until the browser window is ready. The observer
+   // will delete itself once the infobars are added.
+@@ -771,9 +804,21 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::RestoreOrCreateBrowser(
        restore_options |= SessionRestore::RESTORE_APPS;
      }
  

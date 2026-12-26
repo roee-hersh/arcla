@@ -32,7 +32,7 @@ move with **Export Spaces** there and **Import Spaces** here.
   **Back to Pinned URL** in its menu) to go back. A page under its own (a pull request's commits) is not away.
 - **Spaces** – each with its own tabs, name, icon, colour and Appearance (Auto, Light, Dark). Switch with the dots
   at the bottom, two fingers sideways on the sidebar, or the shortcuts below; the **+** at the bottom makes one. A start reopens every space as it was
-  left.
+  left, after a crash or a force quit too.
 - **Profiles** – as in Arc, a Profile holds its own cookies and sign-ins, favorites and history, so you can be
   signed in to one site as two people. Any number of spaces use one; Default is the browser's own. The space's
   **…** menu shows its Profile with a tick: pick another (Arcla asks first, in Arc's words) or **New Profile…**.

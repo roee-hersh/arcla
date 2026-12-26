@@ -74,23 +74,47 @@ def main():
     finally:
         cdp.quit(proc, browser, profile, keep_profile=True)
 
-    step("6. A start after a crash opens the window, with Chromium's restore bubble over the page")
-    # (Chromium anchors that bubble to its menu button, hidden in Arcla: it stopped there, at every start.)
-    preferences = os.path.join(profile, "Default", "Preferences")
-    with open(preferences, encoding="utf-8") as f:
-        prefs = json.load(f)
-    prefs.setdefault("profile", {})["exit_type"] = "Crashed"
-    with open(preferences, "w", encoding="utf-8") as f:
-        json.dump(prefs, f)
+    def crash():
+        """The last run ended without a clean exit (killed, a crash): what its Preferences say then."""
+        preferences = os.path.join(profile, "Default", "Preferences")
+        with open(preferences, encoding="utf-8") as f:
+            prefs = json.load(f)
+        prefs.setdefault("profile", {})["exit_type"] = "Crashed"
+        with open(preferences, "w", encoding="utf-8") as f:
+            json.dump(prefs, f)
+
+    def restore_bubble(browser, wait=10):
+        end = time.time() + wait
+        while time.time() < end and not any("Restore" in w for w in browser.windows()):
+            time.sleep(0.2)
+        return any("Restore" in w for w in browser.windows())
+
+    step("6. A start after a crash brings the window back as it was, as in Arc: its tabs, no restore bubble")
+    # (Chromium opened a new tab and asked in a bubble; the next save, bubble missed, lost every tab: the
+    # spaces' pinned tabs and favorites with them.)
+    crash()
     proc, browser, profile = cdp.launch(args.binary, profile=profile, as_a_person=True)
     try:
         sidebar = browser.page("chrome://arcla/")
         sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar after a crash")
-        end = time.time() + 10
-        while time.time() < end and not any("Restore" in w for w in browser.windows()):
-            time.sleep(0.2)
+        sidebar.wait("[...document.querySelectorAll('.row.tab .title')].some(t => t.textContent == 'Hello')",
+                     what="the tab from before the crash")
         assert proc.poll() is None, f"the browser stopped, code {proc.poll()}"
-        assert any("Restore" in w for w in browser.windows()), browser.windows()
+        assert not restore_bubble(browser, wait=3), browser.windows()
+    finally:
+        cdp.quit(proc, browser, profile, keep_profile=True)
+
+    step("7. A second crash right after that start is Chromium's way: a restore bubble, at the window's top right")
+    # (The restore itself may be what crashed: a crash at every start must not come back every time.)
+    # (Chromium anchors that bubble to its menu button, hidden in Arcla: it stopped there, at every start.)
+    crash()
+    proc, browser, profile = cdp.launch(args.binary, profile=profile, as_a_person=True)
+    try:
+        sidebar = browser.page("chrome://arcla/")
+        sidebar.wait("document.documentElement.hasAttribute('arcla-ready')", what="the sidebar after a second crash")
+        found = restore_bubble(browser)
+        assert proc.poll() is None, f"the browser stopped, code {proc.poll()}"
+        assert found, browser.windows()
         # The bubble is at the window's top right, as in Chrome, not somewhere off it (it has no menu button to
         # point at). A bubble's window takes in its shadow: 16 px of it may stand out.
         rects = dict(browser.window_rects())
