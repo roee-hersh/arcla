@@ -495,6 +495,18 @@ button {
       0 0 0 0.5px color-mix(in srgb, var(--arcla-fg) 6%, transparent);
 }
 
+/* Choosing a tab: its card fades in as the last one's fades out, not at
+ * once (as Arc). */
+.row.tab {
+  transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row.tab {
+    transition: none;
+  }
+}
+
 .row .icon {
   flex: none;
   height: 16px;

@@ -28,7 +28,7 @@ move with **Export Spaces** there and **Import Spaces** here.
 
 - **Sidebar** – the address as a pill, favorites, pinned tabs, folders and the day's tabs, newest first: a new
   tab is the first row under **New Tab**, as in Arc; **Clear** sends the unpinned tabs to the Archive. A tab's
-  black logo is drawn light in a dark space. `⌘S` hides it.
+  black logo is drawn light in a dark space. Choosing a tab fades its highlight in, as in Arc. `⌘S` hides it.
 - **Pinned URL** – as in Arc, a favorite, pinned tab or folder's tab keeps the page it was saved with: browse
   away in it and its row keeps that page's icon and title, with a **/** before the title; click the icon (or
   **Back to Pinned URL** in its menu) to go back. A page under its own (a pull request's commits) is not away.

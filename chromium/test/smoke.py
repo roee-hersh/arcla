@@ -89,8 +89,9 @@ def main():
         assert w == width - 16, (w, width)
         icon = sidebar.rect(".row.tab .icon:not([hidden])")
         assert icon[2:] == [16, 16] and icon[0] == 18, icon
-        selected = sidebar.js("getComputedStyle(document.querySelector('.row.tab[selected]')).backgroundColor")
-        assert selected == "rgba(255, 255, 255, 0.7)", selected
+        # (Waited for: the card fades in, step 5.)
+        sidebar.wait("getComputedStyle(document.querySelector('.row.tab[selected]')).backgroundColor"
+                     " == 'rgba(255, 255, 255, 0.7)'", what="the selected row white at 70%", timeout=5)
 
         step("4. A tab opened elsewhere appears as the first row under New Tab, selected")
         browser.new_tab(page_url("Second"))
@@ -99,11 +100,33 @@ def main():
         assert titles(sidebar) == ["Second", "First"], titles(sidebar)
         assert sidebar.js("document.querySelector('.row.tab[selected] .title').textContent") == "Second"
 
-        step("5. Clicking a row switches to its tab")
+        step("5. Clicking a row switches to its tab; its card fades in as the other's fades out")
+        # Each frame's background of the two rows, from just before the click.
+        sidebar.js("""(() => {
+          const rows = [...document.querySelectorAll('.row.tab')];
+          window.__fade = [];
+          const t0 = performance.now();
+          const tick = () => {
+            window.__fade.push(rows.map(r => getComputedStyle(r).backgroundColor));
+            if (performance.now() - t0 < 1500) requestAnimationFrame(tick);
+          };
+          tick();
+        })()""")
         sidebar.click(".row.tab:not([selected])")
         sidebar.wait(
             "document.querySelector('.row.tab[selected] .title').textContent == 'First'", what="First selected"
         )
+        sidebar.wait("getComputedStyle(document.querySelector('.row.tab[selected]')).backgroundColor"
+                     " == 'rgba(255, 255, 255, 0.7)' && getComputedStyle(document.querySelector("
+                     "'.row.tab:not([selected])')).backgroundColor == 'rgba(0, 0, 0, 0)'",
+                     what="the card on First only", timeout=5)
+        time.sleep(1.6)
+        alphas = sidebar.js("""window.__fade.map(f => f.map(c => {
+          const m = c.match(/rgba?\\(([^)]*)\\)/); const p = m ? m[1].split(',') : [];
+          return p.length == 4 ? +p[3] : (p.length == 3 ? 1 : 0); }))""")
+        between = lambda i: any(0.05 < a[i] < 0.65 for a in alphas)
+        assert between(0) and between(1), f"no frame half way, as a fade has: {alphas}"
+        assert sidebar.js("getComputedStyle(document.querySelector('.row.tab')).transitionDuration") == "0.2s, 0.2s"
         first = browser.page(page_url("First"))
         assert first.js("document.visibilityState") == "visible"
 
