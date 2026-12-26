@@ -29,6 +29,8 @@ scripts' steps (6 h 40 min, first build), and `out\Arcla\chrome.exe` starts and 
 **Milestone 1, in progress (2026-12-06):** the window is Arcla's. Done and tested (`smoke.py`, `startup.py`):
 
 - the sidebar page (`chrome://arcla/`) docked left, 256 wide, listing the tabs live: open, close, switch, New Tab;
+  the chosen tab's white card fades in over 200 ms as the last one's fades out, as in Arc (none with Reduce
+  motion; `smoke.py`);
 - a start reopens the window as it was left, as in Arc (its spaces' tabs, pinned rows and folders): the
   default startup is Continue where you left off (`pins.py` restarts with no switch). Only the tab on
   screen loads: it is restored first (Chromium makes the first tab put into an empty window the active
