@@ -32,6 +32,14 @@ More that follows from it:
   asks for the login password once before Arcla can read saved passwords and cookies.
 - Passkeys kept in iCloud Keychain need an entitlement only a Developer ID gives. Passkeys in the profile
   and on security keys work.
+- Some apps (Claude's desktop app is one) sign in through a macOS sign-in session
+  (`ASWebAuthenticationSession`), not a link. macOS gives one to the default browser when its `Info.plist`
+  says it takes them. Signing in to Claude with Arcla as the default hung, with no window. The likely cause
+  is the one found in [LibreWolf](https://codeberg.org/librewolf/issues/issues/3139): a browser without an
+  application identifier in its signature, as one signed ad hoc is, never receives the session. So `patches/arcla.patch`
+  takes Chromium's `ASWebAuthenticationSessionWebBrowserSupportCapabilities` out of `app-Info.plist`, and
+  macOS opens these sign-ins in Safari. Put it back once Arcla is signed with an application identifier
+  (issue #35).
 - There is no updater: the update card offers the new version's page, and a new version is a new download
   ([Updates](updates.md)).
 

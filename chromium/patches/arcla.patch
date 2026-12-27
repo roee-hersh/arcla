@@ -9,7 +9,7 @@ index fe9cea4977..f790102bc8 100644
 -PATCH=59
 +PATCH=5914
 diff --git a/chrome/app/app-Info.plist b/chrome/app/app-Info.plist
-index 6fada0a2b1..632d8fc73e 100644
+index 6fada0a2b1..8d4fa47d1e 100644
 --- a/chrome/app/app-Info.plist
 +++ b/chrome/app/app-Info.plist
 @@ -149,8 +149,6 @@
@@ -21,6 +21,22 @@ index 6fada0a2b1..632d8fc73e 100644
  	<key>CFBundleIdentifier</key>
  	<string>${CHROMIUM_BUNDLE_ID}</string>
  	<key>CFBundleInfoDictionaryVersion</key>
+@@ -165,15 +163,6 @@
+ 	<true/>
+ 	<key>OSAScriptingDefinition</key>
+ 	<string>scripting.sdef</string>
+-	<key>ASWebAuthenticationSessionWebBrowserSupportCapabilities</key>
+-	<dict>
+-		<key>CallbackURLMatchingIsSupported</key>
+-		<true/>
+-		<key>EphemeralBrowserSessionIsSupported</key>
+-		<true/>
+-		<key>IsSupported</key>
+-		<true/>
+-	</dict>
+ 	<key>CFBundleURLTypes</key>
+ 	<array>
+ 		<dict>
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
 index 0756115e09..69447e2bfe 100644
 --- a/chrome/app/chrome_command_ids.h
