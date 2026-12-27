@@ -16,13 +16,15 @@ closing a Little Arcla closes the page; the default (Little Arcla, or the curren
 the most specific rule wins; a rule can be changed and removed; links clicked in Arcla are unchanged,
 also from a Little Arcla (its new tab goes to the main window); the quick search (Ctrl+Alt+N); the
 bar's menu of spaces; a Little Arcla and the rules come back after a restart; a link that starts Arcla
-goes to a Little Arcla.
+goes to a Little Arcla; on a Mac, a link macOS hands over opens, and Arcla does not offer to take
+other apps' sign-in sessions.
 """
 import argparse
 import ctypes
 import http.server
 import json
 import os
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -436,7 +438,20 @@ def main():
             wait(lambda: targets(other + "/l"), "page L kept open")
             time.sleep(1)
             assert targets(other + "/l") and not targets(LITTLE), main_state()
-        print("littlearc: all 14 steps passed")
+
+        step("15. On a Mac, Arcla does not offer to take other apps' sign-in sessions (macOS gives them to Safari)")
+        # ASWebAuthenticationSession: an app signed ad hoc seems never to be handed one, and the app
+        # that asked waits for ever (docs/chromium-mac.md, "Giving it to other people").
+        if sys.platform != "darwin":
+            print("  (skipped: not a Mac)")
+        else:
+            plist = os.path.join(os.path.dirname(os.path.abspath(args.binary)), "..", "Info.plist")
+            with open(plist, "rb") as f:
+                info = plistlib.load(f)
+            assert "ASWebAuthenticationSessionWebBrowserSupportCapabilities" not in info, plist
+            schemes = [s for t in info["CFBundleURLTypes"] for s in t["CFBundleURLSchemes"]]
+            assert "https" in schemes, schemes
+        print("littlearc: all 15 steps passed")
     finally:
         cdp.quit(proc, browser, profile, keep_profile=kept)
         server.shutdown()

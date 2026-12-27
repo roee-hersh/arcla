@@ -323,7 +323,9 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   is ignored). A Little Arcla open at quit comes back as one. On a Mac, macOS hands a link over as an Apple
   event (`app_controller_mac.mm`): a link sent to a space there goes above the window's New Tab, and the
   New Tab Chromium closes after it is found by its page, not by the index it had (which was the link's
-  tab; `littlearc.py` step 14). Differences: the window is 900 x 640 inside
+  tab; `littlearc.py` step 14). An app that asks macOS for a sign-in session instead of opening a link
+  (Claude's desktop app does) gets Safari, not Arcla (step 15; why: `docs/chromium-mac.md`, "Giving it to
+  other people"). Differences: the window is 900 x 640 inside
   Chromium's own frame and title bar (the Firefox build's is the system's); **Add a Site…** is a card in
   the sidebar, not a system prompt; a link that starts Arcla goes straight to its Little Arcla or space (it
   is not shown in the main window first); the rules are a list in the profile's preferences, not a JSON

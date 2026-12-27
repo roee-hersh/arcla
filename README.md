@@ -142,8 +142,8 @@ move with **Export Spaces** there and **Import Spaces** here.
 
 ## Not built yet
 
-A Developer ID signature (and with it no **Open Anyway** step, and iCloud Keychain passkeys), an Intel Mac
-build, a Windows release (the installer script exists: `chromium/scripts/package.ps1`), Arc's and Chrome's saved passwords and cookies on a Mac (their key is in the Keychain), syncing
+A Developer ID signature (and with it no **Open Anyway** step, iCloud Keychain passkeys, and sign-ins that apps such as
+Claude ask macOS for: those open in Safari), an Intel Mac build, a Windows release (the installer script exists: `chromium/scripts/package.ps1`), Arc's and Chrome's saved passwords and cookies on a Mac (their key is in the Keychain), syncing
 spaces between computers, Google Safe Browsing (it needs a key Arcla does not have), custom JavaScript in
 Boosts, Arc's panel after a capture (Save, Edit), Capture Full Page and Capture in Portrait Mode, and saved
 passwords and extensions of their own for each Profile (they are shared by every Profile; the History page,
