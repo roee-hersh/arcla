@@ -52,8 +52,11 @@ if [ "$name" = ArclaRelease ]; then
   # V8's the build would go on and only be slower.
   python3 tools/update_pgo_profiles.py --target=mac-arm update \
     --gs-url-base=chromium-optimization-profiles/pgo_profiles
+  # (--force: after a download that broke off, that script can take what is there as complete.)
+  force=--force
+  [ ! -f v8/tools/builtins-pgo/profiles/x64.profile ] || force=
   python3 v8/tools/builtins-pgo/download_profiles.py download --depot-tools third_party/depot_tools \
-    --check-v8-revision --quiet
+    --check-v8-revision --quiet $force
 fi
 mkdir -p "$out"
 { cat "$here/args.mac.gn"; [ "$name" = Arcla ] || cat "$here/args.release.gn"; [ -z "$extra" ] || echo "$extra"; } > "$out/args.gn"

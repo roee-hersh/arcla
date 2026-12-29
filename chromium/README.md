@@ -532,8 +532,8 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   files come from the feed's folder, the app replaced is the one `--arcla-update-target` names, and
   the bundle id expected is a test's (`app.arcla.test-update`), so a test's app never stands for
   Arcla in macOS. Windows keeps the card that opens the release's page.
-- Installer (`scripts/package.ps1`): builds Chromium's own installer (`mini_installer`) with Arcla in it and
-  builds with `-Release` and writes the release files to `C:\cr\release`: `Arcla-<version>-chromium-windows-setup.exe`,
+- Installer (`scripts/package.ps1`): builds Chromium's own installer (`mini_installer`) with Arcla in it, as a
+  release build, and writes the release files to `C:\cr\release`: `Arcla-<version>-chromium-windows-setup.exe`,
   `update-chromium-win64.xml` (the feed above: Arcla's version, Chromium's as `appVersion`, the release's
   page) and `SHA256SUMS-chromium.txt` (`-NoBuild`: from the last build). It uploads nothing. The installer installs for the person who runs
   it, without an administrator, into `%LOCALAPPDATA%\Arcla Chromium\Application`, with Start menu and

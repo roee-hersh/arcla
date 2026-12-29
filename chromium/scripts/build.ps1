@@ -22,7 +22,9 @@ if ($Release) {
   # V8's the build would go on and only be slower.
   cmd /c "python3 tools\update_pgo_profiles.py --target=win64 update --gs-url-base=chromium-optimization-profiles/pgo_profiles"
   if ($LASTEXITCODE) { throw "the PGO profile could not be downloaded" }
-  cmd /c "python3 v8\tools\builtins-pgo\download_profiles.py download --depot-tools third_party\depot_tools --check-v8-revision --quiet"
+  # (--force: after a download that broke off, that script can take what is there as complete.)
+  $force = if (Test-Path "$src\v8\tools\builtins-pgo\profiles\x64-rl.profile") { '' } else { '--force' }
+  cmd /c "python3 v8\tools\builtins-pgo\download_profiles.py download --depot-tools third_party\depot_tools --check-v8-revision --quiet $force"
   if ($LASTEXITCODE) { throw "V8's PGO profiles could not be downloaded" }
 }
 New-Item -ItemType Directory -Force "$src\out\$name" | Out-Null

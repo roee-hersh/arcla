@@ -20,9 +20,17 @@ if ($engine -notmatch '^\d+(\.\d+){3}$') { throw "no Chromium version in upstrea
 
 if (-not $NoBuild) { & (Join-Path $PSScriptRoot 'build.ps1') -Root $Root -Release -Target mini_installer }
 
+# The installer must be this version's, not one left from before the version was raised: its version is
+# Chromium's with the patch's PATCH as its last part (docs/updates.md, "Versions").
+$installer = "$Root\chromium\src\out\ArclaRelease\mini_installer.exe"
+if ((Get-Content (Join-Path $here 'patches\arcla.patch') -Raw) -notmatch '(?m)^\+PATCH=(\d+)\r?$') { throw "no PATCH in patches/arcla.patch" }
+$want = ($engine -replace '\.\d+$', '') + '.' + $Matches[1]
+$have = (Get-Item $installer).VersionInfo.FileVersion
+if ($have -ne $want) { throw "the installer is $have, not ${want}: run build.ps1 -Release -Target mini_installer" }
+
 New-Item -ItemType Directory -Force $Out | Out-Null
 $setup = "Arcla-$version-chromium-windows-setup.exe"
-Copy-Item "$Root\chromium\src\out\ArclaRelease\mini_installer.exe" (Join-Path $Out $setup) -Force
+Copy-Item $installer (Join-Path $Out $setup) -Force
 $tag = "arcla-$version"
 $feed = '<?xml version="1.0"?>' + "`n" + '<updates>' + "`n" +
   "  <update type=`"minor`" displayVersion=`"$version`" appVersion=`"$engine`" " +

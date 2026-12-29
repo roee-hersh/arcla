@@ -58,9 +58,10 @@ A build takes hours and a 100 GB Chromium tree, so releases are built on the mai
    change as any other (CLAUDE.md).
 2. `ARCLA_RELEASE=1 sh chromium/scripts/build.sh` (below, "The release build"), then run the interface tests on
    that build, `out/ArclaRelease` (`docs/chromium-mac.md`, "The tests on a Mac").
-3. `sh chromium/scripts/package.sh` writes the three files to `~/cr/release`.
+3. `sh chromium/scripts/package.sh` builds again what changed since (if anything did, run the tests again) and
+   writes the three files to `~/cr/release`.
    On Windows: `chromium/scripts/build.ps1 -Release -Target mini_installer`, the same tests on `out/ArclaRelease/chrome.exe`, and
-   `chromium/scripts/package.ps1 -NoBuild`, which writes the Windows files to `C:/cr/release`.
+   `chromium/scripts/package.ps1`, which also builds what changed and writes the Windows files to `C:/cr/release`.
 4. Open the `.dmg` on the Mac, start the app from it, and check that it opens a page.
 5. `gh release create arcla-<version> ~/cr/release/Arcla-<version>-mac-arm64.dmg ~/cr/release/update-chromium-mac.xml ~/cr/release/SHA256SUMS-mac.txt --title "Arcla <version>" --notes-file <notes>`, with the
    three Windows files named too (the newest release is the one both feeds are read from).
