@@ -7,15 +7,16 @@ Arcla itself, on Chromium (since 1.0; the Firefox build ended at 0.1.6). The pla
 | `upstream.conf` | the Chromium release it is built on |
 | `args.gn` | build settings |
 | `args.mac.gn` | build settings on a Mac ([`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
+| `args.release.gn` | what a build for a release adds to either: Chromium's own release optimizations ([`docs/updates.md`](../docs/updates.md), "The release build") |
 | `scripts/fetch.ps1`, `fetch.sh` | fetch depot_tools and the pinned source into `C:\cr` (Windows) or `~/cr` (Mac) |
-| `scripts/build.ps1`, `build.sh` | hooks, `gn gen`, build; on a Mac also without Xcode (`patches/angle-metal.patch`) |
+| `scripts/build.ps1`, `build.sh` | hooks, `gn gen`, build; on a Mac also without Xcode (`patches/angle-metal.patch`); with `-Release` or `ARCLA_RELEASE=1` the build for a release, in `out/ArclaRelease` |
 | `scripts/package.sh`, `package.ps1` | the release files, Mac (`.dmg`) and Windows (installer), with the update feed and their SHA-256 ([`docs/updates.md`](../docs/updates.md)) |
 | `ublock.conf`, `scripts/ublock.ps1`, `ublock.sh` | the ad blocker's package: pinned, downloaded, checked, put beside the program |
 | `patches/arcla.patch` | changes to Chromium's own files |
 | `src/` | Arcla's new files, copied into the tree |
 | `scripts/export.sh`, `apply.sh` | save the tree's work here; put it into a fresh tree |
 | `scripts/brand.py` | Arcla's name and icons (`branding/`), by rule (not in the patch) |
-| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `pip.py`, `capture.py`, `downloads.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `profiles.py`, `update.py`, `windows.py` (driver: `cdp.py`; on a Mac see [`docs/chromium-mac.md`](../docs/chromium-mac.md)) |
+| `test/` | interface tests: `smoke.py`, `startup.py`, `design.py`, `pins.py`, `folders.py`, `command.py`, `hide.py`, `recent.py`, `marks.py`, `menus.py`, `drag.py`, `dark.py`, `spaces.py`, `archive.py`, `bars.py`, `split.py`, `peek.py`, `ai.py`, `miniplayer.py`, `pip.py`, `capture.py`, `downloads.py`, `littlearc.py`, `boosts.py`, `spacesfile.py`, `shortcuts.py`, `arc.py`, `chrome.py`, `github.py`, `adblock.py`, `logins.py`, `profiles.py`, `update.py`, `windows.py` (driver: `cdp.py`; on a Mac see [`docs/chromium-mac.md`](../docs/chromium-mac.md)). `speed.py` is no test: it compares how fast two builds are |
 
 ## Status
 
@@ -532,7 +533,7 @@ measurements within 1 px of docs/firefox-design.md, the same numbers the Firefox
   the bundle id expected is a test's (`app.arcla.test-update`), so a test's app never stands for
   Arcla in macOS. Windows keeps the card that opens the release's page.
 - Installer (`scripts/package.ps1`): builds Chromium's own installer (`mini_installer`) with Arcla in it and
-  writes the release files to `C:\cr\release`: `Arcla-<version>-chromium-windows-setup.exe`,
+  builds with `-Release` and writes the release files to `C:\cr\release`: `Arcla-<version>-chromium-windows-setup.exe`,
   `update-chromium-win64.xml` (the feed above: Arcla's version, Chromium's as `appVersion`, the release's
   page) and `SHA256SUMS-chromium.txt` (`-NoBuild`: from the last build). It uploads nothing. The installer installs for the person who runs
   it, without an administrator, into `%LOCALAPPDATA%\Arcla Chromium\Application`, with Start menu and
