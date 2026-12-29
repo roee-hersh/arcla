@@ -4,8 +4,8 @@
     py -3 speed.py C:/cr/chromium/src/out/Arcla/chrome.exe C:/cr/chromium/src/out/ArclaRelease/chrome.exe
 
 Each round starts every build once, on a new profile, in turn, so that a computer that slows down (heat,
-other work) slows all of them; the first round only warms the disk's cache up and is not counted. Two builds take about a minute. The medians,
-in milliseconds (lower is faster), are of:
+other work) slows all of them; the first round only warms the disk's cache up and is not counted. Two builds
+take about a minute. The medians, in milliseconds (lower is faster), are of:
 
     start    from the command to the sidebar's first picture
     script   JavaScript alone: objects, strings, sorting, numbers

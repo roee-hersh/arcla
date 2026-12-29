@@ -76,6 +76,9 @@ is; up to 1.3.2 it was the everyday build, without them. They are:
   built-in functions. `build.sh` and `build.ps1` download the profiles made for the pinned Chromium, and stop
   when they cannot: without V8's the build would only be slower and say nothing.
 
+It is safer too: Chromium counts every other build as an "unsafe developer build", which may have weaker
+protection and is not to be given to people (`is_unsafe_developer_build`, `base/BUILD.gn`).
+
 It is slower to build, so it has a folder of its own, `out/ArclaRelease`, and everyday work stays in `out/Arcla`.
 The first one builds everything again. `package.sh` and `package.ps1` pack only from `out/ArclaRelease`.
 A failed internal check (`CHECK`) still closes the browser there, but without writing what failed: to look into
