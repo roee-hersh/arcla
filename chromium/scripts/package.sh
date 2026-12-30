@@ -7,7 +7,8 @@
 #   SHA256SUMS-mac.txt              the two files' SHA-256
 #
 # <version> is Arcla's (chrome/browser/arcla/version.h), the feed's appVersion Chromium's (upstream.conf).
-# It packs what out/Arcla has: run scripts/build.sh first.
+# It packs out/ArclaRelease, and first runs the release build (ARCLA_RELEASE=1 build.sh), which only redoes
+# what changed, so that no fix is left out.
 #
 #   sh chromium/scripts/package.sh [root] [out]
 set -eu
@@ -15,24 +16,25 @@ set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 root=${1:-$HOME/cr}
 out=${2:-$root/release}
-app="$root/chromium/src/out/Arcla/Arcla.app"
+app="$root/chromium/src/out/ArclaRelease/Arcla.app"
 
 version=$(sed -n 's/^inline constexpr char kArclaVersion\[\] = "\([0-9]*\.[0-9]*\.[0-9]*\)";$/\1/p' \
   "$here/src/chrome/browser/arcla/version.h")
 [ -n "$version" ] || { echo "no Arcla version in version.h" >&2; exit 1; }
 engine=$(sed -n 's/^CHROMIUM_VERSION=//p' "$here/upstream.conf")
 echo "$engine" | grep -Eq '^[0-9]+(\.[0-9]+){3}$' || { echo "no Chromium version in upstream.conf" >&2; exit 1; }
-[ -d "$app" ] || { echo "no $app: build first" >&2; exit 1; }
+ARCLA_RELEASE=1 sh "$here/scripts/build.sh" chrome "$root"
+[ -d "$app" ] || { echo "no $app: the build did not make it" >&2; exit 1; }
 [ -f "$app/Contents/Frameworks/Arcla Framework.framework/Resources/arcla/ublock.json" ] ||
-  { echo "the ad blocker's package is not in the app: run scripts/build.sh" >&2; exit 1; }
-# The app must be this version's build, not one from before the version was raised: its program version is
+  { echo "the ad blocker's package is not in the app" >&2; exit 1; }
+# The app must be this version's build, not of a tree without the version raised: its program version is
 # Chromium's with the patch's PATCH as its last part (docs/updates.md, "Versions").
 patch=$(sed -n 's/^+PATCH=\([0-9]*\)$/\1/p' "$here/patches/arcla.patch")
 [ -n "$patch" ] || { echo "no PATCH in patches/arcla.patch" >&2; exit 1; }
 want="${engine%.*}.$patch"
 have=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
 [ "$have" = "$want" ] ||
-  { echo "the app is $have, not $want: run scripts/build.sh after raising the version" >&2; exit 1; }
+  { echo "the app is $have, not $want: raise PATCH in the Chromium tree too (chrome/VERSION)" >&2; exit 1; }
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT

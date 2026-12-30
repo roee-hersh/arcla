@@ -1,0 +1,6 @@
+# What a build for release adds to args.gn or args.mac.gn (docs/updates.md, "The release build").
+# Chromium's settings for what people run: link-time optimization of the whole program (ThinLTO) and
+# optimization by Chromium's recorded profiles (PGO, V8's builtins too), as in Chrome. Slower to build.
+is_official_build = true
+# An official build writes debug symbols to files of their own; Arcla keeps none (symbol_level is 0).
+enable_dsyms = false

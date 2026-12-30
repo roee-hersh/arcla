@@ -56,14 +56,48 @@ A build takes hours and a 100 GB Chromium tree, so releases are built on the mai
 
 1. On `main`, raise `kArclaVersion` and `PATCH` in the tree, `sh chromium/scripts/export.sh`, and merge that
    change as any other (CLAUDE.md).
-2. `sh chromium/scripts/build.sh`, then run the interface tests on the build (`docs/chromium-mac.md`, "The
-   tests on a Mac").
-3. `sh chromium/scripts/package.sh` writes the three files to `~/cr/release`.
-   On Windows: `chromium/scripts/build.ps1 -Target mini_installer`, the same tests on `out/Arcla/chrome.exe`, and
-   `chromium/scripts/package.ps1 -NoBuild`, which writes the Windows files to `C:/cr/release`.
+2. `ARCLA_RELEASE=1 sh chromium/scripts/build.sh` (below, "The release build"), then run the interface tests on
+   that build, `out/ArclaRelease` (`docs/chromium-mac.md`, "The tests on a Mac").
+3. `sh chromium/scripts/package.sh` builds again what changed since (if anything did, run the tests again) and
+   writes the three files to `~/cr/release`.
+   On Windows: `chromium/scripts/build.ps1 -Release -Target mini_installer`, the same tests on `out/ArclaRelease/chrome.exe`, and
+   `chromium/scripts/package.ps1`, which also builds what changed and writes the Windows files to `C:/cr/release`.
 4. Open the `.dmg` on the Mac, start the app from it, and check that it opens a page.
 5. `gh release create arcla-<version> ~/cr/release/Arcla-<version>-mac-arm64.dmg ~/cr/release/update-chromium-mac.xml ~/cr/release/SHA256SUMS-mac.txt --title "Arcla <version>" --notes-file <notes>`, with the
    three Windows files named too (the newest release is the one both feeds are read from).
+
+## The release build
+
+What people download is built with Chromium's own release optimizations (`chromium/args.release.gn`), as Chrome
+is; up to 1.3.2 it was the everyday build, without them. They are:
+
+- link-time optimization of the whole program (ThinLTO), and the rest of `is_official_build`;
+- optimization by profiles Chromium records while its own builds browse (PGO), for the browser and for V8's
+  built-in functions. `build.sh` and `build.ps1` download the profiles made for the pinned Chromium, and stop
+  when they cannot: without V8's the build would only be slower and say nothing.
+
+It is safer too: Chromium counts every other build as an "unsafe developer build", which may have weaker
+protection and is not to be given to people (`is_unsafe_developer_build`, `base/BUILD.gn`).
+
+It is slower to build, so it has a folder of its own, `out/ArclaRelease`, and everyday work stays in `out/Arcla`.
+The first one builds everything again. `package.sh` and `package.ps1` pack only from `out/ArclaRelease`.
+A failed internal check (`CHECK`) still closes the browser there, but without writing what failed: to look into
+such a crash, use the everyday build.
+
+`chromium/test/speed.py` compares two builds, here on a Mac (from `~/cr/chromium/src`, with the path to this
+repository's `speed.py`):
+
+    python3 speed.py out/Arcla/Arcla.app/Contents/MacOS/Arcla out/ArclaRelease/Arcla.app/Contents/MacOS/Arcla
+
+On an M5 Pro (2026-12-31, 1.3.2) making and laying out a page took 40% less time in the release build (35 ms, not
+59). JavaScript alone and the start were the same within the noise: one build measured twice differed by up to 9%.
+The program is smaller too, 363 MB instead of 569. That first release build took under two hours, the
+last link about four minutes of it, on a Mac with 24 GB of memory.
+
+A Mac release is best built with Xcode: without it ANGLE compiles its shaders at every start of the graphics
+process (`docs/chromium-mac.md`, "Building without Xcode").
+
+## A new Chromium
 
 A new Chromium release (`chromium/upstream.conf`) is a change of its own: fetch it, apply the patch, fix what no
 longer applies, build and test; `PATCH` starts again at `<Chromium's patch>01`.

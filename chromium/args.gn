@@ -1,4 +1,5 @@
-# Build settings for Arcla on Chromium. scripts/build.ps1 copies this to out/Arcla/args.gn.
+# Build settings for Arcla on Chromium. scripts/build.ps1 copies this to out/Arcla/args.gn
+# (with -Release, to out/ArclaRelease/args.gn, with args.release.gn after it).
 is_debug = false
 # Chromium's developer checks (DCHECK) are on in every build that is not Google's own unless turned off:
 # a failed one closes the browser (a passkey sign-in did, 2026-12-13). Off, as in Chrome.
@@ -11,4 +12,3 @@ target_cpu = "x64"
 proprietary_codecs = true
 ffmpeg_branding = "Chrome"
 enable_widevine = true
-chrome_pgo_phase = 0
