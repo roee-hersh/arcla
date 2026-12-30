@@ -61,6 +61,11 @@ fi
 mkdir -p "$out"
 { cat "$here/args.mac.gn"; [ "$name" = Arcla ] || cat "$here/args.release.gn"; [ -z "$extra" ] || echo "$extra"; } > "$out/args.gn"
 gn gen "out/$name"
+# Blink's bindings first, one at a time. Each of these few steps starts a Python for every core, about 4 GB
+# with 18 cores; the build would run them all at once, and a Mac with 24 GB went down (2026-12-30).
+bindings=$(gn ls "out/$name" "//third_party/blink/renderer/bindings:*" | sed -n 's|^//\(.*:generate_bindings_.*\)$|\1|p')
+[ -n "$bindings" ] || { echo "no generate_bindings_* in third_party/blink/renderer/bindings: has Chromium renamed them?" >&2; exit 1; }
+nice -n 15 autoninja -C "out/$name" -j 1 $bindings
 # ARCLA_KEEP_GOING=1: do not stop at the first file that fails, so that one run shows every error.
 nice -n 15 autoninja -C "out/$name" -j "${ARCLA_JOBS:-12}" ${ARCLA_KEEP_GOING:+-k 0} "$target"
 app="$out/Arcla.app"

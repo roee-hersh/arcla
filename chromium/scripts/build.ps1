@@ -32,6 +32,12 @@ $gnArgs = Get-Content (Join-Path $PSScriptRoot '..\args.gn') -Raw
 if ($Release) { $gnArgs += Get-Content (Join-Path $PSScriptRoot '..\args.release.gn') -Raw }
 [System.IO.File]::WriteAllText("$src\out\$name\args.gn", $gnArgs)
 cmd /c "gn gen out\$name"; if ($LASTEXITCODE) { throw "gn gen failed" }
+# Blink's bindings first, one at a time. Each of these few steps starts a Python for every core, some 4 GB in
+# all; the build would run them all at once, and a Mac with 24 GB went down (2026-12-30).
+$bindings = cmd /c "gn ls out\$name //third_party/blink/renderer/bindings:*" |
+  Where-Object { $_ -match ':generate_bindings_' } | ForEach-Object { $_.Trim().Substring(2) }
+if (-not $bindings) { throw "no generate_bindings_* in third_party/blink/renderer/bindings: has Chromium renamed them?" }
+cmd /c "autoninja -C out\$name -j 1 $($bindings -join ' ')"; if ($LASTEXITCODE) { throw "building Blink's bindings failed" }
 # The ad blocker that comes with Arcla, beside the program (out\$name\arcla\), before the build: the
 # installer (mini_installer) packs it.
 & (Join-Path $PSScriptRoot 'ublock.ps1') -Root $Root -Out "$src\out\$name"
