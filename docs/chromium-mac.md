@@ -82,6 +82,11 @@ events but a person's, so the keys a test sends to an open menu are done to the 
 Enter, Esc), and with the switch on the browser goes on answering the tests while a menu is open
 (`menu_runner_impl_cocoa.mm`). A system menu has no picture: a test that saves one saves a dot.
 
+Run them one at a time, with the screen unlocked. Side by side the browsers take the focus from each other, and
+menus and cards close; one that starts while another quits can even end at once ("Library not loaded": macOS
+starts it from the copy of the app Chromium makes while it runs, which the other is deleting). Behind a locked
+screen no window gets the focus, and `recent.py` and `littlearc.py` time out waiting for it.
+
 What differs in the scripts:
 
 - Ctrl in a test is Command on a Mac (`cdp.py`, `_MAC_KEYS`), except where the Mac's keys are others:

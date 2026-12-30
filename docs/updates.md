@@ -89,6 +89,11 @@ repository's `speed.py`):
 
     python3 speed.py out/Arcla/Arcla.app/Contents/MacOS/Arcla out/ArclaRelease/Arcla.app/Contents/MacOS/Arcla
 
+On an M5 Pro (2026-12-31, 1.3.2) making and laying out a page took 40% less time in the release build (35 ms, not
+59). JavaScript alone and the start were the same within the noise: one build measured twice differed by up to 9%.
+The program is smaller too, 363 MB instead of 569. That first release build took under two hours, the
+last link about four minutes of it, on a Mac with 24 GB of memory.
+
 A Mac release is best built with Xcode: without it ANGLE compiles its shaders at every start of the graphics
 process (`docs/chromium-mac.md`, "Building without Xcode").
 
